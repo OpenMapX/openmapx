@@ -258,6 +258,13 @@ export function normalizeAndClipMobilityGeometry(
   geometry: { type: "Polygon" | "MultiPolygon"; coordinates: unknown },
   bbox: BoundingBox,
 ): MobilityContextGeometry | null {
+  if (
+    !Number.isFinite(bbox.west) ||
+    !Number.isFinite(bbox.east) ||
+    !Number.isFinite(bbox.south) ||
+    !Number.isFinite(bbox.north)
+  )
+    return null;
   if (geometry.type === "Polygon") {
     const polygon = parseAndClipPolygon(geometry.coordinates, bbox);
     return polygon ? { type: "Polygon", coordinates: polygon } : null;

@@ -1951,6 +1951,7 @@ describe("Swiss stop board coalescing, bounded concurrency, and observed-route e
       destination: string;
       scheduledAt: string;
       occupancy?: string;
+      operator?: string;
       onwardStopName?: string;
     }>,
     kind: "departure" | "arrival" = "departure",
@@ -1989,7 +1990,7 @@ describe("Swiss stop board coalescing, bounded concurrency, and observed-route e
               <OperatingDayRef>2025-02-03</OperatingDayRef>
               <JourneyRef>${event.journeyRef}</JourneyRef>
               <siri:LineRef>${event.lineRef}</siri:LineRef>
-              <OperatorRef>SBB</OperatorRef>
+              <OperatorRef>${event.operator ?? "SBB"}</OperatorRef>
               <Mode><PtMode>rail</PtMode></Mode>
               <PublishedServiceName><Text>${event.shortName}</Text></PublishedServiceName>
               <OriginText><Text>Basel</Text></OriginText>
@@ -1997,7 +1998,7 @@ describe("Swiss stop board coalescing, bounded concurrency, and observed-route e
               ${event.occupancy ? `<Occupancy>${event.occupancy}</Occupancy>` : ""}
               <DatedTrainNumberRefGroup>
                 <DatedTrainNumberRef>IC6-419</DatedTrainNumberRef>
-                <OperatorRef>SBB</OperatorRef>
+                <OperatorRef>${event.operator ?? "SBB"}</OperatorRef>
                 <OperatingDayRef>2025-02-03</OperatingDayRef>
               </DatedTrainNumberRefGroup>
             </Service>
@@ -2010,6 +2011,118 @@ describe("Swiss stop board coalescing, bounded concurrency, and observed-route e
   <OJPResponse><siri:ServiceDelivery><OJPStopEventDelivery>${items}</OJPStopEventDelivery></siri:ServiceDelivery></OJPResponse>
 </OJP>`;
   }
+
+  async function hydrateRoutes(
+    provider: Awaited<ReturnType<typeof loadProvider>>,
+    count: number,
+    shortLived?: number,
+  ) {
+    const cache = provider.testCache.cache;
+    const get = vi.spyOn(cache, "get").mockImplementation(async (key) => {
+      const index = Number(key.split(":").at(-1));
+      return {
+        route: { id: `otdch:fixture:${index}` },
+        expiresAt: Date.now() + (index === shortLived ? 1 : 60_000),
+        hintStopIds: [],
+        operatorRefs: [],
+        tripIds: [],
+      };
+    });
+    try {
+      for (let index = 0; index < count; index++) {
+        await provider.getRoute(`otdch:fixture:${index}`);
+      }
+    } finally {
+      get.mockRestore();
+    }
+  }
+
+  it("removes later hydrated expired routes before evicting live routes on overflow", async () => {
+    let now = Date.parse("2025-02-03T14:40:00Z");
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const provider = await loadProvider();
+    await hydrateRoutes(provider, 5_000, 4_999);
+    now += 2;
+    await provider.getRoutesForStop("otdch:8507000");
+    expect(await provider.getRoute("otdch:fixture:0")).not.toBeNull();
+    expect(await provider.getRoute("otdch:fixture:4999")).toBeNull();
+  });
+
+  it("retains A after B for A, B, A even when the shared read of B resolves last", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-02-03T14:40:00Z"));
+    const xml = buildMultiEventStopXml(
+      ["A", "B", "A"].map((lineRef, i) => ({
+        journeyRef: `j-${i}`,
+        lineRef,
+        shortName: lineRef,
+        destination: "Thun",
+        scheduledAt: "2025-02-03T14:47:00Z",
+      })),
+    );
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === OJP_ENDPOINT) return new Response(xml);
+      if (!original) throw new Error("missing fixture");
+      return original(input, init);
+    });
+    const shared = memoryCache();
+    const provider = await loadProvider({}, { cache: shared });
+    const read = shared.cache.get.bind(shared.cache);
+    const get = vi.spyOn(shared.cache, "get").mockImplementation(async (key) => {
+      const result = await read(key);
+      if (key.endsWith(":B")) await new Promise((resolve) => setImmediate(resolve));
+      return result;
+    });
+    await provider.getRoutesForStop("otdch:8507000");
+    get.mockRestore();
+    shared.store.clear();
+    await hydrateRoutes(provider, 4_999);
+    expect(await provider.getRoute("otdch:B")).toBeNull();
+    expect(await provider.getRoute("otdch:A")).toMatchObject({ shortName: "A" });
+  });
+
+  it("serializes occupancy archive downloads for distinct operators while cache is unavailable", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-02-03T14:40:00Z"));
+    const shared = memoryCache();
+    shared.invalidate(false);
+    const xml = buildMultiEventStopXml(
+      ["SBB", "BLS"].map((operator) => ({
+        journeyRef: operator,
+        lineRef: operator,
+        shortName: operator,
+        operator,
+        destination: "Thun",
+        scheduledAt: "2025-02-03T14:47:00Z",
+      })),
+    );
+    const original = fetchMock.getMockImplementation();
+    let active = 0;
+    let peak = 0;
+    let downloads = 0;
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (!original) throw new Error("missing fixture");
+      if (String(input) === OJP_ENDPOINT) return new Response(xml);
+      if (String(input) === GO_REALTIME_URL) {
+        return new Response(
+          `${GO_REALTIME_CSV}\nch:1:sboid:100002;BLS;BLS;85:12:00;realtime;;;true;`,
+        );
+      }
+      if (String(input) !== OCCUPANCY_FORECAST_JSON_PERMALINK) return original(input, init);
+      downloads++;
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      return original(input, init);
+    });
+    const provider = await loadProvider({}, { cache: shared });
+    const departures = await provider.getDepartures("otdch:8507000", 30);
+    expect(departures.map((entry) => entry.serviceInfo?.operatorOrganisationNumber)).toEqual([
+      "11",
+      "12",
+    ]);
+    expect(downloads).toBe(2);
+    expect(peak).toBe(1);
+  });
 
   it("coalesces duplicate routes per board into one shared write, skips past-cutoff occupancy, and preserves OJP order", async () => {
     const baseNow = Date.parse("2025-02-03T14:40:00Z");
@@ -2139,8 +2252,10 @@ describe("Swiss stop board coalescing, bounded concurrency, and observed-route e
     const stops = await provider.getRouteStops("otdch:ojp:91006:H");
     expect(stops.map((s) => s.name)).toEqual(["Bern", "Thun"]);
 
-    // Advance past 24h TTL: lazy lookup must never return expired entry even without a full sweep.
-    now += 24 * 60 * 60 * 1000 + 1;
+    // Sweep immediately before expiry, then cross the TTL within the sweep interval.
+    now += 24 * 60 * 60 * 1000 - 1;
+    expect(await provider.getRoute("otdch:ojp:91006:H")).not.toBeNull();
+    now += 2;
     expect(await provider.getRoute("otdch:ojp:91006:H")).toBeNull();
   });
 

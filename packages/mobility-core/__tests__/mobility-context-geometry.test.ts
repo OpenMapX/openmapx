@@ -7,6 +7,23 @@ import {
 const bbox = { west: 0, south: 0, east: 10, north: 10 };
 
 describe("mobility context geometry", () => {
+  it.each(["west", "east", "south", "north"])("rejects a non-finite %s bound", (edge) => {
+    const polygon = {
+      type: "Polygon" as const,
+      coordinates: [
+        [
+          [1, 1],
+          [2, 1],
+          [1, 2],
+          [1, 1],
+        ],
+      ],
+    };
+    for (const bound of [Number.NaN, Infinity, -Infinity]) {
+      expect(normalizeAndClipMobilityGeometry(polygon, { ...bbox, [edge]: bound })).toBeNull();
+    }
+  });
+
   it("clips polygons deterministically while preserving holes", () => {
     const geometry = normalizeAndClipMobilityGeometry(
       {

@@ -262,10 +262,12 @@ function collectObservedRoute(
       operatorRefs: [],
       tripIds: [],
     };
-    observations.set(route.id, batch);
   } else {
     batch.routes.push(route);
+    // Iteration order must reflect the last observation of each route.
+    observations.delete(route.id);
   }
+  observations.set(route.id, batch);
   if (input.hintStopId) batch.hintStopIds.push(input.hintStopId);
   if (input.operatorRefs?.length) batch.operatorRefs.push(...input.operatorRefs);
   if (input.stops && input.stops.length > 0) batch.stops = input.stops;
@@ -310,13 +312,9 @@ function retainObservedRoute(
   map.delete(entry.route.id);
   map.set(entry.route.id, entry);
   if (map.size > SWISS_OBSERVED_ROUTE_MAX_ENTRIES) {
-    // Evict expired oldest entries first before falling back to LRU eviction.
-    for (const [routeId, candidate] of map.entries()) {
-      if (candidate.expiresAt <= now) {
-        map.delete(routeId);
-      } else {
-        break;
-      }
+    // A later shared-cache hydration can expire before an older local entry.
+    for (const [routeId, candidate] of map) {
+      if (candidate.expiresAt <= now) map.delete(routeId);
     }
     while (map.size > SWISS_OBSERVED_ROUTE_MAX_ENTRIES) {
       const oldest = map.keys().next();
@@ -324,32 +322,6 @@ function retainObservedRoute(
       map.delete(oldest.value);
     }
   }
-}
-
-async function rememberObservedRouteBatch(
-  runtime: SwissProviderRuntime,
-  routeId: string,
-  batch: ObservedRouteBatchInput,
-): Promise<void> {
-  if (!observationIsCurrent(runtime)) return;
-  const existing = await getObservedRoute(runtime, routeId);
-  if (!observationIsCurrent(runtime)) return;
-  // Another observation may have completed while the shared read was pending.
-  // Re-read and merge synchronously with publication to avoid losing its hints.
-  const now = Date.now();
-  const local = runtime.state.observedRoutes.get(routeId);
-  const current = local && local.expiresAt > now ? local : undefined;
-  const entry = buildObservedRouteEntryFromBatch(batch, current ?? existing ?? undefined);
-  retainObservedRoute(runtime, entry, now);
-  // The writer was captured before this operation's upstream acquisition.
-  // A direct cache.set here would capture the epoch too late.
-  await runtime.writer
-    ?.set(
-      observationCacheKey(runtime, routeId),
-      entry,
-      Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 1000)),
-    )
-    .catch(() => {});
 }
 
 async function rememberObservedRoute(
@@ -362,13 +334,14 @@ async function rememberObservedRoute(
     tripId?: string;
   } = {},
 ): Promise<void> {
-  await rememberObservedRouteBatch(runtime, route.id, {
+  const batch: ObservedRouteBatchInput = {
     routes: [route],
     hintStopIds: input.hintStopId ? [input.hintStopId] : [],
     operatorRefs: input.operatorRefs ?? [],
     stops: input.stops,
     tripIds: input.tripId ? [input.tripId] : [],
-  });
+  };
+  await persistObservedRoutes(runtime, new Map([[route.id, batch]]));
 }
 
 async function runBounded<T>(
@@ -398,14 +371,44 @@ async function persistObservedRoutes(
   observations: ReadonlyMap<string, ObservedRouteBatchInput>,
 ): Promise<void> {
   if (observations.size === 0 || !observationIsCurrent(runtime)) return;
-  await runBounded([...observations.entries()], SWISS_BOARD_CONCURRENCY, ([routeId, batch]) =>
-    rememberObservedRouteBatch(runtime, routeId, batch),
-  );
+  const existing = new Map<string, SwissObservedRouteEntry>();
+  await runBounded([...observations.keys()], SWISS_BOARD_CONCURRENCY, async (routeId) => {
+    const entry = await getObservedRoute(runtime, routeId, { hydrate: false });
+    if (entry) existing.set(routeId, entry);
+  });
+  if (!observationIsCurrent(runtime)) return;
+
+  // Merge against concurrent observations and publish locally in last-seen order.
+  const writes: SwissObservedRouteEntry[] = [];
+  for (const [routeId, batch] of observations) {
+    const now = Date.now();
+    const local = runtime.state.observedRoutes.get(routeId);
+    const previous = local ?? existing.get(routeId);
+    const entry = buildObservedRouteEntryFromBatch(
+      batch,
+      previous && previous.expiresAt > now ? previous : undefined,
+    );
+    retainObservedRoute(runtime, entry, now);
+    writes.push(entry);
+  }
+
+  // Use the writer captured before upstream acquisition to preserve the epoch fence.
+  await runBounded(writes, SWISS_BOARD_CONCURRENCY, async (entry) => {
+    if (!observationIsCurrent(runtime)) return;
+    await runtime.writer
+      ?.set(
+        observationCacheKey(runtime, entry.route.id),
+        entry,
+        Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 1000)),
+      )
+      .catch(() => {});
+  });
 }
 
 async function getObservedRoute(
   runtime: SwissProviderRuntime,
   routeId: string,
+  { hydrate = true } = {},
 ): Promise<SwissObservedRouteEntry | null> {
   if (!observationIsCurrent(runtime)) return null;
   const now = Date.now();
@@ -430,7 +433,7 @@ async function getObservedRoute(
     }
     if (!cached?.route || !Number.isFinite(cached.expiresAt) || cached.expiresAt <= afterNow)
       return null;
-    retainObservedRoute(runtime, cached, afterNow);
+    if (hydrate) retainObservedRoute(runtime, cached, afterNow);
     return cached;
   } catch {
     return null;
@@ -1121,8 +1124,11 @@ async function getStopBoard(
       });
     }
   }
+  // Without cache reuse each operator can require a separate archive download.
+  const occupancyConcurrency =
+    runtime.cache && runtime.state.available ? SWISS_BOARD_CONCURRENCY : 1;
   await Promise.all([
-    runBounded(occupancyTasks, SWISS_BOARD_CONCURRENCY, async ({ index, stopName }) => {
+    runBounded(occupancyTasks, occupancyConcurrency, async ({ index, stopName }) => {
       const current = entries[index];
       if (!current) return;
       const occupancyForecast = await resolveSwissOccupancyForecast(runtime, current.serviceInfo, {
