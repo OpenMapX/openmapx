@@ -348,6 +348,20 @@ describe("OpenWeatherMap weather provider", () => {
     },
   );
 
+  it.each([
+    [701, 800, 800],
+    [800, 800, 804],
+  ])("uses the prevailing condition on a dry day starting with %i", async (a, b, c) => {
+    const list = [a, b, c].map((id, i) => ({
+      dt: 1_741_600_800 + i * 3 * 3600,
+      main: { temp: 8 },
+      weather: [{ id }],
+      pop: 0,
+    }));
+    mockFetch.mockResolvedValueOnce(mockOk({ list }));
+    expect((await getProvider().getDailyForecast(COORDS, 1)).points[0]?.weatherCode).toBe(0);
+  });
+
   it("aggregates daily summaries using the highest-pop dominant code", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(forecastResponse()));
 

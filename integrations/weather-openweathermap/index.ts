@@ -182,18 +182,26 @@ const DAILY_SEVERITY = [
 ];
 
 function dailyCondition(entries: readonly OWM25ForecastEntry[]): number | undefined {
-  let best: { code: number; probability: number; severity: number } | undefined;
+  let best: { code: number; probability: number; severity: number; count: number } | undefined;
+  const dryCounts = new Map<number, number>();
   for (const entry of entries) {
     const code = forecastCondition(entry);
     if (code === undefined) return undefined;
     const probability = entry.pop ?? Number.NEGATIVE_INFINITY;
     const severity = DAILY_SEVERITY.findIndex((group) => group.includes(code));
+    // For a dry day, describe the prevailing sky. A single misty interval
+    // should not outweigh seven clear ones. Keep hazards and precipitation
+    // ahead of sky conditions even when their probability is missing.
+    const dry = probability <= 0 && code <= 45;
+    const count = dry ? (dryCounts.get(code) ?? 0) + 1 : Infinity;
+    if (dry) dryCounts.set(code, count);
     if (
       !best ||
       probability > best.probability ||
-      (probability === best.probability && severity > best.severity)
+      (probability === best.probability &&
+        (count > best.count || (count === best.count && severity > best.severity)))
     ) {
-      best = { code, probability, severity };
+      best = { code, probability, severity, count };
     }
   }
   return best?.code;
