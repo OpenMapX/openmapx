@@ -9,7 +9,7 @@ Open **Layers** in the lower-left map controls. Choose one base map and add the 
 
 ## Base map styles
 
-**Default** shows streets with light mountain shading. **Terrain** emphasizes relief. **Satellite** needs MapTiler imagery, and **Cycling** uses Thunderforest or CyclOSM. A style can be listed even if its source is unavailable. Switch back to **Default** and ask the operator to [check tile sources](../guides/map-tiles.md).
+Start with **Default** for streets. **Satellite** needs imagery from the operator or an approved MapTiler account. Hosted terrain, contours and cycling raster tiles are unavailable. If a style shows a blank map, return to **Default** and ask the operator to [check tile sources](../guides/map-tiles.md).
 
 Choose **Globe view** to see Earth in 3D. **Day and night** follows the Sun. To explore another date or time, turn on **Daylight & time zones**. This pauses the globe's lighting. The Milky Way (ESO/S. Brunier, CC BY 4.0) and city lights (NASA Black Marble, 2016 composite) are bundled images.
 
@@ -19,7 +19,7 @@ Zoom in to see more businesses and destinations. Labels compete for space. [Sear
 
 ## Transportation
 
-**Traffic** uses TomTom. **Traffic flow** and **Road conditions** need a provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions) and are listed only while the instance has one. **Traffic** and **Traffic flow** switch each other off. Open **About traffic** in the legend for the source and limits. Opacity distinguishes measured, estimated and typical speeds. An uncolored road may lack data. A stationary queue and a closed road require different information. Check **Road conditions** for closures and [the route card](./directions.md#reading-traffic-information) for delays included in travel time.
+**Traffic** uses TomTom. **Traffic flow** and **Road conditions** need a provider such as [OpenConditions](../guides/openconditions.md) and are listed only while the instance has one. **Traffic** and **Traffic flow** switch each other off. Open **About traffic** in the legend for the source and limits. Opacity distinguishes measured, estimated and typical speeds. An uncolored road may lack data. A stationary queue and a closed road require different information. Check **Road conditions** for closures and [the route card](./directions.md#reading-traffic-information) for delays included in travel time.
 
 Filter **Road conditions** by incident type and severity. Select a marker or line to read the affected direction, restrictions, schedule and source update time. Choose **Show on map** to add available [message signs, road weather, maintenance vehicles and border crossings](./mobility-data.md). The browser remembers these choices.
 
@@ -31,7 +31,7 @@ Driving and motorcycle trips can switch on road conditions and traffic flow auto
 
 Use **Weather** for radar and available weather maps. Choosing [Air quality](./air-quality.md) switches that layer off and shows monitoring stations. **Environment** shows readings from community sensors.
 
-**Weather alerts**, **Earthquakes**, **Wildfires** and **Natural events** need such a provider as well and are listed only with one. Inspect the source, issue time and affected area. The map clears weather warnings four minutes after the last successful refresh. Check the issuing agency directly if updates fail.
+**Weather alerts**, **Earthquakes**, **Wildfires** and **Natural events** appear only when the instance has a provider for them. Inspect the source, issue time and affected area. The map clears weather warnings four minutes after the last successful refresh. Check the issuing agency directly if updates fail.
 
 Zoom to level 7 to see individual fire detections. At wider scales the layer shows density. Select the sensor in the legend. Low-confidence detections are hidden unless you turn them on. A detected hotspot alone gives no fire perimeter.
 
@@ -51,9 +51,13 @@ Choose **Measure** to draw a path and read its distance or area. **Travel time**
 
 ## Your own files
 
-Open the main menu and choose **Import file (GPX, GeoJSON, KML)** to see a file on the map: its tracks, areas and points with their names. For each track, a panel shows the length and, if the file has heights, the climbs and an elevation profile. Arrows on the map show which way it runs. The button with two arrows beside its length turns it round for everything here, and leaves the file as it is. **Directions to the start** plans the way there. Choose the name of the file at the bottom of the map to open the panel again, or the × beside it to remove the file. To keep the points of a file, [import them as saved places](./saved-places.md) instead.
+Open the main menu and choose **Import file (GPX, GeoJSON, KML)**. The map shows named points, areas and tracks. Select the filename at the bottom to reopen the panel or **×** to remove the file. To keep the points, [import them as saved places](./saved-places.md).
 
-Choose **Follow** to be guided along a track on foot or by bike. Navigation shows your position on the track with the distance and time left to its end, also without a connection. When you leave the track, it says so and shows how far away it is, but plans no new route. There are no turn instructions, because a track names no roads. The estimated time counts the climbs if the file has heights. Between the parts of an interrupted recording it leads in a straight line. **Follow** is missing for a track with a gap of more than 500 m, because the file does not say how to get across, and for a track shorter than 50 m.
+Each track shows its length and direction. If the file includes heights, you also see climbs and an elevation profile. Use the two arrows beside the length to reverse the track without changing the file. Choose **Directions to the start** to plan how to reach it.
+
+Choose **Follow** to walk or cycle along the track. Even offline, you can see your position, remaining distance and estimated time, including climbs when available. If you stray, the map shows how far you are from the track. It cannot give turn instructions or reroute you.
+
+The map joins gaps in a recording with straight lines. Check that you can cross them. **Follow** is unavailable for tracks shorter than 50 m or with a gap over 500 m.
 
 The file stays on this device, also while you follow it.
 

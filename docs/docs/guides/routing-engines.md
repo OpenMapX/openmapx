@@ -5,49 +5,86 @@ description: Select a hosted or local routing provider, prepare Valhalla, OSRM o
 
 # Configure routing
 
-Choose a provider for the travel modes you need. A single Valhalla service can handle all the ground modes below. Add another engine only for a specific need.
+Choose a provider for the travel modes you need. Run the examples from the instance directory as its owner.
 
-| Provider                                     | Modes                                                            | Without a local service or custom endpoint |
-| -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------ |
-| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | Optional paid basic directions             |
-| [OSRM](#osrm)                                | Regional driving                                                 | Unavailable                                |
-| [BRouter](#optional-brouter-bicycle-routing) | Cycling with bicycle-specific preferences                        | Unavailable                                |
+| Provider                                     | What it can plan                                                 | Setup                              |
+| -------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------- |
+| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | Build and activate a graph         |
+| [OSRM](#osrm)                                | Regional driving                                                 | Build a regional graph             |
+| [BRouter](#optional-brouter-bicycle-routing) | Cycling with bicycle-specific preferences                        | Download prebuilt segments         |
+| [Hosted Valhalla](#engine-request-budgets)   | Basic driving, cycling and walking                               | Approve a paid overpass.ch account |
 
-In **Admin → Integrations**, open `routing-valhalla`, `routing-osrm` or `routing-brouter`. For a server you control, enter its base URL and confirm the exact address, including any path, in **Operator-controlled endpoint**. Remove saved credentials before changing the address. For local routing, prepare the service below, then [apply the selection](#verifying-the-engine).
+In **Admin → Integrations**, enable the matching provider. Under **Routing → Configuration → Provider order**, keep only engines you trust with coordinates and route preferences. The default order is BRouter, Valhalla, OSRM. An empty list disables routing. The OSRM public demo is unavailable.
 
-**Routing → Configuration → Provider order** defaults to BRouter, Valhalla, then OSRM. Keep only the engines you want to receive coordinates and route preferences. An empty selection disables routing. OpenMapX skips incompatible engines. A valid no-route answer ends the search even when the engine's coverage is unknown. The public OSRM demo is disabled.
+Choosing `local` or `hosted` for routing during [setup](../install/configuration.md#initial-provider-choices) sets the order to Valhalla alone. The hosted option also sets **Hosted basic directions** to `primary`. [Change these host overrides](../install/configuration.md#per-integration-and-per-service-overrides) before switching to local routing or adding another provider.
 
-Managed Valhalla can confirm which graph it has loaded. OpenMapX matches that graph to the [boundaries of its exact build inputs](./osm-data-queries.md#coverage-of-the-local-extract). Downloading or linking a different region leaves the running graph's coverage unchanged. During verification or when a boundary is missing, OpenMapX asks the local engine as usual.
+<details>
+<summary>Connect an engine you run on another server</summary>
 
-OSRM cannot confirm its loaded graph. If OSRM can handle the requested mode and options, OpenMapX tries it locally and **blocks automatic geographic backup**, even when Valhalla reports a gap. The same applies to BRouter, custom endpoints and other engines without verified serving data. An explicitly enabled outage backup still needs a qualifying failure.
+Open `routing-valhalla`, `routing-osrm` or `routing-brouter`. Remove saved credentials before changing the address. [Enter the base URL](../install/configuration.md#backend-endpoint-overrides) and confirm the exact address, including any path, in **Operator-controlled endpoint**. [Test a route](#verifying-the-engine).
 
-OpenMapX checks the waypoints and straight lines between consecutive stops. If any part leaves the extract, another compatible engine gets priority. A route from an engine with partial coverage carries `partial: "area"`. Results from an engine wholly outside the requested area are skipped. [Navigation alerts, junctions and landmarks](./osm-data-queries.md#engine-order-and-public-requests) use an independent OSM query service.
+</details>
 
-## Limit hosted requests {/* #engine-request-budgets */}
+## Hosted basic directions {/* #engine-request-budgets */}
 
-For basic driving, cycling or walking directions, open **Valhalla Routing → Configuration**. Confirm that your [paid overpass.ch routing plan](https://overpass.ch/docs) covers your deployment, client access and personal data processing before choosing `paid-approved` in **overpass.ch service agreement**. Save a dedicated **overpass.ch server key** and choose **Hosted basic directions**. After saving, approve `overpass-ch-routing` under **System settings → Approved source IDs**. The account receives waypoints, language and route options. It may record request metadata including query hashes. Keep OpenStreetMap credits visible.
+A hosted request sends waypoints, language and route options to overpass.ch. During navigation it may include direction of travel. The provider can log metadata including query hashes. Keep OpenStreetMap credits visible.
 
-- `off` keeps hosted directions disabled.
-- `primary` sends compatible requests directly to overpass.ch.
-- `coverage` allows a transfer only when every compatible local engine confirms a gap. OpenMapX checks the serving graph again before sending coordinates. If the graph changes, repeat the request to use the new data.
-- `outage` allows a transfer after temporary local failures such as timeouts or server errors.
-- `coverage-and-outage` permits both reasons. A refusal, cancellation or exhausted budget does not authorize a transfer.
+1. Check that the [paid routing plan](https://overpass.ch/docs) covers your deployment, client access and personal data processing.
+2. In **Valhalla Routing → Configuration**, set **overpass.ch service agreement** to `paid-approved`. Save a dedicated **overpass.ch server key** under **Credentials**. Choose **Hosted basic directions** below and save.
+3. [Approve](../administration/integrations-administration.md#data-use-policy) `overpass-ch-routing` under **Admin → Settings → Data use → Approved source IDs**. Keep Valhalla in the provider order and [test directions](#verifying-the-engine).
 
-Keep Valhalla in the provider order. The account covers basic directions only. Timed trips, closure exclusions, route optimization, map matching, traffic verification, elevation and isochrones need their own compatible local or operator-controlled service. Turning on **Local queries** suspends hosted requests. Before maintenance, turn off hosted fallback if a stopped engine must never trigger it.
+| Mode                  | When a request goes online                                            |
+| --------------------- | --------------------------------------------------------------------- |
+| `off` (default)       | Never                                                                 |
+| `primary`             | Directly for compatible requests, even with a local graph             |
+| `coverage`            | Only for a verified gap in every compatible local engine              |
+| `outage`              | Only after temporary local failures such as timeouts or server errors |
+| `coverage-and-outage` | Either a verified gap or a qualifying outage                          |
 
-OpenMapX requires shared admission storage and reserves the full 60-second processing allowance for each hosted route because the provider bills by processing time or trip size. This limits the deployment to one request per minute and 200 attempts per 31-day window across API replicas. Monitor the account separately for other clients. Routing's `providerRequestsPerMinute` and `providerRequestsPerDay` also apply to each engine across all clients. Their defaults are 3,000 and 500,000.
+**Local queries only** suspends hosted requests. Disable outage backup before maintenance if even a temporary failure must keep routes local. A refusal, cancellation or exhausted budget cannot authorize a transfer.
+
+Hosted directions exclude timed trips, closure exclusions, optimization, map matching, traffic verification, elevation and isochrones. With `primary`, this integration stops offering the local Valhalla router. Check other engines for features you need.
+
+<details>
+<summary>How OpenMapX determines a coverage gap</summary>
+
+OpenMapX checks the waypoints and straight lines between them. Engines covering the trip get priority. A partially covered result carries `partial: "area"`. An engine wholly outside the requested area is skipped. A valid no-route answer from an engine without a known gap ends the search.
+
+Only managed Valhalla can match its running graph to the [boundaries of its build inputs](./osm-data-queries.md#coverage-of-the-local-extract). Downloading or linking another region leaves coverage unchanged. OpenMapX checks the graph again before sending coordinates. If it changed, repeat the request.
+
+Unverified graphs, OSRM, BRouter and custom endpoints cannot confirm a gap. A compatible engine with unknown coverage gets its usual local attempt and blocks geographic backup, even when Valhalla reports a gap.
+
+</details>
+
+<details>
+<summary>Request limits</summary>
+
+The provider bills by processing time or trip size. OpenMapX reserves the full 60-second allowance and requires a shared store. All API replicas together can send one hosted route per minute and 200 attempts per 31 days. Monitor other clients on the account separately.
+
+Routing also limits each engine across clients with `providerRequestsPerMinute` (3,000) and `providerRequestsPerDay` (500,000). If the shared store fails, each process counts these general limits independently.
+
+</details>
 
 ## Valhalla
 
-For a server you control, [configure the endpoint](../install/configuration.md#backend-endpoint-overrides) in **Valhalla Routing → Configuration**. Directions and street isochrone requests use that server. Separate elevation sampling can send the full geometry of routes from any provider. It uses the managed service first. With no managed service, enable **Valhalla Routing** and set `VALHALLA_HEIGHT_CONTROLLED_ENDPOINT` to a base URL you control. The API appends `/height` and sends no routing credentials. Leave it unset to skip remote sampling.
+[Navigation alerts, junctions and landmarks](./osm-data-queries.md#engine-order-and-public-requests) use a separate OSM service. An operator-controlled Valhalla endpoint handles directions and street isochrones. Elevation sampling can send the full geometry of routes from any provider. It uses managed Valhalla first. To allow remote sampling, enable **Valhalla Routing** and set `VALHALLA_HEIGHT_CONTROLLED_ENDPOINT` to your server. The API appends `/height` and sends no routing credentials. Leave it unset to skip remote sampling.
 
 ### Prepare or replace a managed graph
 
-Run these commands from your [installation](../install/getting-started.md) directory on the Docker host with Data Manager running. Choose an [OpenStreetMap extract](../install/preparing-data.md) that covers the entire journey. You can reuse an existing extract. Check [capacity](../install/requirements.md) before considering `planet`.
+With Data Manager running, choose an [extract](../install/preparing-data.md) covering the whole journey. Substitute your region for `europe/germany`. Skip the download if you already have the extract. Check [capacity](../install/requirements.md) before considering `planet`.
 
-On upgrade, stop an older Valhalla container before changing its links. Use `openmapx services start valhalla` to apply the new service definition before resuming routine refreshes. An in-place restart of an older container can still run its original build script. If the existing graph has no valid receipt, keep the service stopped and prepare a graph as below.
+**Plan downtime for the build.** Every linked PBF goes into the graph. The disk check requires three times their combined size plus 64 MiB free alongside the old graph. Budget extra for intermediate files, elevation and the tile archive. Keep a separate copy of the inputs because [backups omit graphs](../administration/backup-and-restore.md#what-gets-backed-up).
 
-For the first installation, select Valhalla, link the extracts and make the image available.
+<details>
+<summary>Refresh an existing installation</summary>
+
+On upgrade, stop an older container before changing links. If the graph has no valid receipt, keep the service stopped and prepare a replacement. Use `openmapx services start valhalla` to apply the current definition when ready. Restarting an older container can run its old build script.
+
+For routine refreshes, download the extract and run `openmapx data link` or use `openmapx data update` for the selected services. The router keeps serving its previous graph across restarts. Compare the receipt and linked inputs with `openmapx check`. Run the activation preview below.
+
+</details>
+
+For a first installation, select Valhalla, link the extract, pull the image and preview the build.
 
 ```bash
 openmapx data download osm europe/germany
@@ -57,11 +94,11 @@ openmapx compose pull valhalla
 openmapx data activate-valhalla
 ```
 
-For a refresh, download the new extract and run `openmapx data link`, or use `openmapx data update` for the selected services. The managed router continues using its previous graph across restarts. Run `openmapx check` to compare its receipt with the linked inputs. Run `openmapx data activate-valhalla` to inspect the proposed replacement. This starts a temporary inspection container without starting the router or building tiles.
+The last command inspects the inputs in a temporary container without starting the router or building tiles.
 
-Check every listed file. All linked PBFs go into one graph. The disk check requires three times their combined size plus 64 MiB free while the old graph is still present. Allow extra space for intermediate files, elevation and the tile archive. The build can take hours and may download elevation, time zones and default speeds. Keep a separate copy of the inputs needed to reproduce your last good graph. [Instance backups omit routing graphs](../administration/backup-and-restore.md#what-gets-backed-up).
-
-Schedule downtime for the whole build. On a running installation, first run `openmapx services stop valhalla`. Run the exact `openmapx data activate-valhalla --approve …` command printed by the preview within 15 minutes. A different configuration, a new input or an earlier build attempt requires a fresh preview. Publication replaces the graph and removes incompatible traffic data. Traffic maintenance must prepare compatible data again.
+1. Review every file in the preview. If Valhalla is running, run `openmapx services stop valhalla`.
+2. Within 15 minutes, run the exact `openmapx data activate-valhalla --approve …` command printed by the preview. Changed settings, inputs or another attempt require a fresh preview.
+3. Allow hours for a large build. It may download elevation, time zones and default speeds. Publication replaces the graph and removes incompatible traffic data. Prepare matching traffic data again after activation.
 
 ### Verify or recover Valhalla
 
@@ -76,11 +113,31 @@ curl -fsS http://127.0.0.1:8002/route \
   -d '{"locations":[{"lat":52.52,"lon":13.405},{"lat":48.137,"lon":11.575}],"costing":"auto"}'
 ```
 
-Look for `current` under `openmapx_osm.state` and the expected streets and route summary under `trip`. For geographic backup, also look for `openmapx_osm.coverage` after the archive check finishes. If it stays absent, verify that each linked input has a matching download record with a boundary and rebuild the graph. External archives and older builds without this evidence stay usable locally. A status response alone cannot confirm routing. For other modes try `bicycle` or `pedestrian` with closer points. The bundled configuration limits driving and motorcycle trips to 5,000 km, cycling to 500 km and walking to 250 km. A driving route takes up to 20 locations. For a longer trip the app says that it is too long for the travel mode, unless another engine can plan it. If you connect your own Valhalla server, set `service_limits` there for each mode.
+Look for `current` under `openmapx_osm.state` and the expected streets and route summary under `trip`. [Verify directions in the map](#verifying-the-engine). For other modes try `bicycle` or `pedestrian` with closer points.
 
-If a build stops or its reply is lost, check `openmapx control status`, the builder container and the last attempt shown by `openmapx data activate-valhalla`. Follow [operation recovery](../developer/build-artifacts-control.md#operator-exit) for an unresolved claim. A recorded `building` phase can outlive the builder. After a failure before publication, a previous complete graph can still start. An interruption during `publishing` can leave incomplete files. Keep the service stopped until you have reconciled the outcome and rebuilt or restored a complete graph. A `completed` attempt still needs the checks above. A restored file can have a different identity, so recheck the inputs and rebuild if the receipt no longer matches.
+For geographic backup, check for `openmapx_osm.coverage` after verification. If absent, check for a download record with a boundary for each input and rebuild. Older or external archives without this evidence stay usable locally.
 
-Use a [service file override](../install/managing-services.md#service-file-overrides) for `valhalla/config/valhalla.json` to change route limits. The container uses a writable copy and fills in Valhalla's defaults. A changed file applies the next time the service starts and does not need a new graph. Turning off `SERVICE_VALHALLA_BUILD_ELEVATION` omits local elevation data from the next build. Leave `SERVICE_VALHALLA_USE_TILES_IGNORE_PBF` off for managed builds. Both settings of this option keep ordinary starts free of street builds. Turning it on disables host activation and leaves archive preparation, configuration and source verification to you.
+<details>
+<summary>Recover an interrupted build</summary>
+
+Check `openmapx control status`, the builder container and the last attempt shown by `openmapx data activate-valhalla`. Follow [operation recovery](../developer/build-artifacts-control.md#operator-exit) for an unresolved claim.
+
+- `building` can outlive the builder. After a confirmed failure before publication, a previous complete graph can still start.
+- `publishing` can leave incomplete files. **Keep the service stopped** until you establish the outcome and rebuild or restore a complete graph. Recheck inputs and rebuild if a restored file no longer matches its receipt.
+- `completed` still needs the checks above.
+
+</details>
+
+<details>
+<summary>Change route limits or graph settings</summary>
+
+Bundled limits are 5,000 km for driving and motorcycle, 500 km for cycling and 250 km for walking. Driving accepts up to 20 locations. An overlong trip needs another compatible provider or shorter legs.
+
+Change `service_limits` with a [service file override](../install/managing-services.md#service-file-overrides) for `valhalla/config/valhalla.json` or on your own server. Managed Valhalla fills defaults in a writable copy at startup. No graph rebuild is needed.
+
+Disabling `SERVICE_VALHALLA_BUILD_ELEVATION` omits elevation from the next build. Leave `SERVICE_VALHALLA_USE_TILES_IGNORE_PBF` off. Enabling it disables host activation and makes you responsible for preparing, configuring and verifying the archive. Ordinary starts never rebuild streets.
+
+</details>
 
 ## OSRM
 

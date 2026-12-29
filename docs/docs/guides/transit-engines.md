@@ -13,53 +13,63 @@ For a first test, choose a trip you know runs today. Check its service area, dep
 | [MOTIS](#self-hosting-motis)                         | Local departures, journeys and managed schedule refresh | Feed scope, credentials, two service instances and replacement datasets |
 | [OpenTripPlanner](#self-hosting-opentripplanner)     | Regional journey planning only                          | Local feed archives and manual graph rebuilds                           |
 
-Use **Admin → Integrations** to configure providers and **Admin → Data → Transit** to manage local data. See the [integration directory](./integration-directory.mdx) for regional providers. Check [host capacity](../install/requirements.md) before importing schedules.
+Use **Admin → Integrations** to configure providers and **Admin → Data → Transit** to manage local data. Check [host capacity](../install/requirements.md) before importing schedules.
 
 ## Hosted transit
 
-Hosted runtime requests are off by default. After approval, selecting Transitous as primary replaces local MOTIS. A local outage, empty result or coverage gap never switches a request to Transitous. Transitous can receive search text, locations, times and travel preferences, including wheelchair access, bicycle transport and transport modes. To reopen a specific connection, OpenMapX sends its legs in order with trip and stop IDs, stop coordinates and scheduled times.
+For a regional network, filter the [integration directory](./integration-directory.mdx) by **Transit**. For example, [iRail](./integration-directory.mdx#transit-irail) lists the station, time and other details sent for Belgian rail connections. Check the operator’s license before enabling a service.
 
-For managed MOTIS, Data Manager matches the street extract named by the active slot’s `config.yml` to a recorded [extract boundary](./osm-data-queries.md#coverage-of-the-local-extract) by filename and size. This boundary can differ from the road router’s. It describes the street graph and cannot guarantee timetable coverage. A transit-only slot, an unmatched extract or a custom endpoint has no known polygon.
+[Configure the provider](../administration/integrations-administration.md#configuring-an-integration) and [review its source](../administration/integrations-administration.md#data-use-policy) in **Admin → Settings → Data use → Approved source IDs**. If you see **Operation unavailable for this integration**, choose another provider. Try a trip and check the date, modes and credits to see who answered.
 
-For a trip, every stop and each straight line between consecutive stops must fit inside the region. For stops, lines or vehicles on the map, the whole requested box must fit. Otherwise OpenMapX first tries another eligible provider in the configured order. Line patterns require a local dataset version. Even inside the extract, an empty MOTIS plan can reach another enabled planner. For example, a Germany-wide street graph with only Bavarian timetables cannot settle a journey in Berlin. A failed request also allows fallback. If only the regional provider answers outside its area, the API sets `freshness.isPartial` or, for a multi-stop plan, `partial: "area"`.
+### Use Transitous instead of local MOTIS
 
-The [Transitous usage policy](https://transitous.org/api/) restricts the public API to light, open-source, non-commercial use. Coordinate with Transitous before sending automated requests, serving many users or exceeding its published planning limits. Preserve the visible link to [Transitous sources](https://transitous.org/sources/) and the underlying data credits.
+Transitous is off by default. It **replaces local MOTIS** for journeys, live transit, geocoding, autocomplete and shared rentals. A local outage, an empty result or a gap in coverage never switches a query to Transitous.
 
-Set `TRANSITOUS_CONTACT` to a monitored operator email address and apply the host configuration. Under **Data use**, approve `transitous` and enable eligible non-commercial use. Enable `hostedPrimary` only after confirming the conditions for the entire installation. The deployment contact is sent with public API requests. The shared store must be available. All consumers together are limited to 350 requests per daily budget window. This conservative limit does not replace coordination for automation or high traffic.
+[Public API use](https://transitous.org/api/) is limited to light, open-source, non-commercial use. Coordinate with Transitous before automating queries, serving many users or exceeding its published planning limits. Keep the link to [Transitous sources](https://transitous.org/sources/) and the underlying credits visible.
 
-OpenMapX checks the health of a configured local MOTIS server. It does not poll Transitous. Check a real departure or journey to verify hosted service. Opening public transit directions can request available rental types from Transitous when it is the selected primary. OpenMapX caches those types for 15 minutes.
+Transitous receives your operator contact and application version. Requests can include search text, locations, times and preferences such as wheelchair access, bicycle transport and modes. Reopening a connection sends the legs in order, including trip and stop IDs, stop coordinates and scheduled times.
 
-Other transit providers use their declared rectangles to identify relevant requests. Nearby stops and vehicles can come from several providers. After saving the configuration, approve `transitous` under **System settings → Approved source IDs**. Recheck approval when changing the contact or configuration. A saved legacy fallback is ignored.
+1. In `infra/docker/.env` set `TRANSITOUS_CONTACT` to a monitored email address. Only `MOTIS_OPERATIONS_PROFILE=regional-assisted` (the default) permits hosted queries. [Apply the host settings](../install/configuration.md#deployment-settings).
+2. In **Admin → Integrations → MOTIS/Transitous Transit**, enable `hostedPrimary` and save. This choice applies even if the planner itself is disabled.
+3. Allow **Non-commercial sources** only if eligible. [Review the saved configuration](../administration/integrations-administration.md#data-use-policy) and select `transitous` under **Admin → Settings → Data use → Approved source IDs**.
+4. Check a departure and a real journey. OpenMapX probes local MOTIS for health, never Transitous. Check the profile, contact and approval after configuration changes. **Local queries only** blocks hosted requests.
 
-For other coverage, enable a regional integration, configure any [required credentials and provider order](../administration/integrations-administration.md) and try the same trip. Check attribution to see who answered. Compare dates and modes before assuming a missing route means a provider failure.
+The shared store must be available. All consumers together have a budget of 350 requests per 24-hour window. Opening directions can request rental types, cached for 15 minutes.
 
-To keep MOTIS queries local, turn off `hostedPrimary` in **Admin → Integrations → transit-motis**. This also covers live transit, geocoding, autocomplete and bike, car and scooter rentals. It applies even when the planner itself is disabled. Only the default `regional-assisted` profile permits hosted queries. The `regional-sovereign` and `planet` profiles block them regardless of the switch.
+Turn off `hostedPrimary` to use local MOTIS again. Without a local endpoint those features become unavailable. Review [timetable downloads](#self-hosting-motis), [reachability](../administration/motis-operations-profiles.md#transit-reachability), other providers, mobility services and [OSM queries](./osm-data-queries.md) separately. Enforce network restrictions independently.
 
-Without a local endpoint, the affected MOTIS features become unavailable. A failed local request or an empty result cannot trigger a Transitous query. If hosted queries unexpectedly stop, check the profile and verify the API can read the saved setting, then reload the integrations.
+### Which provider answers?
 
-The switch leaves [timetable downloads](#self-hosting-motis) and other providers unchanged. Review [transit reachability](../administration/motis-operations-profiles.md#transit-reachability), other providers, mobility services and [OSM queries](./osm-data-queries.md). Enforce network restrictions independently.
+An empty or failed MOTIS journey can reach another enabled planner. A German street graph with only Bavarian timetables cannot settle a journey in Berlin. Nearby stops and vehicles can come from several providers.
+
+<details>
+<summary>How boundaries affect provider order</summary>
+
+Managed MOTIS uses the [boundary](./osm-data-queries.md#coverage-of-the-local-extract) of the street extract named by the active slot's `config.yml`, matched by filename and size. It can differ from the road router's boundary. A transit-only slot, unmatched extract or custom endpoint has no known polygon. Other providers can declare rectangles.
+
+Every stop and straight line between stops must fit inside the region. For map requests, the entire box must fit. Otherwise OpenMapX tries other eligible providers first. Line patterns need a local dataset version. A regional answer outside its area carries `freshness.isPartial` or, for a multi-stop plan, `partial: "area"`.
+
+</details>
 
 ## Run regional MOTIS {/* #self-hosting-motis */}
 
 ### Set the region and capacity
 
-For a new installation using Germany, edit `infra/docker/.env`. Match the capacity settings to your available resources. For an existing live dataset, sovereign operation or experimental worldwide coverage, first read [MOTIS operations and recovery](../administration/motis-operations-profiles.md).
+For a new installation, edit `infra/docker/.env`. This example uses Germany. Keep `hostedPrimary` off to serve local journeys. For existing data, sovereign operation or experimental worldwide coverage, first read [MOTIS operations and recovery](../administration/motis-operations-profiles.md).
 
 ```dotenv
 MOTIS_OPERATIONS_PROFILE=regional-assisted
 TRANSITOUS_COUNTRIES=de
 TRANSIT_SOURCE=build
-MOTIS_REGION=europe/germany
-SERVICE_MOTIS_OPENMAPX_MEMORY_MIB=16384
-SERVICE_MOTIS_OPENMAPX_CPU_LIMIT=4
+OPENMAPX_REGION=europe/germany
+OPENMAPX_ALLOWED_REGIONS=europe/germany
+OPENMAPX_ALLOWED_COUNTRIES=DE
 TRANSITOUS_SYNC_CRON=disabled
 ```
 
-Check both allowed lists. Authorizing an extract during setup can still leave the country list empty. For a Germany-only installation, set `OPENMAPX_ALLOWED_REGIONS=europe/germany` and `OPENMAPX_ALLOWED_COUNTRIES=DE`. Set `OPENMAPX_REGION=europe/germany` for the shared street extract. Keep `hostedPrimary` off to serve local journeys.
-
-`TRANSIT_SOURCE=build` downloads feeds from their origins. Omitting it in this profile selects the mirror, which requires separate approval. Review access conditions and permitted destinations first. The capacity check and street router use the extract named by `MOTIS_REGION`, falling back to `OPENMAPX_REGION`. For example, `europe/germany` selects `europe-germany.osm.pbf`. A missing file referenced by the generated configuration stops the sync before import.
-
-MOTIS keeps two slots, so a replacement can build while the current timetable serves requests. Budget for both. Set memory and CPU once on the primary service. Compose applies them to both slots and reports those limits to Data Manager. Leave scheduled sync disabled until the first manual run succeeds.
+- **Downloads.** `build` fetches feeds from their origins. Omitting it in this profile selects the mirror, which requires [separate approval](#catalog-pins). Check network access and terms first.
+- **Region.** `MOTIS_REGION` overrides `OPENMAPX_REGION` for street routing and capacity checks. Match the extract to your timetable. [Admin permissions](../install/configuration.md#regional-defaults) for regions and countries are separate. Preserve other required entries when editing the lists.
+- **Capacity.** [Budget for two slots](../administration/motis-operations-profiles.md#check-capacity) so the live timetable can serve requests while its replacement builds. Leave scheduled sync disabled until a manual run succeeds.
 
 ### Prepare data and credentials
 
@@ -69,25 +79,29 @@ Run from the instance directory as the deployment account. Skip the download if 
 openmapx data download osm europe/germany
 ```
 
-Wait for the download to finish. Sync uses the matching file from `infra/docker/data/osm/` directly. It pins the current file in the staging slot with a hard link where possible. If you supply an extract manually, write a new file and rename it into place between jobs. Editing a linked file in place can also change the live dataset. When there is no regional download, sync can still use a matching file in `data/gtfs/` or the live slot, in that order.
+Wait for the download to finish. Sync uses the matching file from `infra/docker/data/osm/`, then checks `data/gtfs/` and the live slot if that file is missing.
+
+Sync pins the file in the staging slot with a hard link where possible. If you supply an extract manually, write a new file and rename it into place between jobs. Editing a linked file in place can change the live dataset.
 
 ```bash
 openmapx services enable motis motis-staging
 openmapx services start motis motis-staging
-openmapx services start api data-manager
+openmapx services start api
+openmapx services start data-manager
+openmapx system converge
 ```
 
-Selecting `motis` also selects `motis-feed-proxy` and the private `transitous-runner`. Without countries or a feed allow-list, Data Manager skips regional sync, staleness checks and feed-proxy reloads. Both MOTIS services can wait for configuration until the first sync. Starting containers alone does not create a timetable.
+`motis` also selects `motis-feed-proxy` and the private `transitous-runner`. Both MOTIS services can wait for configuration until the first sync.
 
-If the Transitous catalog is already available, check restricted feeds before starting. Follow [Prepare transit feed credentials](../install/preparing-data.md#transit-schedule-sources) to generate and fill in the private key file on the host. Data Manager reads it at each run.
+`system converge` applies pending changes to running services. [Verify Data Manager picked up the changes](../install/configuration.md#deployment-settings). Without countries or a feed allow-list it skips regional sync, staleness checks and feed-proxy reloads.
 
 ### Build the timetable
 
-A country selection can include overlapping schedules, realtime feeds and rentals. Check which agencies the catalog removes from a national feed before disabling regional feeds. Review the licenses and endpoints for each selected source. `MOTIS_FEED_ALLOW_LIST` rejects a selection containing other schedules. It does not choose the feeds or restrict realtime and rental endpoints.
+A country can include overlapping schedules, realtime feeds and rentals. Check which agencies the catalog removes from a national feed before disabling regional feeds. Review licenses and endpoints. `MOTIS_FEED_ALLOW_LIST` rejects schedules outside the list. It neither selects feeds nor restricts realtime or rental endpoints.
 
-If the catalog is available, open **Data → Transit → Sources → Review transit sync**. Check country scope, missing keys and available storage, then confirm. A missing street extract can produce a warning for assisted operation and block sovereign operation. Resolve it before import.
+**With a cached catalog**, [configure feed credentials](../install/preparing-data.md#transit-schedule-sources) on the host. Data Manager reads the key file at each run. Open **Data → Transit → Sources → Review transit sync**. Check countries, missing keys and storage. Resolve street extract warnings before confirming. A missing file named by the generated configuration stops import.
 
-On a new host without a cached catalog, the preview and key generator may be unavailable. Review the country selection, capacity and network access above, then start the first sync from the host. This queues a real job that prepares the catalog.
+**Without a catalog**, the preview and key generator may be unavailable. Review country scope, capacity and network access above. Start the first sync from the host to prepare the catalog. This queues a real import.
 
 ```bash
 openmapx data sync --countries de
@@ -127,11 +141,13 @@ Use `openmapx data source list` for actual IDs. Use `disable` and `enable` for r
 
 ### Schedule refresh and review catalog pins {/* #catalog-pins */}
 
-Set `TRANSITOUS_SYNC_CRON=0 3 * * *` for daily refresh at 03:00 UTC, then run `openmapx services start data-manager` and `openmapx system converge`. Data Manager runs one data job at a time. A scheduled run that meets another job waits up to an hour for it to finish, then logs an error and leaves the work to its next date. The separate staleness check defaults to 04:00 UTC. Monitor data age even if the existing timetable keeps working.
+Set `TRANSITOUS_SYNC_CRON="0 3 * * *"` for daily refresh at 03:00 in the Data Manager time zone, then run `openmapx services start data-manager` and `openmapx system converge`.
+
+Data Manager runs one data job at a time. A scheduled run that meets another job waits up to an hour for it to finish, then logs an error and leaves the work to its next date. The separate staleness check defaults to 04:00. Monitor data age even if the existing timetable keeps working.
 
 Before using `TRANSIT_SOURCE=mirror`, confirm that your installation may fetch the prepared artifacts and use the selected feeds. Set `TRANSITOUS_MIRROR_APPROVED=true` on the host and apply the configuration. Approval of runtime requests does not authorize downloads. `build` fetches from the origins through the private runner. Both can require external data, including realtime updates. For a sovereign deployment use origin acquisition and follow the [profile requirements](../administration/motis-operations-profiles.md).
 
-Data Manager selects the pins its release ships when the store is still empty. `openmapx transitous show` displays the current pins. `openmapx transitous bump` and the optional `TRANSITOUS_AUTO_BUMP_CRON` create proposals only. Review changes under **Data → Transit → Catalog**, validate the inactive slot and approve the exact pair before activating it.
+Data Manager uses release pins for an empty store. Inspect them with `openmapx transitous show`. `openmapx transitous bump` and `TRANSITOUS_AUTO_BUMP_CRON` only propose updates. [Review, validate and approve each pair](../administration/motis-operations-profiles.md#pin-upgrades) before activation.
 
 ## Run OpenTripPlanner {/* #self-hosting-opentripplanner */}
 
@@ -150,6 +166,8 @@ curl -fsS http://127.0.0.1:8090/otp/gtfs/v1 \
   -d '{"query":"query OtpReadiness { __typename }"}'
 ```
 
-A `data.__typename` response means GraphQL is reachable. Enable `transit-otp`, plan a journey in the app and check its attribution and transit legs. Each ride also lists its stops, with live times if your router configuration has real-time updaters. The adapter does not provide departure boards or stop search. For a [separately hosted OTP](../install/configuration.md#backend-endpoint-overrides), deselect the local service and apply the API configuration. Enter the same base URL, including any path, in **OpenTripPlanner endpoint URL** and **Operator-controlled endpoint**. The planner stays unconfigured if these differ. Check the server details on `/privacy` before accepting queries.
+A `data.__typename` response means GraphQL is reachable. Enable `transit-otp`, plan a journey in the app and check its attribution and transit legs. Each ride also lists its stops, with live times if your router configuration has real-time updaters. The adapter does not provide departure boards or stop search.
+
+For a [separately hosted OTP](../install/configuration.md#backend-endpoint-overrides), deselect the local service and apply the API configuration. Enter the same base URL, including any path, in **OpenTripPlanner endpoint URL** and **Operator-controlled endpoint**. The planner stays unconfigured if these differ. Check the server details on `/privacy` before accepting queries.
 
 Rebuild after replacing schedules, street data or `otp/config/build-config.json`. Apply [router configuration changes](../install/managing-services.md#service-file-overrides) with `openmapx services start otp`. A MOTIS sync does not rebuild OTP.

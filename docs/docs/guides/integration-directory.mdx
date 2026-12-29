@@ -8,7 +8,9 @@ import Directory from "@site/src/components/Directory";
 
 # Integration directory
 
-Find a built-in integration or a source it uses. **On by default** means the integration starts enabled. It may still need a service, a key, a place in the provider order or permission to use a source. [Choose and configure a provider](../administration/integrations-administration.md) before relying on it.
+**On by default** means the integration starts enabled. It may still need a service, key, place in the [provider order](../administration/integrations-administration.md#provider-order) or [approval](../administration/integrations-administration.md#data-use-policy).
+
+If **Admin → Settings → Data use** shows **Operation unavailable for this integration**, the host cannot send that request. An entry here records the source and its terms. A key or approval alone cannot enable an unsupported operation.
 
 For OpenFreeMap and MapTiler tiles, see [map tiles](./map-tiles.md). [Dawarich](./dawarich.md) also has separate settings. The directory covers built-in integrations only.
 

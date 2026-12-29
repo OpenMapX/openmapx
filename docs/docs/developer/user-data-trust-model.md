@@ -49,7 +49,7 @@ Privacy exports use reviewed projections of controller-held data. A registry ent
 
 - **OpenMapX live database:** explicit account, authentication, content, vehicle, sharing, timeline, mobile and audit projections.
 - **Managed Dawarich:** the OpenMapX archive includes the timeline connection when present. An operator must [check the timeline separately](../administration/data-subject-requests.md#operator-held-sources), even after disconnection. Match the account ID to the OpenID Connect subject, use Dawarich’s own export for matching records and record the outcome of the task. An unavailable service cannot establish that there are no records.
-- **Retained backups:** not searched or extracted per person. The operator handles a request for backup data manually, as described in [Personal data in backups](../administration/data-subject-requests.md#backups).
+- **Retained backups:** not searched or extracted per person. The operator handles a request for backup data manually, as described in [Export personal data from a backup](../administration/data-subject-requests.md#manual-backup-export-for-a-privacy-request).
 - **External/off-host sources:** operator tasks the administrator checks outside OpenMapX and resolves with a reason code.
 - **Browser-only data:** a local allowlist export, kept separate from controller-held data.
 

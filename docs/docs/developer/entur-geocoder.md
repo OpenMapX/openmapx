@@ -17,7 +17,7 @@ Use this page when changing either Entur consumer or regenerating the native con
 
 ## Configuration
 
-See [Entur settings](../guides/geocoders.md#entur) for endpoint, identity and country choices. Use the unversioned base URL in both consumers. The SDK appends the operation path. Test country scoping with an omitted value (Norway), an empty string (no country restriction) and invalid uppercase or whitespace values.
+The host currently [blocks hosted Entur geocoding](../guides/geocoders.md#entur). Test the adapter against fixtures. Use an unversioned base URL in both consumers because the SDK appends the operation path. Check country scoping with an omitted value (Norway), an empty string (no country restriction) and invalid uppercase or whitespace values.
 
 ## Runtime boundary
 

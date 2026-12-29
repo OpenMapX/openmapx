@@ -130,7 +130,7 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
     settings[integrationConfigEnvName("geocoding", "providerOrder")] = "geocoding-photon";
     settings[integrationConfigEnvName("geocoding-photon", "overpassChMode")] = "primary";
     log.info(
-      "Search and autocomplete send text and location bias to api.overpass.ch. In Admin → Photon Geocoding, confirm the paid geocoding plan and save a dedicated key. Then review this account in Admin → System settings → Approved source IDs and select overpass-ch-geocoding. Search stays disabled until approval. Reverse lookup remains off.",
+      "Search and autocomplete send text and location bias to api.overpass.ch. In Admin → Integrations → Photon Geocoding, confirm the paid geocoding plan and save a dedicated key. Then review this account in Admin → Settings → Data use → Approved source IDs and select overpass-ch-geocoding. Search stays disabled until approval. Reverse lookup remains off.",
     );
   } else if (!country) log.info("Search deferred. No index or account selected.");
   if (routing !== "later")
@@ -138,7 +138,7 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
   if (routing === "hosted") {
     settings[integrationConfigEnvName("routing-valhalla", "overpassChMode")] = "primary";
     log.info(
-      "Basic directions send waypoints and route options to api.overpass.ch. In Admin → Valhalla Routing, confirm the paid routing plan and save a separate key. Then review this account in Admin → System settings → Approved source IDs and select overpass-ch-routing. Directions stay disabled until approval.",
+      "Basic directions send waypoints and route options to api.overpass.ch. In Admin → Integrations → Valhalla Routing, confirm the paid routing plan and save a separate key. Then review this account in Admin → Settings → Data use → Approved source IDs and select overpass-ch-routing. Directions stay disabled until approval.",
     );
   } else if (routing === "local") {
     if (region) settings.OPENMAPX_REGION = region;
