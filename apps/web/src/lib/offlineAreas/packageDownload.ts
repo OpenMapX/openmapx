@@ -193,21 +193,33 @@ async function downloadOfflinePackageImpl(
   };
 
   const now = Date.now();
-  if (
-    record.bytesReceived === record.bytesTotal &&
-    (record.status === "ready" || ASSET_FAILURES.includes(record.lastError?.code ?? ""))
-  ) {
+  const recheckReady =
+    record.status === "ready" || ASSET_FAILURES.includes(record.lastError?.code ?? "");
+  // The browser can close after finalize moves the archive but before the ready
+  // record commits. Native storage already recovers this case during get().
+  const recoverFinalized =
+    !recheckReady &&
+    !(storage instanceof NativeOfflinePackageStorage) &&
+    (record.status === "verifying" ||
+      (record.status === "error" && record.downloadedAt !== undefined));
+  if (record.bytesReceived === record.bytesTotal && (recheckReady || recoverFinalized)) {
     let readyFile: Awaited<ReturnType<OfflinePackageStorage["openReady"]>> | undefined;
     let archiveValid = false;
     try {
       readyFile = await storage.openReady(manifest.packageId);
       if ((await readyFile.size()) !== manifest.archive.byteLength)
         throw new Error(ARCHIVE_CORRUPT_MESSAGE);
+      if (recoverFinalized) {
+        const hash = await hashPrefix(readyFile, record.bytesTotal, options.signal);
+        if (bytesToHex(hash.digest()) !== manifest.archive.sha256)
+          throw new Error(ARCHIVE_CORRUPT_MESSAGE);
+      }
       await validateLocalPmtilesArchive(readyFile, {
         bounds: manifest.coverage.bbox,
         minZoom: manifest.coverage.minZoom,
         maxZoom: manifest.coverage.maxZoom,
       });
+      if (recoverFinalized) record.downloadedAt ??= Date.now();
       await readyFile.close();
       archiveValid = true;
       if (options.validateStyles) await options.validateStyles();
@@ -250,13 +262,14 @@ async function downloadOfflinePackageImpl(
         !(error instanceof DOMException && error.name === "NotFoundError")
       )
         throw error;
-      // The record only reaches this branch once it was stored as ready, and its
-      // archive just turned out to be unusable, so consumers must stop offering
-      // it while the retry below downloads a replacement.
+      // An interruption before the move leaves the verified bytes in the
+      // partial file. Only discard a previously published, unusable archive.
       throwIfPaused(options.signal);
-      await storage.delete(manifest.packageId);
-      notifyOfflinePackageChanged(manifest.packageId);
-      record = baseRecord(manifest, options.name ?? record.name, Date.now());
+      if (recheckReady) {
+        await storage.delete(manifest.packageId);
+        notifyOfflinePackageChanged(manifest.packageId);
+        record = baseRecord(manifest, options.name ?? record.name, Date.now());
+      }
     }
   }
   record.status = "downloading";
