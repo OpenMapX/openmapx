@@ -10,7 +10,8 @@ import Typography from "@mui/material/Typography";
 import type { SavedPlace } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { memo, useCallback, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useSyncExternalStore } from "react";
+import { useSavedNoteDraft } from "@/hooks/useSavedNoteDraft";
 
 type NoteRowMode = "idle" | "editing" | "refocus";
 
@@ -109,24 +110,21 @@ function SavedPlaceNoteEditor({
   placeId,
   initialNote,
   coordinator,
-  onSave,
 }: {
   listId: string;
   placeId: string;
   initialNote: string;
   coordinator: NoteEditCoordinator;
-  onSave: (placeId: string, note: string | null, onSuccess: () => void) => void;
 }) {
   const t = useTranslations("saved");
-  const [value, setValue] = useState(initialNote);
-
+  const { value, setValue, saveDraft, discardFailedNotes } = useSavedNoteDraft(
+    placeId,
+    initialNote,
+    (token) => coordinator.closeIfTokenMatches(listId, placeId, token),
+  );
   const submit = () => {
-    const submittedToken = coordinator.getActiveToken(listId, placeId);
-    if (!submittedToken) return;
-    const trimmed = value.trim();
-    onSave(placeId, trimmed || null, () => {
-      coordinator.closeIfTokenMatches(listId, placeId, submittedToken);
-    });
+    const token = coordinator.getActiveToken(listId, placeId);
+    if (token) void saveDraft(token);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -141,6 +139,7 @@ function SavedPlaceNoteEditor({
     } else if (e.key === "Escape") {
       // Ends the edit only; the panel stays open.
       e.preventDefault();
+      discardFailedNotes();
       coordinator.close(listId, placeId, true);
     }
   };
@@ -169,12 +168,10 @@ export const SavedPlaceNote = memo(function SavedPlaceNote({
   listId,
   place,
   coordinator,
-  onSave,
 }: {
   listId: string;
   place: SavedPlace;
   coordinator: NoteEditCoordinator;
-  onSave: (placeId: string, note: string | null, onSuccess: () => void) => void;
 }) {
   const t = useTranslations("saved");
   const subscribe = useCallback(
@@ -199,7 +196,6 @@ export const SavedPlaceNote = memo(function SavedPlaceNote({
         placeId={place.id}
         initialNote={place.note ?? ""}
         coordinator={coordinator}
-        onSave={onSave}
       />
     );
   }

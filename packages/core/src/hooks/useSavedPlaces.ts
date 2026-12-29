@@ -1,15 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { isApiClientError } from "../api/client";
 import * as sdk from "../api/saved-sdk";
 import { sessionOwner } from "../auth/sessionOwner";
 import { useSession } from "../auth/useSession";
 import { isPlaceAlias, isSavedReference } from "../types/placeIds";
-import { expectedOwner, personalWrite } from "./personalWrite";
+import { expectedOwner, OfflineWriteError, personalWrite } from "./personalWrite";
 
 export type { ImportPlacesInput, ImportPlacesResult } from "../api/contracts/saved";
 
-import type { ImportPlacesInput } from "../api/contracts/saved";
+import type { ImportPlacesInput, SavedPlace } from "../api/contracts/saved";
 import type { MutationHookOptions } from "./mutationErrorDisplay";
 
 /**
@@ -264,21 +264,68 @@ export function useRemovePlace(options: MutationHookOptions = {}) {
   });
 }
 
-export function useUpdatePlace(options: MutationHookOptions = {}) {
+/** A lost reply or server error can follow a committed write. */
+export function isSavedPlaceUpdateRejected(error: unknown) {
+  return (
+    error instanceof OfflineWriteError ||
+    (isApiClientError(error) && error.status >= 400 && error.status < 500)
+  );
+}
+
+export function useUpdatePlace(id: string, options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
-  return useMutation({
+  const mutationKey = ["updateSavedPlace", owner, id];
+  const noteWrites = useMutationState({
+    filters: { mutationKey },
+    select: ({ mutationId, state }) => {
+      const note = (state.variables as sdk.UpdateSavedPlaceInput | undefined)?.note;
+      if (note === undefined) return undefined;
+      return { id: mutationId, value: note ?? "", status: state.status, error: state.error };
+    },
+  });
+  const mutation = useMutation({
     ...options,
     ...personalWrite,
-    mutationFn: ({ id, ...data }: sdk.UpdateSavedPlaceInput & { id: string }) =>
-      sdk.updateSavedPlace(id, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
-    onSuccess: (_data, { listId }) => {
+    // A second editor can open before the previous save reaches the server.
+    mutationKey,
+    scope: { id: `saved-place:${owner}:${id}` },
+    mutationFn: (data: sdk.UpdateSavedPlaceInput) =>
+      sdk
+        .updateSavedPlace(id, data, { ...expectedOwner(owner), timeoutMs: 30_000 })
+        .then(sdk.unwrapSavedResponse),
+    onSuccess: (_data, { note }) => {
+      if (note === undefined) return;
+      // The editor can reopen before the list refresh returns. Publish only
+      // the confirmed change and let the next server response supersede it.
+      queryClient.setQueriesData<SavedPlace[]>(
+        { queryKey: ["savedListPlaces", owner] },
+        (places) => {
+          if (!places?.some((place) => place.id === id)) return;
+          return places.map((place) => (place.id === id ? { ...place, note } : place));
+        },
+      );
+    },
+    onSettled: (_data, error, { listId }) => {
+      if (isSavedPlaceUpdateRejected(error)) return;
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
       if (listId === undefined) return;
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
+  const discardFailedNotes = () => {
+    const cache = queryClient.getMutationCache();
+    for (const failed of cache.findAll({ mutationKey, exact: true, status: "error" })) {
+      const data = failed.state.variables as sdk.UpdateSavedPlaceInput | undefined;
+      if (data?.note !== undefined) cache.remove(failed);
+    }
+  };
+  return {
+    ...mutation,
+    noteWrites: noteWrites.filter((write) => write !== undefined),
+    discardFailedNotes,
+  };
 }
 
 export function useUpdateLabel(options: MutationHookOptions = {}) {
