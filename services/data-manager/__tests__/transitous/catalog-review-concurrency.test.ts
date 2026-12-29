@@ -69,8 +69,8 @@ describe("catalog review snapshot concurrency and failure draining", () => {
     const infra = join(root, "infra/docker");
     const dataDir = join(infra, "data");
     const catalogDir = join(dataDir, ".transitous-catalog");
-    mkdirSync(join(catalogDir, ".git"), { recursive: true });
-    mkdirSync(join(catalogDir, "transitland-atlas", ".git"), { recursive: true });
+    mkdirSync(join(catalogDir, ".git"), { mode: 0o700, recursive: true });
+    mkdirSync(join(catalogDir, "transitland-atlas", ".git"), { mode: 0o700, recursive: true });
     await provisionControlDirectories(infra);
     const installation = openControlInstallation({
       infraDir: infra,
