@@ -11,7 +11,6 @@ import Typography from "@mui/material/Typography";
 import {
   type ElevationProfile,
   formatOverviewDistance,
-  geoJsonBBox,
   measureTrack,
   PANEL,
   type UnitSystem,
@@ -20,6 +19,7 @@ import {
   useSettingsStore,
   useSidebarStore,
 } from "@openmapx/core";
+import { featureCollection, multiLineString } from "@turf/helpers";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
@@ -28,6 +28,7 @@ import { useSyncElevationHoverPoints } from "@/components/elevation/useSyncEleva
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { useMap } from "@/integration-api/map/MapContext";
 import { type ImportedTrack, importedTracks, turnedRound } from "@/lib/importedTracks";
+import { importOnMap } from "@/lib/importOnMap";
 import type { StartFailure } from "@/lib/navigation/trip/useStartNavigation";
 import { RouteStartError } from "../directions/routeCardChrome";
 import { LocationCardAction } from "../locationCard";
@@ -77,7 +78,7 @@ export function ImportedFileContent() {
 
   const handleChoose = (track: ImportedTrack) => {
     setChosen(track.feature);
-    const box = geoJsonBBox({ type: "MultiLineString", coordinates: track.lines });
+    const { box } = importOnMap(featureCollection([multiLineString(track.lines)]));
     if (box) {
       fitBounds(
         [

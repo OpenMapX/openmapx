@@ -94,6 +94,37 @@ it("plans the way to the start of the chosen track", async () => {
   expect(useImportedGeometryStore.getState().imported).not.toBeNull();
 });
 
+it("frames a split track across the date line and sends its original start to Directions", async () => {
+  show(track("Other", 8, [100, 200]), {
+    type: "Feature",
+    properties: { name: "Crossing" },
+    geometry: {
+      type: "MultiLineString",
+      coordinates: [
+        [
+          [-179.75, 50],
+          [-180, 50],
+        ],
+        [
+          [180, 50],
+          [179.75, 50],
+        ],
+      ],
+    },
+  });
+  render(<ImportedFileContent />);
+  await userEvent.click(screen.getByRole("button", { name: /Crossing/ }));
+  expect(fitBounds).toHaveBeenCalledWith(
+    [
+      [179.75, 50],
+      [180.25, 50],
+    ],
+    60,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Directions to the start" }));
+  expect(useDirectionsStore.getState().waypoints[1]?.coords).toEqual([-179.75, 50]);
+});
+
 it("follows the chosen track on foot or by bike as it is", async () => {
   show(track("Saturday", 8, [100, 200]), track("Sunday", 9, [undefined, undefined]));
   render(<ImportedFileContent />);

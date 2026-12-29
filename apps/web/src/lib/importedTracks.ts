@@ -30,9 +30,10 @@ function linesOf(geometry: GeoJSON.Geometry): GeoJSON.Position[][] {
 export const hasTracks = ({ geojson }: ImportedGeometry): boolean =>
   geojson.features.some(({ geometry }) => linesOf(geometry).length > 0);
 
-export function importedTracks({ geojson }: ImportedGeometry): ImportedTrack[] {
-  return geojson.features.flatMap((feature) => {
-    const lines = linesOf(feature.geometry);
+export function importedTracks({ geojson }: ImportedGeometry, display = geojson): ImportedTrack[] {
+  return geojson.features.flatMap((feature, index) => {
+    // Reversal is keyed by the original feature, even when its line is shifted on the map.
+    const lines = linesOf(display.features[index]?.geometry ?? feature.geometry);
     return lines.length > 0 ? [{ feature, name: feature.properties?.name ?? "", lines }] : [];
   });
 }
