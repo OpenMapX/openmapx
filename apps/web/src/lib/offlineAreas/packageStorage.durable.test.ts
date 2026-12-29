@@ -143,6 +143,25 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
       expect(await (await fresh.openPartial(packageId)).size()).toBe(0);
     });
 
+    it.each([2, 4])("rejects a ready archive with %i bytes instead of three", async (length) => {
+      const storage = new IndexedDbOfflinePackageStorage();
+      await storage.put({ ...record(), status: "ready" });
+      const partial = await storage.openPartial(packageId);
+      await partial.append(new Uint8Array(length));
+      await partial.close();
+      await storage.finalize(packageId);
+
+      expect(await reopen().list()).toMatchObject([
+        {
+          status: "error",
+          bytesReceived: 0,
+          verifiedPrefixBytes: 0,
+          lastError: { code: "ARCHIVE_CORRUPT" },
+        },
+      ]);
+      expect((await reopen().get(packageId))?.status).toBe("error");
+    });
+
     it("reconciles missing ready archives and clamps verified prefix to durable partial", async () => {
       const storage = new IndexedDbOfflinePackageStorage();
       await storage.put({ ...record(), status: "ready" });
@@ -390,7 +409,7 @@ it("retains OPFS metadata through transient access failures and retries", async 
   vi.stubGlobal("navigator", { storage: opfs.storage });
   const storage = reopen();
   await storage.put({ ...record(), status: "ready" });
-  opfs.files.set(`${packageId}.pmtiles`, new Uint8Array([1]));
+  opfs.files.set(`${packageId}.pmtiles`, new Uint8Array([1, 2, 3]));
   vi.stubGlobal("navigator", {
     storage: {
       getDirectory: async () => {

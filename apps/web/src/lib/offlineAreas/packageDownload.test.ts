@@ -697,6 +697,47 @@ describe("downloadOfflinePackage", () => {
     expect(resolver.compatiblePackageIds()).toEqual([]);
   });
 
+  it("downloads a replacement when the ready archive has the wrong length", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const storage = new MemoryOfflinePackageStorage();
+    await storeReadyRecord(storage, current);
+    const file = await storage.openPartial(packageId);
+    await file.append(new Uint8Array([...bytes, 0]));
+    await file.close();
+    await storage.finalize(packageId);
+
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    await downloadOfflinePackage(api, storage, current);
+    expect(api.openArchive).toHaveBeenCalledOnce();
+    const ready = await storage.openReady(packageId);
+    expect(await ready.size()).toBe(bytes.length);
+    expect(Array.from(await ready.read(0, bytes.length))).toEqual(Array.from(bytes));
+    await ready.close();
+  });
+
+  it("leaves an archive in place if paused during the length check", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const controller = new AbortController();
+    const storage = new MemoryOfflinePackageStorage();
+    await storeReadyRecord(storage, current);
+    const file = await storage.openPartial(packageId);
+    vi.spyOn(file, "size").mockImplementation(async () => {
+      controller.abort();
+      return bytes.length - 1;
+    });
+    vi.spyOn(storage, "openReady").mockResolvedValue(file);
+    const remove = vi.spyOn(storage, "delete");
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+
+    await expect(
+      downloadOfflinePackage(api, storage, current, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(remove).not.toHaveBeenCalled();
+    expect(api.openArchive).not.toHaveBeenCalled();
+  });
+
   it("does not replace a ready archive when storage is inaccessible", async () => {
     const current = manifest(new TextEncoder().encode("abcdef"));
     const storage = new MemoryOfflinePackageStorage();

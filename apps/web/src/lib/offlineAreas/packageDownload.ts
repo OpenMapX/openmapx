@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { type OfflineMapPackageManifest, validateOfflineMapPackageManifest } from "@openmapx/core";
 import { BridgeError, NativeCommandError } from "../mobile/bridgeClient";
-import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
+import { ARCHIVE_CORRUPT_MESSAGE, NativeOfflinePackageStorage } from "./nativeArchiveStorage";
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { withOfflinePackageLock } from "./packageLock";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
@@ -201,6 +201,8 @@ async function downloadOfflinePackageImpl(
     let archiveValid = false;
     try {
       readyFile = await storage.openReady(manifest.packageId);
+      if ((await readyFile.size()) !== manifest.archive.byteLength)
+        throw new Error(ARCHIVE_CORRUPT_MESSAGE);
       await validateLocalPmtilesArchive(readyFile, {
         bounds: manifest.coverage.bbox,
         minZoom: manifest.coverage.minZoom,
@@ -251,6 +253,7 @@ async function downloadOfflinePackageImpl(
       // The record only reaches this branch once it was stored as ready, and its
       // archive just turned out to be unusable, so consumers must stop offering
       // it while the retry below downloads a replacement.
+      throwIfPaused(options.signal);
       await storage.delete(manifest.packageId);
       notifyOfflinePackageChanged(manifest.packageId);
       record = baseRecord(manifest, options.name ?? record.name, Date.now());
