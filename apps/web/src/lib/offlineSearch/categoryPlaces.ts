@@ -13,6 +13,7 @@ import {
   rankPoiResults,
 } from "@openmapx/core";
 import { LOCAL_SCRIPT_NAME_KEY, resolveLabelName } from "../labelNames";
+import { PmtilesDirectoryError } from "../offlineAreas/pmtilesReader";
 import { type OfflineNameIndex, tileAt, tilesOf } from "./nameIndex";
 import { readTilePois, type TileAddress, type TileKind, type TilePoi } from "./tileNames";
 
@@ -203,24 +204,32 @@ export async function findCategoryPlaces(
     ) {
       signal?.throwIfAborted();
       const waveEnd = Math.min(start + TILE_READ_CONCURRENCY, tiles.length);
-      const reads = tiles.slice(start, waveEnd).map((tile) => reader.tile(tile.z, tile.x, tile.y));
-      const settled = await waitForRead(Promise.allSettled(reads), signal);
-      let retryRejected = false;
-      signal?.throwIfAborted();
-      for (let offset = 0; offset < settled.length; offset++) {
-        const tileIndex = start + offset;
-        const tile = tiles[tileIndex];
-        const result = settled[offset];
-        if (!tile || !result) continue;
+      // Observe every rejection now, even if an earlier read ends the wave.
+      const reads = tiles.slice(start, waveEnd).map(async (tile) => {
+        try {
+          return { tile, bytes: await reader.tile(tile.z, tile.x, tile.y) };
+        } catch (error) {
+          return { tile, error };
+        }
+      });
+      const failedDirectories = new Set<PmtilesDirectoryError>();
+      for (const [offset, read] of reads.entries()) {
+        const result = await waitForRead(read, signal);
+        signal?.throwIfAborted();
+        const { tile } = result;
         let pois: TilePoi[];
         try {
-          if (result.status === "rejected" && !retryRejected) throw result.reason;
-          // Adjacent reads may have shared a failed leaf. Retry later rejections
-          // in tile order after the reader evicts the failed directory.
-          const bytes =
-            result.status === "fulfilled"
-              ? result.value
-              : await waitForRead(reader.tile(tile.z, tile.x, tile.y), signal);
+          let bytes = result.bytes;
+          if ("error" in result) {
+            // Only later tiles waiting on this same evicted directory get another read.
+            const { error } = result;
+            if (!(error instanceof PmtilesDirectoryError)) throw error;
+            if (!failedDirectories.has(error)) {
+              failedDirectories.add(error);
+              throw error;
+            }
+            bytes = await waitForRead(reader.tile(tile.z, tile.x, tile.y), signal);
+          }
           signal?.throwIfAborted();
           pois = bytes ? readTilePois(bytes, tile, isWanted) : [];
         } catch {
@@ -230,14 +239,13 @@ export async function findCategoryPlaces(
           signal?.throwIfAborted();
           if (!readable) {
             // Unread tiles must also allow fallback to an overlapping download.
-            for (let unread = tileIndex + 1; unread < tiles.length; unread++) {
+            for (let unread = start + offset + 1; unread < tiles.length; unread++) {
               const unreadTile = tiles[unread];
               if (unreadTile) failed.add(tileKey(unreadTile));
             }
             archiveUnavailable = true;
             break;
           }
-          if (result.status === "rejected") retryRejected = true;
           continue;
         }
         readAny = true;

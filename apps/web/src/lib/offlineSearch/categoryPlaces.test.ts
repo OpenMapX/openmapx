@@ -253,6 +253,39 @@ describe("findCategoryPlaces", () => {
     expect(result).toMatchObject({ areas: "some", total: undefined });
   });
 
+  it("falls back for both independent payload failures even if storage reuses an error", async () => {
+    const second = poi("pharmacy/pharmacy", "Adler", [13.395, 52.529]);
+    const { resolver, isStored } = downloadedAreas([area([]), area([second], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    resolver.openReader = (id) => (id === "berlin" ? Promise.resolve(reader) : open(id));
+    const error = new Error("payload unavailable");
+    const tile = vi.spyOn(reader, "tile").mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+    const result = await findCategoryPlaces(new OfflineNameIndex(resolver, isStored), pharmacies);
+
+    expect(result).toMatchObject({ areas: "some", places: [{ name: "Adler" }] });
+    expect(tile).toHaveBeenCalledTimes(6);
+  });
+
+  it("falls back from an unreadable archive without waiting for a pending sibling", async () => {
+    const later = poi("pharmacy/pharmacy", "Adler");
+    const { resolver, isStored } = downloadedAreas([area([]), area([later], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    resolver.openReader = (id) => (id === "berlin" ? Promise.resolve(reader) : open(id));
+    vi.spyOn(reader, "tile")
+      .mockRejectedValueOnce(new Error("storage unavailable"))
+      .mockReturnValueOnce(new Promise<never>(() => {}));
+    vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const search = findCategoryPlaces(new OfflineNameIndex(resolver, isStored), pharmacies);
+    expect(
+      await Promise.race([search, new Promise((resolve) => setTimeout(resolve, 0))]),
+    ).toMatchObject({
+      areas: "some",
+      places: [{ name: "Adler" }],
+    });
+  });
+
   it("stops reading an unavailable archive and allows fallback for the remaining tiles", async () => {
     // Spans 30 zoom-14 tiles (~2 waves at concurrency 16), all within 8 km of the center.
     const multiWave: BoundingBox = { west: 13.34, south: 52.49, east: 13.45, north: 52.55 };

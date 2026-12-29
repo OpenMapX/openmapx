@@ -322,6 +322,9 @@ async function readExact(
   return bytes;
 }
 
+/** One instance per failed directory read, shared by every tile awaiting it. */
+export class PmtilesDirectoryError extends Error {}
+
 export class LocalPmtilesReader {
   private headerPromise: Promise<LocalPmtilesHeader> | undefined;
   private readonly directories = new Map<string, Promise<DirectoryEntry[]>>();
@@ -361,9 +364,13 @@ export class LocalPmtilesReader {
     const key = `${offset}:${length}`;
     const cached = this.directories.get(key);
     if (cached) return cached;
-    const reading = readExact(this.file, offset, length).then((bytes) =>
-      decodeDirectory(bytes, header.internalCompression),
-    );
+    const reading = readExact(this.file, offset, length)
+      .then((bytes) => decodeDirectory(bytes, header.internalCompression))
+      .catch((cause: unknown) => {
+        throw new PmtilesDirectoryError(cause instanceof Error ? cause.message : String(cause), {
+          cause,
+        });
+      });
     this.directories.set(key, reading);
     try {
       return await reading;
