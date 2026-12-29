@@ -64,7 +64,8 @@ export function useExpandOnBackgroundTap(): (event: MouseEvent<HTMLElement>) => 
   const { detent, snapTo } = useMobileSheet();
   return useCallback(
     (event: MouseEvent<HTMLElement>) => {
-      if (detent !== "peek") return;
+      // Clicks from portalled dialogs also bubble through the React tree.
+      if (detent !== "peek" || !event.currentTarget.contains(event.target as Node)) return;
       if (event.target instanceof Element && event.target.closest(INTERACTIVE)) return;
       snapTo("mid");
     },

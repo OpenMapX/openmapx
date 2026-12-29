@@ -10,8 +10,9 @@ import { formatDuration } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorsForField } from "@openmapx/mobility-core/contributors";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { MODES, ModeButton } from "@/components/panels/directions/ModeSelector";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { ModeDuration } from "./useGroundDirectionsPlan";
 
 type DurationRecord = Parameters<typeof contributorsForField>[0] & { duration?: number };
@@ -111,6 +112,9 @@ export function TravelModeRow({ buttons, onSelect }: TravelModeRowProps) {
 
 interface DrivingKindRowProps {
   isEvMode: boolean;
+  hasStops: boolean;
+  hasEndpointTimes: boolean;
+  arriveBy: boolean;
   inSheet: boolean;
   /** The departure chip, when it shares this row in a phone's sheet. */
   timeChip: ReactNode;
@@ -122,7 +126,18 @@ interface DrivingKindRowProps {
  * driving, not its own top-level mode, so it lives here rather than in the
  * mode row.
  */
-export function DrivingKindRow({ isEvMode, inSheet, timeChip, onChange }: DrivingKindRowProps) {
+export function DrivingKindRow({
+  isEvMode,
+  hasStops,
+  hasEndpointTimes,
+  arriveBy,
+  inSheet,
+  timeChip,
+  onChange,
+}: DrivingKindRowProps) {
+  // Keep the text through the exit transition, even after the trip changes.
+  const [confirmation, setConfirmation] = useState({ open: false, message: "" });
+  const closeConfirmation = () => setConfirmation((current) => ({ ...current, open: false }));
   const t = useTranslations("directions");
   return (
     // Beside the panel the fields follow, so it lines up with them:
@@ -142,7 +157,16 @@ export function DrivingKindRow({ isEvMode, inSheet, timeChip, onChange }: Drivin
         exclusive
         value={isEvMode ? "ev" : "route"}
         onChange={(_, value) => {
-          if (value) onChange(value === "ev");
+          if (value === "ev" && (hasStops || arriveBy || hasEndpointTimes)) {
+            const message = [
+              hasStops && t("ev.removeStops"),
+              arriveBy && t("ev.resetArrival"),
+              hasEndpointTimes && t("ev.ignoreEndpointTimes"),
+            ]
+              .filter(Boolean)
+              .join(" ");
+            setConfirmation({ open: true, message });
+          } else if (value) onChange(value === "ev");
         }}
         aria-label={t("driving")}
       >
@@ -155,6 +179,18 @@ export function DrivingKindRow({ isEvMode, inSheet, timeChip, onChange }: Drivin
           {t("evMode")}
         </ToggleButton>
       </ToggleButtonGroup>
+      <ConfirmDialog
+        open={confirmation.open}
+        title={t("ev.switchTitle")}
+        message={confirmation.message}
+        confirmLabel={t("ev.switchMode")}
+        confirmColor="warning"
+        onCancel={closeConfirmation}
+        onConfirm={() => {
+          closeConfirmation();
+          onChange(true);
+        }}
+      />
     </Box>
   );
 }
