@@ -19,6 +19,26 @@ const OWN_STYLE_POI_LAYER_IDS = new Set([
 
 type StyleLayer = StyleSpecification["layers"][number];
 
+type InspectableStyleLayer = {
+  id: string;
+  type: string;
+  source?: unknown;
+  sourceLayer?: unknown;
+  "source-layer"?: unknown;
+};
+
+function readSourceLayer(layer: InspectableStyleLayer): string | undefined {
+  const sourceLayer = layer.sourceLayer ?? layer["source-layer"];
+  return typeof sourceLayer === "string" ? sourceLayer : undefined;
+}
+
+function isStylePoiLayer(layer: InspectableStyleLayer): boolean {
+  if (layer.type !== "symbol" || OWN_STYLE_POI_LAYER_IDS.has(layer.id)) return false;
+  if (REPUBLISHED_POI_LAYER_IDS.has(layer.id)) return true;
+  const sourceLayer = readSourceLayer(layer);
+  return sourceLayer !== undefined && POI_SOURCE_LAYERS.has(sourceLayer);
+}
+
 export interface StylePoiTarget {
   canonicalPlace?: CategoryPlace;
   featureId: string;
@@ -29,15 +49,18 @@ export interface StylePoiTarget {
 }
 
 export function getStylePoiLayerIds(map: maplibregl.Map): string[] {
+  if (typeof map.getLayersOrder === "function" && typeof map.getLayer === "function") {
+    const ids: string[] = [];
+    for (const id of map.getLayersOrder()) {
+      const layer = map.getLayer(id) as InspectableStyleLayer | undefined;
+      if (layer && isStylePoiLayer(layer)) ids.push(layer.id);
+    }
+    return ids;
+  }
   const layers = map.getStyle()?.layers;
   if (!layers) return [];
   return (layers as StyleLayer[])
-    .filter((layer) => {
-      if (layer.type !== "symbol" || OWN_STYLE_POI_LAYER_IDS.has(layer.id)) return false;
-      if (REPUBLISHED_POI_LAYER_IDS.has(layer.id)) return true;
-      const sourceLayer = (layer as { "source-layer"?: string })["source-layer"];
-      return sourceLayer !== undefined && POI_SOURCE_LAYERS.has(sourceLayer);
-    })
+    .filter((layer) => isStylePoiLayer(layer))
     .map((layer) => layer.id);
 }
 
@@ -120,14 +143,28 @@ export function findStylePoiFeatureId(
 ): number | null {
   if (place.stylePoiId && /^\d+$/.test(place.stylePoiId)) return Number(place.stylePoiId);
   const wanted = new Set(place.names.filter(Boolean).map(normalizeName));
-  if (wanted.size === 0) return null;
-  const layers = (map.getStyle()?.layers ?? []) as StyleLayer[];
+  if (wanted.size === 0 || poiLayerIds.length === 0) return null;
   const sources = new Map<string, { source: string; sourceLayer: string }>();
-  for (const layer of layers) {
-    if (!poiLayerIds.includes(layer.id) || !("source" in layer)) continue;
-    const sourceLayer = (layer as { "source-layer"?: string })["source-layer"];
-    if (sourceLayer)
+  const poiLayerIdSet = new Set(poiLayerIds);
+  const collectSource = (layer: InspectableStyleLayer) => {
+    if (typeof layer.source !== "string") return;
+    const sourceLayer = readSourceLayer(layer);
+    if (sourceLayer) {
       sources.set(`${layer.source}\u0000${sourceLayer}`, { source: layer.source, sourceLayer });
+    }
+  };
+  if (typeof map.getLayersOrder === "function" && typeof map.getLayer === "function") {
+    for (const id of map.getLayersOrder()) {
+      if (!poiLayerIdSet.has(id)) continue;
+      const layer = map.getLayer(id) as InspectableStyleLayer | undefined;
+      if (layer) collectSource(layer);
+    }
+  } else {
+    const layers = (map.getStyle()?.layers ?? []) as StyleLayer[];
+    for (const layer of layers) {
+      if (!poiLayerIdSet.has(layer.id)) continue;
+      collectSource(layer);
+    }
   }
   let best: { id: number; distance: number } | null = null;
   for (const { source, sourceLayer } of sources.values()) {

@@ -110,7 +110,7 @@ describe("useAlignToStreets", () => {
     const getStyle = vi.spyOn(fake.map, "getStyle");
     renderHook(() => useAlignToStreets());
     act(() => vi.advanceTimersByTime(0));
-    const reads = getStyle.mock.calls.length;
+    expect(getStyle).not.toHaveBeenCalled();
     act(() => {
       for (let i = 0; i < 10; i += 1) {
         fake.emit("sourcedata", { dataType: "source", sourceId: "overlay" });
@@ -118,8 +118,33 @@ describe("useAlignToStreets", () => {
       }
     });
     act(() => vi.advanceTimersByTime(0));
-    expect(getStyle).toHaveBeenCalledTimes(reads);
+    expect(getStyle).not.toHaveBeenCalled();
     expect(compute).toHaveBeenCalledTimes(1);
+  });
+
+  it("tracks transportation road sources via live StyleLayer camelCase sourceLayer without getStyle", () => {
+    fake.state.layers.clear();
+    fake.state.layers.set("road-live", {
+      id: "road-live",
+      type: "line",
+      source: "openmaptiles",
+      sourceLayer: "transportation",
+    });
+    const getStyle = vi.spyOn(fake.map, "getStyle");
+    compute.mockReturnValue({ status: "no-grid" });
+    renderHook(() => useAlignToStreets());
+    act(() => vi.advanceTimersByTime(0));
+    expect(compute).toHaveBeenCalledTimes(1);
+    expect(getStyle).not.toHaveBeenCalled();
+
+    compute.mockReturnValue({ status: "ok", bearing: 15 });
+    act(() => {
+      fake.emit("sourcedata", { dataType: "source", sourceId: "openmaptiles" });
+      fake.emit("idle");
+    });
+    act(() => vi.advanceTimersByTime(0));
+    expect(compute).toHaveBeenCalledTimes(2);
+    expect(getStyle).not.toHaveBeenCalled();
   });
 
   it("probes changed pitch or padding after settling", () => {

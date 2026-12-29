@@ -99,23 +99,8 @@ const AUDIENCE_TOKEN: Partial<Record<NonNullable<ChargingSite["audience"]>, I18n
   restricted: token("value.restricted"),
 };
 
-function connectors(site: ChargingSite): { connector: ChargingConnector; quantity: number }[] {
-  return site.evses.flatMap((evse) =>
-    evse.connectors.map((connector) => ({ connector, quantity: evse.quantity })),
-  );
-}
-
-function maxPowerOf(site: ChargingSite): number {
-  let max = 0;
-  for (const { connector } of connectors(site)) {
-    if (connector.maxPowerKw && connector.maxPowerKw > max) max = connector.maxPowerKw;
-  }
-  return max;
-}
-
 /** The marker colour, by the fastest connector. */
-function variantOf(site: ChargingSite): string {
-  const max = maxPowerOf(site);
+function variantFromPower(max: number): string {
   if (max === 0) return "unknown";
   if (max <= 22) return "slow";
   if (max <= 100) return "fast";
@@ -129,19 +114,14 @@ function variantOf(site: ChargingSite): string {
  */
 export function outOfService(site: ChargingSite): boolean {
   if (site.closed) return true;
-  const known = site.evses.flatMap((evse) => freshEvseStatus(evse)?.status ?? []);
-  return known.length > 0 && known.every((status) => OUT_OF_SERVICE.has(status));
-}
-
-/** The site's state as the map shows it; only a fresh reading makes it operational. */
-function statusOf(site: ChargingSite): string {
-  if (outOfService(site)) return "non-operational";
-  if (site.planned) return "planned";
-  const usable = site.evses.some((evse) => {
+  let known = 0;
+  for (const evse of site.evses) {
     const status = freshEvseStatus(evse)?.status;
-    return status !== undefined && USABLE.has(status);
-  });
-  return usable ? "operational" : "unknown";
+    if (status === undefined) continue;
+    if (!OUT_OF_SERVICE.has(status)) return false;
+    known++;
+  }
+  return known > 0;
 }
 
 function standardToken(standard: string): I18nToken {
@@ -153,20 +133,26 @@ function standardToken(standard: string): I18nToken {
 /** The parts as one token, each after the last, so any count reads as a list. */
 function joinParts(parts: Translatable[], key = "join"): Translatable | undefined {
   let joined: Translatable | undefined;
-  for (const part of parts.toReversed()) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i];
+    if (part === undefined) continue;
     joined = joined === undefined ? part : token(key, { head: part, tail: joined });
   }
   return joined;
 }
 
-function summaryOf(site: ChargingSite): I18nToken | undefined {
-  const all = connectors(site);
-  const count = all.reduce((sum, c) => sum + c.quantity, 0);
-  const standards = [...new Set(all.map((c) => c.connector.standard))].filter(
-    (s) => s !== "UNKNOWN",
-  );
-  const types = joinParts(standards.map(standardToken));
-  const power = maxPowerOf(site);
+function summaryFrom(
+  count: number,
+  standards: readonly string[] | undefined,
+  power: number,
+): I18nToken | undefined {
+  let types: Translatable | undefined;
+  if (standards !== undefined) {
+    types =
+      standards.length === 1 && standards[0] !== undefined
+        ? standardToken(standards[0])
+        : joinParts(standards.map(standardToken));
+  }
   if (count > 0 && types !== undefined) {
     return power > 0
       ? token("summary.connectorsTypedPower", { count, types, power })
@@ -209,11 +195,68 @@ function siteIdentity(site: ChargingSite): OsmIdentity | undefined {
 }
 
 export function mapChargingSiteToResult(site: ChargingSite): DataSourceResult {
-  const availability = availabilityOf(site);
-  const power = maxPowerOf(site);
-  const sortValues: Record<string, number> = {};
-  if (power > 0) sortValues.powerKw = power;
-  if (availability) sortValues.available = availability.available;
+  let maxPowerKw = 0;
+  let connectorCount = 0;
+  let standards: string[] | undefined;
+  let seenStandards: Set<string> | undefined;
+  let knownStatusCount = 0;
+  let allKnownOutOfService = true;
+  let hasUsable = false;
+  let available = 0;
+  let totalLive = 0;
+
+  for (const evse of site.evses) {
+    const fresh = freshEvseStatus(evse);
+    if (fresh !== undefined) {
+      const status = fresh.status;
+      knownStatusCount++;
+      if (!OUT_OF_SERVICE.has(status)) allKnownOutOfService = false;
+      if (USABLE.has(status)) hasUsable = true;
+      totalLive += evse.quantity;
+      if (status === "available") available += evse.quantity;
+    }
+    for (const connector of evse.connectors) {
+      connectorCount += evse.quantity;
+      if (connector.maxPowerKw && connector.maxPowerKw > maxPowerKw) {
+        maxPowerKw = connector.maxPowerKw;
+      }
+      const std = connector.standard;
+      if (std !== "UNKNOWN") {
+        if (standards === undefined) {
+          standards = [std];
+        } else if (standards.length === 1) {
+          if (standards[0] !== std) standards.push(std);
+        } else if (standards.length <= 4) {
+          if (!standards.includes(std)) standards.push(std);
+        } else {
+          if (seenStandards === undefined) seenStandards = new Set(standards);
+          if (!seenStandards.has(std)) {
+            seenStandards.add(std);
+            standards.push(std);
+          }
+        }
+      }
+    }
+  }
+
+  const hasAvailability = totalLive > 0;
+  const sortValues: Record<string, number> | undefined =
+    maxPowerKw > 0 && hasAvailability
+      ? { powerKw: maxPowerKw, available }
+      : maxPowerKw > 0
+        ? { powerKw: maxPowerKw }
+        : hasAvailability
+          ? { available }
+          : undefined;
+  const isOutOfService = site.closed || (knownStatusCount > 0 && allKnownOutOfService);
+  const status = isOutOfService
+    ? "non-operational"
+    : site.planned
+      ? "planned"
+      : hasUsable
+        ? "operational"
+        : "unknown";
+
   const result: DataSourceResult = {
     id: site.id,
     name: site.name,
@@ -222,14 +265,12 @@ export function mapChargingSiteToResult(site: ChargingSite): DataSourceResult {
     source: site.sources[0] ?? "unknown",
     sources: [...site.sources],
     contributors: siteAttributions([site]),
-    variant: variantOf(site),
-    status: statusOf(site),
-    ...(availability
-      ? { availability: { available: availability.available, total: availability.total } }
-      : {}),
-    summary: summaryOf(site),
+    variant: variantFromPower(maxPowerKw),
+    status,
+    ...(hasAvailability ? { availability: { available, total: totalLive } } : {}),
+    summary: summaryFrom(connectorCount, standards, maxPowerKw),
     operator: site.operator?.name,
-    sortValues: Object.keys(sortValues).length > 0 ? sortValues : undefined,
+    sortValues,
   };
   const branding = siteBranding(site);
   if (branding) result.branding = branding;
@@ -594,16 +635,18 @@ function qualifierOf(
 /** The connectors a tariff names, as the Connectors table groups them, without status. */
 function applicabilityOf(site: ChargingSite, tariff: EnergyTariff): ConnectorGroup[] {
   const groups = new Map<string, ConnectorGroup>();
-  for (const { connector } of connectors(site)) {
-    if (!connector.tariffIds.includes(tariff.id)) continue;
-    const key = [connector.standard, connector.current, connector.maxPowerKw].join("|");
-    if (groups.has(key)) continue;
-    groups.set(key, {
-      standard: connector.standard,
-      ...(connector.current ? { current: connector.current } : {}),
-      ...(connector.maxPowerKw ? { powerKw: connector.maxPowerKw } : {}),
-      quantity: 1,
-    });
+  for (const evse of site.evses) {
+    for (const connector of evse.connectors) {
+      if (!connector.tariffIds.includes(tariff.id)) continue;
+      const key = [connector.standard, connector.current, connector.maxPowerKw].join("|");
+      if (groups.has(key)) continue;
+      groups.set(key, {
+        standard: connector.standard,
+        ...(connector.current ? { current: connector.current } : {}),
+        ...(connector.maxPowerKw ? { powerKw: connector.maxPowerKw } : {}),
+        quantity: 1,
+      });
+    }
   }
   return [...groups.values()];
 }

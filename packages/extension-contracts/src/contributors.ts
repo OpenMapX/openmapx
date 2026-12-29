@@ -13,12 +13,57 @@ const STRING_FIELDS = ["url", "attributionText", "retrievedAt", "notes"] as cons
 
 const creditUrl = (value: string) => (isSafeAttributionUrl(value) ? value : undefined);
 
+interface ValidatedReceiptCache {
+  key?: string;
+  json?: string;
+  singleJson?: string;
+}
+
+const MAX_PARSE_CACHE_ENTRIES = 256;
+const MAX_PARSE_CACHE_STRING_LENGTH = 8_192;
+
 /**
- * Receipts validated here, each with its union key once that was needed. One
- * receipt credits many records and is handed on many times. It is frozen, so
- * all of them can share it instead of validating and copying it each time.
+ * Receipts validated here, each with its union key and serialized JSON once
+ * needed. One receipt credits many records and is handed on many times. It is
+ * frozen, so all of them can share it instead of validating and copying it
+ * each time.
  */
-const validated = new WeakMap<object, { key?: string }>();
+const validated = new WeakMap<object, ValidatedReceiptCache>();
+
+const parsedContributorsStringCache = new Map<string, readonly Attribution[]>();
+let lastContributorsStringKey: string | undefined;
+let lastContributorsStringValue: readonly Attribution[] | undefined;
+
+const parsedFieldContributorsStringCache = new Map<
+  string,
+  readonly (readonly [string, readonly Attribution[]])[]
+>();
+let lastFieldContributorsStringKey: string | undefined;
+let lastFieldContributorsStringValue:
+  | readonly (readonly [string, readonly Attribution[]])[]
+  | undefined;
+
+function cacheSet<V>(cache: Map<string, V>, key: string, value: V): void {
+  if (cache.size >= MAX_PARSE_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
+function receiptJson(receipt: Attribution, cache: ValidatedReceiptCache): string {
+  if (cache.json === undefined) {
+    cache.json = JSON.stringify(receipt);
+  }
+  return cache.json;
+}
+
+function singleReceiptJson(receipt: Attribution, cache: ValidatedReceiptCache): string {
+  if (cache.singleJson === undefined) {
+    cache.singleJson = `[${receiptJson(receipt, cache)}]`;
+  }
+  return cache.singleJson;
+}
 
 function freeze(value: object): void {
   for (const child of Object.values(value)) {
@@ -33,33 +78,51 @@ function freeze(value: object): void {
  * receipts in it are frozen, so spread one to derive another.
  */
 export function parseContributors(value: unknown): Attribution[] | undefined {
+  let rawString: string | undefined;
   if (typeof value === "string") {
+    rawString = value;
+    if (rawString.length <= MAX_PARSE_CACHE_STRING_LENGTH) {
+      if (rawString === lastContributorsStringKey && lastContributorsStringValue !== undefined) {
+        return lastContributorsStringValue.slice();
+      }
+      const cached = parsedContributorsStringCache.get(rawString);
+      if (cached !== undefined) {
+        parsedContributorsStringCache.delete(rawString);
+        parsedContributorsStringCache.set(rawString, cached);
+        lastContributorsStringKey = rawString;
+        lastContributorsStringValue = cached;
+        return cached.slice();
+      }
+    }
     try {
-      value = JSON.parse(value);
+      value = JSON.parse(rawString);
     } catch {
       return undefined;
     }
   }
   if (!Array.isArray(value)) return undefined;
+  const len = value.length;
   const receipts: Attribution[] = [];
-  for (const raw of value) {
+  for (let i = 0; i < len; i++) {
+    const raw = value[i];
     if (validated.has(raw)) {
       receipts.push(raw);
       continue;
     }
+    if (!raw || typeof raw !== "object") return undefined;
+    const sourceId = raw.sourceId;
+    if (typeof sourceId !== "string" || !sourceId) return undefined;
+    const name = raw.name;
+    if (typeof name !== "string" || !name) return undefined;
+    // Unsupported display aliases must not masquerade as a canonical receipt.
     if (
-      !raw ||
-      typeof raw !== "object" ||
-      typeof raw.sourceId !== "string" ||
-      !raw.sourceId ||
-      typeof raw.name !== "string" ||
-      !raw.name
+      Object.hasOwn(raw, "spdxLicense") ||
+      Object.hasOwn(raw, "licenseUrl") ||
+      Object.hasOwn(raw, "license") ||
+      Object.hasOwn(raw, "text")
     )
       return undefined;
-    // Unsupported display aliases must not masquerade as a canonical receipt.
-    if (["spdxLicense", "licenseUrl", "license", "text"].some((field) => Object.hasOwn(raw, field)))
-      return undefined;
-    const receipt: Attribution = { sourceId: raw.sourceId, name: raw.name };
+    const receipt: Attribution = { sourceId, name };
     for (const field of STRING_FIELDS) {
       if (raw[field] === undefined) continue;
       if (typeof raw[field] !== "string") return undefined;
@@ -93,8 +156,14 @@ export function parseContributors(value: unknown): Attribution[] | undefined {
       };
     }
     freeze(receipt);
-    validated.set(receipt, {});
+    validated.set(receipt, Object.create(null));
     receipts.push(receipt);
+  }
+  if (rawString !== undefined && rawString.length <= MAX_PARSE_CACHE_STRING_LENGTH) {
+    const cachedCopy = receipts.slice();
+    cacheSet(parsedContributorsStringCache, rawString, cachedCopy);
+    lastContributorsStringKey = rawString;
+    lastContributorsStringValue = cachedCopy;
   }
   return receipts;
 }
@@ -123,35 +192,126 @@ export function contributorKey(receipt: Attribution): string {
   return key;
 }
 
-function unionContributors(groups: Iterable<readonly Attribution[]>): Attribution[] {
-  const seen = new Set<string>();
-  const result: Attribution[] = [];
-  for (const group of groups) {
-    for (const receipt of parseContributors(group) ?? []) {
+/** Deduplicate a group whose every element is already validated, always returning a fresh array. */
+function dedupeValidatedGroup(group: readonly Attribution[]): Attribution[] {
+  const len = group.length;
+  if (len === 0) return [];
+  const r0 = group[0];
+  if (r0 === undefined) return [];
+  if (len === 1) return [r0];
+  const r1 = group[1];
+  if (len === 2 && r1 !== undefined) {
+    if (r0 === r1 || contributorKey(r0) === contributorKey(r1)) return [r0];
+    return [r0, r1];
+  }
+  let second: Attribution | undefined;
+  let k0: string | undefined;
+  let k1: string | undefined;
+  let seen: Set<string> | undefined;
+  let result: Attribution[] | undefined;
+  for (let i = 1; i < len; i++) {
+    const receipt = group[i];
+    if (receipt === undefined) continue;
+    if (seen !== undefined) {
       const key = contributorKey(receipt);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push(receipt);
+      if (!seen.has(key)) {
+        seen.add(key);
+        result?.push(receipt);
+      }
+      continue;
+    }
+    if (receipt === r0 || receipt === second) continue;
+    if (k0 === undefined) k0 = contributorKey(r0);
+    const key = contributorKey(receipt);
+    if (key === k0) continue;
+    if (second === undefined) {
+      second = receipt;
+      k1 = key;
+      continue;
+    }
+    if (key === k1) continue;
+    seen = new Set<string>([k0, k1 ?? contributorKey(second), key]);
+    result = [r0, second, receipt];
+  }
+  if (result !== undefined) return result;
+  return second === undefined ? [r0] : [r0, second];
+}
+
+class ContributorUnion {
+  private r0: Attribution | undefined;
+  private r1: Attribution | undefined;
+  private k0: string | undefined;
+  private k1: string | undefined;
+  private seen: Set<string> | undefined;
+  private result: Attribution[] | undefined;
+
+  addGroup(group: readonly Attribution[] | undefined): void {
+    const resolved = parseContributors(group);
+    if (resolved === undefined || resolved.length === 0) return;
+    for (let i = 0; i < resolved.length; i++) {
+      const receipt = resolved[i];
+      if (receipt === undefined) continue;
+      if (this.seen !== undefined) {
+        const key = contributorKey(receipt);
+        if (!this.seen.has(key)) {
+          this.seen.add(key);
+          this.result?.push(receipt);
+        }
+        continue;
+      }
+      if (this.r0 === undefined) {
+        this.r0 = receipt;
+        continue;
+      }
+      if (receipt === this.r0 || receipt === this.r1) continue;
+      if (this.k0 === undefined) this.k0 = contributorKey(this.r0);
+      const key = contributorKey(receipt);
+      if (key === this.k0) continue;
+      if (this.r1 === undefined) {
+        this.r1 = receipt;
+        this.k1 = key;
+        continue;
+      }
+      if (key === this.k1) continue;
+      this.seen = new Set<string>([this.k0, this.k1 ?? contributorKey(this.r1), key]);
+      this.result = [this.r0, this.r1, receipt];
     }
   }
-  return result;
+
+  finish(): Attribution[] {
+    if (this.result !== undefined) return this.result;
+    if (this.r0 === undefined) return [];
+    if (this.r1 === undefined) return [this.r0];
+    return [this.r0, this.r1];
+  }
 }
 
 export function snapshotContributors(
   ...groups: readonly (readonly Attribution[])[]
 ): Attribution[] {
-  return unionContributors(groups);
+  const count = groups.length;
+  if (count === 0) return [];
+  if (count === 1) {
+    const resolved = parseContributors(groups[0]);
+    return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
+  }
+  const union = new ContributorUnion();
+  for (let i = 0; i < count; i++) {
+    union.addGroup(groups[i]);
+  }
+  return union.finish();
 }
 
 /** Union the final displayed records, rather than the original query envelope. */
 export function contributorsForRecords(
   records: Iterable<ContributingRecord | null | undefined>,
 ): Attribution[] {
-  return unionContributors(
-    (function* () {
-      for (const record of records) yield record?.contributors ?? [];
-    })(),
-  );
+  const union = new ContributorUnion();
+  for (const record of records) {
+    const contributors = record?.contributors;
+    if (contributors !== undefined) union.addGroup(contributors);
+  }
+  return union.finish();
 }
 
 export function withContributors<T extends object>(
@@ -174,6 +334,7 @@ export function narrowContributors(
   sourceIds: Iterable<string>,
 ): Attribution[] {
   const ids = new Set(sourceIds);
+  if (ids.size === 0) return [];
   return snapshotContributors(receipts.filter((receipt) => ids.has(receipt.sourceId)));
 }
 
@@ -188,13 +349,73 @@ export function captureResultContributors(
   const captured = readCapturedContributors(record.contributors);
   if (captured !== undefined) return snapshotContributors(captured);
   if (record.sourceIds !== undefined) return narrowContributors(envelope, record.sourceIds);
-  return new Set(envelope.map((receipt) => receipt.sourceId)).size === 1
-    ? snapshotContributors(envelope)
-    : [];
+  if (envelope.length === 0) return [];
+  const firstId = envelope[0]?.sourceId;
+  for (let i = 1; i < envelope.length; i++) {
+    if (envelope[i]?.sourceId !== firstId) return [];
+  }
+  return snapshotContributors(envelope);
 }
 
 export function serializeContributors(receipts: readonly Attribution[]): string {
-  return JSON.stringify(snapshotContributors(receipts));
+  let captured = receipts;
+  if (Array.isArray(receipts)) {
+    const len = receipts.length;
+    if (len === 0) return "[]";
+    if (len === 1) {
+      const r0 = receipts[0];
+      if (r0) {
+        const c0 = validated.get(r0);
+        if (c0 !== undefined) return singleReceiptJson(r0, c0);
+      }
+      captured = [r0];
+    } else if (len === 2) {
+      // Capture the first receipt before a later accessor can mutate it.
+      const first = receipts[0];
+      const r0 = validated.has(first) ? first : parseContributors([first])?.[0];
+      if (!r0) return "[]";
+      const r1 = receipts[1];
+      const c0 = validated.get(r0);
+      if (c0 !== undefined) {
+        if (r0 === r1) return singleReceiptJson(r0, c0);
+        const c1 = validated.get(r1);
+        if (c1 !== undefined) {
+          if (contributorKey(r0) === contributorKey(r1)) return singleReceiptJson(r0, c0);
+          return `[${receiptJson(r0, c0)},${receiptJson(r1, c1)}]`;
+        }
+      }
+      captured = [r0, r1];
+    }
+  }
+  const snapshot = snapshotContributors(captured);
+  const len = snapshot.length;
+  if (len === 0) return "[]";
+  if (len === 1) {
+    const r0 = snapshot[0];
+    if (r0 === undefined) return "[]";
+    const c0 = validated.get(r0);
+    return c0 !== undefined ? singleReceiptJson(r0, c0) : JSON.stringify(snapshot);
+  }
+  if (len === 2) {
+    const r0 = snapshot[0];
+    const r1 = snapshot[1];
+    if (r0 !== undefined && r1 !== undefined) {
+      const c0 = validated.get(r0);
+      const c1 = validated.get(r1);
+      if (c0 !== undefined && c1 !== undefined) {
+        return `[${receiptJson(r0, c0)},${receiptJson(r1, c1)}]`;
+      }
+    }
+    return JSON.stringify(snapshot);
+  }
+  const parts = new Array<string>(len);
+  for (let i = 0; i < len; i++) {
+    const receipt = snapshot[i];
+    if (receipt === undefined) return JSON.stringify(snapshot);
+    const cache = validated.get(receipt);
+    parts[i] = cache !== undefined ? receiptJson(receipt, cache) : JSON.stringify(receipt);
+  }
+  return `[${parts.join(",")}]`;
 }
 
 export function withFeatureContributors<T extends { properties?: Record<string, unknown> | null }>(
@@ -207,26 +428,72 @@ export function withFeatureContributors<T extends { properties?: Record<string, 
   };
 }
 
+function materializeFieldContributors(
+  entries: readonly (readonly [string, readonly Attribution[]])[],
+): FieldContributors {
+  const fields: Record<string, Attribution[]> = {};
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry === undefined) continue;
+    Object.defineProperty(fields, entry[0], {
+      value: entry[1].slice(),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return fields;
+}
+
 /** Capture valid field receipts from a JSON/GeoJSON/MVT metadata map. */
 export function parseFieldContributors(value: unknown): FieldContributors | undefined {
+  let rawString: string | undefined;
   if (typeof value === "string") {
+    rawString = value;
+    if (rawString.length <= MAX_PARSE_CACHE_STRING_LENGTH) {
+      if (
+        rawString === lastFieldContributorsStringKey &&
+        lastFieldContributorsStringValue !== undefined
+      ) {
+        return materializeFieldContributors(lastFieldContributorsStringValue);
+      }
+      const cached = parsedFieldContributorsStringCache.get(rawString);
+      if (cached !== undefined) {
+        parsedFieldContributorsStringCache.delete(rawString);
+        parsedFieldContributorsStringCache.set(rawString, cached);
+        lastFieldContributorsStringKey = rawString;
+        lastFieldContributorsStringValue = cached;
+        return materializeFieldContributors(cached);
+      }
+    }
     try {
-      value = JSON.parse(value);
+      value = JSON.parse(rawString);
     } catch {
       return undefined;
     }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const fields: Record<string, Attribution[]> = {};
+  const shouldCache = rawString !== undefined && rawString.length <= MAX_PARSE_CACHE_STRING_LENGTH;
+  const cacheEntries: [string, readonly Attribution[]][] | undefined = shouldCache ? [] : undefined;
   for (const [field, raw] of Object.entries(value)) {
     const receipts = parseContributors(raw);
     if (receipts === undefined) return undefined;
+    const deduped = dedupeValidatedGroup(receipts);
+    if (cacheEntries !== undefined) {
+      cacheEntries.push([field, deduped.slice()]);
+    }
     Object.defineProperty(fields, field, {
-      value: snapshotContributors(receipts),
+      value: deduped,
       enumerable: true,
       configurable: true,
       writable: true,
     });
+  }
+  if (cacheEntries !== undefined && rawString !== undefined) {
+    cacheSet(parsedFieldContributorsStringCache, rawString, cacheEntries);
+    lastFieldContributorsStringKey = rawString;
+    lastFieldContributorsStringValue = cacheEntries;
   }
   return fields;
 }
@@ -241,11 +508,27 @@ export function contributorsForFields(
   fields: FieldContributors | undefined,
   displayedFields: Iterable<string>,
 ): Attribution[] {
-  return contributorsForRecords(
-    (function* () {
-      for (const field of displayedFields) yield { contributors: fields?.[field] };
-    })(),
-  );
+  const union = new ContributorUnion();
+  for (const field of displayedFields) {
+    const receipts = fields?.[field];
+    if (receipts !== undefined) union.addGroup(receipts);
+  }
+  return union.finish();
+}
+
+function lookupFieldReceipts(
+  fieldContributors: FieldContributors,
+  field: string,
+): readonly Attribution[] | undefined {
+  let key = field;
+  while (key) {
+    const receipts = fieldContributors[key];
+    if (receipts !== undefined) return receipts;
+    const dot = key.lastIndexOf(".");
+    if (dot < 0) break;
+    key = key.slice(0, dot);
+  }
+  return undefined;
 }
 
 /** Project one displayed field; explicit container keys certify all of their children.
@@ -257,15 +540,10 @@ export function contributorsForField(
 ): Attribution[] {
   if (record.fieldContributors === undefined)
     return snapshotContributors(record.contributors ?? []);
-  let key = field;
-  while (key) {
-    const receipts = record.fieldContributors[key];
-    if (receipts !== undefined) return snapshotContributors(receipts);
-    const dot = key.lastIndexOf(".");
-    if (dot < 0) break;
-    key = key.slice(0, dot);
-  }
-  return [];
+  const receipts = lookupFieldReceipts(record.fieldContributors, field);
+  if (receipts === undefined) return [];
+  const resolved = parseContributors(receipts);
+  return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
 }
 
 /** Project only fields that contribute to the displayed row, geometry or marker. */
@@ -273,12 +551,11 @@ export function contributorsForRecordFields(
   record: ContributingRecord & { fieldContributors?: FieldContributors },
   displayedFields: Iterable<string>,
 ): Attribution[] {
-  return contributorsForRecords(
-    (function* () {
-      for (const field of displayedFields)
-        yield { contributors: contributorsForField(record, field) };
-    })(),
-  );
+  const union = new ContributorUnion();
+  for (const field of displayedFields) {
+    union.addGroup(contributorsForField(record, field));
+  }
+  return union.finish();
 }
 
 /** Project displayed descendant fields using the nearest canonical record.

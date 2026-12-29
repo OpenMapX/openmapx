@@ -91,6 +91,22 @@ describe("stationPlugs", () => {
       }),
     ).toEqual([{ tags: ["socket:type2:output"], socket: "type2", powerKw: 22 }]);
   });
+
+  it("returns empty for non-charging tags and handles whitespace and multi-segment power values", () => {
+    expect(stationPlugs({})).toEqual([]);
+    expect(stationPlugs({ amenity: "cafe", name: "Central", wheelchair: "yes" })).toEqual([]);
+    expect(
+      stationPlugs({
+        "socket:type2": "  ",
+        "socket:type2:output": "3,7 kW; 11 kW; 22 kW",
+        "socket:type2_combo": " 4 ",
+        "socket:type2_combo:output": "0 kW; invalid",
+      }),
+    ).toEqual([
+      { tags: ["socket:type2_combo"], socket: "ccs2", count: 4 },
+      { tags: ["socket:type2:output"], socket: "type2", powerKw: 22 },
+    ]);
+  });
 });
 
 describe("stationPowerKw", () => {

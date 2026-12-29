@@ -1,7 +1,6 @@
 import { type LngLat, numberAt, type RouteFlowSpan } from "@openmapx/core";
 import { contributorsForFields, serializeContributors } from "@openmapx/mobility-core/contributors";
-import { lineString } from "@turf/helpers";
-import length from "@turf/length";
+import { degreesToRadians, lineString, radiansToLength } from "@turf/helpers";
 import lineSliceAlong from "@turf/line-slice-along";
 import type * as maplibregl from "maplibre-gl";
 
@@ -33,18 +32,34 @@ interface PreparedRouteLine {
 
 const preparedRoutes = new WeakMap<LngLat[], PreparedRouteLine>();
 
+/**
+ * Exact scalar equivalent of `@turf/distance(from, to, { units: "kilometers" })`,
+ * matching `@turf/length` without allocating per-segment GeoJSON objects.
+ */
+function turfDistanceKm(from: LngLat, to: LngLat): number {
+  const dLat = degreesToRadians(to[1] - from[1]);
+  const dLon = degreesToRadians(to[0] - from[0]);
+  const lat1 = degreesToRadians(from[1]);
+  const lat2 = degreesToRadians(to[1]);
+  const a = Math.sin(dLat / 2) ** 2 + Math.sin(dLon / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2);
+  return radiansToLength(2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)), "kilometers");
+}
+
 /** The cumulative Turf metric is built once for each immutable route geometry. */
 function prepareRouteLine(geometry: LngLat[]): PreparedRouteLine | null {
-  if (geometry.length < 2) return null;
+  const count = geometry.length;
+  if (count < 2) return null;
   const cached = preparedRoutes.get(geometry);
   if (cached) return cached;
-  const kilometers = new Float64Array(geometry.length);
+  const kilometers = new Float64Array(count);
   let totalKm = 0;
-  geometry.forEach((point, i) => {
-    const previous = geometry[i - 1];
-    if (previous) totalKm += length(lineString([previous, point]));
+  let previous = geometry[0];
+  for (let i = 1; i < count; i++) {
+    const point = geometry[i];
+    if (previous && point) totalKm += turfDistanceKm(previous, point);
     kilometers[i] = totalKm;
-  });
+    previous = point;
+  }
   const prepared = { geometry, kilometers, totalMeters: totalKm * 1000 };
   preparedRoutes.set(geometry, prepared);
   return prepared;

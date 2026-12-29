@@ -182,6 +182,65 @@ describe("fetchRouteGeometry", () => {
     const credited = JSON.parse(nth(fc.features, 0).properties._mapAttributions ?? "[]");
     expect(credited.map((row: { sourceId: string }) => row.sourceId)).toEqual(["overpass-kumi"]);
   });
+
+  it("matches the first way element when duplicate IDs or same-ID non-way elements exist", async () => {
+    overpassQuery.mockResolvedValueOnce({
+      elements: [
+        {
+          type: "node",
+          id: 11,
+          tags: { sac_scale: "node_should_be_ignored", surface: "wrong", highway: "wrong" },
+        },
+        {
+          type: "relation",
+          id: 200,
+          members: [
+            {
+              type: "way",
+              ref: 11,
+              role: "",
+              geometry: [
+                { lat: 46.0, lon: 7.0 },
+                { lat: 46.1, lon: 7.1 },
+              ],
+            },
+            {
+              type: "way",
+              ref: 999,
+              role: "",
+              geometry: [
+                { lat: 46.1, lon: 7.1 },
+                { lat: 46.2, lon: 7.2 },
+              ],
+            },
+          ],
+        },
+        {
+          type: "way",
+          id: 11,
+          tags: { sac_scale: "alpine_hiking", surface: "rock", highway: "path" },
+        },
+        {
+          type: "way",
+          id: 11,
+          tags: { sac_scale: "duplicate_must_lose", surface: "asphalt", highway: "track" },
+        },
+      ],
+    });
+
+    const fc = await fetchRouteGeometry(200);
+    expect(fc.features).toHaveLength(2);
+    expect(nth(fc.features, 0).properties).toEqual({
+      sac_scale: "alpine_hiking",
+      surface: "rock",
+      highway: "path",
+    });
+    expect(nth(fc.features, 1).properties).toEqual({
+      sac_scale: "",
+      surface: "",
+      highway: "",
+    });
+  });
 });
 
 describe("/hiking/shelters route", () => {

@@ -65,6 +65,21 @@ describe("sampleSpan", () => {
     assert.isDefined(start);
     expect(sampleSpan([start, start])).toEqual([]);
   });
+
+  it("handles multi-segment geometries with interleaved zero-length segments", () => {
+    const multi: LngLat[] = [
+      [6.8, 51.2],
+      [6.8, 51.2],
+      [6.8, 51.202],
+      [6.8, 51.202],
+      [6.803, 51.202],
+      [6.803, 51.202],
+    ];
+    const samples = sampleSpan(multi);
+    expect(samples.length).toBeGreaterThanOrEqual(5);
+    expect(samples[0]?.heading).toBe(0);
+    expect(samples.at(-1)?.heading).toBeCloseTo(90, 0);
+  });
 });
 
 describe("plannedClosures", () => {
@@ -112,6 +127,26 @@ describe("plannedClosures", () => {
     expect(plan([nightly], Date.parse("2026-09-11T23:00:00Z")).closures).toHaveLength(1);
   });
 
+  it.each(["periods", "exceptions"])(
+    "propagates invalid timezones in %s even outside the box",
+    (field) => {
+      const scheduled = closure(
+        { routingEvidence: evidence({ next_transition_at: "2026-09-11T20:00:00Z" }) },
+        effect("fr1/closure", "closure", {
+          validity: {
+            status: "active",
+            [field]: [{ scheduleTimezone: "Mars/Olympus", startTime: "08:00", duration: "PT8H" }],
+          },
+        }),
+        [
+          [10, 48],
+          [10, 48.004],
+        ],
+      );
+      expect(() => plan([scheduled])).toThrow(RangeError);
+    },
+  );
+
   it("leaves out what a car's route may still use or must not rely on", () => {
     const conditions = [
       closure({ bindingStatus: "ambiguous" }),
@@ -153,6 +188,53 @@ describe("plannedClosures", () => {
     const { closures, unrepresentable } = plan([elsewhere, closure({}, effect(), null)]);
     expect(closures).toEqual([]);
     expect(unrepresentable).toBe(1);
+  });
+
+  it("preserves boundary-straddling closures and unrepresentable counts for degenerate out-of-box spans", () => {
+    // Endpoints are both outside BOX, but interpolated samples cross inside BOX.
+    const straddler = closure({}, effect(), [
+      [6.65, 51.2],
+      [6.95, 51.2],
+    ]);
+    // Zero-length span far outside BOX must still count as unrepresentable.
+    const zeroElsewhere = closure({}, effect(), [
+      [10.0, 48.0],
+      [10.0, 48.0],
+    ]);
+    // Multi-span with one valid out-of-box span and one null span must still count as unrepresentable.
+    const mixedNull = boundCondition(
+      {
+        segments: [
+          {
+            wayId: 10,
+            dir: "f",
+            startFraction: 0,
+            endFraction: 1,
+            geometry: [
+              [10.0, 48.0],
+              [10.0, 48.004],
+            ],
+          },
+          { wayId: 11, dir: "f", startFraction: 0, endFraction: 1, geometry: null },
+        ],
+      },
+      effect(),
+    );
+    // Empty segments list must still count as unrepresentable.
+    const emptySegments = boundCondition({ segments: [] }, effect());
+
+    const result = plan([straddler, zeroElsewhere, mixedNull, emptySegments]);
+    expect(result.closures).toHaveLength(1);
+    expect(result.unrepresentable).toBe(3);
+
+    // Inverted or non-finite bbox falls back cleanly without skipping unrepresentable counts.
+    const inverted = plannedClosures([zeroElsewhere], {
+      bbox: [6.9, 51.1, 6.7, 51.3],
+      travelAt: NOW + 3_600_000,
+      evaluatedAt: NOW,
+    });
+    expect(inverted.closures).toEqual([]);
+    expect(inverted.unrepresentable).toBe(1);
   });
 
   it("flags a closure open to local access", () => {

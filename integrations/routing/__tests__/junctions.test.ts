@@ -1,4 +1,13 @@
-import type { JunctionLookupPoint } from "@openmapx/core";
+import {
+  angularDifference,
+  bearingBetween,
+  haversineDistance,
+  itemAt,
+  type JunctionLookupPoint,
+  type JunctionLookupResult,
+  type JunctionWay,
+  type OsmLaneTags,
+} from "@openmapx/core";
 import { nth } from "@openmapx/integration-framework/testing";
 import type { LngLat } from "@openmapx/mobility-core/geometry";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +22,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 
 import {
   buildJunctionsQuery,
+  createJunctionMapper,
   junctionCacheKey,
   mapJunctionWays,
   type OverpassWayElement,
@@ -156,6 +166,36 @@ describe("junctionCacheKey", () => {
 });
 
 describe("mapJunctionWays", () => {
+  it("rereads ramp tags added to an existing way", () => {
+    const tags: Record<string, string> = { highway: "motorway_link" };
+    const elements = [{ ...RAMP_WAY, tags }];
+    expect(mapJunctionWays(elements, point()).ramps).toEqual([]);
+    tags.destination = "Airport";
+    expect(mapJunctionWays(elements, point()).ramps[0]?.tags.destination).toBe("Airport");
+  });
+
+  it("finds a way moved into the trace by editing its vertices", () => {
+    const vertices = [
+      { lon: 7, lat: 51 },
+      { lon: 7.1, lat: 51 },
+    ];
+    const elements = [{ ...RAMP_WAY, geometry: vertices }];
+    expect(mapJunctionWays(elements, point()).ramps).toEqual([]);
+    Object.assign(nth(vertices, 0), { lon: 6.6768, lat: 51.1789 });
+    Object.assign(nth(vertices, 1), { lon: 6.6764, lat: 51.179 });
+    expect(mapJunctionWays(elements, point()).ramps[0]?.wayId).toBe(RAMP_WAY.id);
+  });
+
+  it("sees a replacement between sampled positions of a five-way array", () => {
+    const elements = Array.from(
+      { length: 5 },
+      (_, id): OverpassWayElement => ({ type: "way", id }),
+    );
+    expect(mapJunctionWays(elements, point()).ramps).toEqual([]);
+    elements[1] = RAMP_WAY;
+    expect(mapJunctionWays(elements, point()).ramps[0]?.wayId).toBe(RAMP_WAY.id);
+  });
+
   it("skips a clipped way and still maps the complete ways", () => {
     const result = mapJunctionWays(
       [
@@ -487,4 +527,357 @@ it("binds outgoing topology to its approach way and rejects incomplete node arra
   expect(
     mapJunctionWays(malformed, holzLookupPoint).outgoing?.some((road) => road.wayId === 971245022),
   ).toBe(false);
+});
+
+// Unmodified origin/main reference implementation for differential parity tests.
+function mapJunctionWaysReference(
+  elements: OverpassWayElement[],
+  target: JunctionLookupPoint,
+): Omit<JunctionLookupResult, "index"> {
+  const TRACE_MATCH_METERS = 60;
+  const APPROACH_BEARING_TOLERANCE_DEG = 35;
+  const APPROACH_MAX_UPSTREAM_METERS = 450;
+  const END_ON_POINT_METERS = 5;
+  const ON_CARRIAGEWAY_METERS = 10;
+  const LANE_TAG = /^(destination|turn)(:|$)/;
+
+  const laneTags = (tags: Record<string, string>): OsmLaneTags => {
+    const lanes = Number(tags.lanes);
+    const oneWay =
+      ["yes", "1", "true", "-1"].includes(tags.oneway ?? "") ||
+      (tags.oneway === undefined && ["motorway", "motorway_link"].includes(tags.highway ?? ""));
+    return {
+      ...(oneWay && Number.isInteger(lanes) && lanes > 0 ? { lanes } : {}),
+      ...(tags["turn:lanes"] ? { turnLanes: tags["turn:lanes"] } : {}),
+      ...(tags["destination:lanes"] ? { destinationLanes: tags["destination:lanes"] } : {}),
+      ...(tags["destination:ref:lanes"]
+        ? { destinationRefLanes: tags["destination:ref:lanes"] }
+        : {}),
+      ...(tags["destination:symbol:lanes"]
+        ? { destinationSymbolLanes: tags["destination:symbol:lanes"] }
+        : {}),
+      ...(tags["destination:colour:lanes"]
+        ? { destinationColourLanes: tags["destination:colour:lanes"] }
+        : {}),
+      ...(tags.destination ? { destination: tags.destination } : {}),
+      ...(tags["destination:ref"] ? { destinationRef: tags["destination:ref"] } : {}),
+      ...(tags["destination:symbol"] ? { destinationSymbol: tags["destination:symbol"] } : {}),
+      ...(tags["destination:int_ref"] ? { destinationInt: tags["destination:int_ref"] } : {}),
+      ...(tags["junction:ref"] ? { junctionRef: tags["junction:ref"] } : {}),
+    };
+  };
+
+  const distanceToPolyline = (node: LngLat, polyline: LngLat[]): number => {
+    const metresPerDegLng = 111_320 * Math.cos((node[1] * Math.PI) / 180);
+    const toLocal = ([lng, lat]: LngLat): [number, number] => [
+      (lng - node[0]) * metresPerDegLng,
+      (lat - node[1]) * 111_320,
+    ];
+    let best = Number.POSITIVE_INFINITY;
+    for (const [i, b] of polyline.entries()) {
+      const a = polyline[i - 1];
+      if (!a) continue;
+      const [ax, ay] = toLocal(a);
+      const [bx, by] = toLocal(b);
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lengthSq = dx * dx + dy * dy;
+      const t = lengthSq === 0 ? 0 : Math.min(Math.max(-(ax * dx + ay * dy) / lengthSq, 0), 1);
+      best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+    }
+    return best;
+  };
+
+  const mapWay = (element: OverpassWayElement): JunctionWay | null => {
+    if (
+      !element.geometry ||
+      element.geometry.length < 2 ||
+      !element.geometry.every((n) => n !== null)
+    ) {
+      return null;
+    }
+    const tags = element.tags ?? {};
+    const nodes = element.geometry.map((n) => [n.lon, n.lat] as LngLat);
+    if (tags.oneway === "-1") nodes.reverse();
+    const centre: LngLat = [target.lng, target.lat];
+    let nearest = 0;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (const [i, n] of nodes.entries()) {
+      const distance = haversineDistance(n, centre);
+      if (distance < nearestDistance) {
+        nearest = i;
+        nearestDistance = distance;
+      }
+    }
+    const wayNode = `node of way ${element.id}`;
+    const bearing =
+      nearest === nodes.length - 1
+        ? bearingBetween(itemAt(nodes, nearest - 1, wayNode), itemAt(nodes, nearest, wayNode))
+        : bearingBetween(itemAt(nodes, nearest, wayNode), itemAt(nodes, nearest + 1, wayNode));
+    const end = itemAt(nodes, nodes.length - 1, wayNode);
+    const endDistance = haversineDistance(end, centre);
+    const endBearing = bearingBetween(itemAt(nodes, nodes.length - 2, wayNode), end);
+    const leadsIn =
+      endDistance < END_ON_POINT_METERS ||
+      angularDifference(bearingBetween(end, centre), endBearing) <= 90;
+    const localSegments = nodes.flatMap((n, i) => {
+      const next = nodes[i + 1];
+      return next && distanceToPolyline(centre, [n, next]) <= 500 ? [i, i + 1] : [];
+    });
+    const first = localSegments[0] ?? 0;
+    const last = localSegments.at(-1) ?? nodes.length - 1;
+    const local = nodes.slice(first, last + 1);
+    const geometry =
+      local.length <= 128
+        ? local
+        : Array.from({ length: 128 }, (_, i) =>
+            itemAt(nodes, first + Math.round((i * (local.length - 1)) / 127), wayNode),
+          );
+    return {
+      wayId: element.id,
+      highway: tags.highway ?? "",
+      ...(tags.ref ? { ref: tags.ref } : {}),
+      ...(tags.name ? { name: tags.name } : {}),
+      bearing,
+      endDistanceMeters: leadsIn ? endDistance : -endDistance,
+      startDistanceMeters: haversineDistance(itemAt(nodes, 0, wayNode), centre),
+      tags: laneTags(tags),
+      geometry,
+    };
+  };
+
+  const centre: LngLat = [target.lng, target.lat];
+  const matched = elements.flatMap((element) => {
+    if (element.type !== "way" || !element.geometry || !element.geometry.every((n) => n !== null)) {
+      return [];
+    }
+    const nearTrace = element.geometry.some(
+      (n) => distanceToPolyline([n.lon, n.lat], target.trace) <= TRACE_MATCH_METERS,
+    );
+    if (!nearTrace) return [];
+    const way = mapWay(element);
+    if (!way) return [];
+    const tagged = Object.keys(element.tags ?? {}).some((key) => LANE_TAG.test(key));
+    const nodes = element.geometry.map((n) => [n.lon, n.lat] as LngLat);
+    if (element.tags?.oneway === "-1") nodes.reverse();
+    const nodeIds =
+      Array.isArray(element.nodes) &&
+      element.nodes.length === nodes.length &&
+      element.nodes.every((id) => Number.isSafeInteger(id) && id > 0)
+        ? [...element.nodes]
+        : [];
+    if (element.tags?.oneway === "-1") nodeIds.reverse();
+    return [{ way, tagged, nodeIds, pointDistance: distanceToPolyline(centre, nodes) }];
+  });
+  const carriageways = matched.filter(
+    ({ way, pointDistance }) =>
+      !way.highway.includes("_link") &&
+      pointDistance <= ON_CARRIAGEWAY_METERS &&
+      angularDifference(way.bearing, target.bearing) <= APPROACH_BEARING_TOLERANCE_DEG,
+  );
+  const onMotorway = carriageways.length > 0;
+  const laneWays = matched
+    .filter(
+      ({ way, tagged }) =>
+        tagged || (!way.highway.includes("_link") && way.tags.lanes !== undefined),
+    )
+    .map((entry) => entry.way);
+  const approach = laneWays.filter(
+    (way) =>
+      !way.highway.includes("_link") &&
+      angularDifference(way.bearing, target.bearing) <= APPROACH_BEARING_TOLERANCE_DEG &&
+      way.endDistanceMeters >= 0 &&
+      way.endDistanceMeters <= APPROACH_MAX_UPSTREAM_METERS,
+  );
+  const ramps = laneWays.filter((way) => way.highway.includes("_link"));
+  const nearestApproach = [...approach].sort(
+    (a, b) => a.endDistanceMeters - b.endDistanceMeters,
+  )[0];
+  const splitNode = matched.find(({ way }) => way.wayId === nearestApproach?.wayId)?.nodeIds.at(-1);
+  const outgoing =
+    splitNode === undefined
+      ? []
+      : matched
+          .filter(
+            ({ way, nodeIds }) => nodeIds[0] === splitNode && way.wayId !== nearestApproach?.wayId,
+          )
+          .map(({ way }) => way);
+  return {
+    approach,
+    ramps,
+    onMotorway,
+    ...(outgoing.length > 0 ? { outgoing, outgoingApproachWayId: nearestApproach?.wayId } : {}),
+  };
+}
+
+describe("mapJunctionWays differential parity", () => {
+  it("matches reference across 40 shared decision points, boundary distances, polar, antimeridian, and wide ways", () => {
+    const decisionPoints: JunctionLookupPoint[] = Array.from({ length: 40 }, (_, i) => {
+      const baseLng = 6.5 + i * 0.05;
+      const baseLat = 50.5 + (i % 8) * 0.04;
+      const trace: LngLat[] = Array.from(
+        { length: 6 },
+        (_, k) => [baseLng - (5 - k) * 0.0005, baseLat] as LngLat,
+      );
+      return { lng: baseLng, lat: baseLat, bearing: 90, trace };
+    });
+
+    const elements: OverpassWayElement[] = [];
+    let id = 10_000;
+    for (const [pIdx, p] of decisionPoints.entries()) {
+      const splitNodeId = 500_000 + pIdx * 10;
+      // Approach way with 160 nodes (> 128 downsampling path).
+      elements.push({
+        type: "way",
+        id: id++,
+        tags: {
+          highway: "motorway",
+          oneway: pIdx % 3 === 0 ? "-1" : "yes",
+          lanes: "3",
+          "turn:lanes": "none|none|slight_right",
+        },
+        nodes: Array.from({ length: 160 }, (_, k) =>
+          pIdx % 3 === 0 ? splitNodeId - k : splitNodeId - 159 + k,
+        ),
+        geometry: Array.from({ length: 160 }, (_, k) => {
+          const frac = pIdx % 3 === 0 ? k / 159 : 1 - k / 159;
+          return { lat: p.lat, lon: p.lng - frac * 0.004 };
+        }),
+      });
+      // Ramp connected at splitNodeId.
+      elements.push({
+        type: "way",
+        id: id++,
+        tags: { highway: "motorway_link", oneway: "yes", destination: `Exit ${pIdx}` },
+        nodes: [splitNodeId, splitNodeId + 1, splitNodeId + 2],
+        geometry: [
+          { lat: p.lat, lon: p.lng },
+          { lat: p.lat - 0.0002, lon: p.lng + 0.0008 },
+          { lat: p.lat - 0.0006, lon: p.lng + 0.0018 },
+        ],
+      });
+      // Boundary way ~59 m and ~61 m north of trace.
+      elements.push({
+        type: "way",
+        id: id++,
+        tags: { highway: "trunk", oneway: "yes", lanes: "2" },
+        geometry: [
+          { lat: p.lat + 59 / 111_320, lon: p.lng - 0.001 },
+          { lat: p.lat + 59 / 111_320, lon: p.lng },
+        ],
+      });
+      elements.push({
+        type: "way",
+        id: id++,
+        tags: { highway: "trunk", oneway: "yes", lanes: "2" },
+        geometry: [
+          { lat: p.lat + 61 / 111_320, lon: p.lng - 0.001 },
+          { lat: p.lat + 61 / 111_320, lon: p.lng },
+        ],
+      });
+    }
+    // Wide way (> 64 cells -> overflow), clipped way, node element, polar way, antimeridian way, NaN way.
+    elements.push(
+      {
+        type: "way",
+        id: id++,
+        tags: { highway: "motorway", oneway: "yes", lanes: "2" },
+        geometry: [
+          { lat: 50.5, lon: 6.49 },
+          { lat: 50.5, lon: 6.5 },
+          { lat: 50.9, lon: 7.5 },
+        ],
+      },
+      {
+        type: "way",
+        id: id++,
+        tags: { highway: "motorway", oneway: "yes", lanes: "2" },
+        geometry: [{ lat: 50.5, lon: 6.5 }, null],
+      },
+      { type: "node", id: id++ },
+      {
+        type: "way",
+        id: id++,
+        tags: { highway: "motorway", oneway: "yes", lanes: "2" },
+        geometry: [
+          { lat: 88.5, lon: 10.0 },
+          { lat: 88.5, lon: 10.002 },
+        ],
+      },
+      {
+        type: "way",
+        id: id++,
+        tags: { highway: "motorway", oneway: "yes", lanes: "2" },
+        geometry: [
+          { lat: 10.0, lon: 179.995 },
+          { lat: 10.0, lon: 179.998 },
+        ],
+      },
+      {
+        type: "way",
+        id: id++,
+        tags: { highway: "motorway", oneway: "yes", lanes: "2" },
+        geometry: [
+          { lat: Number.NaN, lon: 6.5 },
+          { lat: 50.5, lon: 6.5 },
+        ],
+      },
+    );
+
+    const extraPoints: JunctionLookupPoint[] = [
+      {
+        lng: 10.002,
+        lat: 88.5,
+        bearing: 90,
+        trace: [
+          [10.0, 88.5],
+          [10.002, 88.5],
+        ],
+      },
+      {
+        lng: 179.998,
+        lat: 10.0,
+        bearing: 90,
+        trace: [
+          [179.995, 10.0],
+          [179.998, 10.0],
+        ],
+      },
+      { lng: 6.5, lat: 50.5, bearing: 90, trace: [[6.5, 50.5]] },
+    ];
+
+    const mapPoint = createJunctionMapper(elements);
+    let mismatches = 0;
+    for (const p of [...decisionPoints, ...extraPoints]) {
+      const expected = mapJunctionWaysReference(elements, p);
+      const actual = mapPoint(p);
+      try {
+        expect(actual).toEqual(expected);
+      } catch {
+        mismatches++;
+      }
+    }
+    expect(mismatches).toBe(0);
+  });
+
+  it("handles in-place elements mutation and returns caller-isolated geometry", () => {
+    const mutable: OverpassWayElement[] = [APPROACH_WAY];
+    const target = parseJunctionPoints({ points: [point()] })?.[0] as JunctionLookupPoint;
+
+    const mapPoint = createJunctionMapper(mutable);
+    const first = mapPoint(target);
+    expect(first).toEqual(mapJunctionWaysReference(mutable, target));
+
+    // Mutate returned geometry and verify subsequent call is unaffected.
+    const firstCoord = nth(nth(first.approach, 0).geometry ?? [], 0);
+    firstCoord[0] = -999;
+    const second = mapPoint(target);
+    expect(second).toEqual(mapJunctionWaysReference(mutable, target));
+
+    // Reuse the same input array after appending and replacing ways.
+    mutable.push(RAMP_WAY);
+    expect(mapJunctionWays(mutable, target)).toEqual(mapJunctionWaysReference(mutable, target));
+    mutable[0] = DOWNSTREAM_WAY;
+    expect(mapJunctionWays(mutable, target)).toEqual(mapJunctionWaysReference(mutable, target));
+  });
 });

@@ -253,9 +253,47 @@ describe("findCategoryPlaces", () => {
     expect(result).toMatchObject({ areas: "some", total: undefined });
   });
 
-  it("stops reading an unavailable archive and allows fallback for the remaining tiles", async () => {
-    const later = poi("pharmacy/pharmacy", "Adler", [13.405, 52.512]);
+  it("falls back for both independent payload failures even if storage reuses an error", async () => {
+    const second = poi("pharmacy/pharmacy", "Adler", [13.395, 52.529]);
+    const { resolver, isStored } = downloadedAreas([area([]), area([second], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    resolver.openReader = (id) => (id === "berlin" ? Promise.resolve(reader) : open(id));
+    const error = new Error("payload unavailable");
+    const tile = vi.spyOn(reader, "tile").mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+    const result = await findCategoryPlaces(new OfflineNameIndex(resolver, isStored), pharmacies);
+
+    expect(result).toMatchObject({ areas: "some", places: [{ name: "Adler" }] });
+    expect(tile).toHaveBeenCalledTimes(6);
+  });
+
+  it("falls back from an unreadable archive without waiting for a pending sibling", async () => {
+    const later = poi("pharmacy/pharmacy", "Adler");
     const { resolver, isStored } = downloadedAreas([area([]), area([later], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    resolver.openReader = (id) => (id === "berlin" ? Promise.resolve(reader) : open(id));
+    vi.spyOn(reader, "tile")
+      .mockRejectedValueOnce(new Error("storage unavailable"))
+      .mockReturnValueOnce(new Promise<never>(() => {}));
+    vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const search = findCategoryPlaces(new OfflineNameIndex(resolver, isStored), pharmacies);
+    expect(
+      await Promise.race([search, new Promise((resolve) => setTimeout(resolve, 0))]),
+    ).toMatchObject({
+      areas: "some",
+      places: [{ name: "Adler" }],
+    });
+  });
+
+  it("stops reading an unavailable archive and allows fallback for the remaining tiles", async () => {
+    // Spans 30 zoom-14 tiles (~2 waves at concurrency 16), all within 8 km of the center.
+    const multiWave: BoundingBox = { west: 13.34, south: 52.49, east: 13.45, north: 52.55 };
+    const later = poi("pharmacy/pharmacy", "Adler", [13.44, 52.495]);
+    const { resolver, isStored } = downloadedAreas([
+      area([], multiWave),
+      area([later], multiWave, "old"),
+    ]);
     const reader = await resolver.openReader("berlin");
     const open = resolver.openReader.bind(resolver);
     vi.spyOn(resolver, "openReader").mockImplementation((id) =>
@@ -267,17 +305,44 @@ describe("findCategoryPlaces", () => {
       .mockRejectedValue(new Error("storage unavailable"));
     const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
     const index = new OfflineNameIndex(resolver, isStored);
+    const query = { ...pharmacies, bbox: multiWave };
+    expect(await findCategoryPlaces(index, query)).toMatchObject({
+      areas: "some",
+      places: [{ name: "Adler" }],
+      total: undefined,
+    });
+    // Wave 1 reads 16 tiles; wave 2 is never dispatched once the header check fails.
+    expect(tile).toHaveBeenCalledTimes(16);
+    expect(header).toHaveBeenCalledTimes(1);
+
+    tile.mockRestore();
+    header.mockRestore();
+    expect(await findCategoryPlaces(index, query)).toMatchObject({ areas: "all", places: [] });
+  });
+
+  it("marks later same-wave tiles as failed when an earlier tile reports an unavailable archive", async () => {
+    const later = poi("pharmacy/pharmacy", "Adler", [13.405, 52.512]);
+    const { resolver, isStored } = downloadedAreas([area([]), area([later], VIEW, "old")]);
+    const reader = await resolver.openReader("berlin");
+    const open = resolver.openReader.bind(resolver);
+    vi.spyOn(resolver, "openReader").mockImplementation((id) =>
+      id === "berlin" ? Promise.resolve(reader) : open(id),
+    );
+    // Tile 0 succeeds, tile 1 rejects and header is unreadable, tiles 2..5 resolve.
+    // Even though tiles 2..5 resolved in the same wave, processing in ascending order
+    // must mark them failed so "Adler" still falls back to "old".
+    vi.spyOn(reader, "tile")
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("storage unavailable"))
+      .mockResolvedValue(undefined);
+    const header = vi.spyOn(reader, "canReadHeader").mockResolvedValue(false);
+    const index = new OfflineNameIndex(resolver, isStored);
     expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({
       areas: "some",
       places: [{ name: "Adler" }],
       total: undefined,
     });
-    expect(tile).toHaveBeenCalledTimes(2);
     expect(header).toHaveBeenCalledTimes(1);
-
-    tile.mockRestore();
-    header.mockRestore();
-    expect(await findCategoryPlaces(index, pharmacies)).toMatchObject({ areas: "all", places: [] });
   });
 
   it("discards places from a download removed during the search", async () => {
@@ -322,4 +387,36 @@ describe("findCategoryPlaces", () => {
     expect(ids).not.toContain("beaches");
     expect(ids.filter((id) => !CATEGORY_FILTERS[id])).toEqual([]);
   });
+});
+
+it.each(["tile", "header"])("cancels without waiting for a pending %s read", async (pending) => {
+  const { resolver, isStored } = downloadedAreas([area([])]);
+  const reader = await resolver.openReader("berlin");
+  resolver.openReader = async () => reader;
+  const started = Promise.withResolvers<void>();
+  const sibling = Promise.withResolvers<never>();
+  const block = () => {
+    started.resolve();
+    return sibling.promise;
+  };
+  if (pending === "tile") {
+    vi.spyOn(reader, "tile").mockResolvedValueOnce(undefined).mockImplementationOnce(block);
+  } else {
+    vi.spyOn(reader, "tile").mockRejectedValueOnce(new Error("storage interrupted"));
+    vi.spyOn(reader, "canReadHeader").mockImplementation(block);
+  }
+  const controller = new AbortController();
+  const search = findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
+    ...pharmacies,
+    signal: controller.signal,
+  });
+  await started.promise;
+  controller.abort();
+  try {
+    await expect(
+      Promise.race([search, new Promise((resolve) => setTimeout(resolve, 0))]),
+    ).rejects.toBe(controller.signal.reason);
+  } finally {
+    sibling.reject(new Error("late storage failure"));
+  }
 });

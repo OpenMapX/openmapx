@@ -5,10 +5,11 @@ import {
   BAND_ORDER_BASE,
   TZ_FILL_ORDER,
 } from "@integrations/overlay-sun-time/map-layer";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeMap, nth } from "@/test";
 import {
   addLayerInSlot,
+  addLayerWithinBasemap,
   anchorMapLayers,
   type LayerRegistration,
   layerRank,
@@ -399,5 +400,80 @@ describe("3D navigation slots", () => {
     const { map } = createFakeMap({ styleLoaded: true });
     moveLayerToSlot(map, "extrusion", "scene-3d", 5);
     expect(layerRegistrations().some((r) => r.id === "extrusion")).toBe(false);
+  });
+});
+
+describe("addLayerWithinBasemap", () => {
+  const spec = { id: "relief", type: "hillshade", source: "dem" } as never;
+
+  it("resolves anchors via live StyleLayer lookup without calling getStyle", () => {
+    const getStyle = vi.fn();
+    const addLayer = vi.fn();
+    const layers = new Map<string, Record<string, unknown>>([
+      ["land", { id: "land", type: "fill", sourceLayer: "landcover" }],
+      ["early-line", { id: "early-line", type: "line", sourceLayer: "boundary" }],
+      ["water", { id: "water", type: "fill", sourceLayer: "water" }],
+      ["road", { id: "road", type: "line", sourceLayer: "transportation" }],
+      ["label", { id: "label", type: "symbol", sourceLayer: "place" }],
+    ]);
+    const liveMap = {
+      getLayersOrder: () => [...layers.keys()],
+      getLayer: (id: string) => layers.get(id),
+      getStyle,
+      addLayer,
+    };
+
+    addLayerWithinBasemap(liveMap as never, spec, "before-water");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, "water");
+
+    addLayerWithinBasemap(liveMap as never, spec, "before-lines");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, "early-line");
+
+    addLayerWithinBasemap(liveMap as never, spec, "before-labels");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, "label");
+
+    layers.delete("water");
+    addLayerWithinBasemap(liveMap as never, spec, "before-water");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, "early-line");
+
+    layers.clear();
+    addLayerWithinBasemap(liveMap as never, spec, "before-water");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, undefined);
+
+    expect(getStyle).not.toHaveBeenCalled();
+  });
+
+  it("supports fakeMap kebab-case source-layer without calling getStyle and falls back for getStyle-only mocks", () => {
+    const fake = createFakeMap({
+      baseLayers: [
+        { id: "water", type: "fill", "source-layer": "water" } as never,
+        { id: "road", type: "line" },
+        { id: "label", type: "symbol" },
+      ],
+    });
+    const fakeGetStyle = vi.spyOn(fake.map, "getStyle");
+    addLayerWithinBasemap(fake.map, spec, "before-water");
+    expect([...fake.state.layers.keys()].indexOf("relief")).toBeLessThan(
+      [...fake.state.layers.keys()].indexOf("water"),
+    );
+    expect(fakeGetStyle).not.toHaveBeenCalled();
+
+    const addLayer = vi.fn();
+    const stubMap = {
+      getStyle: () => ({
+        layers: [
+          { id: "water", type: "fill", "source-layer": "water" },
+          { id: "road", type: "line" },
+          { id: "label", type: "symbol" },
+        ],
+      }),
+      addLayer,
+    };
+    addLayerWithinBasemap(stubMap as never, spec, "before-water");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, "water");
+    addLayerWithinBasemap(stubMap as never, spec, "before-lines");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, "road");
+    addLayerWithinBasemap(stubMap as never, spec, "before-labels");
+    expect(addLayer).toHaveBeenLastCalledWith(spec, "label");
   });
 });

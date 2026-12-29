@@ -53,18 +53,69 @@ const SAMPLE_SPACING_M = 100;
  */
 const END_MARGIN_M = 15;
 
+const TO_RAD = Math.PI / 180;
+const BBOX_ROUNDING_MARGIN_DEG = 1e-6;
+const MIN_NONZERO_COORD_DELTA_DEG = 1e-12;
+
 /** Initial bearing from `a` to `b`, degrees clockwise from north in [0, 360). */
 function bearing(a: LngLat, b: LngLat): number {
-  const toRad = Math.PI / 180;
-  const dLon = (b[0] - a[0]) * toRad;
-  const lat1 = a[1] * toRad;
-  const lat2 = b[1] * toRad;
+  const dLon = (b[0] - a[0]) * TO_RAD;
+  const lat1 = a[1] * TO_RAD;
+  const lat2 = b[1] * TO_RAD;
   const y = Math.sin(dLon) * Math.cos(lat2);
   const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-  return (((Math.atan2(y, x) / toRad) % 360) + 360) % 360;
+  return (((Math.atan2(y, x) / TO_RAD) % 360) + 360) % 360;
 }
 
-const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
+function sampleSpanInto(geometry: readonly LngLat[], out: DirectedSample[]): void {
+  const segCount = geometry.length - 1;
+  if (segCount <= 0) return;
+  const lengths = new Float64Array(segCount);
+  let total = 0;
+  let prev = itemAt(geometry, 0);
+  for (let i = 1; i < geometry.length; i++) {
+    const curr = itemAt(geometry, i);
+    const d = haversineDistance(prev, curr);
+    lengths[i - 1] = d;
+    total += d;
+    prev = curr;
+  }
+  if (!(total > 0)) return;
+  const usable = total - 2 * END_MARGIN_M;
+  const singleMid = usable <= 0;
+  // `gaps` intervals of at most SAMPLE_SPACING_M between the two margins.
+  const gaps = singleMid ? 0 : Math.ceil(usable / SAMPLE_SPACING_M);
+  const sampleCount = singleMid || gaps === 0 ? 1 : gaps > 0 ? gaps + 1 : 0;
+  if (sampleCount === 0) return;
+
+  let segment = 0;
+  let start = 0;
+  let headingSegment = -1;
+  let cachedHeading = 0;
+  for (let k = 0; k < sampleCount; k++) {
+    const offset = singleMid || gaps === 0 ? total / 2 : END_MARGIN_M + (k * usable) / gaps;
+    // A positive total means at least one segment, and `segment` stays below its count.
+    while (segment < segCount - 1 && start + (lengths[segment] ?? 0) < offset) {
+      start += lengths[segment] ?? 0;
+      segment++;
+    }
+    const len = lengths[segment] ?? 0;
+    // A zero-length segment has no direction of its own; it never carries a sample.
+    if (len === 0) continue;
+    const a = itemAt(geometry, segment);
+    const b = itemAt(geometry, segment + 1);
+    if (segment !== headingSegment) {
+      cachedHeading = Math.round(bearing(a, b) * 10) / 10;
+      headingSegment = segment;
+    }
+    const t = Math.min(1, Math.max(0, (offset - start) / len));
+    out.push({
+      lon: Math.round((a[0] + (b[0] - a[0]) * t) * 1e7) / 1e7,
+      lat: Math.round((a[1] + (b[1] - a[1]) * t) * 1e7) / 1e7,
+      heading: cachedHeading,
+    });
+  }
+}
 
 /**
  * Directed samples along one span's geometry, in travel direction: at most
@@ -72,53 +123,78 @@ const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 *
  * too short for that margin gets one sample at its middle.
  */
 export function sampleSpan(geometry: readonly LngLat[]): DirectedSample[] {
-  const lengths: number[] = [];
-  let total = 0;
-  for (let i = 1; i < geometry.length; i++) {
-    const d = haversineDistance(itemAt(geometry, i - 1), itemAt(geometry, i));
-    lengths.push(d);
-    total += d;
-  }
-  if (total === 0) return [];
-  const usable = total - 2 * END_MARGIN_M;
-  const offsets: number[] = [];
-  if (usable <= 0) {
-    offsets.push(total / 2);
-  } else {
-    // `gaps` intervals of at most SAMPLE_SPACING_M between the two margins.
-    const gaps = Math.ceil(usable / SAMPLE_SPACING_M);
-    if (gaps === 0) offsets.push(total / 2);
-    for (let k = 0; gaps > 0 && k <= gaps; k++) offsets.push(END_MARGIN_M + (k * usable) / gaps);
-  }
   const samples: DirectedSample[] = [];
-  let segment = 0;
-  let start = 0;
-  for (const offset of offsets) {
-    // A positive total means at least one segment, and `segment` stays below its count.
-    while (segment < lengths.length - 1 && start + itemAt(lengths, segment) < offset) {
-      start += itemAt(lengths, segment);
-      segment++;
-    }
-    const a = itemAt(geometry, segment);
-    const b = itemAt(geometry, segment + 1);
-    const len = itemAt(lengths, segment);
-    // A zero-length segment has no direction of its own; it never carries a sample.
-    if (len === 0) continue;
-    const t = Math.min(1, Math.max(0, (offset - start) / len));
-    samples.push({
-      lon: round(a[0] + (b[0] - a[0]) * t, 7),
-      lat: round(a[1] + (b[1] - a[1]) * t, 7),
-      heading: round(bearing(a, b), 1),
-    });
-  }
+  sampleSpanInto(geometry, samples);
   return samples;
 }
 
-function inBox(
-  s: DirectedSample,
-  [west, south, east, north]: readonly [number, number, number, number],
+/**
+ * Returns true only when every span carries finite non-null geometry, at least
+ * one span is guaranteed to have positive length (so the condition can never
+ * increment `unrepresentable`), and the conservative bounding box of all
+ * vertices is strictly disjoint from `bbox` with rounding margin (so no sample
+ * can fall inside `bbox`).
+ */
+function canSkipOutsideBox(
+  segments: BoundCondition["segments"],
+  west: number,
+  south: number,
+  east: number,
+  north: number,
 ): boolean {
-  return s.lon >= west && s.lon <= east && s.lat >= south && s.lat <= north;
+  if (segments.length === 0) return false;
+  let minLon = Number.POSITIVE_INFINITY;
+  let maxLon = Number.NEGATIVE_INFINITY;
+  let minLat = Number.POSITIVE_INFINITY;
+  let maxLat = Number.NEGATIVE_INFINITY;
+  let hasNonZeroSegment = false;
+
+  for (let s = 0; s < segments.length; s++) {
+    const geom = segments[s]?.geometry;
+    if (!geom) return false;
+    for (let i = 0; i < geom.length; i++) {
+      const pt = geom[i];
+      if (!pt) return false;
+      const lon = pt[0];
+      const lat = pt[1];
+      if (
+        !Number.isFinite(lon) ||
+        !Number.isFinite(lat) ||
+        Math.abs(lon) > 180 ||
+        Math.abs(lat) > 90
+      ) {
+        return false;
+      }
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (i > 0) {
+        const prev = geom[i - 1];
+        if (!prev) return false;
+        const dLon = Math.abs(lon - prev[0]);
+        const dLat = Math.abs(lat - prev[1]);
+        if (dLon > 170 || dLat > 170) return false;
+        if (
+          !hasNonZeroSegment &&
+          (dLat > MIN_NONZERO_COORD_DELTA_DEG ||
+            (dLon > MIN_NONZERO_COORD_DELTA_DEG &&
+              Math.abs(lat) < 89.999 &&
+              Math.abs(prev[1]) < 89.999))
+        ) {
+          hasNonZeroSegment = true;
+        }
+      }
+    }
+  }
+
+  if (!hasNonZeroSegment) return false;
+  return (
+    maxLon + BBOX_ROUNDING_MARGIN_DEG < west ||
+    minLon - BBOX_ROUNDING_MARGIN_DEG > east ||
+    maxLat + BBOX_ROUNDING_MARGIN_DEG < south ||
+    minLat - BBOX_ROUNDING_MARGIN_DEG > north
+  );
 }
 
 /**
@@ -145,17 +221,34 @@ export function plannedClosures(
 ): PlannedClosuresResult {
   const closures: PlannedClosure[] = [];
   let unrepresentable = 0;
+  const [west, south, east, north] = options.bbox;
+  const bboxValid =
+    Number.isFinite(west) &&
+    Number.isFinite(south) &&
+    Number.isFinite(east) &&
+    Number.isFinite(north) &&
+    west <= east &&
+    south <= north;
   const now = new Date(options.evaluatedAt);
   const at = new Date(options.travelAt);
-  for (const condition of conditions) {
+  const routingOptions = {
+    evaluatedAt: options.evaluatedAt,
+    travelAt: options.travelAt,
+    disallowedSources: options.disallowedSources,
+    ...(options.rightsPolicy ? { rightsPolicy: options.rightsPolicy } : {}),
+  };
+
+  for (let i = 0; i < conditions.length; i++) {
+    const condition = conditions[i];
+    if (!condition) continue;
     if (!isRoutingRelevantBinding(condition.bindingStatus)) continue;
     if (!closesRoadForCars(condition.effect)) continue;
-    const decision = conditionRoutingDecision(condition, {
-      evaluatedAt: options.evaluatedAt,
-      travelAt: options.travelAt,
-      disallowedSources: options.disallowedSources,
-      ...(options.rightsPolicy ? { rightsPolicy: options.rightsPolicy } : {}),
-    });
+    // Evaluate schedules before pruning so invalid timezones still surface.
+    const validity = condition.effect.validity;
+    const scheduled = validity?.periods?.length || validity?.exceptions?.length;
+    if (!scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
+      continue;
+    const decision = conditionRoutingDecision(condition, routingOptions);
     if (!decision.eligible || decision.validUntil === null) continue;
     const e = condition.routingEvidence;
     const situation = {
@@ -166,16 +259,43 @@ export function plannedClosures(
       },
     };
     if (!effectInForceAt(situation, condition.effect, at, now)) continue;
-    if (condition.segments.some((span) => !span.geometry)) {
+    if (scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
+      continue;
+    let missingGeometry = false;
+    for (let s = 0; s < condition.segments.length; s++) {
+      if (!condition.segments[s]?.geometry) {
+        missingGeometry = true;
+        break;
+      }
+    }
+    if (missingGeometry) {
       unrepresentable++;
       continue;
     }
-    const samples = condition.segments.flatMap((span) => sampleSpan(span.geometry ?? []));
+    const samples: DirectedSample[] = [];
+    for (let s = 0; s < condition.segments.length; s++) {
+      const geometry = condition.segments[s]?.geometry;
+      if (geometry) sampleSpanInto(geometry, samples);
+    }
     if (samples.length === 0) {
       unrepresentable++;
       continue;
     }
-    if (!samples.some((s) => inBox(s, options.bbox))) continue;
+    let anyInBox = false;
+    for (let s = 0; s < samples.length; s++) {
+      const sample = samples[s];
+      if (
+        sample &&
+        sample.lon >= west &&
+        sample.lon <= east &&
+        sample.lat >= south &&
+        sample.lat <= north
+      ) {
+        anyInBox = true;
+        break;
+      }
+    }
+    if (!anyInBox) continue;
     closures.push({
       id: condition.id,
       source: condition.source,

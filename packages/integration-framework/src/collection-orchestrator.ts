@@ -97,6 +97,8 @@ export function allowedSources(
   return disallowed.size === 0 || !sources.some((id) => disallowed.has(id));
 }
 
+const EMPTY_EXCLUDED: ReadonlySet<string> = new Set();
+
 /**
  * One whole-area read over every provider of a domain: coverage, the
  * operator's disallowed sources pushed and re-filtered, tolerated failures
@@ -121,8 +123,19 @@ export function createCollectionOrchestrator<
       const covering = providers().filter((p) => coversBbox(p.coverage, bbox));
       if (covering.length === 0) return { items: [] };
 
-      const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
-      const excluded = new Set([...(query?.excludedSourceIds ?? []), ...disallowed]);
+      const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? EMPTY_EXCLUDED;
+      const queryExcluded = query?.excludedSourceIds;
+      let excluded: ReadonlySet<string>;
+      if ((!queryExcluded || queryExcluded.length === 0) && disallowed.size === 0) {
+        excluded = EMPTY_EXCLUDED;
+      } else {
+        const merged = new Set<string>();
+        if (queryExcluded) {
+          for (const id of queryExcluded) merged.add(id);
+        }
+        for (const id of disallowed) merged.add(id);
+        excluded = merged;
+      }
       const providerQuery: TQuery | CollectionQuery =
         excluded.size > 0 ? { ...query, excludedSourceIds: [...excluded] } : (query ?? {});
 
@@ -130,26 +143,61 @@ export function createCollectionOrchestrator<
         covering.map((p) => options.run(p, bbox, providerQuery)),
       );
 
-      const items: TItem[] = [];
-      const reasons = new Set<DataSourcePartialReason>();
-      settled.forEach((res, i) => {
+      let hasArea = false;
+      let hasUnavailable = false;
+      let totalItems = 0;
+      const batches: TItem[][] = [];
+      for (let i = 0; i < settled.length; i++) {
         // One settled result per covering provider, in the same order.
         const provider = covering[i];
-        if (!provider) return;
+        const res = settled[i];
+        if (!provider || !res) continue;
         if (res.status === "fulfilled") {
           outages.succeeded(provider.id);
-          items.push(...res.value.items);
-          if (res.value.partial) reasons.add(res.value.partial);
+          const batch = res.value.items;
+          if (batch.length > 0) {
+            batches.push(batch);
+            totalItems += batch.length;
+          }
+          if (res.value.partial === "area") hasArea = true;
+          else if (res.value.partial === "unavailable") hasUnavailable = true;
         } else {
-          reasons.add("unavailable");
+          hasUnavailable = true;
           outages.failed(provider.id, options.name, res.reason);
         }
-      });
+      }
 
-      const kept = items.filter((item) => allowedSources(options.sourcesOf(item), excluded));
-      const partial = reasons.has("area")
+      let kept: TItem[];
+      if (totalItems === 0) {
+        kept = [];
+      } else if (excluded.size === 0) {
+        const singleBatch = batches.length === 1 ? batches[0] : undefined;
+        if (singleBatch) {
+          // Return a detached copy so callers cannot mutate a provider's internal array.
+          kept = singleBatch.slice();
+        } else {
+          kept = new Array<TItem>(totalItems);
+          let offset = 0;
+          for (const batch of batches) {
+            for (const item of batch) {
+              kept[offset++] = item;
+            }
+          }
+        }
+      } else {
+        kept = [];
+        for (const batch of batches) {
+          for (const item of batch) {
+            if (allowedSources(options.sourcesOf(item), excluded)) {
+              kept.push(item);
+            }
+          }
+        }
+      }
+
+      const partial: DataSourcePartialReason | null = hasArea
         ? "area"
-        : reasons.has("unavailable")
+        : hasUnavailable
           ? "unavailable"
           : null;
       return partial ? { items: kept, partial } : { items: kept };

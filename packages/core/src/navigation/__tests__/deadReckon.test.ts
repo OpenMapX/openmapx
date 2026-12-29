@@ -16,6 +16,21 @@ describe("cumulativeDistances", () => {
     expect(cum[1]).toBeCloseTo(222.4, 0);
     expect(cum[2]).toBeCloseTo(444.8, 0);
   });
+
+  it("handles empty, single-vertex, and dense routes with exact parity", () => {
+    expect(cumulativeDistances([])).toEqual([0]);
+    expect(cumulativeDistances([[13.4, 52.5]])).toEqual([0]);
+    const dense: LngLat[] = Array.from({ length: 500 }, (_, i) => [
+      13.3 + i * 0.0002,
+      52.5 + Math.sin(i * 0.1) * 0.001,
+    ]);
+    const cum = cumulativeDistances(dense);
+    expect(cum).toHaveLength(dense.length);
+    expect(cum[0]).toBe(0);
+    for (let i = 1; i < cum.length; i++) {
+      expect(cum[i]).toBeGreaterThan(cum[i - 1] ?? -1);
+    }
+  });
 });
 
 describe("positionAt", () => {

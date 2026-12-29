@@ -39,6 +39,49 @@ const PREFIX_PAIRS: [string, string][] = [
   ["St-", "Saint-"],
 ];
 
+interface CompiledSynonymPair {
+  readonly short: string;
+  readonly long: string;
+  readonly shortRe: RegExp;
+  readonly longRe: RegExp;
+}
+
+const COMPILED_PAIRS: readonly CompiledSynonymPair[] = [
+  ...SYNONYM_PAIRS.map(([short, long]) => ({
+    short,
+    long,
+    shortRe: new RegExp(`\\b${escapeRegex(short)}\\b`, "gi"),
+    longRe: new RegExp(`\\b${escapeRegex(long)}\\b`, "gi"),
+  })),
+  ...PREFIX_PAIRS.map(([short, long]) => ({
+    short,
+    long,
+    shortRe: new RegExp(`\\b${escapeRegex(short)}`, "gi"),
+    longRe: new RegExp(`\\b${escapeRegex(long)}`, "gi"),
+  })),
+];
+
+// Non-global (/i) fast-path regexes avoid lastIndex state and short-circuit
+// queries that contain no known transit synonym in a single check.
+const SHORT_PATTERN = `\\b(?:(?:${SYNONYM_PAIRS.map(([short]) => escapeRegex(short)).join("|")})\\b|${PREFIX_PAIRS.map(([short]) => escapeRegex(short)).join("|")})`;
+const SYNONYM_PATTERN = `\\b(?:(?:${SYNONYM_PAIRS.flatMap(([short, long]) => [escapeRegex(short), escapeRegex(long)]).join("|")})\\b|${PREFIX_PAIRS.flatMap(([short, long]) => [escapeRegex(short), escapeRegex(long)]).join("|")})`;
+
+const ANY_SHORT_RE = new RegExp(SHORT_PATTERN, "i");
+const ALL_SHORT_G_RE = new RegExp(SHORT_PATTERN, "gi");
+const ANY_SYNONYM_RE = new RegExp(SYNONYM_PATTERN, "i");
+const ALL_SYNONYM_G_RE = new RegExp(SYNONYM_PATTERN, "gi");
+
+const SHORT_TO_LONG = new Map<string, string>();
+const TOKEN_TO_MATCH_BIT = new Map<string, number>();
+
+for (let i = 0; i < COMPILED_PAIRS.length; i += 1) {
+  const pair = COMPILED_PAIRS[i];
+  if (!pair) continue;
+  SHORT_TO_LONG.set(pair.short.toLowerCase(), pair.long);
+  TOKEN_TO_MATCH_BIT.set(pair.short.toLowerCase(), 1 << (i * 2));
+  TOKEN_TO_MATCH_BIT.set(pair.long.toLowerCase(), 1 << (i * 2 + 1));
+}
+
 /**
  * Returns all query variants by substituting known synonym pairs.
  * The original query is always first.
@@ -48,28 +91,30 @@ const PREFIX_PAIRS: [string, string][] = [
  *   "London St-Pancras"   -> ["London St-Pancras", "London Saint-Pancras"]
  */
 export function getQueryVariants(query: string): string[] {
-  const variants = new Set<string>([query]);
+  if (!ANY_SYNONYM_RE.test(query)) return [query];
 
-  for (const [short, long] of SYNONYM_PAIRS) {
-    const shortRe = new RegExp(`\\b${escapeRegex(short)}\\b`, "gi");
-    const longRe = new RegExp(`\\b${escapeRegex(long)}\\b`, "gi");
+  const matches = query.match(ALL_SYNONYM_G_RE);
+  if (!matches) return [query];
 
-    const expanded = query.replace(shortRe, long);
-    if (expanded !== query) variants.add(expanded);
-
-    const contracted = query.replace(longRe, short);
-    if (contracted !== query) variants.add(contracted);
+  let matchMask = 0;
+  for (const token of matches) {
+    const bit = TOKEN_TO_MATCH_BIT.get(token.toLowerCase());
+    if (bit !== undefined) matchMask |= bit;
   }
 
-  for (const [short, long] of PREFIX_PAIRS) {
-    const shortRe = new RegExp(`\\b${escapeRegex(short)}`, "gi");
-    const longRe = new RegExp(`\\b${escapeRegex(long)}`, "gi");
+  const variants = new Set<string>([query]);
 
-    const expanded = query.replace(shortRe, long);
-    if (expanded !== query) variants.add(expanded);
-
-    const contracted = query.replace(longRe, short);
-    if (contracted !== query) variants.add(contracted);
+  for (let i = 0; i < COMPILED_PAIRS.length; i += 1) {
+    const pair = COMPILED_PAIRS[i];
+    if (!pair) continue;
+    if (matchMask & (1 << (i * 2))) {
+      const expanded = query.replace(pair.shortRe, pair.long);
+      if (expanded !== query) variants.add(expanded);
+    }
+    if (matchMask & (1 << (i * 2 + 1))) {
+      const contracted = query.replace(pair.longRe, pair.short);
+      if (contracted !== query) variants.add(contracted);
+    }
   }
 
   return Array.from(variants);
@@ -80,14 +125,8 @@ export function getQueryVariants(query: string): string[] {
  * Used for cache keys so "Hbf" and "Hauptbahnhof" queries share one slot.
  */
 export function expandSearchQuery(query: string): string {
-  let result = query;
-  for (const [short, long] of SYNONYM_PAIRS) {
-    result = result.replace(new RegExp(`\\b${escapeRegex(short)}\\b`, "gi"), long);
-  }
-  for (const [short, long] of PREFIX_PAIRS) {
-    result = result.replace(new RegExp(`\\b${escapeRegex(short)}`, "gi"), long);
-  }
-  return result;
+  if (!ANY_SHORT_RE.test(query)) return query;
+  return query.replace(ALL_SHORT_G_RE, (match) => SHORT_TO_LONG.get(match.toLowerCase()) ?? match);
 }
 
 /**

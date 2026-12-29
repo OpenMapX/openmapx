@@ -36,6 +36,18 @@ export type StreetGridAlignment =
 /** Line layers drawn from the OpenMapTiles `transportation` source-layer, whatever the style names them. */
 export function roadLineLayerIds(map: maplibregl.Map): string[] {
   try {
+    if (typeof map.getLayersOrder === "function" && typeof map.getLayer === "function") {
+      const ids: string[] = [];
+      for (const id of map.getLayersOrder()) {
+        const layer = map.getLayer(id) as
+          | { id: string; type: string; sourceLayer?: unknown; "source-layer"?: unknown }
+          | undefined;
+        if (layer?.type !== "line") continue;
+        const sourceLayer = layer.sourceLayer ?? layer["source-layer"];
+        if (sourceLayer === "transportation") ids.push(layer.id);
+      }
+      return ids;
+    }
     const layers = map.getStyle()?.layers ?? [];
     return layers
       .filter(

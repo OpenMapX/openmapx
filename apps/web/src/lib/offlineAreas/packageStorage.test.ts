@@ -88,4 +88,88 @@ describe("MemoryOfflinePackageStorage", () => {
     expect(String((error as Error).message)).toContain("not ready");
     expect(await storage.list()).toEqual([]);
   });
+
+  it("reads accurately across chunk boundaries, clamps EOF, and isolates mutations", async () => {
+    const storage = new MemoryOfflinePackageStorage();
+    const partial = await storage.openPartial(packageId);
+
+    const chunk1 = new Uint8Array([0, 1, 2, 3]);
+    const chunk2 = new Uint8Array([4, 5, 6]);
+    const chunk3 = new Uint8Array([7, 8, 9, 10, 11]);
+    await partial.append(chunk1);
+    await partial.append(new Uint8Array(0));
+    await partial.append(chunk2);
+    await partial.append(chunk3);
+
+    // Mutating caller buffers after append must not corrupt stored chunks.
+    chunk1.fill(99);
+    chunk2.fill(99);
+
+    expect(await partial.size()).toBe(12);
+    // Single-chunk read
+    expect(await partial.read(1, 2)).toEqual(new Uint8Array([1, 2]));
+    // Cross two chunks
+    expect(await partial.read(2, 4)).toEqual(new Uint8Array([2, 3, 4, 5]));
+    // Cross all three chunks
+    const full = await partial.read(1, 10);
+    expect(full).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+    // Mutating returned slice must not mutate stored archive.
+    full.fill(0);
+    expect(await partial.read(1, 4)).toEqual(new Uint8Array([1, 2, 3, 4]));
+    // Clamped past EOF, exact EOF, past EOF, zero length
+    expect(await partial.read(9, 100)).toEqual(new Uint8Array([9, 10, 11]));
+    expect(await partial.read(12, 5)).toEqual(new Uint8Array(0));
+    expect(await partial.read(99, 5)).toEqual(new Uint8Array(0));
+    expect(await partial.read(3, 0)).toEqual(new Uint8Array(0));
+
+    // Invalid ranges
+    await expect(partial.read(-1, 2)).rejects.toThrow("invalid offline archive range");
+    await expect(partial.read(0, -1)).rejects.toThrow("invalid offline archive range");
+    await expect(partial.read(1.5, 2)).rejects.toThrow("invalid offline archive range");
+
+    await partial.close();
+    await expect(partial.read(0, 1)).rejects.toThrow("closed");
+  });
+
+  it("maintains chunk offsets across truncate and subsequent appends", async () => {
+    const storage = new MemoryOfflinePackageStorage();
+    const partial = await storage.openPartial(packageId);
+
+    await partial.append(new Uint8Array([10, 11, 12, 13]));
+    await partial.append(new Uint8Array([14, 15, 16]));
+    await partial.append(new Uint8Array([17, 18, 19]));
+
+    // Truncate larger than current size keeps bytes intact
+    await partial.truncate(50);
+    expect(await partial.size()).toBe(10);
+    expect(await partial.read(0, 10)).toEqual(
+      new Uint8Array([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
+    );
+
+    // Truncate mid-second-chunk
+    await partial.truncate(6);
+    expect(await partial.size()).toBe(6);
+    expect(await partial.read(0, 10)).toEqual(new Uint8Array([10, 11, 12, 13, 14, 15]));
+
+    // Append after mid-chunk truncate and read across new boundary
+    await partial.append(new Uint8Array([20, 21, 22]));
+    expect(await partial.size()).toBe(9);
+    expect(await partial.read(4, 5)).toEqual(new Uint8Array([14, 15, 20, 21, 22]));
+
+    // Truncate on exact first chunk boundary
+    await partial.truncate(4);
+    expect(await partial.size()).toBe(4);
+    expect(await partial.read(0, 10)).toEqual(new Uint8Array([10, 11, 12, 13]));
+
+    // Truncate to zero and append fresh bytes
+    await partial.truncate(0);
+    expect(await partial.size()).toBe(0);
+    expect(await partial.read(0, 4)).toEqual(new Uint8Array(0));
+    await partial.append(new Uint8Array([42, 43]));
+    await partial.close();
+
+    await storage.finalize(packageId);
+    const ready = await storage.openReady(packageId);
+    expect(await ready.read(0, 4)).toEqual(new Uint8Array([42, 43]));
+  });
 });

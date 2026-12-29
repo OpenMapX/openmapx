@@ -124,25 +124,48 @@ export function createGeoJsonSourceDataBridge(): GeoJsonSourceDataBridge {
   };
 }
 
+type VectorLineCandidate = {
+  id: string;
+  type: string;
+  source?: unknown;
+  sourceLayer?: unknown;
+  "source-layer"?: unknown;
+};
+
+function matchVectorLineReference(
+  layer: VectorLineCandidate,
+  sourceHints: readonly RegExp[],
+): VectorLineReference | null {
+  if (layer.type !== "line") return null;
+
+  const source = layer.source;
+  const sourceLayer = layer.sourceLayer ?? layer["source-layer"];
+  if (typeof source !== "string" || typeof sourceLayer !== "string") return null;
+
+  const matches = sourceHints.some((hint) => hint.test(layer.id) || hint.test(sourceLayer));
+  return matches ? { source, sourceLayer } : null;
+}
+
 export function findVectorLineReference(
   map: maplibregl.Map,
   sourceHints: readonly RegExp[],
 ): VectorLineReference | null {
-  const layers = map.getStyle().layers;
+  if (typeof map.getLayersOrder === "function" && typeof map.getLayer === "function") {
+    for (const id of map.getLayersOrder()) {
+      const layer = map.getLayer(id) as VectorLineCandidate | undefined;
+      if (!layer) continue;
+      const match = matchVectorLineReference(layer, sourceHints);
+      if (match) return match;
+    }
+    return null;
+  }
+
+  const layers = map.getStyle()?.layers;
   if (!layers) return null;
 
   for (const layer of layers) {
-    if (layer.type !== "line") continue;
-    if (!("source" in layer) || !("source-layer" in layer)) continue;
-
-    const source = layer.source;
-    const sourceLayer = layer["source-layer"];
-    if (typeof source !== "string" || typeof sourceLayer !== "string") continue;
-
-    const matches = sourceHints.some((hint) => hint.test(layer.id) || hint.test(sourceLayer));
-    if (!matches) continue;
-
-    return { source, sourceLayer };
+    const match = matchVectorLineReference(layer as VectorLineCandidate, sourceHints);
+    if (match) return match;
   }
 
   return null;

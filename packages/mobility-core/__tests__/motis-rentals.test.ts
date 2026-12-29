@@ -1,5 +1,5 @@
 import type { RentalsResponse } from "@motis-project/motis-client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createMotisRentalId,
   createMotisRentalsClient,
@@ -550,4 +550,238 @@ it("captures known Transitous branch for stations, vehicles and station-area geo
   expect(mapped.vehicles[0]?.contributors).toEqual([receipt]);
   expect(mapped.providers[0]?.contributors).toEqual([receipt]);
   expect(mapped.zones[0]?.contributors).toEqual([receipt]);
+});
+
+describe("MOTIS rental mapping caching and mutation isolation", () => {
+  it("resolves contributors once per distinct source and isolates sibling arrays and branding", () => {
+    const response = fixture();
+    const firstStation = response.stations[0];
+    const firstVehicle = response.vehicles[0];
+    if (!firstStation || !firstVehicle) throw new Error("Missing fixture items");
+    response.stations.push({ ...structuredClone(firstStation), id: "station-2" });
+    response.vehicles.push({ ...structuredClone(firstVehicle), id: "vehicle-2" });
+
+    const resolveContributors = vi.fn((ids: readonly string[]) =>
+      ids.map((sourceId) => ({ sourceId, name: `Credit ${sourceId}` })),
+    );
+
+    const mapped = mapMotisRentalSnapshot(
+      response,
+      "transitous",
+      undefined,
+      [
+        { sourceId: "shared-source", registrySystemId: "provider/ä" },
+        { sourceId: "shared-source", registrySystemId: "competitor" },
+      ],
+      resolveContributors,
+    );
+
+    expect(resolveContributors).toHaveBeenCalledTimes(1);
+    expect(resolveContributors).toHaveBeenCalledWith(["shared-source", "transitous"]);
+
+    const [stA, stB] = mapped.stations;
+    const [vA, , vB] = mapped.vehicles;
+    if (!stA || !stB || !vA || !vB) throw new Error("Expected mapped records");
+
+    stA.sources.push("mutated-source");
+    (stA.contributors as Array<{ sourceId: string; name: string }>).push({
+      sourceId: "mutated",
+      name: "Mutated",
+    });
+    if (stA.branding) stA.branding.color = "#000000";
+
+    vA.sources.push("mutated-vehicle-source");
+    (vA.contributors as Array<{ sourceId: string; name: string }>).push({
+      sourceId: "mutated-v",
+      name: "Mutated V",
+    });
+    if (vA.branding) vA.branding.name = "Mutated Brand";
+
+    expect(stB.sources).toEqual(["shared-source", "transitous"]);
+    expect(stB.contributors).toEqual([
+      { sourceId: "shared-source", name: "Credit shared-source" },
+      { sourceId: "transitous", name: "Credit transitous" },
+    ]);
+    expect(stB.branding?.color).toBe("#123456");
+    expect(vB.sources).toEqual(["shared-source", "transitous"]);
+    expect(vB.contributors).toEqual([
+      { sourceId: "shared-source", name: "Credit shared-source" },
+      { sourceId: "transitous", name: "Credit transitous" },
+    ]);
+    expect(vB.branding?.name).toBe("provider/ä display");
+  });
+
+  it("handles dock-only types, unknown providers, transitous source dedup, and unavailable vehicles", () => {
+    const response = fixture();
+    const transitousProvider = provider("transitous", "BICYCLE");
+    response.providers.push(transitousProvider);
+    response.stations.push(
+      {
+        id: "dock-only-station",
+        providerId: "provider/ä",
+        providerGroupId: "group/all",
+        name: "Dock only",
+        lat: 52.52,
+        lon: 13.37,
+        isRenting: true,
+        isReturning: true,
+        numVehiclesAvailable: 0,
+        formFactors: ["BICYCLE"],
+        vehicleTypesAvailable: {},
+        vehicleDocksAvailable: { "bike/type:ä": 5, "unknown/type": 2 },
+        bbox: [13.36, 52.51, 13.38, 52.53],
+      },
+      {
+        id: "orphan-station",
+        providerId: "missing/provider",
+        providerGroupId: "missing/group",
+        name: "Orphan",
+        lat: 52.52,
+        lon: 13.38,
+        isRenting: true,
+        isReturning: false,
+        numVehiclesAvailable: 1,
+        formFactors: ["BICYCLE"],
+        vehicleTypesAvailable: { raw: 1 },
+        vehicleDocksAvailable: {},
+        bbox: [13.36, 52.51, 13.38, 52.53],
+      },
+      {
+        id: "tr-station",
+        providerId: "transitous",
+        providerGroupId: "group/all",
+        name: "Transitous St",
+        lat: 52.52,
+        lon: 13.39,
+        isRenting: true,
+        isReturning: true,
+        numVehiclesAvailable: 1,
+        formFactors: ["BICYCLE"],
+        vehicleTypesAvailable: { "bike/type:ä": 1 },
+        vehicleDocksAvailable: {},
+        bbox: [13.36, 52.51, 13.38, 52.53],
+      },
+    );
+    response.vehicles.push({
+      id: "unavail-1",
+      providerId: "provider/ä",
+      providerGroupId: "group/all",
+      typeId: "missing/type",
+      lat: 52.52,
+      lon: 13.37,
+      formFactor: "BICYCLE",
+      propulsionType: "HUMAN",
+      returnConstraint: "NONE",
+      isReserved: true,
+      isDisabled: false,
+    });
+
+    const mapped = mapMotisRentalSnapshot(response, "transitous", undefined, [], (ids) =>
+      ids.map((sourceId) => ({ sourceId, name: sourceId })),
+    );
+
+    const dockOnly = mapped.stations.find((s) => s.nativeId === "dock-only-station");
+    expect(dockOnly).toMatchObject({
+      availableVehicles: 0,
+      emptySlots: 7,
+      capacity: 7,
+      returnConstraint: "any_station",
+    });
+    expect(dockOnly?.vehicleTypeIds).toEqual([
+      createMotisRentalId("transitous", "provider/ä", "type", "bike/type:ä"),
+      createMotisRentalId("transitous", "provider/ä", "type", "unknown/type"),
+    ]);
+
+    const orphan = mapped.stations.find((s) => s.nativeId === "orphan-station");
+    expect(orphan?.branding).toBeUndefined();
+    expect(orphan?.providerName).toBe("missing/provider");
+    expect(orphan?.providerGroupName).toBeUndefined();
+
+    const trStation = mapped.stations.find((s) => s.nativeId === "tr-station");
+    expect(trStation?.sources).toEqual(["transitous"]);
+
+    expect(mapped.unavailableVehicles).toHaveLength(1);
+    expect(mapped.unavailableVehicles?.[0]?.sources).toEqual(["provider/ä"]);
+    expect(mapped.unavailableVehicles?.[0]?.contributors).toBeUndefined();
+    expect(mapped.unavailableVehicles?.[0]?.vehicleTypeId).toBe(
+      createMotisRentalId("transitous", "provider/ä", "type", "missing/type"),
+    );
+  });
+
+  it("preserves per-row provider metadata and vehicle types when duplicate provider IDs appear", () => {
+    const response = fixture();
+    const first = {
+      ...provider("dup-provider", "BICYCLE"),
+      name: "First Brand",
+      color: "#111111",
+      vehicleTypes: [
+        {
+          id: "vt-first",
+          name: "First Bike",
+          formFactor: "BICYCLE" as const,
+          propulsionType: "HUMAN" as const,
+          returnConstraint: "NONE" as const,
+          returnConstraintGuessed: false,
+        },
+      ],
+    };
+    const second = {
+      ...provider("dup-provider", "BICYCLE"),
+      name: "Second Brand",
+      color: "#222222",
+      vehicleTypes: [
+        {
+          id: "vt-second",
+          name: "Second Bike",
+          formFactor: "BICYCLE" as const,
+          propulsionType: "ELECTRIC" as const,
+          returnConstraint: "ANY_STATION" as const,
+          returnConstraintGuessed: false,
+        },
+      ],
+    };
+    response.providers = [first, second];
+    response.stations = [
+      {
+        id: "st-dup",
+        providerId: "dup-provider",
+        providerGroupId: "group/all",
+        name: "Dup Station",
+        lat: 52.52,
+        lon: 13.37,
+        isRenting: true,
+        isReturning: true,
+        numVehiclesAvailable: 1,
+        formFactors: ["BICYCLE"],
+        vehicleTypesAvailable: { "vt-second": 1 },
+        vehicleDocksAvailable: {},
+        bbox: [13.36, 52.51, 13.38, 52.53],
+      },
+    ];
+    response.vehicles = [];
+    response.zones = [];
+
+    const mapped = mapMotisRentalSnapshot(response, "motis-local");
+
+    expect(mapped.providers).toHaveLength(2);
+    expect(mapped.providers[0]).toMatchObject({
+      nativeId: "dup-provider",
+      name: "First Brand",
+      branding: { name: "First Brand", color: "#111111" },
+      vehicleTypes: [expect.objectContaining({ name: "First Bike" })],
+    });
+    expect(mapped.providers[1]).toMatchObject({
+      nativeId: "dup-provider",
+      name: "Second Brand",
+      branding: { name: "Second Brand", color: "#222222" },
+      vehicleTypes: [expect.objectContaining({ name: "Second Bike" })],
+    });
+
+    // Station resolution retains last-wins provider lookup matching prior Map semantics.
+    expect(mapped.stations[0]).toMatchObject({
+      providerName: "Second Brand",
+      branding: { name: "Second Brand", color: "#222222" },
+      vehicleTypeDetails: [expect.objectContaining({ name: "Second Bike" })],
+    });
+  });
 });

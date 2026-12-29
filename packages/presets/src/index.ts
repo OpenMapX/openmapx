@@ -55,7 +55,7 @@ function namedMatch(q: string, lang: EnabledLang): PresetMatch | undefined {
     id: preset.presetId,
     name: preset.displayName,
     iconKey: preset.icon,
-    tags: preset.tags,
+    tags: { ...preset.tags },
     matchedOn: "alias",
     matchedValue: q.trim(),
   };
@@ -63,7 +63,7 @@ function namedMatch(q: string, lang: EnabledLang): PresetMatch | undefined {
 
 export function getPresetById(presetId: string): { tags: Record<string, string> } | undefined {
   const entry = getPresetMap().get(presetId);
-  return entry ? { tags: entry.tags } : undefined;
+  return entry ? { tags: { ...entry.tags } } : undefined;
 }
 
 // Bounded by ENABLED_LANGS: keys are the narrowed `EnabledLang` type, so the

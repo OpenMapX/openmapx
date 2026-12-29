@@ -43,6 +43,109 @@ describe("featureToSearchPlace", () => {
       }),
     ).toBeNull();
   });
+
+  it("preserves exact parity for non-string properties, null properties, polygons, and @-tags", () => {
+    expect(
+      featureToSearchPlace({
+        type: "Feature",
+        id: "n1",
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: { name: 123, place: "city" },
+      }),
+    ).toBeNull();
+
+    expect(
+      featureToSearchPlace({
+        type: "Feature",
+        id: "n2",
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: { name: "Numeric Place", place: 42 },
+      }),
+    ).toBeNull();
+
+    expect(
+      featureToSearchPlace({
+        type: "Feature",
+        id: "n3",
+        geometry: { type: "Point", coordinates: [13, 52] },
+      }),
+    ).toBeNull();
+
+    const poly = featureToSearchPlace({
+      type: "Feature",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [13.4, 52.5],
+            [13.41, 52.5],
+            [13.41, 52.51],
+            [13.4, 52.51],
+          ],
+        ],
+      },
+      properties: {
+        "@type": "way",
+        "@id": -77,
+        name: "  Central Park  ",
+        leisure: "park",
+        levels: 3,
+        flag: true,
+        empty: null,
+      },
+    });
+    expect(poly).toMatchObject({
+      osmType: "way",
+      osmId: "-77",
+      name: "Central Park",
+      category: "leisure/park",
+      tags: { name: "  Central Park  ", leisure: "park" },
+    });
+    expect(poly?.lat).toBeCloseTo(52.505, 6);
+    expect(poly?.lng).toBeCloseTo(13.405, 6);
+  });
+
+  it("ignores inherited prototype and non-enumerable properties", () => {
+    const proto = { name: "Inherited Name", place: "city", short_name: "IN" };
+    const inheritedName = Object.assign(Object.create(proto) as Record<string, unknown>, {
+      place: "city",
+    });
+    expect(
+      featureToSearchPlace({
+        type: "Feature",
+        id: "n10",
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: inheritedName,
+      }),
+    ).toBeNull();
+
+    const inheritedCategory = Object.assign(Object.create(proto) as Record<string, unknown>, {
+      name: "Own Name Only",
+      building: "yes",
+    });
+    expect(
+      featureToSearchPlace({
+        type: "Feature",
+        id: "n11",
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: inheritedCategory,
+      }),
+    ).toBeNull();
+
+    const nonEnumerableName: Record<string, unknown> = { place: "city" };
+    Object.defineProperty(nonEnumerableName, "name", {
+      value: "Hidden Name",
+      enumerable: false,
+    });
+    expect(
+      featureToSearchPlace({
+        type: "Feature",
+        id: "n12",
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: nonEnumerableName,
+      }),
+    ).toBeNull();
+  });
 });
 
 it("retains named cafes without inventing alias terms", () => {

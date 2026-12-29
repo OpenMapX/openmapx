@@ -1,8 +1,7 @@
 import { itemAt, type LngLat, numberAt } from "@openmapx/core";
 import bearing from "@turf/bearing";
 import destination from "@turf/destination";
-import { lineString } from "@turf/helpers";
-import length from "@turf/length";
+import { degreesToRadians, lineString, radiansToLength } from "@turf/helpers";
 import lineSliceAlong from "@turf/line-slice-along";
 
 export interface NavRouteLine {
@@ -50,6 +49,19 @@ function projectY(lat: number): number {
 }
 
 /**
+ * Exact scalar equivalent of `@turf/distance(from, to, { units: "kilometers" })`,
+ * matching `@turf/length` without allocating per-segment GeoJSON objects.
+ */
+function turfDistanceKm(from: LngLat, to: LngLat): number {
+  const dLat = degreesToRadians(to[1] - from[1]);
+  const dLon = degreesToRadians(to[0] - from[0]);
+  const lat1 = degreesToRadians(from[1]);
+  const lat2 = degreesToRadians(to[1]);
+  const a = Math.sin(dLat / 2) ** 2 + Math.sin(dLon / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2);
+  return radiansToLength(2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)), "kilometers");
+}
+
+/**
  * Precompute the turf line + total geometric length for a route, plus the
  * cumulative geodesic and Mercator-planar distance tables {@link
  * navRouteProgressFraction} needs. This walks the whole polyline once (O(N));
@@ -57,28 +69,33 @@ function projectY(lat: number): number {
  * the full geometry on every GPS fix.
  */
 export function buildNavRouteLine(geometry: LngLat[]): NavRouteLine | null {
-  const [first, ...rest] = geometry;
-  if (!first || rest.length === 0) return null;
+  const count = geometry.length;
+  const first = geometry[0];
+  if (!first || count < 2) return null;
   const line = lineString(geometry);
 
-  const cumulativeKm: number[] = [0];
-  const mercatorCumulative: number[] = [0];
+  const cumulativeKm = new Array<number>(count);
+  const mercatorCumulative = new Array<number>(count);
+  cumulativeKm[0] = 0;
+  mercatorCumulative[0] = 0;
   let previous = first;
   let totalKm = 0;
   let mercatorTotal = 0;
   let prevMx = projectX(first[0]);
   let prevMy = projectY(first[1]);
-  for (const point of rest) {
-    // A two-point `length()` call reduces to the same `@turf/distance` call
-    // `along`/`lineSliceAlong` use per segment internally, so this table's
-    // boundaries land exactly where those functions' internal walk does.
-    totalKm += length(lineString([previous, point]), { units: "kilometers" });
-    cumulativeKm.push(totalKm);
+  for (let i = 1; i < count; i++) {
+    const point = geometry[i];
+    if (!point) return null;
+    // Matches the `@turf/distance` formula and summation order that `@turf/length`,
+    // `@turf/along` and `@turf/line-slice-along` use per segment internally, so this
+    // table's boundaries and `lengthKm` land identically to Turf.
+    totalKm += turfDistanceKm(previous, point);
+    cumulativeKm[i] = totalKm;
 
     const mx = projectX(point[0]);
     const my = projectY(point[1]);
     mercatorTotal += Math.hypot(mx - prevMx, my - prevMy);
-    mercatorCumulative.push(mercatorTotal);
+    mercatorCumulative[i] = mercatorTotal;
     previous = point;
     prevMx = mx;
     prevMy = my;
@@ -86,7 +103,7 @@ export function buildNavRouteLine(geometry: LngLat[]): NavRouteLine | null {
 
   return {
     line,
-    lengthKm: length(line, { units: "kilometers" }),
+    lengthKm: totalKm,
     cumulativeKm,
     mercatorCumulative,
     mercatorTotal,

@@ -1,8 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { TileFeature } from "../web/derive/decode";
-import { distanceToPolyline, type Pt, polylineLength, ringArea } from "../web/derive/geometry";
-import { junctionCuts, lanePaint } from "../web/derive/lanes";
-import { crossSection, isMotorRoad, linesInMetres, type PaintPolygon } from "../web/derive/roads";
+import {
+  bufferPolyline,
+  dashes,
+  distanceToPolyline,
+  offsetPolyline,
+  type Pt,
+  polylineLength,
+  type Ring,
+  ringArea,
+  slice,
+} from "../web/derive/geometry";
+import { junctionCuts, lanePaint, type RoadPiece } from "../web/derive/lanes";
+import {
+  type CrossSection,
+  crossSection,
+  isMajorClass,
+  isMotorRoad,
+  layerOf,
+  linesInMetres,
+  type PaintKind,
+  type PaintPolygon,
+} from "../web/derive/roads";
 import { metresPerUnit } from "../web/derive/units";
 import { ALEXANDERPLATZ, fixtureTile, streetFixture } from "./fixtures";
 
@@ -191,5 +210,253 @@ describe("Alexanderplatz fixture", () => {
       }
       expect(lines.every((line) => polylineLength(line) >= 0)).toBe(true);
     });
+  });
+});
+
+function refJunctionCuts(
+  roads: TileFeature[],
+  sections: CrossSection[],
+  mpu: number,
+): RoadPiece[][] {
+  const vertexKey = ([x, y]: Pt) => `${Math.round(x)},${Math.round(y)}`;
+  const meeting = new Map<string, Array<{ road: number; layer: number; half: number }>>();
+  roads.forEach((r, index) => {
+    const section = sections[index];
+    if (r.type !== 2 || !isMotorRoad(r.props) || !section) return;
+    const seen = new Set<string>();
+    for (const line of r.geometry)
+      for (const point of line) {
+        const key = vertexKey(point);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const list = meeting.get(key) ?? [];
+        list.push({ road: index, layer: layerOf(r.props), half: section.width / 2 });
+        meeting.set(key, list);
+      }
+  });
+
+  return roads.map((r, index) => {
+    const section = sections[index];
+    if (r.type !== 2 || !isMotorRoad(r.props) || !section) return [];
+    const layer = layerOf(r.props);
+    const pieces: RoadPiece[] = [];
+    r.geometry.forEach((raw, lineIndex) => {
+      const tilePoints = section.reversed ? [...raw].reverse() : raw;
+      const line = linesInMetres(r, mpu, section.reversed)[lineIndex] ?? [];
+      const stops: Array<{ d: number; cut: number }> = [];
+      let walked = 0;
+      tilePoints.forEach((point, k) => {
+        if (k > 0) {
+          const a = line[k - 1] as Pt;
+          const b = line[k] as Pt;
+          walked += Math.hypot(b[0] - a[0], b[1] - a[1]);
+        }
+        const others = (meeting.get(vertexKey(point)) ?? []).filter(
+          (entry) => entry.road !== index && entry.layer === layer,
+        );
+        if (others.length > 0)
+          stops.push({
+            d: walked,
+            cut: Math.max(...others.map((o) => o.half)) + 1,
+          });
+      });
+      const bounds = [
+        ...(stops[0]?.d === 0 ? [] : [{ d: 0, cut: 0 }]),
+        ...stops,
+        ...(stops[stops.length - 1]?.d === walked ? [] : [{ d: walked, cut: 0 }]),
+      ];
+      for (let i = 1; i < bounds.length; i++) {
+        const from = bounds[i - 1] as { d: number; cut: number };
+        const to = bounds[i] as { d: number; cut: number };
+        const startM = from.d + from.cut;
+        const endM = to.d - to.cut;
+        if (endM - startM < 0.1) continue;
+        pieces.push({
+          line,
+          startM,
+          endM,
+          startAtJunction: from.cut > 0,
+          endAtJunction: to.cut > 0,
+          startVertexM: from.d,
+          endVertexM: to.d,
+        });
+      }
+    });
+    return pieces;
+  });
+}
+
+function refLanePaint(
+  roads: TileFeature[],
+  sections: CrossSection[],
+  cuts: RoadPiece[][],
+): PaintPolygon[] {
+  const stroke = (line: Pt[], dash: [number, number] | null): Ring[] => {
+    if (line.length < 2) return [];
+    if (!dash) return bufferPolyline(line, 0.075);
+    return dashes(line, dash[0], dash[1]).flatMap((piece) => bufferPolyline(piece, 0.075));
+  };
+  const out: PaintPolygon[] = [];
+  roads.forEach((r, index) => {
+    const section = sections[index];
+    if (r.type !== 2 || !isMotorRoad(r.props) || !section) return;
+    const rings: Record<"bus" | "cycle" | "marking", Ring[]> = { bus: [], cycle: [], marking: [] };
+    const sameDirection: [number, number] = isMajorClass(String(r.props.class)) ? [6, 12] : [3, 6];
+    const motorLanes = section.lanes.filter((lane) => lane.kind !== "cycle").length;
+    for (const piece of cuts[index] ?? []) {
+      const segment = slice(piece.line, piece.startM, piece.endM);
+      if (segment.length < 2) continue;
+      for (const lane of section.lanes) {
+        if (lane.kind === "general") continue;
+        rings[lane.kind].push(
+          ...bufferPolyline(offsetPolyline(segment, lane.offset), lane.width / 2),
+        );
+      }
+      for (let j = 0; j + 1 < section.lanes.length; j++) {
+        const a = section.lanes[j];
+        const b = section.lanes[j + 1];
+        if (!a || !b) continue;
+        const boundary = offsetPolyline(segment, a.offset + a.width / 2);
+        if (a.kind === "cycle" || b.kind === "cycle") {
+          const cycle = a.kind === "cycle" ? a : b;
+          rings.marking.push(...stroke(boundary, cycle.exclusive ? null : [3, 6]));
+        } else if (section.marked) {
+          const dash: [number, number] | null =
+            a.dir === b.dir ? sameDirection : motorLanes >= 4 ? null : [3, 6];
+          rings.marking.push(...stroke(boundary, dash));
+        }
+      }
+    }
+    const layer = layerOf(r.props);
+    for (const kind of ["bus", "cycle", "marking"] as const)
+      if (rings[kind].length > 0) out.push({ kind: kind as PaintKind, layer, rings: rings[kind] });
+  });
+  return out;
+}
+
+describe("lanes differential parity", () => {
+  it("matches reference on multi-line, reversed, multi-layer, bus/cycle and large-coordinate roads", () => {
+    const roads: TileFeature[] = [
+      {
+        type: 2,
+        geometry: [
+          [
+            [0, 1000],
+            [500, 1000],
+            [1000, 1000],
+          ],
+          [
+            [1000, 1000],
+            [1500, 1000],
+            [2000, 1000],
+          ],
+          [
+            [2000, 1000],
+            [2500, 1000],
+            [3000, 1000],
+          ],
+        ],
+        props: {
+          class: "primary",
+          oneway: -1,
+          lanes: 4,
+          busway_r: "lane",
+          cycle_both: "lane",
+          layer: 0,
+        },
+      },
+      {
+        type: 2,
+        geometry: [
+          [
+            [1000, 0],
+            [1000, 1000],
+            [1000, 2000],
+          ],
+        ],
+        props: {
+          class: "secondary",
+          oneway: 0,
+          lanes: 2,
+          cycle_r: "lane",
+          cycle_lane_r: "exclusive",
+          layer: 0,
+        },
+      },
+      {
+        type: 2,
+        geometry: [
+          [
+            [2000, 0],
+            [2000, 1000],
+            [2000, 2000],
+          ],
+        ],
+        props: { class: "motorway", oneway: 1, lanes: 4, layer: 1 },
+      },
+      {
+        type: 2,
+        geometry: [
+          [
+            [500, 500],
+            [500, 1000],
+            [500, 1500],
+          ],
+        ],
+        props: { class: "residential", oneway: 0, layer: 0 },
+      },
+      {
+        type: 2,
+        geometry: [
+          [
+            [20_000_000, 0],
+            [20_001_000, 0],
+          ],
+        ],
+        props: { class: "primary", oneway: 1, lanes: 2, layer: 0 },
+      },
+      {
+        type: 2,
+        geometry: [
+          [
+            [20_001_000, 0],
+            [20_001_000, 1000],
+          ],
+        ],
+        props: { class: "secondary", oneway: 0, lanes: 2, layer: 0 },
+      },
+    ];
+    for (const leftHand of [false, true]) {
+      const sections = roads.map((r) => crossSection(r.props, leftHand));
+      const actualCuts = junctionCuts(roads, sections, MPU);
+      const expectedCuts = refJunctionCuts(roads, sections, MPU);
+      expect(actualCuts).toEqual(expectedCuts);
+      expect(lanePaint(roads, sections, actualCuts, MPU)).toEqual(
+        refLanePaint(roads, sections, expectedCuts),
+      );
+    }
+  });
+
+  it("matches reference on the Alexanderplatz fixture", () => {
+    const tile = streetFixture(ALEXANDERPLATZ);
+    const { z, y } = fixtureTile(ALEXANDERPLATZ);
+    const mpu = metresPerUnit(z, y, tile.extent);
+    const roads = tile.layers.roads ?? [];
+    const sections = roads.map((r) => crossSection(r.props, false));
+    const actualCuts = junctionCuts(roads, sections, mpu);
+    const expectedCuts = refJunctionCuts(roads, sections, mpu);
+    expect(actualCuts).toEqual(expectedCuts);
+    expect(lanePaint(roads, sections, actualCuts, mpu)).toEqual(
+      refLanePaint(roads, sections, expectedCuts),
+    );
+  });
+
+  it("handles very long dashed highways without spread stack overflow", () => {
+    const longRoad = road({ class: "primary", oneway: 1, lanes: 2 }, [0, 50], [200_000, 50]);
+    const sections = [crossSection(longRoad.props, false)];
+    const cuts = junctionCuts([longRoad], sections, MPU);
+    const polygons = lanePaint([longRoad], sections, cuts, MPU);
+    const marking = polygons.find((p) => p.kind === "marking");
+    expect(marking?.rings.length).toBeGreaterThan(20_000);
   });
 });

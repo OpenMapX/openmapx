@@ -94,6 +94,7 @@ async function deleteArchiveBlob(key: string): Promise<void> {
 
 class BlobArchiveFile implements OfflineArchiveFile {
   private readonly chunks: Uint8Array[];
+  private readonly chunkEnds: number[];
   private currentSize: number;
   private closed = false;
   private dirty = false;
@@ -102,8 +103,15 @@ class BlobArchiveFile implements OfflineArchiveFile {
     initial: Uint8Array,
     private readonly persist: (bytes: Uint8Array) => Promise<void>,
   ) {
-    this.chunks = initial.byteLength > 0 ? [initial.slice()] : [];
-    this.currentSize = initial.byteLength;
+    if (initial.byteLength > 0) {
+      this.chunks = [initial.slice()];
+      this.chunkEnds = [initial.byteLength];
+      this.currentSize = initial.byteLength;
+    } else {
+      this.chunks = [];
+      this.chunkEnds = [];
+      this.currentSize = 0;
+    }
   }
 
   async size(): Promise<number> {
@@ -121,8 +129,34 @@ class BlobArchiveFile implements OfflineArchiveFile {
     ) {
       throw new Error("invalid offline archive range");
     }
-    const bytes = this.toBytes();
-    return bytes.slice(offset, Math.min(bytes.length, offset + length));
+    const end = Math.min(this.currentSize, offset + length);
+    if (offset >= end) return new Uint8Array(0);
+    const result = new Uint8Array(end - offset);
+    let lo = 0;
+    let hi = this.chunkEnds.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((this.chunkEnds[mid] ?? 0) <= offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    let pos = offset;
+    let destOffset = 0;
+    for (let i = lo; i < this.chunks.length && pos < end; i++) {
+      const chunk = this.chunks[i];
+      const chunkEnd = this.chunkEnds[i];
+      if (!chunk || chunkEnd === undefined) break;
+      const chunkStart = chunkEnd - chunk.byteLength;
+      const sliceStart = pos - chunkStart;
+      const sliceEnd = Math.min(chunk.byteLength, end - chunkStart);
+      result.set(chunk.subarray(sliceStart, sliceEnd), destOffset);
+      const copied = sliceEnd - sliceStart;
+      pos += copied;
+      destOffset += copied;
+    }
+    return result;
   }
 
   async append(chunk: Uint8Array): Promise<void> {
@@ -130,16 +164,47 @@ class BlobArchiveFile implements OfflineArchiveFile {
     if (chunk.byteLength === 0) return;
     this.chunks.push(chunk.slice());
     this.currentSize += chunk.byteLength;
+    this.chunkEnds.push(this.currentSize);
     this.dirty = true;
   }
 
   async truncate(size: number): Promise<void> {
     this.assertOpen();
     if (!Number.isSafeInteger(size) || size < 0) throw new Error("invalid offline archive size");
-    const bytes = this.toBytes().slice(0, size);
-    this.chunks.length = 0;
-    if (bytes.byteLength > 0) this.chunks.push(bytes);
-    this.currentSize = bytes.byteLength;
+    if (size >= this.currentSize) {
+      this.dirty = true;
+      return;
+    }
+    if (size === 0) {
+      this.chunks.length = 0;
+      this.chunkEnds.length = 0;
+      this.currentSize = 0;
+      this.dirty = true;
+      return;
+    }
+    let lo = 0;
+    let hi = this.chunkEnds.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((this.chunkEnds[mid] ?? 0) < size) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const chunk = this.chunks[lo];
+    const chunkEnd = this.chunkEnds[lo];
+    if (chunk && chunkEnd !== undefined) {
+      const chunkStart = chunkEnd - chunk.byteLength;
+      const keep = size - chunkStart;
+      this.chunks.length = lo + 1;
+      this.chunkEnds.length = lo + 1;
+      if (keep < chunk.byteLength) {
+        this.chunks[lo] = chunk.slice(0, keep);
+        this.chunkEnds[lo] = size;
+      }
+    }
+    this.currentSize = size;
     this.dirty = true;
   }
 
@@ -172,17 +237,21 @@ class BlobArchiveFile implements OfflineArchiveFile {
 }
 
 class IndexedDbBlobArchiveFile implements OfflineArchiveFile {
+  private readonly pendingChunks: ArrayBuffer[] = [];
+  private currentSize: number;
   private closed = false;
   private dirty = false;
 
   constructor(
     private blob: Blob,
     private readonly persist: (blob: Blob) => Promise<void>,
-  ) {}
+  ) {
+    this.currentSize = blob.size;
+  }
 
   async size(): Promise<number> {
     this.assertOpen();
-    return this.blob.size;
+    return this.currentSize;
   }
 
   async read(offset: number, length: number): Promise<Uint8Array> {
@@ -195,27 +264,30 @@ class IndexedDbBlobArchiveFile implements OfflineArchiveFile {
     ) {
       throw new Error("invalid offline archive range");
     }
-    return new Uint8Array(await this.blob.slice(offset, offset + length).arrayBuffer());
+    const blob = this.materializeBlob();
+    return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());
   }
 
   async append(chunk: Uint8Array): Promise<void> {
     this.assertOpen();
     if (chunk.byteLength === 0) return;
-    this.blob = new Blob([this.blob, toArrayBuffer(chunk)]);
+    this.pendingChunks.push(toArrayBuffer(chunk));
+    this.currentSize += chunk.byteLength;
     this.dirty = true;
   }
 
   async truncate(size: number): Promise<void> {
     this.assertOpen();
     if (!Number.isSafeInteger(size) || size < 0) throw new Error("invalid offline archive size");
-    this.blob = this.blob.slice(0, size);
+    this.blob = this.materializeBlob().slice(0, size);
+    this.currentSize = this.blob.size;
     this.dirty = true;
   }
 
   async flush(): Promise<void> {
     this.assertOpen();
     if (!this.dirty) return;
-    await this.persist(this.blob);
+    await this.persist(this.materializeBlob());
     this.dirty = false;
   }
 
@@ -223,6 +295,17 @@ class IndexedDbBlobArchiveFile implements OfflineArchiveFile {
     if (this.closed) return;
     await this.flush();
     this.closed = true;
+  }
+
+  private materializeBlob(): Blob {
+    if (this.pendingChunks.length > 0) {
+      this.blob =
+        this.blob.size > 0
+          ? new Blob([this.blob, ...this.pendingChunks])
+          : new Blob(this.pendingChunks);
+      this.pendingChunks.length = 0;
+    }
+    return this.blob;
   }
 
   private assertOpen(): void {

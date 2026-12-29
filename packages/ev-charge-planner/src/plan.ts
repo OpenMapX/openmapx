@@ -9,7 +9,6 @@ import type {
 import {
   bboxAroundPoint,
   connectorStandardOf,
-  cumulativeDistances,
   haversineDistance,
   itemAt,
   matchesAnyOperator,
@@ -29,8 +28,8 @@ import {
   type EvseStatus,
   freshEvseStatus,
 } from "@openmapx/mobility-core/ev-charging";
-import { chargeSecondsFor } from "./charging";
-import { energyAlong, tempDerate } from "./consumption";
+import { chargeSecondsFor, unitFullChargeSeconds } from "./charging";
+import { energyAlongWithDistances, tempDerate } from "./consumption";
 import {
   type ChargePlan,
   ChargerSourcesUnavailableError,
@@ -200,21 +199,24 @@ function forVisitors(evse: Evse): boolean {
 
 /** The connectors of a charge point that a vehicle plugs into and charges at. */
 function connectorsFor(evse: Evse, vehicle: EvVehicleSpec): EvsePick[] {
-  return evse.connectors.flatMap((connector) => {
+  const picks: EvsePick[] = [];
+  for (const connector of evse.connectors) {
     const status = liveStatus(connector.status, connector.stale);
-    if (status && UNUSABLE.has(status)) return [];
+    if (status && UNUSABLE.has(status)) continue;
     const standard = connectorStandardOf(connector.standard);
-    if (!standard || !accepts(vehicle, standard)) return [];
-    const pick = { evse, connector, standard, powerKw: connector.maxPowerKw ?? 0 };
-    return chargesInTime(pick, vehicle) ? [pick] : [];
-  });
+    if (!standard || !accepts(vehicle, standard)) continue;
+    const pick: EvsePick = { evse, connector, standard, powerKw: connector.maxPowerKw ?? 0 };
+    if (chargesInTime(pick, vehicle)) picks.push(pick);
+  }
+  return picks;
 }
 
 /** A charge point with only the connectors the vehicle would use: the state of another says nothing about them. */
-const asUsedBy = (evse: Evse, vehicle: EvVehicleSpec): Evse => ({
-  ...evse,
-  connectors: connectorsFor(evse, vehicle).map(({ connector }) => connector),
-});
+function evseWithConnectors(evse: Evse, picks: readonly EvsePick[]): Evse {
+  const connectors: ChargingConnector[] = [];
+  for (const pick of picks) connectors.push(pick.connector);
+  return { ...evse, connectors };
+}
 
 /**
  * The charge points of a site the vehicle could use like the one picked there,
@@ -223,12 +225,30 @@ const asUsedBy = (evse: Evse, vehicle: EvVehicleSpec): Evse => ({
  */
 export function evsesLike(site: ChargingSite, picked: Evse, vehicle: EvVehicleSpec): Evse[] {
   const customers = forCustomers(site, picked);
-  return site.evses
-    .filter(
-      (evse) => !outOfService(evse) && forVisitors(evse) && forCustomers(site, evse) === customers,
-    )
-    .map((evse) => asUsedBy(evse, vehicle))
-    .filter(({ connectors }) => connectors.length > 0);
+  const matching: Evse[] = [];
+  for (const evse of site.evses) {
+    if (outOfService(evse) || !forVisitors(evse) || forCustomers(site, evse) !== customers) {
+      continue;
+    }
+    const picks = connectorsFor(evse, vehicle);
+    if (picks.length > 0) matching.push(evseWithConnectors(evse, picks));
+  }
+  return matching;
+}
+
+interface BestPickSlot {
+  pick: EvsePick;
+  chargesAtKw: number;
+  evsePicks: EvsePick[];
+  free: boolean | undefined;
+}
+
+function slotFree(slot: BestPickSlot): boolean {
+  if (slot.free === undefined) {
+    slot.free =
+      freshEvseStatus(evseWithConnectors(slot.pick.evse, slot.evsePicks))?.status === "available";
+  }
+  return slot.free;
 }
 
 /**
@@ -240,18 +260,39 @@ export function evsesLike(site: ChargingSite, picked: Evse, vehicle: EvVehicleSp
  */
 export function pickEvses(site: ChargingSite, vehicle: EvVehicleSpec): EvsePick[] {
   if (site.closed || site.planned || NOT_FOR_VISITORS.has(site.audience)) return [];
-  const usable = site.evses
-    .filter((evse) => !outOfService(evse) && forVisitors(evse))
-    .flatMap((evse) => connectorsFor(evse, vehicle))
-    .map((pick) => {
-      const free = freshEvseStatus(asUsedBy(pick.evse, vehicle))?.status === "available";
-      return { pick, chargesAtKw: chargingKw(pick, vehicle), free };
-    })
-    .sort((a, b) => b.chargesAtKw - a.chargesAtKw || Number(b.free) - Number(a.free));
-  return [false, true].flatMap(
-    (customers) =>
-      usable.find(({ pick }) => forCustomers(site, pick.evse) === customers)?.pick ?? [],
-  );
+  let bestPublic: BestPickSlot | undefined;
+  let bestCustomer: BestPickSlot | undefined;
+  for (const evse of site.evses) {
+    if (outOfService(evse) || !forVisitors(evse)) continue;
+    const picks = connectorsFor(evse, vehicle);
+    if (picks.length === 0) continue;
+    const customers = forCustomers(site, evse);
+    let current = customers ? bestCustomer : bestPublic;
+    let evseFree: boolean | undefined;
+    for (const pick of picks) {
+      const chargesAtKw = chargingKw(pick, vehicle);
+      if (current === undefined || chargesAtKw > current.chargesAtKw) {
+        current = { pick, chargesAtKw, evsePicks: picks, free: evseFree };
+        if (customers) bestCustomer = current;
+        else bestPublic = current;
+      } else if (chargesAtKw === current.chargesAtKw) {
+        if (!slotFree(current)) {
+          if (evseFree === undefined) {
+            evseFree = freshEvseStatus(evseWithConnectors(evse, picks))?.status === "available";
+          }
+          if (evseFree) {
+            current = { pick, chargesAtKw, evsePicks: picks, free: true };
+            if (customers) bestCustomer = current;
+            else bestPublic = current;
+          }
+        }
+      }
+    }
+  }
+  if (bestPublic && bestCustomer) return [bestPublic.pick, bestCustomer.pick];
+  if (bestPublic) return [bestPublic.pick];
+  if (bestCustomer) return [bestCustomer.pick];
+  return [];
 }
 
 /** Effective charge power + which onboard limit applies, from the connector's current. */
@@ -286,12 +327,27 @@ function departureKwh(
   return Math.min(batteryKwh, Math.max(arriveKwh, needKwh, wantedKwh));
 }
 
+interface ClockCache {
+  siteZones: WeakMap<ChargingSite, string>;
+  statedValid: Map<string, boolean>;
+  tzOffsets: Map<string, Map<number, number>>;
+}
+
+function createClockCache(): ClockCache {
+  return {
+    siteZones: new WeakMap(),
+    statedValid: new Map(),
+    tzOffsets: new Map(),
+  };
+}
+
 /** How long a session at a charge point takes, and what it costs. */
 function sessionAt(
   site: ChargingSite,
   pick: EvsePick,
   vehicle: EvVehicleSpec,
   { arriveKwh, departKwh, arrivalMs }: { arriveKwh: number; departKwh: number; arrivalMs: number },
+  clockCache?: ClockCache,
 ): { chargeSeconds: number; cost: SessionCost | null } {
   const chargeSeconds = chargeSecondsFor({
     fromSocKwh: arriveKwh,
@@ -303,7 +359,7 @@ function sessionAt(
   if (!site.tariffs.length) return { chargeSeconds, cost: null };
   const cost = estimateSessionCost(site, pick, {
     powerKw: chargingKw(pick, vehicle),
-    arrivalLocal: localArrival(site, arrivalMs, chargeSeconds),
+    arrivalLocal: localArrival(site, arrivalMs, chargeSeconds, clockCache),
     addedKwh: departKwh - arriveKwh,
     chargeSeconds,
   });
@@ -316,10 +372,22 @@ function sessionAt(
  * charge lasts years, and its price is worked out for every day it lasts.
  */
 function chargesInTime(pick: EvsePick, vehicle: PlanInput["vehicle"]): boolean {
+  const { chargerPowerKw, vehicleMaxKw } = powerCaps(pick, vehicle);
+  const peakKw = Math.min(chargerPowerKw, vehicleMaxKw);
+  if (!(peakKw > 0)) return false;
   const { batteryKwh, vehicleTaperSocPct: taperSocPct } = vehicle;
-  const full = { fromSocKwh: 0, toSocKwh: batteryKwh, batteryKwh, taperSocPct };
-  const fullSec = chargeSecondsFor({ ...full, ...powerCaps(pick, vehicle) });
-  return chargingKw(pick, vehicle) > 0 && fullSec <= MAX_FULL_CHARGE_SEC;
+  const approxSec = unitFullChargeSeconds(batteryKwh, taperSocPct) / peakKw;
+  if (approxSec < MAX_FULL_CHARGE_SEC * 0.999999) return true;
+  if (approxSec > MAX_FULL_CHARGE_SEC * 1.000001) return false;
+  const fullSec = chargeSecondsFor({
+    fromSocKwh: 0,
+    toSocKwh: batteryKwh,
+    batteryKwh,
+    chargerPowerKw,
+    vehicleMaxKw,
+    taperSocPct,
+  });
+  return fullSec <= MAX_FULL_CHARGE_SEC;
 }
 
 /** Read the station's clock from a timestamp already shifted by its UTC offset. */
@@ -334,11 +402,58 @@ function clockAt(localMs: number): LocalArrival {
   };
 }
 
+function resolveSiteZone(site: ChargingSite, clockCache?: ClockCache): string {
+  if (!clockCache) {
+    const [lng, lat] = site.coordinates;
+    return placeTimeZone(lat, lng, site.timeZone) ?? "UTC";
+  }
+  const cached = clockCache.siteZones.get(site);
+  if (cached !== undefined) return cached;
+  const stated = site.timeZone;
+  let zone: string;
+  if (stated) {
+    let valid = clockCache.statedValid.get(stated);
+    if (valid === undefined) {
+      valid = tzOffsetMinutes(new Date(), stated) !== null;
+      clockCache.statedValid.set(stated, valid);
+    }
+    if (valid) {
+      zone = stated;
+    } else {
+      const [lng, lat] = site.coordinates;
+      zone = placeTimeZone(lat, lng) ?? "UTC";
+    }
+  } else {
+    const [lng, lat] = site.coordinates;
+    zone = placeTimeZone(lat, lng) ?? "UTC";
+  }
+  clockCache.siteZones.set(site, zone);
+  return zone;
+}
+
 /** The station's local clock for this charge, using the site's zone or its location. */
-function localArrival(site: ChargingSite, atMs: number, chargeSeconds: number): LocalArrival {
-  const [lng, lat] = site.coordinates;
-  const zone = placeTimeZone(lat, lng, site.timeZone) ?? "UTC";
-  const offset = (ms: number) => tzOffsetMinutes(new Date(ms), zone) ?? 0;
+function localArrival(
+  site: ChargingSite,
+  atMs: number,
+  chargeSeconds: number,
+  clockCache?: ClockCache,
+): LocalArrival {
+  const zone = resolveSiteZone(site, clockCache);
+  let zoneOffsets = clockCache?.tzOffsets.get(zone);
+  if (clockCache && !zoneOffsets) {
+    zoneOffsets = new Map<number, number>();
+    clockCache.tzOffsets.set(zone, zoneOffsets);
+  }
+  const offset = (ms: number): number => {
+    if (!zoneOffsets || !Number.isFinite(ms)) return tzOffsetMinutes(new Date(ms), zone) ?? 0;
+    const minute = Math.floor(ms / 60_000);
+    let value = zoneOffsets.get(minute);
+    if (value === undefined) {
+      value = tzOffsetMinutes(new Date(minute * 60_000), zone) ?? 0;
+      zoneOffsets.set(minute, value);
+    }
+    return value;
+  };
   const start = offset(atMs);
   const arrival = clockAt(atMs + start * 60_000);
   const endMs = atMs + chargeSeconds * 1000;
@@ -474,12 +589,15 @@ function minutesOf(time: string): number {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 }
 
-/** The station's wall clock after this much elapsed charging time. */
-function localAfter(start: LocalArrival, seconds: number): LocalArrival {
+/** The station's wall clock after this much elapsed charging time, given its parsed start minute. */
+function localAfterWithBase(
+  start: LocalArrival,
+  startMinuteMs: number,
+  seconds: number,
+): LocalArrival {
   const change = start.change;
   const shift = change && seconds >= change.afterSeconds ? change.minutes : 0;
-  const minute = Date.parse(`${start.date}T${start.time}:00Z`);
-  return clockAt(minute + ((start.second ?? 0) + seconds + shift * 60) * 1000);
+  return clockAt(startMinuteMs + ((start.second ?? 0) + seconds + shift * 60) * 1000);
 }
 
 /**
@@ -487,11 +605,15 @@ function localAfter(start: LocalArrival, seconds: number): LocalArrival {
  * the edge of an element's daily window: where an element starts or stops
  * applying while the vehicle charges.
  */
-function clockCuts(elements: readonly TariffElement[], session: SessionFacts): number[] {
+function clockCuts(
+  elements: readonly { element: TariffElement }[],
+  session: SessionFacts,
+): number[] {
   const span = session.chargeSeconds;
   if (!(span > 0)) return [];
   const edges = new Set([0]);
-  for (const { restrictions: r } of elements) {
+  for (const { element } of elements) {
+    const r = element.restrictions;
     if (r?.startTime) edges.add(minutesOf(r.startTime));
     if (r?.endTime) edges.add(minutesOf(r.endTime));
   }
@@ -516,6 +638,103 @@ function clockCuts(elements: readonly TariffElement[], session: SessionFacts): n
   return cuts;
 }
 
+function findComponent(
+  components: readonly Component[],
+  type: Component["type"],
+): Component | undefined {
+  for (const component of components) {
+    if (component.type === type) return component;
+  }
+  return undefined;
+}
+
+function finalizeCost(
+  tariff: EnergyTariff,
+  charged: readonly { component: Component; amount: number }[],
+): SessionCost | null {
+  const firstCharged = charged[0];
+  if (!firstCharged) return null;
+  const gross = (c: Component) => (tariff.priceIncludesVat ? 1 : 1 + (c.vatPct ?? 0) / 100);
+
+  // Price bounds are quoted without VAT unless the tariff says otherwise; the
+  // VAT that grosses them up is that of the component the session pays most for.
+  let largest = firstCharged;
+  let amount = 0;
+  for (const entry of charged) {
+    amount += entry.amount;
+    if (entry.amount > largest.amount) largest = entry;
+  }
+  const largestGross = gross(largest.component);
+  if (tariff.minPrice !== undefined) amount = Math.max(amount, tariff.minPrice * largestGross);
+  if (tariff.maxPrice !== undefined) amount = Math.min(amount, tariff.maxPrice * largestGross);
+
+  const main = firstCharged.component;
+  // Compare only rates paid for the same unit, including VAT as displayed.
+  const rate = (c: Component) => Math.round(c.price * gross(c) * 10_000) / 10_000;
+  const price: TariffPrice = {
+    amount: rate(main),
+    currency: tariff.currency,
+    unit: UNIT[main.type] ?? "session",
+  };
+  let low = price.amount;
+  let high = price.amount;
+  for (const { component } of charged) {
+    if (component.type !== main.type) continue;
+    const value = rate(component);
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  if (low !== high) price.range = [low, high];
+  return {
+    amount,
+    currency: tariff.currency,
+    tariffId: tariff.id,
+    ...(tariff.type !== undefined ? { tariffType: tariff.type } : {}),
+    price,
+  };
+}
+
+function parseLocalMinuteMs(date: string, time: string): number {
+  if (
+    date.length === 10 &&
+    time.length === 5 &&
+    date.charCodeAt(4) === 45 &&
+    date.charCodeAt(7) === 45 &&
+    time.charCodeAt(2) === 58
+  ) {
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    const day = Number(date.slice(8, 10));
+    const hour = Number(time.slice(0, 2));
+    const minute = Number(time.slice(3, 5));
+    if (
+      Number.isInteger(year) &&
+      month >= 1 &&
+      month <= 12 &&
+      day >= 1 &&
+      day <= 31 &&
+      hour >= 0 &&
+      hour <= 23 &&
+      minute >= 0 &&
+      minute <= 59
+    ) {
+      return Date.UTC(year, month - 1, day, hour, minute);
+    }
+  }
+  return Date.parse(`${date}T${time}:00Z`);
+}
+
+function hasClockRestriction(r: EnergyTariffRestrictions | undefined): boolean {
+  if (!r) return false;
+  return (
+    (r.days !== undefined && r.days.length > 0) ||
+    r.startTime !== undefined ||
+    r.endTime !== undefined ||
+    r.startDate !== undefined ||
+    r.endDate !== undefined
+  );
+}
+
 /**
  * One tariff's price for a session. For each component type, every stretch
  * of the session is priced by the first element that applies at that time
@@ -532,110 +751,230 @@ function costOn(
   session: SessionFacts & { connector: ChargingConnector },
 ): SessionCost | null {
   const gross = (c: Component) => (tariff.priceIncludesVat ? 1 : 1 + (c.vatPct ?? 0) / 100);
-  const elements = tariff.elements
-    .map((element) => ({ element, span: shareSpan(element.restrictions, session) }))
-    .filter(({ span: [from, until] }) => from < until);
-  const appliesAt = (element: TariffElement, share: number) =>
-    tariffMatches(element, {
-      ...session,
-      arrivalLocal: localAfter(session.arrivalLocal, share * session.chargeSeconds),
-    });
-  const cuts = [
-    ...new Set([
-      0,
-      1,
-      ...elements.flatMap((e) => e.span),
-      ...clockCuts(
-        elements.map((e) => e.element),
-        session,
-      ),
-    ]),
-  ]
-    .filter((cut) => cut >= 0 && cut <= 1)
-    .sort((a, b) => a - b);
+  const tariffElements = tariff.elements;
+
+  // Fast path: single unrestricted element with no midnight or clock-change cut.
+  const single = tariffElements.length === 1 ? tariffElements[0] : undefined;
+  if (single && !single.restrictions) {
+    const { arrivalLocal, chargeSeconds } = session;
+    const startSec = minutesOf(arrivalLocal.time) * 60 + (arrivalLocal.second ?? 0);
+    const noClockCuts =
+      !(chargeSeconds > 0) ||
+      (!arrivalLocal.change && startSec + chargeSeconds < MINUTES_PER_DAY * 60);
+    if (noClockCuts) {
+      const charged: { component: Component; amount: number }[] = [];
+      for (const type of COSTED) {
+        const component = findComponent(single.components, type);
+        if (!component) continue;
+        const amount =
+          type === "flat" || type === "session"
+            ? component.price * gross(component)
+            : component.price * quantityOf(component, 1, session) * gross(component);
+        charged.push({ component, amount });
+      }
+      return finalizeCost(tariff, charged);
+    }
+  }
+
+  let hasBaseEnergy = false;
+  let hasBaseTime = false;
+  let anyEnergy = false;
+  let anyTime = false;
+  let anyFlat = false;
+  let anySession = false;
+  let anyClockEdge = false;
+
+  const cutElements: { element: TariffElement; from: number; until: number }[] = [];
+  const elements: {
+    element: TariffElement;
+    from: number;
+    until: number;
+    clockRestricted: boolean;
+    energy: Component | undefined;
+    time: Component | undefined;
+    flat: Component | undefined;
+    session: Component | undefined;
+  }[] = [];
+
+  for (const element of tariffElements) {
+    const eligible = eligibleFor(element, session);
+    const energy = findComponent(element.components, "energy");
+    const time = findComponent(element.components, "time");
+    if (eligible) {
+      if (energy) hasBaseEnergy = true;
+      if (time) hasBaseTime = true;
+    }
+    const [from, until] = shareSpan(element.restrictions, session);
+    if (from < until) {
+      cutElements.push({ element, from, until });
+      if (element.restrictions?.startTime || element.restrictions?.endTime) {
+        anyClockEdge = true;
+      }
+      if (!eligible) continue;
+      const flat = findComponent(element.components, "flat");
+      const sess = findComponent(element.components, "session");
+      const clockRestricted = hasClockRestriction(element.restrictions);
+      if (energy) anyEnergy = true;
+      if (time) anyTime = true;
+      if (flat) anyFlat = true;
+      if (sess) anySession = true;
+      elements.push({ element, from, until, clockRestricted, energy, time, flat, session: sess });
+    }
+  }
 
   // The type that makes up the base price: energy where an element this
   // session's power and current can use prices energy, else time; a flat or
   // session fee needs no coverage. When and how much do not decide it.
-  const priced = (type: Component["type"]) =>
-    tariff.elements.some(
-      (e) => eligibleFor(e, session) && e.components.some((c) => c.type === type),
-    );
-  const base = priced("energy") ? "energy" : priced("time") ? "time" : undefined;
+  const base: "energy" | "time" | undefined = hasBaseEnergy
+    ? "energy"
+    : hasBaseTime
+      ? "time"
+      : undefined;
+  if (base === "energy" && !anyEnergy) return null;
+  if (base === "time" && !anyTime) return null;
+  if (!anyEnergy && !anyTime && !anyFlat && !anySession) return null;
+
+  let startMinuteMs: number | undefined;
+  const localAtSeconds = (seconds: number): LocalArrival => {
+    if (startMinuteMs === undefined) {
+      startMinuteMs = parseLocalMinuteMs(session.arrivalLocal.date, session.arrivalLocal.time);
+    }
+    return localAfterWithBase(session.arrivalLocal, startMinuteMs, seconds);
+  };
+
+  const cutSet = new Set<number>([0, 1]);
+  for (const e of cutElements) {
+    if (e.from >= 0 && e.from <= 1) cutSet.add(e.from);
+    if (e.until >= 0 && e.until <= 1) cutSet.add(e.until);
+  }
+  const { arrivalLocal, chargeSeconds } = session;
+  const startSec = minutesOf(arrivalLocal.time) * 60 + (arrivalLocal.second ?? 0);
+  const mayCrossClockEdge =
+    chargeSeconds > 0 &&
+    (anyClockEdge ||
+      arrivalLocal.change !== undefined ||
+      startSec + chargeSeconds >= MINUTES_PER_DAY * 60);
+  if (mayCrossClockEdge) {
+    for (const cut of clockCuts(cutElements, session)) {
+      if (cut >= 0 && cut <= 1) cutSet.add(cut);
+    }
+  }
+  const cuts = [...cutSet].sort((a, b) => a - b);
 
   const charged: { component: Component; amount: number }[] = [];
-  for (const type of COSTED) {
-    if (type === "flat" || type === "session") {
-      const component = elements
-        .filter(({ element }) => appliesAt(element, 0))
-        .flatMap(({ element }) => element.components)
-        .find((c) => c.type === type);
-      if (component) charged.push({ component, amount: component.price * gross(component) });
-      continue;
-    }
-    const shares = new Map<Component, number>();
-    let uncovered = false;
-    let previousCut: number | undefined;
-    for (const cut of cuts) {
-      const from = previousCut;
-      previousCut = cut;
-      if (from === undefined) continue;
+
+  if (anyEnergy || anyTime) {
+    const energyShares = anyEnergy ? new Map<Component, number>() : undefined;
+    const timeShares = anyTime ? new Map<Component, number>() : undefined;
+    let energyUncovered = false;
+    let timeUncovered = false;
+
+    for (let c = 1; c < cuts.length; c += 1) {
+      const from = cuts[c - 1];
+      const cut = cuts[c];
+      if (from === undefined || cut === undefined) continue;
       const middle = (from + cut) / 2;
-      const component = elements
-        .filter(
-          ({ element, span: [from, until] }) =>
-            middle >= from && middle < until && appliesAt(element, middle),
-        )
-        .flatMap(({ element }) => element.components)
-        .find((c) => c.type === type);
-      if (component) shares.set(component, (shares.get(component) ?? 0) + cut - from);
-      else uncovered = true;
+      let midSession: (SessionFacts & { connector: ChargingConnector }) | undefined;
+      let matchedEnergy: Component | undefined;
+      let matchedTime: Component | undefined;
+
+      for (const entry of elements) {
+        const wantEnergy = anyEnergy && matchedEnergy === undefined && entry.energy !== undefined;
+        const wantTime = anyTime && matchedTime === undefined && entry.time !== undefined;
+        if (!wantEnergy && !wantTime) continue;
+        if (middle < entry.from || middle >= entry.until) continue;
+        if (entry.clockRestricted) {
+          midSession ??= {
+            ...session,
+            arrivalLocal: localAtSeconds(middle * session.chargeSeconds),
+          };
+          if (!tariffMatches(entry.element, midSession)) continue;
+        }
+        if (wantEnergy) matchedEnergy = entry.energy;
+        if (wantTime) matchedTime = entry.time;
+        if (
+          (!anyEnergy || matchedEnergy !== undefined) &&
+          (!anyTime || matchedTime !== undefined)
+        ) {
+          break;
+        }
+      }
+
+      if (energyShares) {
+        if (matchedEnergy) {
+          energyShares.set(matchedEnergy, (energyShares.get(matchedEnergy) ?? 0) + cut - from);
+        } else {
+          energyUncovered = true;
+          if (base === "energy") return null;
+        }
+      }
+      if (timeShares) {
+        if (matchedTime) {
+          timeShares.set(matchedTime, (timeShares.get(matchedTime) ?? 0) + cut - from);
+        } else {
+          timeUncovered = true;
+          if (base === "time") return null;
+        }
+      }
     }
+
     // A tariff whose base price covers only part of the session (a night
     // rate the charge runs into, a validity ending at midnight) says nothing
     // about the rest of it, so it cannot price the session. Other types are
     // paid only where their elements apply.
-    if (uncovered && type === base) return null;
-    for (const [component, share] of shares) {
-      const amount = component.price * quantityOf(component, share, session) * gross(component);
-      charged.push({ component, amount });
+    if ((energyUncovered && base === "energy") || (timeUncovered && base === "time")) return null;
+
+    if (energyShares) {
+      for (const [component, share] of energyShares) {
+        charged.push({
+          component,
+          amount: component.price * quantityOf(component, share, session) * gross(component),
+        });
+      }
+    }
+    if (timeShares) {
+      for (const [component, share] of timeShares) {
+        charged.push({
+          component,
+          amount: component.price * quantityOf(component, share, session) * gross(component),
+        });
+      }
     }
   }
-  const [firstCharged] = charged;
-  if (!firstCharged) return null;
 
-  // Price bounds are quoted without VAT unless the tariff says otherwise; the
-  // VAT that grosses them up is that of the component the session pays most for.
-  const largest = charged.reduce((a, b) => (b.amount > a.amount ? b : a)).component;
-  const bound = (price: number) => price * gross(largest);
-  let amount = charged.reduce((sum, c) => sum + c.amount, 0);
-  if (tariff.minPrice !== undefined) amount = Math.max(amount, bound(tariff.minPrice));
-  if (tariff.maxPrice !== undefined) amount = Math.min(amount, bound(tariff.maxPrice));
-
-  const main = firstCharged.component;
-  // Compare only rates paid for the same unit, including VAT as displayed.
-  const rate = (c: Component) => Math.round(c.price * gross(c) * 10_000) / 10_000;
-  const price: TariffPrice = {
-    amount: rate(main),
-    currency: tariff.currency,
-    unit: UNIT[main.type] ?? "session",
-  };
-  let low = price.amount;
-  let high = price.amount;
-  for (const { component } of charged) {
-    if (component.type !== main.type) continue;
-    const value = rate(component);
-    low = Math.min(low, value);
-    high = Math.max(high, value);
+  if (anyFlat || anySession) {
+    let startSession: (SessionFacts & { connector: ChargingConnector }) | undefined;
+    let matchedFlat: Component | undefined;
+    let matchedSession: Component | undefined;
+    for (const entry of elements) {
+      const wantFlat = anyFlat && matchedFlat === undefined && entry.flat !== undefined;
+      const wantSession = anySession && matchedSession === undefined && entry.session !== undefined;
+      if (!wantFlat && !wantSession) continue;
+      if (entry.clockRestricted) {
+        startSession ??= { ...session, arrivalLocal: localAtSeconds(0) };
+        if (!tariffMatches(entry.element, startSession)) continue;
+      }
+      if (wantFlat) matchedFlat = entry.flat;
+      if (wantSession) matchedSession = entry.session;
+      if (
+        (!anyFlat || matchedFlat !== undefined) &&
+        (!anySession || matchedSession !== undefined)
+      ) {
+        break;
+      }
+    }
+    if (matchedFlat) {
+      charged.push({ component: matchedFlat, amount: matchedFlat.price * gross(matchedFlat) });
+    }
+    if (matchedSession) {
+      charged.push({
+        component: matchedSession,
+        amount: matchedSession.price * gross(matchedSession),
+      });
+    }
   }
-  if (low !== high) price.range = [low, high];
-  return {
-    amount,
-    currency: tariff.currency,
-    tariffId: tariff.id,
-    ...(tariff.type !== undefined ? { tariffType: tariff.type } : {}),
-    price,
-  };
+
+  return finalizeCost(tariff, charged);
 }
 
 /** The tariff type anyone can pay without a contract. */
@@ -655,19 +994,48 @@ export function estimateSessionCost(
   pick: EvsePick,
   session: SessionFacts,
 ): SessionCost | null {
-  const named = site.tariffs.filter((t) => pick.connector.tariffIds.includes(t.id));
-  const referenced = new Set(site.evses.flatMap((e) => e.connectors.flatMap((c) => c.tariffIds)));
-  const candidates = named.length ? named : site.tariffs.filter((t) => !referenced.has(t.id));
-  const costed = candidates.flatMap((tariff) => {
-    const cost = costOn(tariff, { ...session, connector: pick.connector });
-    return cost ? [{ adHoc: tariff.type === AD_HOC, typed: tariff.type !== undefined, cost }] : [];
-  });
-  const eligible = costed.some((c) => c.adHoc) ? costed.filter((c) => c.adHoc || !c.typed) : costed;
+  if (site.tariffs.length === 0) return null;
+  const connectorTariffIds = pick.connector.tariffIds;
+  const candidates: EnergyTariff[] = [];
+  if (connectorTariffIds.length > 0) {
+    for (const t of site.tariffs) {
+      if (connectorTariffIds.includes(t.id)) candidates.push(t);
+    }
+  }
+  if (candidates.length === 0) {
+    const referenced = new Set<string>();
+    for (const e of site.evses) {
+      for (const c of e.connectors) {
+        for (const id of c.tariffIds) referenced.add(id);
+      }
+    }
+    for (const t of site.tariffs) {
+      if (!referenced.has(t.id)) candidates.push(t);
+    }
+  }
+  const firstCandidate = candidates[0];
+  if (!firstCandidate) return null;
+  const withConnector = { ...session, connector: pick.connector };
+  if (candidates.length === 1) {
+    return costOn(firstCandidate, withConnector);
+  }
+  const costed: { adHoc: boolean; typed: boolean; cost: SessionCost }[] = [];
+  let hasAdHoc = false;
+  for (const tariff of candidates) {
+    const cost = costOn(tariff, withConnector);
+    if (!cost) continue;
+    const adHoc = tariff.type === AD_HOC;
+    if (adHoc) hasAdHoc = true;
+    costed.push({ adHoc, typed: tariff.type !== undefined, cost });
+  }
+  const eligible = hasAdHoc ? costed.filter((c) => c.adHoc || !c.typed) : costed;
   const currency = eligible[0]?.cost.currency;
   if (eligible.some(({ cost }) => cost.currency !== currency)) return null;
   eligible.sort((a, b) => a.cost.amount - b.cost.amount || Number(b.adHoc) - Number(a.adHoc));
   return eligible[0]?.cost ?? null;
 }
+
+type OccupancyCache = WeakMap<ChargingSite, { pub?: number; cust?: number }>;
 
 /**
  * Ranking penalty (seconds) for a site's CURRENT live occupancy, gated by how
@@ -681,11 +1049,26 @@ function availabilityPenaltySec(
   { site, pick }: Candidate,
   vehicle: EvVehicleSpec,
   secondsFromNow: number,
+  occupancyCache?: OccupancyCache,
 ): number {
   if (secondsFromNow > AVAILABILITY_HORIZON_SEC) return 0;
-  const a = availabilityOf({ ...site, evses: evsesLike(site, pick.evse, vehicle) });
-  if (!a || a.total <= 0) return 0;
-  const occupancy = 1 - Math.max(0, Math.min(1, a.available / a.total)); // 0 all-free … 1 full
+  let occupancy: number | undefined;
+  const customers = forCustomers(site, pick.evse);
+  let cachedEntry = occupancyCache?.get(site);
+  if (cachedEntry) {
+    occupancy = customers ? cachedEntry.cust : cachedEntry.pub;
+  }
+  if (occupancy === undefined) {
+    const a = availabilityOf({ ...site, evses: evsesLike(site, pick.evse, vehicle) });
+    occupancy = !a || a.total <= 0 ? 0 : 1 - Math.max(0, Math.min(1, a.available / a.total));
+    if (occupancyCache) {
+      cachedEntry ??= {};
+      if (customers) cachedEntry.cust = occupancy;
+      else cachedEntry.pub = occupancy;
+      occupancyCache.set(site, cachedEntry);
+    }
+  }
+  if (occupancy === 0) return 0;
   const proximity = 1 - Math.max(0, secondsFromNow) / AVAILABILITY_HORIZON_SEC; // 1 now … 0 at horizon
   return OCCUPANCY_PENALTY_SEC * occupancy * proximity;
 }
@@ -721,16 +1104,113 @@ function chargerBoxes(centre: LngLat, radiusM: number): BoundingBox[] {
   return [box(west, east)];
 }
 
-/** The point closest to a site, compared on a flat map: the points span two search windows at most. */
-function closestTo([lng, lat]: LngLat, points: readonly RoutePoint[]): RoutePoint | undefined {
+const STRETCH_CHUNK_SIZE = 32;
+
+interface StretchChunk {
+  start: number;
+  end: number;
+  minLng: number;
+  maxLng: number;
+  minLat: number;
+  maxLat: number;
+  canCull: boolean;
+}
+
+interface StretchIndex {
+  points: readonly RoutePoint[];
+  chunks: readonly StretchChunk[];
+  bounds: Float64Array;
+}
+
+function createStretchIndex(points: readonly RoutePoint[]): StretchIndex {
+  const chunks: StretchChunk[] = [];
+  for (let start = 0; start < points.length; start += STRETCH_CHUNK_SIZE) {
+    const end = Math.min(points.length, start + STRETCH_CHUNK_SIZE);
+    let minLng = Number.POSITIVE_INFINITY;
+    let maxLng = Number.NEGATIVE_INFINITY;
+    let minLat = Number.POSITIVE_INFINITY;
+    let maxLat = Number.NEGATIVE_INFINITY;
+    let finite = true;
+    for (let i = start; i < end; i += 1) {
+      const entry = points[i];
+      if (!entry) continue;
+      const [pLng, pLat] = entry.point;
+      if (!Number.isFinite(pLng) || !Number.isFinite(pLat)) {
+        finite = false;
+        break;
+      }
+      if (pLng < minLng) minLng = pLng;
+      if (pLng > maxLng) maxLng = pLng;
+      if (pLat < minLat) minLat = pLat;
+      if (pLat > maxLat) maxLat = pLat;
+    }
+    const canCull = finite && minLng >= -180 && maxLng <= 180 && maxLng - minLng < 180;
+    chunks.push({ start, end, minLng, maxLng, minLat, maxLat, canCull });
+  }
+  return { points, chunks, bounds: new Float64Array(chunks.length) };
+}
+
+/** The point closest to a site, compared on a flat map with exact chunk branch-and-bound. */
+function closestInIndex([lng, lat]: LngLat, index: StretchIndex): RoutePoint | undefined {
+  const { points, chunks, bounds } = index;
+  if (points.length === 0) return undefined;
   const lngScale = Math.cos((lat * Math.PI) / 180);
+  const queryCullable = Number.isFinite(lng) && Number.isFinite(lat) && lng >= -180 && lng <= 180;
+
+  let seedChunk = 0;
+  let seedBound = Number.POSITIVE_INFINITY;
+  for (let c = 0; c < chunks.length; c += 1) {
+    const chunk = chunks[c];
+    if (!chunk) continue;
+    let minApart = 0;
+    if (queryCullable && chunk.canCull) {
+      let dLng = 0;
+      if (lng < chunk.minLng || lng > chunk.maxLng) {
+        const dMin = Math.abs(chunk.minLng - lng);
+        const dMax = Math.abs(chunk.maxLng - lng);
+        const wMin = Math.min(dMin, 360 - dMin);
+        const wMax = Math.min(dMax, 360 - dMax);
+        dLng = Math.min(wMin, wMax);
+      }
+      const dLat =
+        lat < chunk.minLat ? chunk.minLat - lat : lat > chunk.maxLat ? lat - chunk.maxLat : 0;
+      minApart = (dLng * lngScale) ** 2 + dLat * dLat;
+    }
+    bounds[c] = minApart;
+    if (minApart < seedBound) {
+      seedBound = minApart;
+      seedChunk = c;
+    }
+  }
+
   let closest: RoutePoint | undefined;
+  let closestIndex = Number.POSITIVE_INFINITY;
   let least = Number.POSITIVE_INFINITY;
-  for (const candidate of points) {
-    const [pointLng, pointLat] = candidate.point;
-    const delta = Math.abs(pointLng - lng);
-    const apart = (Math.min(delta, 360 - delta) * lngScale) ** 2 + (pointLat - lat) ** 2;
-    if (apart < least) [closest, least] = [candidate, apart];
+
+  const scanChunk = (chunk: StretchChunk) => {
+    for (let i = chunk.start; i < chunk.end; i += 1) {
+      const candidate = points[i];
+      if (!candidate) continue;
+      const [pointLng, pointLat] = candidate.point;
+      const delta = Math.abs(pointLng - lng);
+      const apart = (Math.min(delta, 360 - delta) * lngScale) ** 2 + (pointLat - lat) ** 2;
+      if (apart < least || (apart === least && i < closestIndex)) {
+        closest = candidate;
+        closestIndex = i;
+        least = apart;
+      }
+    }
+  };
+
+  const firstChunk = chunks[seedChunk];
+  if (firstChunk) scanChunk(firstChunk);
+  for (let c = 0; c < chunks.length; c += 1) {
+    if (c === seedChunk) continue;
+    const chunk = chunks[c];
+    const minApart = bounds[c];
+    if (!chunk || minApart === undefined) continue;
+    if (chunk.start > closestIndex ? minApart >= least : minApart > least) continue;
+    scanChunk(chunk);
   }
   return closest;
 }
@@ -775,7 +1255,12 @@ interface Visit {
  * The price penalty is what the energy costs above the cheapest rate among
  * the alternatives for this stop in the same currency.
  */
-function visitPenalty(visits: readonly (Visit | undefined)[], input: PlanInput) {
+function visitPenalty(
+  visits: readonly (Visit | undefined)[],
+  input: PlanInput,
+  occupancyCache?: OccupancyCache,
+  networkBiasCache?: Map<string, number>,
+) {
   const costWeight = input.costWeight ?? 1;
   const startsInSec = (input.tripStartMs - input.nowMs) / 1000; // positive for a later departure
   const addedKwh = (visit: Visit) => visit.departKwh - visit.arriveKwh;
@@ -792,16 +1277,34 @@ function visitPenalty(visits: readonly (Visit | undefined)[], input: PlanInput) 
     const above = amount - (cheapest.get(currency) ?? 0) * addedKwh(visit);
     return Math.min(above * (3600 / VALUE_OF_TIME_PER_HOUR) * costWeight, MAX_COST_PENALTY_SEC);
   };
+  const hasNetworkBias =
+    (input.preferredNetworkKeys?.size ?? 0) > 0 || (input.avoidedNetworkKeys?.size ?? 0) > 0;
   const networkBiasSec = (site: ChargingSite) => {
-    const operator = normalizeOperator(site.operator?.name);
-    if (matchesAnyOperator(operator, input.preferredNetworkKeys))
-      return -NETWORK_PREFERENCE_BONUS_SEC;
-    return matchesAnyOperator(operator, input.avoidedNetworkKeys) ? NETWORK_AVOID_PENALTY_SEC : 0;
+    if (!hasNetworkBias) return 0;
+    const rawName = site.operator?.name;
+    if (!rawName) return 0;
+    if (networkBiasCache) {
+      const cached = networkBiasCache.get(rawName);
+      if (cached !== undefined) return cached;
+    }
+    const operator = normalizeOperator(rawName);
+    const bias = matchesAnyOperator(operator, input.preferredNetworkKeys)
+      ? -NETWORK_PREFERENCE_BONUS_SEC
+      : matchesAnyOperator(operator, input.avoidedNetworkKeys)
+        ? NETWORK_AVOID_PENALTY_SEC
+        : 0;
+    networkBiasCache?.set(rawName, bias);
+    return bias;
   };
   const accessPenaltySec = ({ site, pick }: Candidate) =>
     site.audience === "unknown" || forCustomers(site, pick.evse) ? NOT_PUBLIC_PENALTY_SEC : 0;
   return (visit: Visit) =>
-    availabilityPenaltySec(visit.candidate, input.vehicle, startsInSec + visit.arrivalSec) +
+    availabilityPenaltySec(
+      visit.candidate,
+      input.vehicle,
+      startsInSec + visit.arrivalSec,
+      occupancyCache,
+    ) +
     accessPenaltySec(visit.candidate) +
     networkBiasSec(visit.candidate.site) +
     costPenaltySec(visit);
@@ -812,21 +1315,40 @@ function rankVisits(
   visits: readonly Visit[],
   input: PlanInput,
   chosen: readonly Visit[] = [],
+  occupancyCache?: OccupancyCache,
+  networkBiasCache?: Map<string, number>,
 ): Visit[] {
+  const lastChosen = chosen.at(-1);
   const previous = (visit: Visit) =>
-    visit.extended ?? (visit.stopsBefore === chosen.length ? chosen.at(-1) : undefined);
-  const penalty = visitPenalty(visits, input);
-  const previousPenalty = visitPenalty(visits.map(previous), input);
+    visit.extended ?? (visit.stopsBefore === chosen.length ? lastChosen : undefined);
+  const penalty = visitPenalty(visits, input, occupancyCache, networkBiasCache);
+  let hasAnyPrevious = false;
+  const previousList: (Visit | undefined)[] = [];
+  for (const visit of visits) {
+    const before = previous(visit);
+    previousList.push(before);
+    if (before !== undefined) hasAnyPrevious = true;
+  }
+  const previousPenalty = hasAnyPrevious
+    ? visitPenalty(previousList, input, occupancyCache, networkBiasCache)
+    : undefined;
+  let lastChosenPenalty: number | undefined;
   const spareKwh = input.vehicle.batteryKwh * DETOUR_RESERVE_KWH_FRAC;
   return visits
-    .map((visit) => {
-      const before = previous(visit);
+    .map((visit, i) => {
+      const before = previousList[i];
       const tight = before && visit.arriveKwh + REACH_EPS_KWH < spareKwh;
+      let beforePenalty = 0;
+      if (before && previousPenalty) {
+        if (before === lastChosen) {
+          lastChosenPenalty ??= previousPenalty(before);
+          beforePenalty = lastChosenPenalty;
+        } else {
+          beforePenalty = previousPenalty(before);
+        }
+      }
       const score =
-        visit.tripSeconds +
-        penalty(visit) +
-        (before ? previousPenalty(before) : 0) +
-        (tight ? TIGHT_MARGIN_PENALTY_SEC : 0);
+        visit.tripSeconds + penalty(visit) + beforePenalty + (tight ? TIGHT_MARGIN_PENALTY_SEC : 0);
       return { visit, score };
     })
     .sort(
@@ -881,8 +1403,13 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
   const destination = geometry.at(-1);
   const chosen: Visit[] = [];
   const warnings: PlanWarning[] = [];
-  const energy = energyAlong(route, vehicle, { ambientTempC: input.ambientTempC });
-  const vertexM = cumulativeDistances(geometry);
+  const { energy, vertexM } = energyAlongWithDistances(route, vehicle, {
+    ambientTempC: input.ambientTempC,
+  });
+  const clockCache = createClockCache();
+  const occupancyCache: OccupancyCache = new WeakMap();
+  const networkBiasCache = new Map<string, number>();
+  const isOpenCache = new WeakMap<Visit, Promise<boolean>>();
   const tripKwh = energy.usedAt(energy.lengthM);
   const detourKwhPerKm =
     (vehicle.baseWhPerKm * DETOUR_UPLIFT * tempDerate(input.ambientTempC)) / 1000;
@@ -913,7 +1440,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
   // The next gap is not known yet. Keep both quick stops and ones from
   // which a full battery takes the car farthest, even in a crowded window.
   const alternatives = (visits: Visit[]) => {
-    const quick = rankVisits(visits, input);
+    const quick = rankVisits(visits, input, [], occupancyCache, networkBiasCache);
     // Give each increase in range a chance before a slower stop that
     // reaches no farther. Keep the others as backups in case of closing.
     let reach = 0;
@@ -962,11 +1489,17 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     const needKwh = last.departKwh + (requiredReachKwh + spareKwh - last.leaves.reachKwh);
     const departKwh = departureKwh(input, arriveKwh, needKwh, false);
     if (departKwh === last.departKwh) return last;
-    const session = sessionAt(candidate.site, candidate.pick, vehicle, {
-      arrivalMs: input.tripStartMs + arrivalSec * 1000,
-      arriveKwh,
-      departKwh,
-    });
+    const session = sessionAt(
+      candidate.site,
+      candidate.pick,
+      vehicle,
+      {
+        arrivalMs: input.tripStartMs + arrivalSec * 1000,
+        arriveKwh,
+        departKwh,
+      },
+      clockCache,
+    );
     const extraSeconds = session.chargeSeconds - last.chargeSeconds;
     return {
       ...last,
@@ -1033,7 +1566,13 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       const arrivalSec =
         departure.seconds + driveSeconds(departure.alongM, alongM) + detour.seconds;
       const arrivalMs = input.tripStartMs + arrivalSec * 1000;
-      const session = sessionAt(site, pick, vehicle, { arriveKwh, departKwh, arrivalMs });
+      const session = sessionAt(
+        site,
+        pick,
+        vehicle,
+        { arriveKwh, departKwh, arrivalMs },
+        clockCache,
+      );
       const { chargeSeconds, cost } = session;
       // What this stop leaves to charge later is taken to go at the car's own speed.
       const laterKwh = Math.max(0, needKwh - departKwh);
@@ -1078,7 +1617,10 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
   const forGap = (v: Visit) =>
     v.topUpOnly || (v.stopsBefore === chosen.length - 1 && v.leaves.reachKwh < tripKwh);
 
-  const rememberAlternatives = async (visits: Visit[]) => {
+  const rememberAlternatives = async (
+    visits: Visit[],
+    visitsBySite: Map<ChargingSite, Visit[]>,
+  ) => {
     const last = chosen.at(-1);
     const previous = new Map(search.previous.map((v) => [v.candidate.site.id, v]));
     if (last) previous.delete(last.candidate.site.id);
@@ -1089,7 +1631,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
         forGap(visit) &&
         id !== last?.candidate.site.id &&
         fullReach(visit) >= car.reachKwh + MIN_PROGRESS_KWH &&
-        (await isChoice(visit, visits))
+        (await isChoice(visit, visitsBySite.get(visit.candidate.site) ?? []))
       )
         previous.set(id, visit);
     }
@@ -1100,13 +1642,22 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
 
   const bestFirst = (visits: readonly Visit[]): Visit[] => {
     const next = visits.filter((v) => !forGap(v));
-    return [...rankVisits(next, input, chosen), ...alternatives(visits.filter(forGap))];
+    return [
+      ...rankVisits(next, input, chosen, occupancyCache, networkBiasCache),
+      ...alternatives(visits.filter(forGap)),
+    ];
   };
 
-  const isOpenFor = ({ candidate, arrivalSec, chargeSeconds }: Visit) => {
-    const fromMs = input.tripStartMs + arrivalSec * 1000;
-    const untilMs = fromMs + chargeSeconds * 1000;
-    return mayChargeThroughout(candidate.site, fromMs, untilMs, cb.isOpenThroughout);
+  const isOpenFor = (visit: Visit): Promise<boolean> => {
+    let cached = isOpenCache.get(visit);
+    if (cached === undefined) {
+      const { candidate, arrivalSec, chargeSeconds } = visit;
+      const fromMs = input.tripStartMs + arrivalSec * 1000;
+      const untilMs = fromMs + chargeSeconds * 1000;
+      cached = mayChargeThroughout(candidate.site, fromMs, untilMs, cb.isOpenThroughout);
+      isOpenCache.set(visit, cached);
+    }
+    return cached;
   };
 
   /**
@@ -1182,12 +1733,28 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
       { length: Math.ceil((stretchEndM - stretchM) / ROUTE_STEP_M) + 1 },
       (_, i) => routePoint(Math.min(stretchEndM, stretchM + i * ROUTE_STEP_M)),
     );
-    const candidates: Candidate[] = compatible.flatMap(({ site, pick }) => {
-      const closest = closestTo(site.coordinates, stretch);
-      if (!closest) return [];
-      const offRouteM = haversineDistance(closest.point, site.coordinates);
-      return [{ site, pick, alongM: closest.alongM, offRouteM }];
-    });
+    const stretchIndex = createStretchIndex(stretch);
+    const candidates: Candidate[] = [];
+    let lastSite: ChargingSite | undefined;
+    let lastAlongM = 0;
+    let lastOffRouteM = 0;
+    let lastMatched = false;
+    for (const { site, pick } of compatible) {
+      if (site !== lastSite) {
+        lastSite = site;
+        const closest = closestInIndex(site.coordinates, stretchIndex);
+        if (closest) {
+          lastMatched = true;
+          lastAlongM = closest.alongM;
+          lastOffRouteM = haversineDistance(closest.point, site.coordinates);
+        } else {
+          lastMatched = false;
+        }
+      }
+      if (lastMatched) {
+        candidates.push({ site, pick, alongM: lastAlongM, offRouteM: lastOffRouteM });
+      }
+    }
     // One point of the route before all of them, for one row of road distances.
     const firstM = candidates.reduce((min, { alongM }) => Math.min(min, alongM), centreM);
     const fromM = Math.max(0, firstM - APPROACH_LEAD_M);
@@ -1245,15 +1812,16 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
         (candidate) => visitTo(candidate, fromM, toSite, fromSite.seconds) ?? [],
       );
     });
+    const visitsBySite = Map.groupBy(visits, ({ candidate }) => candidate.site);
     let best: Visit | undefined;
     for (const visit of bestFirst(visits)) {
       if (forGap(visit)) break;
-      if (!(await isChoice(visit, visits))) continue;
+      if (!(await isChoice(visit, visitsBySite.get(visit.candidate.site) ?? []))) continue;
       best = visit;
       break;
     }
     if (!best) {
-      await rememberAlternatives(visits);
+      await rememberAlternatives(visits, visitsBySite);
       misses.push("unreachable");
       continue;
     }
@@ -1269,7 +1837,7 @@ export async function planCharges(input: PlanInput, cb: PlanCallbacks): Promise<
     cars.length = stopsBefore + 1;
     cars.push(car);
     search = searchPoints();
-    if (!extended && !arrivesWith(0)) await rememberAlternatives(visits);
+    if (!extended && !arrivesWith(0)) await rememberAlternatives(visits, visitsBySite);
     misses = [];
   }
 
@@ -1334,7 +1902,8 @@ export async function planOnRoute(
 ): Promise<ChargePlan> {
   const { route, vehicle, socStartKwh, socArrivalMinKwh } = input;
   const { batteryKwh } = vehicle;
-  const energy = energyAlong(route, vehicle, { ambientTempC: input.ambientTempC });
+  const { energy } = energyAlongWithDistances(route, vehicle, { ambientTempC: input.ambientTempC });
+  const clockCache = createClockCache();
   const totalEnergyKwh = energy.usedAt(energy.lengthM);
   let warnings = [...plan.warnings];
   const blocksTrip = (w: PlanWarning) =>
@@ -1399,7 +1968,7 @@ export async function planOnRoute(
     seconds += itemAt(legs, i, "leg").duration;
     const arrivalMs = input.tripStartMs + seconds * 1000;
     const pick = { evse, connector, standard, powerKw };
-    const session = sessionAt(site, pick, vehicle, { arriveKwh, departKwh, arrivalMs });
+    const session = sessionAt(site, pick, vehicle, { arriveKwh, departKwh, arrivalMs }, clockCache);
     const { chargeSeconds, cost } = session;
     const untilMs = arrivalMs + chargeSeconds * 1000;
     seconds += chargeSeconds;

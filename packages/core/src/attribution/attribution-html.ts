@@ -86,11 +86,14 @@ export function sanitizeAttributionHtml(html: string, options: { urlLabel?: stri
         const tokens = text.split(/(https?:\/\/[^\s<>]+)/g);
         out.push(
           tokens
-            .map((token) => {
-              const match = token.match(/^(https?:\/\/.*?)([;,.]*)$/);
-              const url = match && safeExternalUrl(match[1]);
+            .map((token, index) => {
+              // The split captures URLs at odd indices. Scan punctuation only once.
+              if (index % 2 === 0) return escapeHtml(token);
+              let end = token.length;
+              while (end > 0 && ";,.".includes(token.charAt(end - 1))) end--;
+              const url = safeExternalUrl(token.slice(0, end));
               return url
-                ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(options.urlLabel ?? "")}</a>${escapeHtml(match?.[2] ?? "")}`
+                ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(options.urlLabel ?? "")}</a>${escapeHtml(token.slice(end))}`
                 : escapeHtml(token);
             })
             .join(""),

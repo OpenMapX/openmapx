@@ -242,3 +242,101 @@ it("a paused patch lookup cannot discard enrichment already retained for the sam
   });
   expect(writes).toHaveLength(2);
 });
+
+describe("SharedMobilityDetailStore batch L1 parity and isolation", () => {
+  it("preserves exact LRU survivors and eviction order across duplicates and oversized batches", async () => {
+    const { cache, values } = sharedCache();
+    const store = new SharedMobilityDetailStore(cache, 600, 3);
+    const items = [
+      station("p", "a"),
+      station("p", "b"),
+      station("p", "c"),
+      station("p", "d"),
+      { ...station("p", "b"), availableVehicles: 9 },
+      station("p", "e"),
+    ];
+    await store.store(items, cache);
+    // Clear shared cache so only L1 entries remain resolvable.
+    values.clear();
+
+    // Reference LRU of size 3 on [a, b, c, d, b(9), e] keeps [d, b(9), e] in that order.
+    expect(await store.get(station("p", "a").id)).toBeNull();
+    expect(await store.get(station("p", "c").id)).toBeNull();
+    expect(await store.get(station("p", "d").id)).toMatchObject({ nativeId: "d" });
+    expect(await store.get(station("p", "b").id)).toMatchObject({
+      nativeId: "b",
+      availableVehicles: 9,
+    });
+    expect(await store.get(station("p", "e").id)).toMatchObject({ nativeId: "e" });
+
+    // A follow-up batch of size 1 evicts the oldest surviving key ("d") and keeps [b(9), e, f].
+    await store.store([station("p", "f")], cache);
+    values.clear();
+    expect(await store.get(station("p", "d").id)).toBeNull();
+    expect(await store.get(station("p", "b").id)).toMatchObject({ availableVehicles: 9 });
+    expect(await store.get(station("p", "e").id)).toMatchObject({ nativeId: "e" });
+    expect(await store.get(station("p", "f").id)).toMatchObject({ nativeId: "f" });
+  });
+
+  it("keeps caller, L1, and shared cache snapshots strictly isolated from mutations", async () => {
+    const rawValues = new Map<string, unknown>();
+    // Reference-holding cache that does not clone on set/get, verifying store-side isolation.
+    const refCache: CacheClient = {
+      get: async <T>(key: string) => (rawValues.get(key) as T | undefined) ?? null,
+      set: async (key, value) => {
+        rawValues.set(key, value);
+      },
+      del: async (key) => {
+        rawValues.delete(key);
+      },
+      withCache: async (_key, _ttl, load) => load(new AbortController().signal),
+    };
+    const store = new SharedMobilityDetailStore(refCache, 600, 10);
+    const scopedItem = station("provider-a", "st-1");
+    const unscopedItem: SharedMobilityStation = {
+      ...station("provider-a", "unscoped"),
+      id: "",
+      name: "Unscoped",
+    };
+
+    await store.store([scopedItem, unscopedItem], refCache);
+
+    // Mutate caller inputs after store().
+    scopedItem.name = "caller-mutated";
+    scopedItem.coordinates[0] = -99;
+    unscopedItem.name = "caller-mutated-unscoped";
+
+    // Mutate shared cache snapshot in place.
+    const snapshot = [...rawValues.values()][0] as {
+      items: Array<{ item: SharedMobilityStation }>;
+    };
+    expect(snapshot.items).toHaveLength(1);
+    const cachedFirst = snapshot.items[0];
+    assert(cachedFirst);
+    cachedFirst.item.name = "cache-mutated";
+
+    // L1 must remain untouched by both caller and shared-cache mutations.
+    const fromL1 = await store.get(scopedItem.id);
+    expect(fromL1).toMatchObject({ name: "st-1", coordinates: [13.4, 52.5] });
+
+    const unscopedFromL1 = await store.get("");
+    expect(unscopedFromL1).toMatchObject({ name: "Unscoped" });
+
+    // Mutating the returned object must not affect subsequent L1 reads.
+    if (fromL1 && "name" in fromL1) fromL1.name = "reader-mutated";
+    expect(await store.get(scopedItem.id)).toMatchObject({ name: "st-1" });
+  });
+
+  it("handles empty batches, zero L1 capacity, and large snapshots without stack overflow", async () => {
+    const { cache, writes } = sharedCache();
+    const zeroL1 = new SharedMobilityDetailStore(cache, 600, 0, 15_000);
+    await zeroL1.store([], cache);
+    expect(writes).toHaveLength(0);
+
+    const many = Array.from({ length: 12_000 }, (_, i) => station("bulk", `s-${i}`));
+    await zeroL1.store(many, cache);
+    expect(writes).toHaveLength(1);
+    expect(await zeroL1.get(many[0]?.id ?? "")).toMatchObject({ nativeId: "s-0" });
+    expect(await zeroL1.get(many[11_999]?.id ?? "")).toMatchObject({ nativeId: "s-11999" });
+  });
+});

@@ -83,6 +83,27 @@ describe("sanitizeAttributionHtml", () => {
     expect(sanitizeAttributionHtml("A & B's data")).toBe("A &amp; B&#39;s data");
   });
 
+  it("leaves only trailing punctuation outside a labeled archive link", () => {
+    expect(
+      sanitizeAttributionHtml("See https://example.org/a,b;c.d;,. & http://,,,", {
+        urlLabel: "A & B",
+      }),
+    ).toBe(
+      'See <a href="https://example.org/a,b;c.d" target="_blank" rel="noopener noreferrer">A &amp; B</a>;,. &amp; http://,,,',
+    );
+  });
+
+  it("distinguishes a long comma suffix from an oversized URL containing commas", () => {
+    const commas = ",".repeat(32_768);
+    const url = "http://example.org/archive";
+    const options = { urlLabel: "Archive" };
+    expect(sanitizeAttributionHtml(url + commas, options)).toBe(
+      `<a href="${url}" target="_blank" rel="noopener noreferrer">Archive</a>${commas}`,
+    );
+    const oversized = `${url}${commas}file`;
+    expect(sanitizeAttributionHtml(oversized, options)).toBe(oversized);
+  });
+
   it("normalizes a bare anchor from a real manifest (ev-charging/osm)", () => {
     const input =
       '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';

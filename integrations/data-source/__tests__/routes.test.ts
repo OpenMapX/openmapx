@@ -295,6 +295,131 @@ describe("data-source list route", () => {
     await route(ctx, "/")(routeRequest({ query: {} }), res);
     expect(nth(res.send.mock.calls, 0)[0]).toMatchObject({ sources: [{ id: "fuel" }] });
   });
+
+  it("refreshes availability and loads filters concurrently while preserving registration order and failure isolation", async () => {
+    let active = 0;
+    let peakActive = 0;
+    const delayed = async <T>(ms: number, fn: () => T): Promise<T> => {
+      active += 1;
+      peakActive = Math.max(peakActive, active);
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      active -= 1;
+      return fn();
+    };
+
+    const pSlow = provider({
+      id: "slow",
+      refreshAvailability: vi.fn(async () => delayed(35, () => undefined)),
+      isAvailable: () => true,
+      getFilters: vi.fn(async () =>
+        delayed(25, () => [{ id: "slow-f", label: "Slow", type: "toggle" as const }]),
+      ),
+    });
+    const pUnavailable = provider({
+      id: "offline",
+      refreshAvailability: vi.fn(async () => delayed(10, () => undefined)),
+      isAvailable: () => false,
+      getFilters: vi.fn(async () => []),
+    });
+    const pWarn = provider({
+      id: "flaky",
+      refreshAvailability: vi.fn(async () => {
+        await delayed(15, () => undefined);
+        throw new Error("probe timeout");
+      }),
+      isAvailable: () => true,
+      getFilters: vi.fn(async () =>
+        delayed(10, () => [{ id: "flaky-f", label: "Flaky", type: "toggle" as const }]),
+      ),
+    });
+    const pFast = provider({
+      id: "fast",
+      refreshAvailability: vi.fn(async () => delayed(5, () => undefined)),
+      isAvailable: () => true,
+      getFilters: vi.fn(async () =>
+        delayed(5, () => [{ id: "fast-f", label: "Fast", type: "toggle" as const }]),
+      ),
+    });
+
+    const ctx = createMockIntegrationContext({ id: "data-source", cache: memoryCache() });
+    const warnSpy = vi.spyOn(ctx.log, "warn");
+    const integrations = [
+      {
+        manifest: { id: "slow", frontend: { searchCategory: { label: "Slow Source" } } },
+        providers: new Map([["data-source", [pSlow, pUnavailable]]]),
+      },
+      {
+        manifest: { id: "flaky", frontend: { searchCategory: { label: "Flaky Source" } } },
+        providers: new Map([["data-source", [pWarn]]]),
+      },
+      {
+        manifest: { id: "fast", frontend: { searchCategory: { label: "Fast Source" } } },
+        providers: new Map([["data-source", [pFast]]]),
+      },
+    ];
+    (
+      ctx as { getIntegrationsByDomain: HostIntegrationContext["getIntegrationsByDomain"] }
+    ).getIntegrationsByDomain = ((domain: string) =>
+      domain === "data-source"
+        ? integrations
+        : []) as HostIntegrationContext["getIntegrationsByDomain"];
+    setup(ctx);
+
+    const res = reply();
+    await route(ctx, "/")(routeRequest({ query: {} }), res);
+    const { sources } = nth(res.send.mock.calls, 0)[0] as {
+      sources: { id: string; name: string; filters: { id: string }[] }[];
+    };
+
+    expect(peakActive).toBeGreaterThanOrEqual(3);
+    expect(sources.map((s) => s.id)).toEqual(["slow", "flaky", "fast"]);
+    expect(sources.map((s) => s.filters[0]?.id)).toEqual(["slow-f", "flaky-f", "fast-f"]);
+    expect(pUnavailable.getFilters).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledWith("flaky: availability unknown", expect.any(Error));
+  });
+
+  it("rethrows the earliest registered provider getFilters rejection regardless of rejection timing", async () => {
+    const pFirst = provider({
+      id: "first",
+      isAvailable: () => true,
+      getFilters: vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        throw new Error("first provider failed");
+      }),
+    });
+    const pSecond = provider({
+      id: "second",
+      isAvailable: () => true,
+      getFilters: vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw new Error("second provider failed");
+      }),
+    });
+
+    const ctx = createMockIntegrationContext({ id: "data-source", cache: memoryCache() });
+    const integrations = [
+      {
+        manifest: { id: "first", frontend: { searchCategory: { label: "First" } } },
+        providers: new Map([["data-source", [pFirst]]]),
+      },
+      {
+        manifest: { id: "second", frontend: { searchCategory: { label: "Second" } } },
+        providers: new Map([["data-source", [pSecond]]]),
+      },
+    ];
+    (
+      ctx as { getIntegrationsByDomain: HostIntegrationContext["getIntegrationsByDomain"] }
+    ).getIntegrationsByDomain = ((domain: string) =>
+      domain === "data-source"
+        ? integrations
+        : []) as HostIntegrationContext["getIntegrationsByDomain"];
+    setup(ctx);
+
+    const res = reply();
+    await expect(route(ctx, "/")(routeRequest({ query: {} }), res)).rejects.toThrow(
+      "first provider failed",
+    );
+  });
 });
 
 describe("data-source detail route", () => {

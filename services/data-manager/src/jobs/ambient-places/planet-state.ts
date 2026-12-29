@@ -11,7 +11,7 @@ import {
   OVERTURE_PLACES_SCHEMA_VERSION,
 } from "@openmapx/core/published-data";
 import type postgres from "postgres";
-import { fresh } from "./publication.js";
+import { freezeOvertureCatalogue, fresh } from "./publication.js";
 
 export interface PlanetCheckpoint extends AmbientBuildProgress {
   osmType: string;
@@ -131,8 +131,9 @@ export async function capturePlanetSources(sql: postgres.Sql): Promise<PlanetSou
       const completedAt = fresh(ot.state.completed_at as string | null);
       overtureRows = count(ot.state.place_count);
       const release = String(ot.state.release);
-      const sourcesCatalogue = ot.state
-        .sources_catalogue as AmbientOvertureRow["sources_catalogue"];
+      const sourcesCatalogue = freezeOvertureCatalogue(
+        ot.state.sources_catalogue as AmbientOvertureRow["sources_catalogue"],
+      );
       overture = { release, sourcesCatalogue };
       sources.overture = {
         region: "planet",

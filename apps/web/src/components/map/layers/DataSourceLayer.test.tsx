@@ -904,3 +904,80 @@ it("leaves a view-wide return rule off the map and only draws real edges of clip
   fake.state.renderedFeatures.clear();
   context = undefined;
 });
+
+it("coalesces concurrent brand logo loads into one upload and preserves first-owner file receipts", async () => {
+  const old = [...results];
+  const logoCount = 25;
+  const resolvers: Array<() => void> = [];
+  logoLoad.mockReset().mockImplementation((...args: unknown[]) => {
+    const [map, url, isCurrent] = args as [import("maplibre-gl").Map, string, () => boolean];
+    return new Promise<boolean>((resolve) => {
+      resolvers.push(() => {
+        if (isCurrent()) map.addImage(`ds-brand-${encodeURIComponent(url)}`, {} as never);
+        resolve(isCurrent());
+      });
+    });
+  });
+
+  // Two features per logo URL with distinct logo file receipts to verify first-owner semantics.
+  results.length = 0;
+  for (let i = 0; i < logoCount * 2; i++) {
+    const logoIdx = i % logoCount;
+    const isFirstOwner = i < logoCount;
+    results.push({
+      id: `station-${i}`,
+      name: `Station ${i}`,
+      source: "sample",
+      mapContext: { systemIds: ["sample"] },
+      summary: { $t: "summary" },
+      branding: { logoUrl: `https://provider.example/burst-${logoIdx}.png` },
+      availability: undefined,
+      contributors: undefined,
+      fieldContributors: {
+        coordinates: [{ sourceId: "coords", name: "Coords" }],
+        "branding.logoUrl": [
+          {
+            sourceId: isFirstOwner ? `first-${logoIdx}` : `second-${logoIdx}`,
+            name: isFirstOwner ? `First Owner ${logoIdx}` : `Second Owner ${logoIdx}`,
+          },
+        ],
+      },
+      coordinates: [8 + i * 0.001, 50],
+    } as unknown as typeof firstResult);
+  }
+
+  let view: ReturnType<typeof render> | undefined;
+  try {
+    fake.map.setStyle({} as never);
+    useDataSourceStore.setState({ activeSource: "sample", filters: {}, viewportZoom: 12 });
+    view = render(<DataSourceLayer />);
+    expect(resolvers).toHaveLength(logoCount);
+    const uploadsBefore = fake.state.counts.setData.get("ds-sample") ?? 0;
+    await act(async () => {
+      for (const resolve of resolvers) resolve();
+    });
+    const uploadsAfter = fake.state.counts.setData.get("ds-sample") ?? 0;
+    expect(uploadsAfter - uploadsBefore).toBe(1);
+
+    const data = fake.state.sources.get("ds-sample")?.data as GeoJSON.FeatureCollection;
+    expect(data.features).toHaveLength(logoCount * 2);
+    for (let i = 0; i < logoCount * 2; i++) {
+      const logoIdx = i % logoCount;
+      const feature = nth(data.features, i);
+      expect(feature.properties?.brandImageId).toBe(
+        `ds-brand-${encodeURIComponent(`https://provider.example/burst-${logoIdx}.png`)}`,
+      );
+      const brandReceipts = JSON.parse(
+        String(feature.properties?._mapBrandAttributions ?? "[]"),
+      ) as Array<{
+        sourceId: string;
+      }>;
+      expect(brandReceipts.some((r) => r.sourceId === `first-${logoIdx}`)).toBe(true);
+    }
+  } finally {
+    view?.unmount();
+    results.length = 0;
+    results.push(...old);
+    logoLoad.mockReset();
+  }
+});

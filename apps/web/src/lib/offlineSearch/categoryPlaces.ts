@@ -13,6 +13,7 @@ import {
   rankPoiResults,
 } from "@openmapx/core";
 import { LOCAL_SCRIPT_NAME_KEY, resolveLabelName } from "../labelNames";
+import { PmtilesDirectoryError } from "../offlineAreas/pmtilesReader";
 import { type OfflineNameIndex, tileAt, tilesOf } from "./nameIndex";
 import { readTilePois, type TileAddress, type TileKind, type TilePoi } from "./tileNames";
 
@@ -20,6 +21,8 @@ import { readTilePois, type TileAddress, type TileKind, type TilePoi } from "./t
 const REACH_M = 8_000;
 /** The platforms and directions of a stop share its name. */
 const SAME_STOP_M = 300;
+/** Bounded tile reads per wave so storage I/O overlaps without unbounded fan-out. */
+const TILE_READ_CONCURRENCY = 16;
 
 /** What the categories below are named after, but OpenMapTiles has no places of. */
 const NOT_ON_MAPS: ReadonlySet<string> = new Set([
@@ -123,6 +126,24 @@ const closestTo = ([lng, lat]: LngLat, { west, south, east, north }: BoundingBox
 const isInside = ([lng, lat]: LngLat, { west, south, east, north }: BoundingBox) =>
   lng >= west && lng <= east && lat >= south && lat <= north;
 
+async function waitForRead<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  let abort = () => {};
+  try {
+    // The race keeps observing the read even if cancellation wins.
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason);
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 const tileKey = ({ x, y }: TileAddress) => `${x}/${y}`;
 
 /** The places of a category that the downloaded maps show in `bbox`, ranked as the server does. */
@@ -175,27 +196,63 @@ export async function findCategoryPlaces(
     const failed = new Set<string>();
     let readAny = false;
     const tiles = parts.flatMap((part) => tilesOf(part, nameZoom));
-    for (const [i, tile] of tiles.entries()) {
+    let archiveUnavailable = false;
+    for (
+      let start = 0;
+      start < tiles.length && !archiveUnavailable;
+      start += TILE_READ_CONCURRENCY
+    ) {
       signal?.throwIfAborted();
-      let pois: TilePoi[];
-      try {
-        const bytes = await reader.tile(tile.z, tile.x, tile.y);
-        signal?.throwIfAborted();
-        pois = bytes ? readTilePois(bytes, tile, isWanted) : [];
-      } catch {
-        signal?.throwIfAborted();
-        failed.add(tileKey(tile));
-        if (!(await reader.canReadHeader())) {
-          // Unread tiles must also allow fallback to an overlapping download.
-          for (const unread of tiles.slice(i + 1)) failed.add(tileKey(unread));
-          break;
+      const waveEnd = Math.min(start + TILE_READ_CONCURRENCY, tiles.length);
+      // Observe every rejection now, even if an earlier read ends the wave.
+      const reads = tiles.slice(start, waveEnd).map(async (tile) => {
+        try {
+          return { tile, bytes: await reader.tile(tile.z, tile.x, tile.y) };
+        } catch (error) {
+          return { tile, error };
         }
-        continue;
-      }
-      readAny = true;
-      for (const poi of pois) {
-        if (isNear(poi.coordinates) && parts.some((part) => isInside(poi.coordinates, part)))
-          matches.push(poi);
+      });
+      const failedDirectories = new Set<PmtilesDirectoryError>();
+      for (const [offset, read] of reads.entries()) {
+        const result = await waitForRead(read, signal);
+        signal?.throwIfAborted();
+        const { tile } = result;
+        let pois: TilePoi[];
+        try {
+          let bytes = result.bytes;
+          if ("error" in result) {
+            // Only later tiles waiting on this same evicted directory get another read.
+            const { error } = result;
+            if (!(error instanceof PmtilesDirectoryError)) throw error;
+            if (!failedDirectories.has(error)) {
+              failedDirectories.add(error);
+              throw error;
+            }
+            bytes = await waitForRead(reader.tile(tile.z, tile.x, tile.y), signal);
+          }
+          signal?.throwIfAborted();
+          pois = bytes ? readTilePois(bytes, tile, isWanted) : [];
+        } catch {
+          signal?.throwIfAborted();
+          failed.add(tileKey(tile));
+          const readable = await waitForRead(reader.canReadHeader(), signal);
+          signal?.throwIfAborted();
+          if (!readable) {
+            // Unread tiles must also allow fallback to an overlapping download.
+            for (let unread = start + offset + 1; unread < tiles.length; unread++) {
+              const unreadTile = tiles[unread];
+              if (unreadTile) failed.add(tileKey(unreadTile));
+            }
+            archiveUnavailable = true;
+            break;
+          }
+          continue;
+        }
+        readAny = true;
+        for (const poi of pois) {
+          if (isNear(poi.coordinates) && parts.some((part) => isInside(poi.coordinates, part)))
+            matches.push(poi);
+        }
       }
     }
     if (readAny) scanned.push({ packageId, contributors, nameZoom, failed, matches });
