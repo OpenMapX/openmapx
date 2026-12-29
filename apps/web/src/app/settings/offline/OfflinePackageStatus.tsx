@@ -41,12 +41,19 @@ function statusText(status: Status, t: (key: string) => string): string {
 export function OfflinePackageStatus({ record, progress }: Props) {
   const t = useTranslations("settings");
   const locale = useLocale();
-  const status = progress?.status ?? record?.status ?? "queued";
+  const stage = progress?.status ?? record?.status ?? "queued";
   const received = progress?.bytesReceived ?? record?.bytesReceived ?? 0;
   const total =
     progress?.bytesTotal ?? record?.bytesTotal ?? record?.manifest.archive.byteLength ?? 0;
+  const complete = total > 0 && received === total;
+  const status = stage === "downloading" && complete ? "verifying" : stage;
+  const verificationPaused = status === "paused" && complete;
   const determinate =
-    total > 0 && status !== "preparing" && status !== "queued" && status !== "verifying";
+    total > 0 &&
+    status !== "preparing" &&
+    status !== "queued" &&
+    status !== "verifying" &&
+    !verificationPaused;
   const percentage = determinate
     ? Math.round(Math.min(100, Math.max(0, (received / total) * 100)))
     : undefined;
@@ -61,7 +68,7 @@ export function OfflinePackageStatus({ record, progress }: Props) {
         sx={{ minWidth: 0, alignItems: "center", flexWrap: "wrap", rowGap: 0.25 }}
       >
         <Typography variant="body2" component="span" sx={{ color: "text.secondary" }}>
-          {statusText(status, t)}
+          {verificationPaused ? t("offlineVerificationPaused") : statusText(status, t)}
         </Typography>
         {percentage !== undefined && status !== "ready" ? (
           <Typography variant="caption" component="span" sx={{ fontWeight: 600 }}>

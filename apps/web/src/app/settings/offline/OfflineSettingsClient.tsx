@@ -88,12 +88,13 @@ const FALLBACK_REGION_HALF_DEG = 0.15;
 async function validateConfiguredOfflineStyleAssets(
   manifest: OfflineMapPackageManifest,
   env: ClientEnv,
+  signal: AbortSignal,
 ): Promise<void> {
   const [light, dark] = await Promise.all([
-    loadOpenMapXStyle(env, "light"),
-    loadOpenMapXStyle(env, "dark"),
+    loadOpenMapXStyle(env, "light", undefined, signal),
+    loadOpenMapXStyle(env, "dark", undefined, signal),
   ]);
-  await validateOfflineStyleAssets(manifest, { light, dark }, { apiBaseUrl: env.apiUrl });
+  await validateOfflineStyleAssets(manifest, { light, dark }, { apiBaseUrl: env.apiUrl, signal });
 }
 
 async function waitForManifest(
@@ -662,9 +663,7 @@ function DownloadAreaDialog({
       name: downloadName,
       signal,
       onProgress: setProgress,
-      validateStyles: async () => {
-        await validateConfiguredOfflineStyleAssets(manifest, env);
-      },
+      validateStyles: () => validateConfiguredOfflineStyleAssets(manifest, env, signal),
     });
 
   const prepareAndDownload = async (
@@ -720,7 +719,11 @@ function DownloadAreaDialog({
       haptics.success();
       onSaved();
     } catch (reason) {
-      if (reason instanceof DOMException && reason.name === "AbortError") {
+      if (
+        controller.signal.aborted &&
+        reason instanceof DOMException &&
+        reason.name === "AbortError"
+      ) {
         setProgress((current) => ({
           packageId: current?.packageId ?? "pending",
           status: "paused",

@@ -629,6 +629,39 @@ describe("NativeOfflinePackageStorage", () => {
     });
   });
 
+  it("stops a native font download on pause without saving a completion marker", async () => {
+    const fake = createFakeArchiveBridge();
+    (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL] = { nonce: "shell-nonce" };
+    beginShellArchiveBridge();
+    resolveShellArchiveBridge(fake.client as BridgeClient);
+    const manifest = makeManifest(buildValidPmtiles());
+    const controller = new AbortController();
+    let activeSignal: AbortSignal | undefined;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (input.includes("catalog.json")) return Response.json({ Metropolis: ["0-255"] });
+      if (input.includes("0-255.pbf")) {
+        activeSignal = init?.signal ?? undefined;
+        controller.abort();
+      }
+      return new Response("ok");
+    });
+    const style = {
+      sources: { openmaptiles: {} },
+      glyphs: "/fonts/{fontstack}/{range}.pbf",
+      sprite: "/styles/sprite",
+      layers: [{ layout: { "text-font": ["Metropolis"] } }],
+    };
+    await expect(
+      validateOfflineStyleAssets(
+        manifest,
+        { light: style, dark: style },
+        { signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(activeSignal).toBe(controller.signal);
+    expect(await hasOfflineGlyphAssets(manifest)).toBe(false);
+  });
+
   it("stores glyphs and script font-faces natively in the shell without Cache Storage and serves them via pmtiles://", async () => {
     const fake = createFakeArchiveBridge();
     (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL] = { nonce: "shell-nonce" };

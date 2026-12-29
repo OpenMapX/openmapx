@@ -163,6 +163,55 @@ describe("downloadOfflinePackage", () => {
     expect(Array.from(await file.read(0, bytes.byteLength))).toEqual(Array.from(bytes));
   });
 
+  it.each(["verifying", "styles"])(
+    "pauses during %s and resumes without another archive request",
+    async (stage) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+      const storage = new MemoryOfflinePackageStorage();
+      const controller = new AbortController();
+      const validateStyles = vi.fn(async () => controller.abort());
+      const paused = await downloadOfflinePackage(api, storage, current, {
+        signal: controller.signal,
+        onProgress: ({ status }) => {
+          if (stage === "verifying" && status === "verifying") controller.abort();
+        },
+        validateStyles,
+      });
+
+      expect(paused).toMatchObject({ status: "paused", verifiedPrefixBytes: bytes.length });
+      expect(validateStyles).toHaveBeenCalledTimes(stage === "styles" ? 1 : 0);
+      await expect(storage.openReady(packageId)).rejects.toThrow();
+      const retry = vi.fn(async () => {});
+      expect(
+        (await downloadOfflinePackage(api, storage, current, { validateStyles: retry })).status,
+      ).toBe("ready");
+      expect(retry).toHaveBeenCalledOnce();
+      expect(api.openArchive).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("leaves an existing map ready when its style check is paused", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    const storage = new MemoryOfflinePackageStorage();
+    const previous = await downloadOfflinePackage(api, storage, current);
+    const controller = new AbortController();
+    await expect(
+      downloadOfflinePackage(api, storage, current, {
+        signal: controller.signal,
+        validateStyles: async () => {
+          controller.abort();
+          controller.signal.throwIfAborted();
+        },
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(await storage.get(packageId)).toEqual(previous);
+    expect(api.openArchive).toHaveBeenCalledOnce();
+  });
+
   async function pausedDownload() {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);
@@ -501,6 +550,44 @@ describe("downloadOfflinePackage", () => {
     expect(match).toHaveBeenCalledWith(expect.stringContaining("/glyphs-v1/complete"));
     expect(await storage.get(packageId)).toEqual(ready);
     expect(api.openArchive).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not mistake an unrelated storage abort for a user pause", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    const storage = new MemoryOfflinePackageStorage();
+    const error = new DOMException("Transaction failed", "AbortError");
+    vi.spyOn(storage, "finalize").mockRejectedValueOnce(error);
+    await expect(
+      downloadOfflinePackage(api, storage, current, {
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toBe(error);
+    expect((await storage.get(packageId))?.status).toBe("error");
+  });
+
+  it("waits for a stopping download before resuming the same area", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const storage = new MemoryOfflinePackageStorage();
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    const controller = new AbortController();
+    const lookup = Promise.withResolvers<undefined>();
+    vi.spyOn(storage, "get").mockReturnValueOnce(lookup.promise);
+
+    const previous = downloadOfflinePackage(api, storage, current, { signal: controller.signal });
+    controller.abort();
+    const resumed = downloadOfflinePackage(api, storage, current);
+    const joined = downloadOfflinePackage(api, storage, current);
+    expect(api.openArchive).not.toHaveBeenCalled();
+    lookup.resolve(undefined);
+
+    await expect(previous).rejects.toMatchObject({ name: "AbortError" });
+    await expect(resumed).resolves.toMatchObject({ status: "ready" });
+    await expect(joined).resolves.toMatchObject({ status: "ready" });
+    expect(api.openArchive).toHaveBeenCalledOnce();
+    expect(hasActiveOfflinePackageDownload()).toBe(false);
   });
 
   it("shares one same-package download and keeps active state until it settles", async () => {

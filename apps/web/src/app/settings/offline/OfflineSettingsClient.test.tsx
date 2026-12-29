@@ -494,6 +494,51 @@ describe("OfflineSettingsClient download dialog", () => {
     expect(screen.queryAllByRole("slider")).toHaveLength(0);
   });
 
+  it("resumes verification with the transfer signal for both styles and their assets", async () => {
+    const user = userEvent.setup();
+    const manifest = {
+      packageId: "fixture",
+      archive: { byteLength: 1024 },
+      coverage: { minZoom: 10, maxZoom: 14 },
+    };
+    mocks.storage.list.mockResolvedValue([
+      {
+        id: "fixture",
+        name: "Fixture",
+        manifest,
+        status: "paused",
+        bytesReceived: 1024,
+        bytesTotal: 1024,
+        verifiedPrefixBytes: 1024,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    mocks.downloadOfflinePackage.mockReturnValueOnce(new Promise(() => {}));
+    renderSettings();
+    await user.click(await screen.findByText("Fixture"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("Map verification paused")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Resume" }));
+    expect(await dialog.findByText("Verifying the downloaded map…")).toBeVisible();
+    expect(dialog.queryByText("100%")).toBeNull();
+
+    const { loadOpenMapXStyle } = await import("@/lib/map");
+    const { validateOfflineStyleAssets } = await import("@/lib/offlineAreas");
+    const { signal, validateStyles } = mocks.downloadOfflinePackage.mock.calls[0]?.[3];
+    expect(signal).toBeInstanceOf(AbortSignal);
+    await validateStyles();
+    for (const mode of ["light", "dark"]) {
+      expect(loadOpenMapXStyle).toHaveBeenCalledWith(expect.anything(), mode, undefined, signal);
+    }
+    expect(validateOfflineStyleAssets).toHaveBeenCalledWith(manifest, expect.anything(), {
+      apiBaseUrl: "https://api.example",
+      signal,
+    });
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    expect(signal.aborted).toBe(true);
+  });
+
   it("opens an unfinished package in the transfer modal and resumes it there", async () => {
     const user = userEvent.setup();
     mocks.storage.list.mockResolvedValue([

@@ -61,4 +61,21 @@ describe("OfflinePackageStatus", () => {
     expect(screen.getByText("100%")).not.toBeNull();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
   });
+
+  it("shows verification immediately when resuming a fully transferred map", () => {
+    renderProgress(progress({ bytesReceived: 1024, speedBytesPerSecond: 0 }));
+
+    expect(screen.getByText("Verifying the downloaded map…")).not.toBeNull();
+    expect(screen.queryByText("100%")).toBeNull();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBeNull();
+  });
+
+  it("explains what remains when paused with the full map on disk", () => {
+    renderProgress(progress({ status: "paused", bytesReceived: 1024, speedBytesPerSecond: 0 }));
+
+    expect(screen.getByText("Map verification paused")).not.toBeNull();
+    expect(screen.getByText("1.0 KB / 1.0 KB")).not.toBeNull();
+    expect(screen.queryByText("100%")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
 });

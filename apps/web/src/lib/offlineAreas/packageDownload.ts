@@ -20,8 +20,10 @@ const PROGRESS_BYTES = 4 * 1024 * 1024;
 const PROGRESS_INTERVAL_MS = 1_000;
 /** Failures of a complete archive that only lacks fonts, styles or sprites. */
 const ASSET_FAILURES = ["OFFLINE_ASSETS_UNAVAILABLE", "OFFLINE_ASSETS_QUOTA"];
-const activeDownloads = new Set<string>();
-const downloadFlights = new Map<string, Promise<OfflinePackageRecord>>();
+const downloadFlights = new Map<
+  string,
+  { signal?: AbortSignal; result: Promise<OfflinePackageRecord> }
+>();
 
 export const OFFLINE_PACKAGE_CHANGED_EVENT = "openmapx:offline-package-changed";
 
@@ -33,7 +35,7 @@ export function notifyOfflinePackageChanged(packageId: string): void {
 }
 
 export function hasActiveOfflinePackageDownload(): boolean {
-  return activeDownloads.size > 0;
+  return downloadFlights.size > 0;
 }
 
 /** What went wrong, in one word that is stored with the area and chooses the text people see. */
@@ -124,20 +126,22 @@ export function downloadOfflinePackage(
 ): Promise<OfflinePackageRecord> {
   const packageId = rawManifest.packageId;
   const existing = downloadFlights.get(packageId);
-  if (existing) return existing;
+  if (existing && !existing.signal?.aborted) return existing.result;
 
-  activeDownloads.add(packageId);
-  const operation = withOfflinePackageLock(
-    packageId,
-    "download",
-    () => downloadOfflinePackageImpl(api, storage, rawManifest, options),
-    options.signal,
-  );
+  const start = () =>
+    withOfflinePackageLock(
+      packageId,
+      "download",
+      () => downloadOfflinePackageImpl(api, storage, rawManifest, options),
+      options.signal,
+    );
+  // A paused transfer can still be flushing its prefix. Wait for it to release
+  // the lock before resuming, whether it returns a paused record or aborts.
+  const operation = existing ? existing.result.then(start, start) : start();
   const tracked = operation.finally(() => {
-    if (downloadFlights.get(packageId) === tracked) downloadFlights.delete(packageId);
-    activeDownloads.delete(packageId);
+    if (downloadFlights.get(packageId)?.result === tracked) downloadFlights.delete(packageId);
   });
-  downloadFlights.set(packageId, tracked);
+  downloadFlights.set(packageId, { signal: options.signal, result: tracked });
   return tracked;
 }
 
@@ -193,6 +197,18 @@ async function downloadOfflinePackageImpl(
     options.onMetric?.(recordOfflinePackageMetric(input));
   };
 
+  const validateStyles = async () => {
+    throwIfPaused(options.signal);
+    try {
+      await options.validateStyles?.();
+    } catch (error) {
+      // Cache writes can reject with a network error when their response stream is aborted.
+      throwIfPaused(options.signal);
+      throw error;
+    }
+    throwIfPaused(options.signal);
+  };
+
   const now = Date.now();
   if (
     record.bytesReceived === record.bytesTotal &&
@@ -210,7 +226,7 @@ async function downloadOfflinePackageImpl(
       });
       await readyFile.close();
       archiveValid = true;
-      if (options.validateStyles) await options.validateStyles();
+      await validateStyles();
       const becameReady = record.status !== "ready";
       record.status = "ready";
       record.lastError = undefined;
@@ -227,7 +243,8 @@ async function downloadOfflinePackageImpl(
       return record;
     } catch (error) {
       await readyFile?.close().catch(() => {});
-      if (error instanceof BridgeError || error instanceof NativeCommandError) throw error;
+      if (isAbort(error) || error instanceof BridgeError || error instanceof NativeCommandError)
+        throw error;
       if (archiveValid) {
         const failure = {
           code:
@@ -424,13 +441,15 @@ async function downloadOfflinePackageImpl(
       durationMs: Date.now() - startedAt,
     });
     report("verifying", startedAt);
+    throwIfPaused(options.signal);
     await validateLocalPmtilesArchive(file, {
       bounds: manifest.coverage.bbox,
       minZoom: manifest.coverage.minZoom,
       maxZoom: manifest.coverage.maxZoom,
     });
-    if (options.validateStyles) await options.validateStyles();
+    await validateStyles();
     await file.close();
+    throwIfPaused(options.signal);
     await storage.finalize(manifest.packageId);
     record.status = "ready";
     record.bytesReceived = manifest.archive.byteLength;
@@ -455,7 +474,7 @@ async function downloadOfflinePackageImpl(
     }
     const code = offlineErrorCode(error);
     const message = errorMessage(error);
-    if (isAbort(error)) {
+    if (options.signal?.aborted && isAbort(error)) {
       record.status = "paused";
       record.updatedAt = Date.now();
       await storage.put(record);
