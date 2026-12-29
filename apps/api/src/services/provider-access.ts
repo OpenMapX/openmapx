@@ -120,7 +120,7 @@ function remotePurposeAllowed(
   binding: RemoteBinding,
   purpose: RemotePurpose,
 ) {
-  if (policyChanged()) return false;
+  if (policyChanged() || (binding.spec.schemaVersion === 2 && !binding.generation)) return false;
   const integration = binding.spec.integrationId;
   if (binding.sourceId)
     return decideProvider(snapshot, {

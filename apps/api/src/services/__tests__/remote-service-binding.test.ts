@@ -162,3 +162,90 @@ it("requires a fresh approved discovery for publication, and a separate grant fo
     stop();
   }
 });
+
+describe("host-authenticated remote operations", () => {
+  const spec = {
+    ...declaration,
+    schemaVersion: 2,
+    auth: "proxy-bearer",
+    network: "private",
+    privateAddresses: ["10.1.2.3"],
+  };
+  const privateBase = "https://conditions.internal:8443/v1";
+  it("binds a private endpoint to the reviewed addresses, owner and credential generation", async () => {
+    const { activateBinding } = await import("../remote-service-binding");
+    const definition = resolveRemoteBinding(installed, spec, { base: privateBase });
+    expect(definition?.base).toBe(privateBase);
+    if (!definition) throw Error("missing definition");
+    expect(resolveRemoteBinding(installed, spec, { base: "https://10.1.2.3:8443" })).toBeTruthy();
+    expect(
+      resolveRemoteBinding(
+        installed,
+        { ...spec, privateAddresses: ["fd10::1"] },
+        { base: privateBase },
+      )?.identity,
+    ).not.toEqual(definition.identity);
+    const first = activateBinding(definition, "one");
+    expect(first.identity).not.toEqual(activateBinding(definition, "two").identity);
+    expect(first.bindingKey).toBe(definition.identity);
+    expect(
+      remoteOperation(first, new URL(privateBase + "/sources"), {
+        method: "GET",
+        headers: new Headers({ authorization: "Bearer bogus" }),
+      }),
+    ).toBeNull();
+    expect(
+      resolveRemoteBinding(
+        installed,
+        { ...spec, network: "public", privateAddresses: [] },
+        { base },
+      ),
+    ).toBeTruthy();
+  });
+  it("refuses ambiguous addresses, broad grants and unrelated installations", () => {
+    for (const address of [
+      "127.0.0.1",
+      "169.254.169.254",
+      "fd00:ec2::254",
+      "::ffff:10.1.2.3",
+      "::1",
+      "10.1.2.0/24",
+      "8.8.8.8",
+      "fe80::1",
+      "10.1.2.3%eth0",
+    ]) {
+      expect(
+        remoteBindingsSchema.safeParse([{ ...spec, privateAddresses: [address] }]).success,
+        address,
+      ).toBe(false);
+    }
+    for (const change of [
+      { privateAddresses: [] },
+      { network: "public" },
+      { privateAddresses: ["10.1.2.3", "10.1.2.3"] },
+      { extensionId: null },
+      { auth: "anonymous" },
+      { token: "unsafe" },
+      { sourceId: "other" },
+    ]) {
+      expect(remoteBindingsSchema.safeParse([{ ...spec, ...change }]).success).toBe(false);
+    }
+    for (const url of [
+      "https://10.1.2.4",
+      "http://10.1.2.3",
+      "https://127.0.0.1",
+      "https://0xa010203",
+      "https://localhost",
+      "https://10.1.2.3:0",
+      "https://metadata.google.internal./",
+      "https://user@10.1.2.3",
+      "https://10.1.2.3/?x=y",
+    ])
+      expect(resolveRemoteBinding(installed, spec, { base: url })).toBeNull();
+    expect(
+      resolveRemoteBinding({ ...installed, staticSources: ["static"] }, spec, {
+        base: privateBase,
+      }),
+    ).toBeNull();
+  });
+});

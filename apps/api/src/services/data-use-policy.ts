@@ -228,7 +228,7 @@ function reviewCatalog(needed?: Set<string>, bindings?: Bindings) {
       facts.set(id, entries);
     };
     const binding = bindings?.get(owner);
-    if (binding && !binding.sourceId) {
+    if (binding && !binding.sourceId && (binding.spec.schemaVersion === 1 || binding.generation)) {
       for (const { purpose } of binding.spec.operations)
         add(bindingId(binding, purpose), [binding.identity, purpose]);
     }
@@ -323,7 +323,7 @@ export function providerSettingsPreview(
     }
   >();
   for (const [owner, binding] of bindings) {
-    if (binding.sourceId) continue;
+    if (binding.sourceId || (binding.spec.schemaVersion === 2 && !binding.generation)) continue;
     for (const purpose of new Set(binding.spec.operations.map((op) => op.purpose))) {
       const id = bindingId(binding, purpose);
       const effective = decideProvider(previewSnapshot, {
