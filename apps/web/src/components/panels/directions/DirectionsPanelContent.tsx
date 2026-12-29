@@ -72,7 +72,7 @@ export function DirectionsPanelContent() {
   const [showOptions, setShowOptions] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
   // Lives here rather than in its row, which unmounts while a details view is open.
-  const optimizeStops = useOptimizeStops(ground.routeWaypoints, setSnackbar);
+  const optimizeStops = useOptimizeStops(setSnackbar);
 
   const [openedSelection, setOpenedSelection] = useState<typeof transit.selectionToOpen>(null);
   if (openedSelection !== transit.selectionToOpen) {

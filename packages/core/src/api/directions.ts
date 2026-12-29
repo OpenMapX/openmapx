@@ -44,6 +44,40 @@ export interface FetchDirectionsParams extends BikeRoutingOptions {
   arriveBy?: string;
 }
 
+/** Directions and stop optimization use the same routing options on the wire. */
+export function directionsQueryParameters(params: FetchDirectionsParams) {
+  const {
+    waypoints,
+    provider,
+    mode = "driving",
+    avoidHighways = false,
+    avoidTolls = false,
+    avoidFerries = false,
+    avoidClosures = false,
+    units = "metric",
+    lang,
+    heading,
+    departAt,
+    arriveBy,
+  } = params;
+  return {
+    waypoints: waypoints.map(([lng, lat]) => `${lng},${lat}`).join(";"),
+    ...(provider && { provider }),
+    mode,
+    ...bicycleQueryParameters(mode, params),
+    avoidHighways: String(avoidHighways),
+    avoidTolls: String(avoidTolls),
+    avoidFerries: String(avoidFerries),
+    ...(avoidClosures && { avoidClosures: "1" }),
+    units,
+    ...(lang && { lang }),
+    ...(heading !== undefined &&
+      honoursRoadAvoidance(mode) && { heading: String(Math.round(heading) % 360) }),
+    ...(departAt && { departAt }),
+    ...(arriveBy && { arriveBy }),
+  };
+}
+
 /**
  * Plain (hook-free) directions fetch, shared by useDirections and the
  * navigation session.
@@ -53,55 +87,14 @@ export interface FetchDirectionsParams extends BikeRoutingOptions {
  * browser singleton by default.
  */
 export function fetchDirections(
-  {
-    waypoints,
-    provider,
-    mode = "driving",
-    avoidHighways = false,
-    avoidTolls = false,
-    avoidFerries = false,
-    avoidClosures = false,
-    bikeProfile,
-    bikeHillPreference,
-    bikePreferQuietRoads,
-    bikePreferSmoothSurfaces,
-    bikeSpeedKmh,
-    units = "metric",
-    lang,
-    heading,
-    departAt,
-    arriveBy,
-  }: FetchDirectionsParams,
+  params: FetchDirectionsParams,
   client: ApiClient = apiClient,
   options: ApiRequestOptions = {},
 ): Promise<DirectionsResult> {
-  const waypointsStr = waypoints.map(([lng, lat]) => `${lng},${lat}`).join(";");
-  return client.get<DirectionsResult>(
-    API_ENDPOINTS.directions,
-    {
-      waypoints: waypointsStr,
-      ...(provider && { provider }),
-      mode,
-      ...bicycleQueryParameters(mode, {
-        bikeProfile,
-        bikeHillPreference,
-        bikePreferQuietRoads,
-        bikePreferSmoothSurfaces,
-        bikeSpeedKmh,
-      }),
-      avoidHighways: String(avoidHighways),
-      avoidTolls: String(avoidTolls),
-      avoidFerries: String(avoidFerries),
-      ...(avoidClosures && { avoidClosures: "1" }),
-      units,
-      ...(lang && { lang }),
-      ...(heading !== undefined &&
-        honoursRoadAvoidance(mode) && { heading: String(Math.round(heading) % 360) }),
-      ...(departAt && { departAt }),
-      ...(arriveBy && { arriveBy }),
-    },
-    { maxBytes: MAX_ROUTE_REPLY_BYTES, ...options },
-  );
+  return client.get<DirectionsResult>(API_ENDPOINTS.directions, directionsQueryParameters(params), {
+    maxBytes: MAX_ROUTE_REPLY_BYTES,
+    ...options,
+  });
 }
 
 /** Plan an EV route with charge stops inserted, via `POST /directions/ev`. */

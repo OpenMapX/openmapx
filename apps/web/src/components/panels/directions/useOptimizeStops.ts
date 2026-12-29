@@ -1,14 +1,23 @@
 "use client";
 
-import type { LngLat, Waypoint } from "@openmapx/core";
 import {
+  bicycleOptions,
   CALLER_SHOWS_ERRORS,
+  honoursRoadAvoidance,
   useDirectionsStore,
   useOptimizeRoute,
   useSettingsStore,
+  type Waypoint,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import { shallow } from "zustand/shallow";
+import { routeTarget } from "@/lib/directions/routeTarget";
+import {
+  drivingWallClocks,
+  placedCoordinates,
+  tripComplete,
+  tripWallClocks,
+} from "./directionsRequests";
 import { planErrorText } from "./RouteResultStates";
 
 /** Whether two itineraries hold the same stops, at the same places, in the same order. */
@@ -19,22 +28,28 @@ function sameStops(a: readonly Waypoint[], b: readonly Waypoint[]): boolean {
       (wp, i) =>
         wp.id === b[i]?.id &&
         wp.coords?.[0] === b[i]?.coords?.[0] &&
-        wp.coords?.[1] === b[i]?.coords?.[1],
+        wp.coords?.[1] === b[i]?.coords?.[1] &&
+        shallow(routeTarget(wp), routeTarget(b[i])),
     )
   );
 }
 
 function optimizationOptions(s: ReturnType<typeof useDirectionsStore.getState>) {
+  const roads = honoursRoadAvoidance(s.mode);
+  // A visit duration keeps optimization available, but the scheduled planner
+  // uses the trip clock for every mode, even walking and cycling.
+  const scheduled = s.waypoints.some((wp) => wp.schedule !== undefined);
   return {
     mode: s.mode,
-    avoidHighways: s.avoidHighways,
-    avoidTolls: s.avoidTolls,
+    provider: s.routingProvider ?? undefined,
+    avoidHighways: roads && s.avoidHighways,
+    avoidTolls: roads && s.avoidTolls,
     avoidFerries: s.avoidFerries,
-    bikeProfile: s.bikeProfile,
-    bikeHillPreference: s.bikeHillPreference,
-    bikePreferQuietRoads: s.bikePreferQuietRoads,
-    bikePreferSmoothSurfaces: s.bikePreferSmoothSurfaces,
-    bikeSpeedKmh: s.bikeSpeedKmh,
+    avoidClosures: useSettingsStore.getState().avoidIncidents,
+    ...bicycleOptions(s.mode, s),
+    ...(scheduled
+      ? tripWallClocks(s.timeMode, s.tripTime)
+      : drivingWallClocks(s.mode, s.timeMode, s.tripTime)),
   };
 }
 
@@ -43,14 +58,15 @@ function optimizationOptions(s: ReturnType<typeof useDirectionsStore.getState>) 
  * stay mounted while details views replace the main view, so an answer that
  * lands while the user reads a route's details still applies.
  */
-export function useOptimizeStops(routeWaypoints: LngLat[], onNotify: (message: string) => void) {
+export function useOptimizeStops(onNotify: (message: string) => void) {
   const t = useTranslations("directions");
   const units = useSettingsStore((s) => s.units);
   const optimizeMutation = useOptimizeRoute(CALLER_SHOWS_ERRORS);
 
   const optimize = () => {
-    if (routeWaypoints.length < 3) return;
     const requested = useDirectionsStore.getState();
+    if (requested.waypoints.length < 3 || !tripComplete(requested.waypoints)) return;
+    const routeWaypoints = placedCoordinates(requested.waypoints);
     const routeOptions = optimizationOptions(requested);
     const isCurrent = () => {
       const current = useDirectionsStore.getState();
