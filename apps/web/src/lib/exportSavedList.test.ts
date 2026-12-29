@@ -1,13 +1,41 @@
 import { createApiClient } from "@openmapx/core";
 import { afterEach, expect, it, vi } from "vitest";
+import { dropFileSaves } from "@/stores/fileSaveStore";
 import { nth } from "@/test";
 import { exportSavedList } from "./exportSavedList";
 
 const client = createApiClient({ baseUrl: "https://saved.example", credentials: "include" });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+it.each(["session", "caller"])(
+  "allows a slow export but stops when the %s cancels",
+  async (source) => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    const started = Promise.withResolvers<AbortSignal>();
+    vi.stubGlobal(
+      "fetch",
+      (_input: unknown, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          if (!init.signal) throw new Error("Missing signal");
+          started.resolve(init.signal);
+          init.signal.addEventListener("abort", () => reject(init.signal?.reason));
+        }),
+    );
+    const download = exportSavedList("list", "gpx", "Trip.gpx", { client, signal: caller.signal });
+    const signal = await started.promise;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(signal.aborted).toBe(false);
+    if (source === "session") dropFileSaves();
+    else caller.abort();
+    await expect(download).rejects.toThrow();
+    expect(signal.aborted).toBe(true);
+  },
+);
+
 it.each([
   ["gpx", "application/gpx+xml", "<gpx>café</gpx>"],
   ["geojson", "application/geo+json", '{"type":"FeatureCollection","features":[]}'],
