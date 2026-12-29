@@ -120,6 +120,29 @@ describe("winter sports overpass", () => {
     expect(geometry).toEqual([polygon]);
   });
 
+  it("ignores an inherited slab index when assigning a hole to its shell", async () => {
+    const hole = [
+      { lon: 6.705, lat: 51.201 },
+      { lon: 6.707, lat: 51.201 },
+      { lon: 6.707, lat: 51.203 },
+      { lon: 6.705, lat: 51.201 },
+    ];
+    const previous = Object.getOwnPropertyDescriptor(Object.prototype, "slabIndex");
+    try {
+      Object.defineProperty(Object.prototype, "slabIndex", {
+        configurable: true,
+        get() {
+          throw new Error("inherited slab index");
+        },
+      });
+      const result = await polygons([member(1, ring), member(2, hole, "inner")]);
+      expect(result).toEqual([[coordinates(ring), coordinates(hole)]]);
+    } finally {
+      if (previous) Object.defineProperty(Object.prototype, "slabIndex", previous);
+      else Reflect.deleteProperty(Object.prototype, "slabIndex");
+    }
+  });
+
   it("places a split hole touching a vertex in the innermost containing outer", async () => {
     const square = (lo: number, hi: number) => [
       { lon: lo, lat: lo },

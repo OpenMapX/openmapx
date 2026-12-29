@@ -140,7 +140,7 @@ interface OuterCandidate {
   maxX: number;
   maxY: number;
   finite: boolean;
-  slabIndex?: RingSlabIndex | null;
+  slabIndex: RingSlabIndex | null | undefined;
 }
 
 function pointKey(point: LngLat): string {
@@ -482,7 +482,7 @@ function relationPolygons(relation: OverpassRelation): MultiPolygonGeometry["coo
     .map((polygon) => {
       const ring = polygon[0] ?? [];
       const stats = ringBboxAndTwiceArea(ring);
-      return { polygon, ring, ...stats };
+      return { polygon, ring, ...stats, slabIndex: undefined };
     })
     .sort((a, b) => a.area - b.area);
 

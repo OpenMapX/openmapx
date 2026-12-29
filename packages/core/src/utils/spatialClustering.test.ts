@@ -51,6 +51,21 @@ describe("clusterSpatialItems", () => {
     expect(clusters).toEqual([[first], [second]]);
   });
 
+  it("keeps the options receiver when checking every member of an existing cluster", () => {
+    const points: Point[] = [
+      { id: "a", coordinates: [13, 52] },
+      { id: "b", coordinates: [13, 52] },
+      { id: "c", coordinates: [13, 52] },
+    ];
+    const receiver = {
+      ...options,
+      shouldJoin(): boolean {
+        return this === receiver;
+      },
+    };
+    expect(clusterSpatialItems(points, receiver)).toEqual([points]);
+  });
+
   it("finds compatible points across adjacent buckets", () => {
     const points: Point[] = [
       { id: "west", coordinates: [13.37799, 52.52], group: "site" },

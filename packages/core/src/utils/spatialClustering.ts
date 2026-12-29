@@ -70,7 +70,7 @@ function clustersAreCompatible<T>(
   first: number[],
   second: number[],
   items: readonly T[],
-  shouldJoin: (first: T, second: T) => boolean,
+  options: SpatialClusteringOptions<T>,
 ): boolean {
   for (let i = 0; i < first.length; i++) {
     const firstIndex = first[i];
@@ -81,7 +81,7 @@ function clustersAreCompatible<T>(
       const secondIndex = second[j];
       if (secondIndex === undefined) continue;
       const secondItem = items[secondIndex];
-      if (secondItem !== undefined && !shouldJoin(firstItem, secondItem)) return false;
+      if (secondItem !== undefined && !options.shouldJoin(firstItem, secondItem)) return false;
     }
   }
   return true;
@@ -155,7 +155,7 @@ export function clusterSpatialItems<T>(
 
     if (
       (firstMembers.length > 1 || secondMembers.length > 1) &&
-      !clustersAreCompatible(firstMembers, secondMembers, items, options.shouldJoin)
+      !clustersAreCompatible(firstMembers, secondMembers, items, options)
     ) {
       return;
     }
