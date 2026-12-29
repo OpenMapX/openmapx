@@ -528,3 +528,26 @@ it("uses indexed display fields whether or not a nested path needs a prefix", ()
     [thirdReceipt],
   );
 });
+
+it("ignores an overridden values method when projecting nested display fields", () => {
+  const fields = ["name"];
+  fields.values = () => ["hidden"].values();
+  const root = { fieldContributors: { name: [osmReceipt], hidden: [overpassReceipt] } };
+  expect(contributorsForNestedRecordFields(root, [], fields)).toEqual([osmReceipt]);
+});
+
+it("reads all nested field names before projecting any receipts", () => {
+  const root = { contributors: [osmReceipt] };
+  const fields = ["name", "city"];
+  Object.defineProperty(fields, 1, {
+    get() {
+      root.contributors = [thirdReceipt];
+      return "city";
+    },
+  });
+  expect(contributorsForNestedRecordFields(root, [], fields)).toEqual([thirdReceipt]);
+  root.contributors = [osmReceipt];
+  expect(contributorsForNestedRecordFields(root, [{ field: "child", record: {} }], fields)).toEqual(
+    [thirdReceipt],
+  );
+});

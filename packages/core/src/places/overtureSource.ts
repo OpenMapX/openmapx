@@ -335,9 +335,7 @@ export function captureOvertureFieldContributors<T extends object>(
   for (let i = 0; i < catalogue.length; i++) {
     const entry = catalogue[i];
     if (!entry || (typeof entry !== "object" && typeof entry !== "function")) continue;
-    // Already validated receipts have immutable data properties. Keep their cache
-    // identity. Otherwise pin just the ID and preserve the parser's own-key checks
-    // (including non-enumerable aliases) and the receiver of every other getter.
+    // Keep validated, frozen receipts eligible for the parser's identity cache.
     const descriptor = Object.getOwnPropertyDescriptor(entry, "sourceId");
     const fixed =
       descriptor &&
@@ -346,13 +344,25 @@ export function captureOvertureFieldContributors<T extends object>(
       !descriptor.configurable;
     const sourceId: unknown = fixed ? descriptor.value : entry.sourceId;
     if (typeof sourceId !== "string") continue;
-    const candidate = fixed
-      ? entry
-      : new Proxy(entry, {
-          get(target, key) {
-            return key === "sourceId" ? sourceId : Reflect.get(target, key);
-          },
-        });
+    // A getter can lock a different ID onto the entry before returning. Use an
+    // independent target so validation sees the captured ID, while other getters
+    // keep their receiver and own aliases (even hidden ones) remain detectable.
+    // Functions must reach the parser unchanged so it rejects them.
+    const candidate =
+      fixed || typeof entry === "function"
+        ? entry
+        : new Proxy(
+            {},
+            {
+              get(_, key) {
+                return key === "sourceId" ? sourceId : Reflect.get(entry, key);
+              },
+              getOwnPropertyDescriptor(_, key) {
+                const own = Object.getOwnPropertyDescriptor(entry, key);
+                return own && { ...own, configurable: true };
+              },
+            },
+          );
     const parsed = parseContributors([candidate])?.[0];
     if (parsed) {
       parsedCatalogue.push(parsed);

@@ -605,3 +605,42 @@ it("validates the first supplier ID without changing the receiver of other gette
   expect(result.fieldContributors.name).toEqual([{ sourceId: "overture", name: "Overture" }]);
   expect(reads).toBe(1);
 });
+
+it("keeps the ID returned by a getter that replaces itself with a locked property", async () => {
+  const { captureOvertureFieldContributors } = await import("../overtureSource");
+  let reads = 0;
+  const entry = {
+    get sourceId() {
+      reads++;
+      Object.defineProperty(this, "sourceId", {
+        value: "unused",
+        configurable: false,
+        writable: false,
+      });
+      return "meta-places";
+    },
+    name: "Meta",
+  };
+  const result = captureOvertureFieldContributors(
+    {},
+    [{ property: "", dataset: "Meta" }],
+    [entry],
+    { name: ["/names"], phone: ["/phones"] },
+  );
+  const meta = { sourceId: "meta-places", name: "Meta" };
+  expect(result.fieldContributors).toEqual({ name: [meta], phone: [meta] });
+  expect(result.contributors).toEqual([meta]);
+  expect(reads).toBe(1);
+});
+
+it("rejects a matching function even when it supplies an ID and a name", async () => {
+  const { captureOvertureFieldContributors } = await import("../overtureSource");
+  const entry = Object.assign(function Meta() {}, { sourceId: "meta-places" });
+  const result = captureOvertureFieldContributors(
+    {},
+    [{ property: "", dataset: "Meta" }],
+    [{ sourceId: "overture", name: "Overture" }, entry],
+    { name: ["/names"] },
+  );
+  expect(result.fieldContributors.name).toEqual([]);
+});

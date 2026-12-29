@@ -579,32 +579,10 @@ export function contributorsForNestedRecordFields(
       prefix = "";
     }
   }
-  if (prefix === "") {
-    // As with prefixed paths below, display fields are selected by array index.
-    return contributorsForRecordFields(owner, displayedFields.values());
-  }
-  const len = displayedFields.length;
-  if (len === 0) return [];
-  const fieldContributors = owner.fieldContributors;
-  if (fieldContributors === undefined) {
-    return snapshotContributors(owner.contributors ?? []);
-  }
-  if (len === 1) {
-    const field = displayedFields[0];
-    if (field === undefined) return [];
-    const receipts = lookupFieldReceipts(fieldContributors, `${prefix}.${field}`);
-    if (receipts === undefined) return [];
-    const resolved = parseContributors(receipts);
-    return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
-  }
-  const union = new ContributorUnion();
-  for (let i = 0; i < len; i++) {
-    const field = displayedFields[i];
-    if (field === undefined) continue;
-    const receipts = lookupFieldReceipts(fieldContributors, `${prefix}.${field}`);
-    if (receipts !== undefined) union.addGroup(receipts);
-  }
-  return union.finish();
+  return contributorsForRecordFields(
+    owner,
+    displayedFields.map((field) => (prefix ? `${prefix}.${field}` : field)),
+  );
 }
 
 /** Copy one winner's complete field receipt tree, including explicit empty children. */
