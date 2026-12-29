@@ -5,6 +5,7 @@ import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivateDeviceData } from "@/lib/accountDeletionCleanup";
 import { setOfflineSavedPlacesEnabled } from "@/lib/offlineSavedPlaces";
+import { clearSignOutWebStorage } from "@/lib/signOutStorage";
 
 const storage = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), remove: vi.fn() }));
 vi.mock("@/lib/idbStore", () => ({
@@ -166,6 +167,64 @@ describe("saved-list mirror cleanup", () => {
       client.clear();
     },
   );
+
+  it("stops a pending save in another tab as soon as sign-out succeeds", async () => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(u1Mirror());
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    expect(client.getQueryData(["savedLists", "u1"])).toEqual(u1Mirror().lists);
+
+    // A suspended tab can resume its timer before the storage event arrives.
+    clearSignOutWebStorage();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(localStorage.getItem(STORAGE_KEYS.offlineSavedPlaces.key)).toBe("true");
+    view.unmount();
+    client.clear();
+  });
+
+  it("revokes a delayed IndexedDB write after a confirmed session expiry in another tab", async () => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(u1Mirror());
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    const current = storage.set.mock.calls[0]?.[2];
+    expect(current()).toBe(true);
+
+    auth.current = { data: null, isPending: false, error: { status: 401 } };
+    const otherClient = new QueryClient();
+    const otherTab = render(tree(otherClient));
+    await flush();
+    expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
+    expect(current()).toBe(false);
+    otherTab.unmount();
+    view.unmount();
+    otherClient.clear();
+    client.clear();
+  });
+
+  it("hides the offline copy when another tab signs out during a session check", async () => {
+    auth.current = { data: null, isPending: true, error: null };
+    storage.get.mockResolvedValue(u1Mirror());
+    const key = STORAGE_KEYS.savedMirrorGeneration.key;
+    localStorage.setItem(key, "old-writer");
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    expect(client.getQueryData(["labeledPlaces", false])).toEqual(u1Mirror().labels);
+
+    localStorage.removeItem(key);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key, oldValue: "old-writer" }));
+    });
+    expect(client.getQueryData(["labeledPlaces", false])).toBeUndefined();
+    view.unmount();
+    client.clear();
+  });
 
   it("cancels writes and retains live queries when a different tab turns offline copies off", async () => {
     vi.useFakeTimers();

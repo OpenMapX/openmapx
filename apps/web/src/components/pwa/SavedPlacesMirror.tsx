@@ -18,8 +18,8 @@ export const SAVED_PLACES_MIRROR_KEY = STORAGE_KEYS.savedPlacesMirror.key;
 export const SAVED_PLACES_MIRROR_VERSION = 1;
 const generationKey = STORAGE_KEYS.savedMirrorGeneration.key;
 
-// Account deletion clears local storage. A later sign-in creates a fresh token,
-// so even a suspended writer cannot regain permission after missing that event.
+// Sign-out and account deletion retire the token shared by all tabs. A later
+// sign-in creates a new one even if a suspended writer missed the storage event.
 function writerGeneration() {
   const existing = localStorageAdapter.getString(generationKey);
   if (existing) return existing;
@@ -99,7 +99,8 @@ export function SavedPlacesMirror(): null {
   useEffect(() => {
     // The server snapshot is always off. Check the browser choice before
     // deleting old automatic copies or starting any IndexedDB read.
-    if (!isOfflineSavedPlacesEnabled()) {
+    if (owner === null || !isOfflineSavedPlacesEnabled()) {
+      prevOwnerRef.current = null;
       try {
         localStorageAdapter.remove(generationKey);
       } catch {
@@ -127,6 +128,11 @@ export function SavedPlacesMirror(): null {
       isOfflineSavedPlacesEnabled() &&
       localStorageAdapter.getString(generationKey) === generation;
     const onStorage = (event: StorageEvent) => {
+      if (owner === false && event.key === generationKey && event.newValue === null) {
+        // Another tab signed out while this one was still checking the session.
+        cancelled = true;
+        removeSavedQueries(queryClient, false);
+      }
       if ((event.key === null || (userId && event.key === generationKey)) && !current()) {
         cancelled = true;
         writeTimer.cancel();
@@ -156,9 +162,8 @@ export function SavedPlacesMirror(): null {
     };
 
     const hydrate = async () => {
-      // The server confirmed nobody is signed in, or the signed-in user changed:
-      // the previous owner's saved data must not reach whoever uses the device next.
-      if (owner === null || (typeof prev === "string" && prev !== owner)) {
+      // The previous account's data must not reach whoever uses the device next.
+      if (typeof prev === "string" && prev !== owner) {
         await dropSavedCaches(queryClient);
         return;
       }

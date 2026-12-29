@@ -13,9 +13,9 @@ const SIGN_OUT_WEB_STORAGE_KEYS: readonly BrowserStorageKey[] = Object.values(ST
 );
 
 /**
- * Remove the Web Storage keys that must not outlive the signed-in session
- * (the signer's tab credentials and the review draft). Records in IndexedDB
- * are released by their owners, which drop them once no session is confirmed.
+ * Clear the signer's tab credentials, the review draft and the token that
+ * lets tabs save offline places. Each owner clears its IndexedDB records
+ * once the server confirms the session has ended.
  */
 export function clearSignOutWebStorage(): void {
   if (typeof window === "undefined") return;
