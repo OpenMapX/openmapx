@@ -110,6 +110,7 @@ async function consumeTextStream(
 export function createOperationBinder<const Operations extends Record<string, ApiOperation>>(
   registry: Operations,
   defaultJsonBytes?: Partial<Record<keyof Operations, number>>,
+  defaultDownloadBytes?: Partial<Record<keyof Operations, number>>,
 ) {
   return (operationId: keyof Operations) => {
     const operation: ApiOperation | undefined = registry[operationId];
@@ -129,7 +130,7 @@ export function createOperationBinder<const Operations extends Record<string, Ap
         maxJsonBytes = defaultJsonBytes?.[operationId],
         maxTextBytes,
         maxErrorBytes,
-        maxDownloadBytes,
+        maxDownloadBytes = defaultDownloadBytes?.[operationId],
         onTextChunk,
         onByteChunk,
         onByteHeaders,

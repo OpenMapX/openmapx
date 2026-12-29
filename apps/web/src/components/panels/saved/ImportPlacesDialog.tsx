@@ -167,11 +167,15 @@ export function ImportPlacesDialog({
   // SessionAuthorityBoundary unmounts this dialog on every authority change.
   const activeImport = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => activeImport.current?.abort(), []);
-  async function importChunk(input: ImportPlacesInput, signal: AbortSignal) {
+  async function importChunk(
+    send: typeof mutation.mutateAsync,
+    input: ImportPlacesInput,
+    signal: AbortSignal,
+  ) {
     for (let attempt = 0; ; attempt++) {
       try {
         signal.throwIfAborted();
-        return await mutation.mutateAsync({ ...input, signal });
+        return await send({ ...input, signal });
       } catch (error) {
         if (!isApiClientError(error) || error.status !== 429 || attempt >= IMPORT_THROTTLE_RETRIES)
           throw error;
@@ -179,7 +183,7 @@ export function ImportPlacesDialog({
       }
     }
   }
-  async function runImport() {
+  async function runImport(send: typeof mutation.mutateAsync) {
     activeImport.current?.abort();
     activeImport.current = new AbortController();
     const { signal } = activeImport.current;
@@ -210,7 +214,7 @@ export function ImportPlacesDialog({
         let offset = 0;
         while (offset < places.length) {
           const chunk = nextImportChunk(target, places, offset);
-          const response = await importChunk({ target, places: chunk }, signal);
+          const response = await importChunk(send, { target, places: chunk }, signal);
           if (signal.aborted) return;
           target = { listId: response.listId };
           outcome.listId = response.listId;
@@ -427,7 +431,7 @@ export function ImportPlacesDialog({
             </Button>
             {phase === "review" && (
               <Button
-                onClick={() => void runImport()}
+                onClick={() => void mutation.runBatches(runImport)}
                 variant="contained"
                 disabled={!eligible.length || invalidName}
               >
