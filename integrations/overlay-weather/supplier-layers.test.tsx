@@ -281,6 +281,53 @@ it.each(["reopen", "refresh"])(
   },
 );
 
+it.each(["upstream", "offline"])(
+  "retires playing radar frames after an %s failure and recovers on refresh",
+  async (failure) => {
+    const store = useWeatherStore.getState();
+    useWeatherStore.setState({
+      layerVisible: true,
+      activeSubLayer: "radar",
+      radarPlaying: true,
+      radarUnavailable: false,
+    });
+    const host = "https://tilecache.rainviewer.com";
+    store.setRadarMeta(host, [{ time: 1, path: "/1" }], [{ time: 2, path: "/2" }]);
+    const radar = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        if (failure === "offline") throw new TypeError("offline");
+        return new Response(null, { status: 502 });
+      })
+      .mockResolvedValueOnce(Response.json({ host, past: [{ time: 3, path: "/3" }], nowcast: [] }));
+    vi.stubGlobal("fetch", (url: string) =>
+      url.endsWith("/radar/meta") ? radar() : new Promise(() => {}),
+    );
+    const view = render(<WeatherLayer />, { wrapper });
+    try {
+      expect(fake.map.getLayer("weather-radar-layer-1")).toBeDefined();
+      await act(async () => vi.advanceTimersByTimeAsync(300_000));
+      expect(useWeatherStore.getState()).toMatchObject({
+        radarUnavailable: true,
+        radarUpdatedAt: null,
+        radarPastFrames: [],
+        radarNowcastFrames: [],
+      });
+      expect(fake.map.getLayer("weather-radar-layer-0")).toBeUndefined();
+      expect(fake.map.getSource("weather-radar-1")).toBeUndefined();
+      await act(async () => vi.advanceTimersByTimeAsync(300_000));
+      expect(useWeatherStore.getState()).toMatchObject({
+        radarUnavailable: false,
+        radarPastFrames: [{ time: 3, path: "/3" }],
+      });
+      expect(fake.map.getLayer("weather-radar-layer-0")).toBeDefined();
+    } finally {
+      view.unmount();
+      useWeatherStore.setState({ radarPlaying: false });
+    }
+  },
+);
+
 it("weather credits effective radar, excluding unavailable OWM and transparent preload frames", () => {
   useWeatherStore.setState({
     layerVisible: true,

@@ -143,14 +143,17 @@ export function WeatherLayer() {
           signal,
         });
         if (signal.aborted) return;
-        if (res.status === 451) setRadarMeta("", [], []);
         if (!res.ok) throw new Error("Radar unavailable");
         const data = (await res.json()) as RadarMeta;
         if (signal.aborted) return;
         setRadarMeta(data.host, data.past, data.nowcast);
         setRadarUnavailable(false);
       } catch {
-        if (!signal.aborted) setRadarUnavailable(true);
+        if (signal.aborted) return;
+        // The unavailable legend has no playback controls. Retire the frames
+        // with it so the map cannot keep cycling through stale observations.
+        setRadarMeta("", [], []);
+        setRadarUnavailable(true);
       } finally {
         if (!signal.aborted) setRadarLoading(false);
       }
