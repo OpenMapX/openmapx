@@ -3,14 +3,7 @@
 import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
-import type { Place } from "@openmapx/core";
-import {
-  routeColor,
-  useLinkedTransitStops,
-  useRouteAlerts,
-  useRouteStops,
-  useTransitRoute,
-} from "@openmapx/core";
+import { routeColor, useRouteAlerts, useRouteStops, useTransitRoute } from "@openmapx/core";
 import {
   contributorsForField,
   contributorsForRecords,
@@ -18,7 +11,6 @@ import {
 } from "@openmapx/mobility-core/contributors";
 import type { MergedRoute, TransitRoute, TransitStop } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { ResultNotice } from "@/components/ui/ResultNotice";
@@ -31,8 +23,8 @@ interface LineDetailProps {
   routeId: string;
   /** Already-fetched route data: used immediately for the header without a loading flash. */
   routeHint?: MergedRoute;
-  /** Place the user came from: used to derive a hint stop for the stop sequence query. */
-  place?: Place;
+  /** Same provider-specific stop as the route layer uses. */
+  hintStopId?: string;
   /** When omitted, no stop is highlighted and stop clicks are no-ops. */
   currentStop?: TransitStop;
   onBack: () => void;
@@ -43,7 +35,7 @@ interface LineDetailProps {
 export function LineDetail({
   routeId,
   routeHint,
-  place,
+  hintStopId,
   currentStop,
   onBack,
   onSelectStop,
@@ -57,29 +49,11 @@ export function LineDetail({
   const route: (TransitRoute & { providers?: string[] }) | null = routeData ?? routeHint ?? null;
   const providersList = routeHint?.providers ?? (route as MergedRoute)?.providers ?? [];
 
-  // Derive a hint stop for providers without a route-stops endpoint.
-  // Prefer route-specific hint from backend, otherwise pick a stop from the
-  // same provider as the route.
-  const linkedStopsQuery = useLinkedTransitStops(place ?? null);
-  const { data: linkedStops } = linkedStopsQuery;
-  const hintStopId = useMemo(() => {
-    if (routeHint?.hintStopId) return routeHint.hintStopId;
-    if (!linkedStops?.length) return undefined;
-    const provider = providersList[0];
-    if (provider) {
-      const match = linkedStops.find((s) => s.provider === provider);
-      if (match) return match.id;
-    }
-    return linkedStops[0]?.id;
-  }, [linkedStops, providersList, routeHint?.hintStopId]);
-
   const stopsQuery = useRouteStops(routeId, hintStopId);
   const { data: stops } = stopsQuery;
   const alertsQuery = useRouteAlerts(routeId);
   const { data: alerts } = alertsQuery;
   // Attribute only the line's displayed data (route, stop sequence, alerts).
-  // linkedStopsQuery is plumbing for hintStopId and carries the unfiltered
-  // stop-search fan-out, so it is intentionally excluded here.
   const mergedAttributions = snapshotContributors(
     route
       ? snapshotContributors(

@@ -140,8 +140,9 @@ export function TransitRouteLayer() {
   const { mapReady, fitBounds } = useMap();
   const selectedPlaceId = usePlaceStore((s) => s.selectedPlace?.id);
   const activeRouteId = usePlaceStore((s) => s.activeRouteId);
+  const activeRouteHintStopId = usePlaceStore((s) => s.activeRouteHintStopId);
   const { data: route } = useTransitRoute(activeRouteId);
-  const { data: stops } = useRouteStops(activeRouteId);
+  const { data: stops } = useRouteStops(activeRouteId, activeRouteHintStopId);
   const shownStops = useMemo(() => {
     const placed = activeRouteId ? (stops?.filter(isPlaced) ?? []) : [];
     return placed.length ? placed : null;

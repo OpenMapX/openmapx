@@ -7,7 +7,7 @@ import { OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { MergedDeparture } from "@openmapx/mobility-core/transit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,7 +86,9 @@ vi.mock("../transit/PlaceDeparturesView", () => ({
   ),
 }));
 vi.mock("../transit/LineDetail", () => ({
-  LineDetail: () => <span>Selected line</span>,
+  LineDetail: ({ hintStopId }: { hintStopId?: string }) => (
+    <span data-stop={hintStopId}>Selected line</span>
+  ),
 }));
 vi.mock("../transit/StopInfrastructureSection", () => ({ StopInfrastructureSection: () => null }));
 vi.mock("../transit/PlaceTransitSection", () => ({
@@ -95,14 +97,20 @@ vi.mock("../transit/PlaceTransitSection", () => ({
     onOpenLineDetail,
   }: {
     onOpenDepartures: () => void;
-    onOpenLineDetail: (route: { id: string }) => void;
+    onOpenLineDetail: (route: { id: string; hintStopId?: string; providers: string[] }) => void;
   }) => (
     <>
       <button type="button" onClick={onOpenDepartures}>
         Open board
       </button>
-      <button type="button" onClick={() => onOpenLineDetail({ id: "line" })}>
+      <button
+        type="button"
+        onClick={() => onOpenLineDetail({ id: "line", hintStopId: "db:A", providers: ["db"] })}
+      >
         Open line
+      </button>
+      <button type="button" onClick={() => onOpenLineDetail({ id: "line", providers: ["db"] })}>
+        Open line without a hint
       </button>
     </>
   ),
@@ -138,6 +146,15 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input), "http://localhost");
     if (pathname === "/api/capabilities") return new Promise<Response>(() => {});
+    if (pathname === "/api/integrations/transit/stops/near-place") {
+      return Response.json({
+        data: [
+          { id: "ms:A", provider: "ms" },
+          { id: "db:B", provider: "db" },
+        ],
+        attributions: [],
+      });
+    }
     if (/^\/api\/integrations\/knowledge-[a-z-]+\/(tides|marine)$/.test(pathname)) {
       return new Response(null, { status: 204 });
     }
@@ -173,6 +190,23 @@ function renderAtDetent(detent: "peek" | "mid" | "full", selectedPlace = place) 
 }
 
 describe("selected detail enrichment", () => {
+  it("shares the linked stop matching the line provider with the panel and map", async () => {
+    const view = renderAtDetent("full", { ...place, rawCategory: "transit_stop" } as Place);
+    try {
+      fireEvent.click(screen.getByText("Open line without a hint"));
+      await waitFor(() => {
+        expect(screen.getByText("Selected line")).toHaveAttribute("data-stop", "db:B");
+      });
+      expect(usePlaceStore.getState()).toMatchObject({
+        activeRouteId: "line",
+        activeRouteHintStopId: "db:B",
+      });
+    } finally {
+      view.unmount();
+      usePlaceStore.getState().setActiveRouteId(null);
+    }
+  });
+
   it.each(["trip", "line"])(
     "preserves the visible %s across identity promotion and resets it on reselection",
     (action) => {
@@ -218,6 +252,10 @@ describe("selected detail enrichment", () => {
           .enrichSelectedPlace(usePlaceStore.getState().selectionRevision, enriched),
       );
       expect(screen.getByText(label)).toBeVisible();
+      if (action === "line") {
+        expect(screen.getByText(label)).toHaveAttribute("data-stop", "db:A");
+        expect(usePlaceStore.getState().activeRouteHintStopId).toBe("db:A");
+      }
       act(() => usePlaceStore.getState().setSelectedPlace(enriched));
       expect(screen.queryByText(label)).toBeNull();
       view.unmount();

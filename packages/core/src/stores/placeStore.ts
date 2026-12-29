@@ -14,6 +14,8 @@ interface PlaceState {
   selectionRevision: number;
   /** Route currently shown in LineDetail or TripDetailView: shared with map layers. */
   activeRouteId: string | null;
+  /** Part of the stop sequence query key for the line shown on the map. */
+  activeRouteHintStopId: string | null;
   /** Departure currently shown in TripDetailView. */
   activeTripDep: MergedDeparture | null;
   /** Selection-bound transit map detail shown for the current place. */
@@ -21,7 +23,7 @@ interface PlaceState {
   setSelectedPlace: (place: PlaceSelection | null) => void;
   /** Enrichment belongs to the existing selection and preserves its detail state. */
   enrichSelectedPlace: (revision: number, place: PlaceSelection) => boolean;
-  setActiveRouteId: (routeId: string | null) => void;
+  setActiveRouteId: (routeId: string | null, hintStopId?: string) => void;
   setActiveTripDep: (dep: MergedDeparture | null) => void;
   focusTransitMapFeature: (
     focus: Pick<TransitMapFocus, "kind" | "id">,
@@ -34,6 +36,7 @@ export const usePlaceStore = create<PlaceState>((set, get) => ({
   selectedPlace: null,
   selectionRevision: 0,
   activeRouteId: null,
+  activeRouteHintStopId: null,
   activeTripDep: null,
   transitMapFocus: null,
   setSelectedPlace: (selectedPlace) =>
@@ -41,6 +44,7 @@ export const usePlaceStore = create<PlaceState>((set, get) => ({
       selectedPlace,
       selectionRevision: state.selectionRevision + 1,
       activeRouteId: null,
+      activeRouteHintStopId: null,
       activeTripDep: null,
       transitMapFocus: null,
     })),
@@ -49,7 +53,8 @@ export const usePlaceStore = create<PlaceState>((set, get) => ({
     set({ selectedPlace });
     return true;
   },
-  setActiveRouteId: (activeRouteId) => set({ activeRouteId }),
+  setActiveRouteId: (activeRouteId, hintStopId) =>
+    set({ activeRouteId, activeRouteHintStopId: activeRouteId ? (hintStopId ?? null) : null }),
   setActiveTripDep: (activeTripDep) => set({ activeTripDep }),
   focusTransitMapFeature: (focus, options) =>
     set((state) => {

@@ -6,6 +6,7 @@ const state = vi.hoisted(() => {
   const b = { sourceId: "b", name: "GPS B" };
   const c = { sourceId: "c", name: "Infrastructure C" };
   return {
+    routeStops: vi.fn(),
     a,
     b,
     c,
@@ -51,12 +52,13 @@ vi.mock("@openmapx/core", () => ({
     const s = {
       selectedPlace: { id: "stop", rawCategory: "transit_stop" },
       activeRouteId: "route",
+      activeRouteHintStopId: "stop",
       transitMapFocus: null,
     };
     return selector ? selector(s) : s;
   }, {}),
   useTransitRoute: () => ({ data: state.route }),
-  useRouteStops: () => ({ data: state.stops }),
+  useRouteStops: state.routeStops,
   useRouteLive: () => ({ data: state.live }),
   usePlaceStopInfrastructure: () => ({ data: state.infrastructure }),
 }));
@@ -78,6 +80,7 @@ function Layers() {
 beforeEach(() => {
   fake = createFakeMap({ styleLoaded: true, zoom: 16 });
   state.stops = [{ id: "stop", name: "Stop", lat: 50, lng: 8, contributors: [state.a] }];
+  state.routeStops.mockImplementation(() => ({ data: state.stops }));
   state.live = { vehicles: [{ id: "vehicle", lat: 50, lng: 8, contributors: [state.b] }] };
 });
 function features(source: string): Array<{
@@ -88,6 +91,10 @@ function features(source: string): Array<{
     []) as Array<{ properties?: { _mapAttributions?: string } }>;
 }
 describe("core transit map acquisition receipts", () => {
+  it("queries the same stop sequence as the selected line", () => {
+    render(<TransitRouteLayer />);
+    expect(state.routeStops).toHaveBeenLastCalledWith("route", "stop");
+  });
   it("keeps independently fetched vehicle and infrastructure snapshots on their actual features", () => {
     render(<Layers />);
     expect(
