@@ -205,7 +205,6 @@ export function useImportPlaces({
       // Keep throttled batches pending so the user cannot start a second copy
       // or see a failure notice during the server's requested wait.
       for (let attempt = 0; ; attempt++) {
-        signal?.throwIfAborted();
         try {
           const result = await sdk.importSavedPlaces(
             { target, places },

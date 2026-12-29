@@ -168,7 +168,8 @@ it("copies a large list in bounded requests and retries a failed remainder in th
   expect(state.finish).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: en.share.resumeCopy }));
   const [retried, retry] = nth(state.save.mock.calls, 2);
-  expect(retried).toEqual(second);
+  expect(retried).toEqual({ ...second, signal: expect.any(AbortSignal) });
+  expect(retried.signal).not.toBe(second.signal);
   await act(async () => retry.onSuccess({ listId }));
   expect(state.finish).toHaveBeenCalledTimes(2);
   expect(state.refetchLists).toHaveBeenCalledTimes(1);
@@ -198,7 +199,10 @@ it("offers a fresh copy if the partial list was deleted before resuming", async 
     ),
   );
   fireEvent.click(screen.getByRole("button", { name: en.share.saveCopy }));
-  expect(nth(state.save.mock.calls, 3)[0]).toEqual(nth(state.save.mock.calls, 0)[0]);
+  expect(nth(state.save.mock.calls, 3)[0]).toEqual({
+    ...nth(state.save.mock.calls, 0)[0],
+    signal: expect.any(AbortSignal),
+  });
 });
 
 it("does not navigate away from another page if the lists finish refreshing after unmount", async () => {

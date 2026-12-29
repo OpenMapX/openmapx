@@ -197,7 +197,7 @@ describe("saved query acquisition", () => {
           );
           if (outcome === "resume") await expect(run).resolves.toMatchObject({ listId: list().id });
           else if (outcome === "abort")
-            await expect(run).rejects.toMatchObject({ name: "AbortError" });
+            await expect(run).rejects.toMatchObject({ code: "aborted" });
           else await expect(run).rejects.toMatchObject({ status: 429 });
         });
         expect(waitForRetry).toHaveBeenCalledTimes(outcome === "limit" ? 10 : 1);
