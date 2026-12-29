@@ -3646,6 +3646,7 @@
     "pause": "Pausieren",
     "resume": "Fortsetzen",
     "offlineDeleteFailed": "Das Gebiet konnte nicht entfernt werden. Prüfe den Speicherzugriff und versuche es erneut.",
+    "offlineFontCleanupFailed": "Das Gebiet wurde entfernt. Einige Schriftarten der Karte sind möglicherweise noch auf diesem Gerät gespeichert.",
     "offlineUnsupported": "Diese Version von OpenMapX kann dieses Gebiet nicht öffnen.",
     "offlineNativeRecovery": "Aktualisiere die App und prüfe dann die heruntergeladenen Gebiete erneut. Dateien, die du nicht öffnen kannst, bleiben auf diesem Gerät, bis du sie entfernst.",
     "offlineCheckAgain": "Erneut prüfen",

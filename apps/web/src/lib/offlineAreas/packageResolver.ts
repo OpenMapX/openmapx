@@ -317,12 +317,18 @@ export function createOfflinePackageResolver(
   // once per refresh. Coordinate and geometry lookups then only read this
   // snapshot; they never rebuild, filter or sort the full record set.
   let snapshot = EMPTY_SNAPSHOT;
+  let revision = 0;
+  let appliedRevision = 0;
 
   return {
     async refresh() {
+      const request = ++revision;
+      const listed = await storage.list();
+      // An older list must not undo a newer refresh or put back an excluded map.
+      if (request < appliedRevision) return;
+      appliedRevision = request;
       const next = new Map<string, OfflinePackageRecord>();
-      for (const record of await storage.list())
-        if (record.status !== "unsupported") next.set(record.id, record);
+      for (const record of listed) if (record.status !== "unsupported") next.set(record.id, record);
       records = next;
       snapshot = buildResolverSnapshot(records, compatibility);
       for (const [packageId, reader] of readers) {
@@ -339,6 +345,7 @@ export function createOfflinePackageResolver(
     // A read-only client can discover damage while opening an archive.
     // Drop it from this snapshot only. A later refresh will check storage anew.
     exclude(packageId) {
+      appliedRevision = ++revision;
       if (!records.delete(packageId)) return;
       snapshot = buildResolverSnapshot(records, compatibility);
       const reader = readers.get(packageId);

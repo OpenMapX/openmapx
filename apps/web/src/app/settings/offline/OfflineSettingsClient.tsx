@@ -50,6 +50,7 @@ import {
   createOfflinePackageStorage,
   deleteOfflineGlyphCacheIfUnused,
   downloadOfflinePackage,
+  getDefaultOfflinePackageResolver,
   notifyOfflinePackageChanged,
   OFFLINE_PACKAGE_CHANGED_EVENT,
   type OfflinePackageApi,
@@ -143,6 +144,7 @@ export function OfflineSettingsClient() {
   const [adding, setAdding] = useState(false);
   const [downloadRecord, setDownloadRecord] = useState<OfflinePackageRecord | null>(null);
   const [overview, setOverview] = useState(false);
+  const [fontCleanupFailed, setFontCleanupFailed] = useState(false);
 
   const [listError, setListError] = useState<"offlineArchiveLimit" | "offlineListFailed" | null>(
     null,
@@ -205,15 +207,21 @@ export function OfflineSettingsClient() {
       if (record.status === "unsupported" && record.unavailable)
         await storage.delete(record.id, record.unavailable);
       else await storage.delete(record.id);
+
+      // The archive is gone even if listing the remaining areas or clearing fonts fails.
+      getDefaultOfflinePackageResolver()?.exclude(record.id);
+      setRecords((current) => current.filter((area) => area.id !== record.id));
+      notifyOfflinePackageChanged(record.id);
       if (record.status !== "unsupported") {
-        const remaining = await storage.list();
-        if (remaining.every((r) => r.status !== "unsupported"))
-          await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
+        try {
+          const remaining = await storage.list();
+          if (remaining.every((r) => r.status !== "unsupported"))
+            await deleteOfflineGlyphCacheIfUnused(record.manifest, remaining);
+        } catch {
+          setFontCleanupFailed(true);
+        }
       }
     });
-    notifyOfflinePackageChanged(record.id);
-    await getDefaultResolverRefresh();
-    refresh();
   };
 
   return (
@@ -263,6 +271,15 @@ export function OfflineSettingsClient() {
         ) : null}
       </Stack>
       <RecentDataOfflineToggle />
+      {fontCleanupFailed && (
+        <Alert
+          severity="warning"
+          closeText={t("close")}
+          onClose={() => setFontCleanupFailed(false)}
+        >
+          {t("offlineFontCleanupFailed")}
+        </Alert>
+      )}
       {listError || records.some((r) => r.status === "unsupported" && r.unavailable) ? (
         <Alert severity={listError ? "warning" : "info"}>
           <Stack spacing={0.75} sx={{ alignItems: "flex-start" }}>
@@ -322,11 +339,6 @@ export function OfflineSettingsClient() {
   );
 }
 
-async function getDefaultResolverRefresh(): Promise<void> {
-  const resolver = (await import("@/lib/offlineAreas")).getDefaultOfflinePackageResolver();
-  await resolver?.refresh();
-}
-
 function RecentDataOfflineToggle() {
   const t = useTranslations("settings");
   const hydrated = useHydrated();
@@ -362,7 +374,7 @@ function PackageList({
 }: {
   records: OfflinePackageEntry[];
   onOpenIncomplete: (record: OfflinePackageRecord) => void;
-  onDelete: (record: OfflinePackageEntry) => void;
+  onDelete: (record: OfflinePackageEntry) => Promise<void>;
 }) {
   const t = useTranslations("settings");
   const locale = useLocale();

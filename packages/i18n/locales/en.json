@@ -3646,6 +3646,7 @@
     "pause": "Pause",
     "resume": "Resume",
     "offlineDeleteFailed": "Could not remove this area. Check storage access and try again.",
+    "offlineFontCleanupFailed": "The area was removed. Some map fonts may still be stored on this device.",
     "offlineUnsupported": "This version of OpenMapX cannot open this area.",
     "offlineNativeRecovery": "Update the app, then check your downloaded areas again. Files you cannot open stay on this device until you remove them.",
     "offlineCheckAgain": "Check again",
