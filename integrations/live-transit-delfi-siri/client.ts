@@ -141,15 +141,15 @@ export function createSiriClient(ctx: HostIntegrationContext, now: () => number 
           const i = nextIndex;
           if (i >= BUCKET_COUNT) return;
           nextIndex = i + 1;
-          if (!(await allowed())) {
-            aborted = true;
-            return;
-          }
-          if (aborted || hasError || stopped) {
-            aborted = true;
-            return;
-          }
           try {
+            if (!(await allowed())) {
+              aborted = true;
+              return;
+            }
+            if (aborted || hasError || stopped) {
+              aborted = true;
+              return;
+            }
             await runtime.write(key(generation, i), groups[i], bucketTtl);
           } catch (error) {
             if (!hasError) {

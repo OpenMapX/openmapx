@@ -403,4 +403,28 @@ describe("visibility skip safety for already-credited keys and groups", () => {
     expect(result.map((entry) => entry.detail?.sourceId).sort()).toEqual(["src-flow", "src-other"]);
     stop();
   });
+
+  it("preserves subscription method receiver for feature contributor callbacks", () => {
+    fake.setRenderedFeatures("flow", [feature(undefined), feature(undefined)]);
+    let result: presentations.AttributionPresentation[] = [];
+    const stop = renderedMapAttributionTracker(fake.map).subscribe("method-receiver", {
+      kind: "geometry",
+      layerIds: ["flow"],
+      layerContributors: {
+        flow: [{ sourceId: "receiver-src", name: "Receiver source" }],
+      },
+      featureContributorKey(hit) {
+        return this.layerContributors?.[hit.layer.id]?.[0]?.sourceId;
+      },
+      resolveFeatureContributors(hit) {
+        return this.layerContributors?.[hit.layer.id];
+      },
+      publish: (entries) => {
+        result = entries;
+      },
+    });
+    refresh();
+    expect(result.map((entry) => entry.detail?.sourceId)).toEqual(["receiver-src"]);
+    stop();
+  });
 });

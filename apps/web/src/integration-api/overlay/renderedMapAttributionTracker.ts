@@ -262,7 +262,7 @@ class RenderedMapAttributionTracker {
             // Only skip before visibility checks once an earlier visible feature
             // has already credited this exact key in this layer.
             if (seenProjections.size > 0) {
-              key = keyFeature(feature);
+              key = keyFeature.call(subscription, feature);
               hasKey = true;
               if (key !== undefined && seenProjections.has(key)) continue;
             }
@@ -280,12 +280,12 @@ class RenderedMapAttributionTracker {
             continue;
           }
           if (resolveFeature) {
-            if (keyFeature && !hasKey) key = keyFeature(feature);
+            if (keyFeature && !hasKey) key = keyFeature.call(subscription, feature);
             if (key !== undefined && seenProjections.has(key)) continue;
             let receipts: readonly Attribution[] | undefined;
             if (key !== undefined && resolved.has(key)) receipts = resolved.get(key);
             else {
-              receipts = resolveFeature(feature);
+              receipts = resolveFeature.call(subscription, feature);
               if (key !== undefined) resolved.set(key, receipts);
             }
             if (receipts !== undefined) {

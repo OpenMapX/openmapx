@@ -195,4 +195,67 @@ describe("bounded concurrent bucket publication", () => {
     expect(writes).toBeLessThan(64);
     expect(f.runtime.leases.size).toBe(0);
   });
+
+  it("drains in-flight bucket writes before releasing the lease when a policy check rejects", async () => {
+    const f = fixture();
+    let policyChecks = 0;
+    let unblockWrite: (() => void) | undefined;
+    let writeBlocked = false;
+    let writesStarted = 0;
+    let writesAfterLeaseRelease = 0;
+    let leaseReleased = false;
+
+    const origReleaseLease = f.runtime.releaseLease.bind(f.runtime);
+    f.runtime.releaseLease = async (leaseKey, token) => {
+      leaseReleased = true;
+      await origReleaseLease(leaseKey, token);
+    };
+
+    const origWrite = f.runtime.write.bind(f.runtime);
+    f.runtime.write = async (k, v, ttl) => {
+      if (leaseReleased) writesAfterLeaseRelease += 1;
+      writesStarted += 1;
+      if (!writeBlocked) {
+        writeBlocked = true;
+        await new Promise<void>((resolve) => {
+          unblockWrite = resolve;
+        });
+      }
+      await origWrite(k, v, ttl);
+    };
+
+    f.ctx.getDisallowedSourceIds = async () => {
+      policyChecks += 1;
+      // Reject once bucket workers have started and one write is blocked.
+      if (policyChecks === 5) throw new Error("Policy lookup failed");
+      return new Set();
+    };
+
+    const client = createSiriClient(f.ctx, f.now);
+    let settled = false;
+    const refreshPromise = client.refresh().then(
+      () => {
+        settled = true;
+      },
+      (err) => {
+        settled = true;
+        throw err;
+      },
+    );
+
+    // Wait a few ticks for workers to run into the blocked write and the rejected policy check.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(writeBlocked).toBe(true);
+    expect(settled).toBe(false);
+    expect(leaseReleased).toBe(false);
+    expect(f.runtime.leases.size).toBe(1);
+
+    unblockWrite?.();
+    await expect(refreshPromise).rejects.toThrow("Policy lookup failed");
+    expect(leaseReleased).toBe(true);
+    expect(f.runtime.leases.size).toBe(0);
+    expect(writesAfterLeaseRelease).toBe(0);
+    expect(writesStarted).toBeLessThan(64);
+    expect(f.runtime.values.has("delfi-siri:rhein-ruhr:manifest")).toBe(false);
+  });
 });

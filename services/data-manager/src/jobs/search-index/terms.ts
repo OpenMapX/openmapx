@@ -215,6 +215,8 @@ function hasAllowlistedTerm(tags: OsmTags): boolean {
 }
 
 function stringProperty(props: Record<string, unknown>, key: string): string | undefined {
+  if (!Object.hasOwn(props, key) || !Object.prototype.propertyIsEnumerable.call(props, key))
+    return undefined;
   const value = props[key];
   return typeof value === "string" ? value : undefined;
 }

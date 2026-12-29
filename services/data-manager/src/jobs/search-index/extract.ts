@@ -111,6 +111,8 @@ export function featureToSearchPlace(feature: SearchGeoJsonFeature): SearchPlace
   const geometry = feature.geometry;
   const props = feature.properties;
   if (!geometry || !props) return null;
+  if (!Object.hasOwn(props, "name") || !Object.prototype.propertyIsEnumerable.call(props, "name"))
+    return null;
   const name = props.name;
   if (typeof name !== "string" || !isSearchableProperties(props)) return null;
   const identity = sourceIdentity(feature);
