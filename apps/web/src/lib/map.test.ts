@@ -21,6 +21,14 @@ afterEach(() => {
 });
 
 describe("hosted vector assets", () => {
+  it("passes the offline download signal to the style request", async () => {
+    const fetcher = vi.fn(async () => Response.json({ sources: { openmaptiles: {} } }));
+    vi.stubGlobal("fetch", fetcher);
+    const { signal } = new AbortController();
+    await loadOpenMapXStyle(buildClientEnv(config), "light", undefined, signal);
+    expect(fetcher).toHaveBeenCalledWith("/styles/openmapx-streets.json", { signal });
+  });
+
   it.each(["light", "dark"] as const)(
     "loads the owned %s style with keyless OpenFreeMap tiles and glyphs",
     async (variant) => {
@@ -80,7 +88,7 @@ it("credits the local world source without selecting a hosted provider", () => {
 });
 
 it("keeps local-only and failed bootstrap styles free of hosted resources", async () => {
-  const fetcher = vi.fn(async () =>
+  const fetcher = vi.fn(async (_url: string, _init?: RequestInit) =>
     Response.json({ version: 8, sources: { openmaptiles: { type: "vector" } }, layers: [] }),
   );
   vi.stubGlobal("fetch", fetcher);
@@ -94,8 +102,8 @@ it("keeps local-only and failed bootstrap styles free of hosted resources", asyn
     expect(style.sources).toMatchObject({ openmaptiles: { url: "/tiles/data/openmapx.json" } });
     expect(JSON.stringify(style)).not.toMatch(/openfreemap|maptiler|mapterhorn/i);
   }
-  expect(fetcher.mock.calls).toEqual([
-    ["/styles/openmapx-streets.json"],
-    ["/styles/openmapx-streets.json"],
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    "/styles/openmapx-streets.json",
+    "/styles/openmapx-streets.json",
   ]);
 });

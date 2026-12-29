@@ -163,6 +163,55 @@ describe("downloadOfflinePackage", () => {
     expect(Array.from(await file.read(0, bytes.byteLength))).toEqual(Array.from(bytes));
   });
 
+  it.each(["verifying", "styles"])(
+    "pauses during %s and resumes without another archive request",
+    async (stage) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+      const storage = new MemoryOfflinePackageStorage();
+      const controller = new AbortController();
+      const validateStyles = vi.fn(async () => controller.abort());
+      const paused = await downloadOfflinePackage(api, storage, current, {
+        signal: controller.signal,
+        onProgress: ({ status }) => {
+          if (stage === "verifying" && status === "verifying") controller.abort();
+        },
+        validateStyles,
+      });
+
+      expect(paused).toMatchObject({ status: "paused", verifiedPrefixBytes: bytes.length });
+      expect(validateStyles).toHaveBeenCalledTimes(stage === "styles" ? 1 : 0);
+      await expect(storage.openReady(packageId)).rejects.toThrow();
+      const retry = vi.fn(async () => {});
+      expect(
+        (await downloadOfflinePackage(api, storage, current, { validateStyles: retry })).status,
+      ).toBe("ready");
+      expect(retry).toHaveBeenCalledOnce();
+      expect(api.openArchive).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("leaves an existing map ready when its style check is paused", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    const storage = new MemoryOfflinePackageStorage();
+    const previous = await downloadOfflinePackage(api, storage, current);
+    const controller = new AbortController();
+    await expect(
+      downloadOfflinePackage(api, storage, current, {
+        signal: controller.signal,
+        validateStyles: async () => {
+          controller.abort();
+          controller.signal.throwIfAborted();
+        },
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(await storage.get(packageId)).toEqual(previous);
+    expect(api.openArchive).toHaveBeenCalledOnce();
+  });
+
   async function pausedDownload() {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);

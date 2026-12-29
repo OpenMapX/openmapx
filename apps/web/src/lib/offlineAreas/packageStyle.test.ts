@@ -81,6 +81,33 @@ function styles(): { light: Record<string, unknown>; dark: Record<string, unknow
 }
 
 describe("offline package styles", () => {
+  it.each(["@2x.json", "0-255.pbf"])(
+    "honors a pause during %s without marking fonts complete",
+    async (asset) => {
+      const cache = memoryCache();
+      vi.stubGlobal("caches", { open: async () => cache });
+      const controller = new AbortController();
+      let activeSignal: AbortSignal | undefined;
+      const requests: string[] = [];
+      vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+        requests.push(input);
+        if (input.includes(asset)) {
+          activeSignal = init?.signal ?? undefined;
+          controller.abort();
+          init?.signal?.throwIfAborted();
+        }
+        if (input.includes("/catalog.json")) return Response.json({ Metropolis: ["0-255"] });
+        return new Response("ok");
+      });
+      await expect(
+        validateOfflineStyleAssets(manifest, styles(), { signal: controller.signal }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(activeSignal).toBe(controller.signal);
+      expect(requests.at(-1)).toContain(asset);
+      expect(await hasOfflineGlyphAssets(manifest)).toBe(false);
+    },
+  );
+
   it("validates the configured online styles, pins package fonts and skips locally drawn ranges", async () => {
     const cache = memoryCache();
     vi.stubGlobal("caches", { open: async () => cache });

@@ -192,6 +192,18 @@ async function downloadOfflinePackageImpl(
     options.onMetric?.(recordOfflinePackageMetric(input));
   };
 
+  const validateStyles = async () => {
+    throwIfPaused(options.signal);
+    try {
+      await options.validateStyles?.();
+    } catch (error) {
+      // Cache writes can reject with a network error when their response stream is aborted.
+      throwIfPaused(options.signal);
+      throw error;
+    }
+    throwIfPaused(options.signal);
+  };
+
   const now = Date.now();
   if (
     record.bytesReceived === record.bytesTotal &&
@@ -208,7 +220,7 @@ async function downloadOfflinePackageImpl(
       });
       await readyFile.close();
       archiveValid = true;
-      if (options.validateStyles) await options.validateStyles();
+      await validateStyles();
       const becameReady = record.status !== "ready";
       record.status = "ready";
       record.lastError = undefined;
@@ -225,7 +237,8 @@ async function downloadOfflinePackageImpl(
       return record;
     } catch (error) {
       await readyFile?.close().catch(() => {});
-      if (error instanceof BridgeError || error instanceof NativeCommandError) throw error;
+      if (isAbort(error) || error instanceof BridgeError || error instanceof NativeCommandError)
+        throw error;
       if (archiveValid) {
         const failure = {
           code:
@@ -417,13 +430,15 @@ async function downloadOfflinePackageImpl(
       durationMs: Date.now() - startedAt,
     });
     report("verifying", startedAt);
+    throwIfPaused(options.signal);
     await validateLocalPmtilesArchive(file, {
       bounds: manifest.coverage.bbox,
       minZoom: manifest.coverage.minZoom,
       maxZoom: manifest.coverage.maxZoom,
     });
-    if (options.validateStyles) await options.validateStyles();
+    await validateStyles();
     await file.close();
+    throwIfPaused(options.signal);
     await storage.finalize(manifest.packageId);
     record.status = "ready";
     record.bytesReceived = manifest.archive.byteLength;
