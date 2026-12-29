@@ -156,14 +156,18 @@ describe("RouteLayer map pills", () => {
         expect(fake.map.project([lng, lat]).x).toBeGreaterThan(800);
       }
     });
+    // With only the first four pixels of the line available for the
+    // duration, the origin marker takes priority. Lowering the sheet frees it.
     act(() => publishMapObstruction("task24-test", "bottom", 470));
+    expect(document.querySelector(".omx-route-map-pill")).toBeNull();
+    act(() => publishMapObstruction("task24-test", "bottom", 430));
     rerender(<RouteLayer />);
     await waitFor(() => {
       const pills = document.querySelectorAll<HTMLElement>(".omx-route-map-pill");
       expect(pills.length).toBeGreaterThan(0);
       for (const pill of pills) {
         const [lng, lat] = pillLngLat(pill);
-        expect(fake.map.project([lng, lat]).y).toBeLessThan(330);
+        expect(fake.map.project([lng, lat]).y).toBeLessThan(370);
       }
     });
   });

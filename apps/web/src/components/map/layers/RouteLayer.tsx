@@ -43,6 +43,7 @@ import { type RouteGap, routeGaps } from "@/lib/routeGaps";
 import { lineInView, lineOnMap, pointNear, routeOnMap } from "@/lib/routeOnMap";
 import { ROUTE_ALT_OPACITY, ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { createAnimationFrameCoalescer } from "@/lib/timers";
+import { DESTINATION_PIN, STOP_SIZE } from "../waypointGeometry";
 import { routeGeometryFeatures } from "./routeGeometryFeatures";
 import { routePillAnchors } from "./routePillAnchors";
 
@@ -335,6 +336,7 @@ export function RouteLayer() {
             width: container.clientWidth,
             height: container.clientHeight,
             insets: getMapObstructionInsets(),
+            waypoints: waypoints.map(({ coords }) => coords && pointNear(coords, [center, 0])),
           },
         );
         const shown = new Set(anchors.map((anchor) => anchor.routeIndex));
@@ -431,6 +433,7 @@ export function RouteLayer() {
         mode,
         navigating,
         hasWaypoints,
+        waypoints,
         locale,
         t,
         theme,
@@ -547,6 +550,7 @@ export function RouteLayer() {
         [bounds.east, bounds.north],
       ],
       80,
+      { markerClearance: { top: DESTINATION_PIN.height + 6, bottom: STOP_SIZE / 2 + 6 } },
     );
   }, [routes, activeRouteIndex, mode, isEvMode, evStops, gapFeatures, fitBounds, navigating]);
 
