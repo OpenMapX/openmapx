@@ -1,5 +1,6 @@
 import {
   ApiClientError,
+  ApiRequestAbortedError,
   type SavedList,
   type SavedPlace,
   usePlaceStore,
@@ -21,6 +22,13 @@ const state = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   updatePlace: vi.fn(),
+  noteWrites: [] as {
+    id: number;
+    placeId: string;
+    value: string;
+    status: string;
+    error?: unknown;
+  }[],
   removePlace: vi.fn(),
   createList: vi.fn(),
   resultRowRenders: 0,
@@ -70,6 +78,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
     return { isPending, mutateAsync };
   },
   useUpdatePlace: (id: string) => ({
+    noteWrites: state.noteWrites.filter((write) => write.placeId === id),
     mutate: (data: object, options: unknown) => state.updatePlace({ id, ...data }, options),
     mutateAsync: (data: object) =>
       new Promise<void>((onSuccess, onError) => {
@@ -97,6 +106,7 @@ beforeEach(() => {
   state.update.mockClear();
   state.remove.mockClear();
   state.updatePlace.mockClear();
+  state.noteWrites = [];
   state.removePlace.mockReset();
   useSavedPlacesStore.getState().selectList("list-1");
 });
@@ -440,9 +450,13 @@ describe("saved note editor ownership", () => {
     lng: 8,
     createdAt: "2026-10-23T00:00:00Z",
   });
-  const settle = async (call: number, outcome: "onSuccess" | "onError" = "onSuccess") => {
+  const settle = async (
+    call: number,
+    outcome: "onSuccess" | "onError" = "onSuccess",
+    error?: unknown,
+  ) => {
     const options = nth(state.updatePlace.mock.calls, call)[1];
-    await act(async () => options[outcome]());
+    await act(async () => options[outcome](error));
   };
   const draft = (value: string) => {
     fireEvent.change(screen.getByPlaceholderText("Note"), { target: { value } });
@@ -498,13 +512,70 @@ describe("saved note editor ownership", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
     draft("New");
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
-    await settle(0, "onError");
+    await settle(0, "onError", new ApiClientError(400, { error: "Rejected" }, null));
     state.places = [notePlace("a", "Changed elsewhere")];
     view.rerender(detail());
     draft("Old");
     fireEvent.blur(screen.getByPlaceholderText("Note"));
     expect(state.updatePlace).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Changed elsewhere")).toBeInTheDocument();
+  });
+
+  it.each([
+    new TypeError("Connection lost"),
+    new ApiRequestAbortedError("timeout"),
+    new ApiClientError(500, { error: "Unknown" }, null),
+  ])("sends a revert when the server may have applied the first save (%s)", async (error) => {
+    state.places = [notePlace("a", "Old")];
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    draft("New");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
+    await settle(0, "onError", error);
+    draft("Old");
+    fireEvent.blur(screen.getByPlaceholderText("Note"));
+    expect(state.updatePlace.mock.calls.map(([place]) => place.note)).toEqual(["New", "Old"]);
+  });
+
+  it.each(["New", ""])(
+    "reopens a pending draft %j and allows another attempt after failure",
+    async (value) => {
+      state.places = [notePlace("a", "Old"), notePlace("b")];
+      const view = renderDetail();
+      fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+      draft(value);
+      fireEvent.blur(screen.getByPlaceholderText("Note"));
+      state.noteWrites = [{ id: 1, placeId: "a", value, status: "pending" }];
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+      expect(screen.getByPlaceholderText("Note")).toHaveValue("");
+      fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+      const input = screen.getByPlaceholderText("Note");
+      expect(input).toHaveValue(value);
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(state.updatePlace).toHaveBeenCalledTimes(1);
+      await settle(0, "onError", new TypeError("Offline"));
+      state.noteWrites = [
+        { id: 1, placeId: "a", value, status: "error", error: new TypeError("Offline") },
+      ];
+      state.places = [notePlace("a", "Old"), notePlace("b")];
+      view.rerender(detail());
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(state.updatePlace.mock.calls.map(([place]) => place.note)).toEqual([
+        value || null,
+        value || null,
+      ]);
+    },
+  );
+
+  it("can restore the cached value after reopening a pending edit", () => {
+    state.places = [notePlace("a", "Old")];
+    state.noteWrites = [{ id: 1, placeId: "a", value: "New", status: "pending" }];
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    expect(screen.getByPlaceholderText("Note")).toHaveValue("New");
+    draft("Old");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
+    expect(nth(state.updatePlace.mock.calls, 0)[0]).toEqual({ id: "a", note: "Old" });
   });
 
   it("remembers a successful save when the following edit fails", async () => {

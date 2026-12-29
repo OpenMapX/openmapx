@@ -289,6 +289,10 @@ describe("saved query acquisition", () => {
         }),
         { wrapper },
       );
+      expect(result.current.reopened.noteWrites).toMatchObject([
+        { value: "First", status: "pending" },
+      ]);
+      expect(result.current.other.noteWrites).toEqual([]);
       await act(async () => {
         const last = result.current.reopened.mutateAsync({ note: "Last" });
         await result.current.other.mutateAsync({ note: "Other place" });
@@ -301,6 +305,68 @@ describe("saved query acquisition", () => {
     } finally {
       release();
       client.clear();
+    }
+  });
+
+  it.each([400, 500, "offline"] as const)(
+    "reconciles an uncertain note save (%s)",
+    async (status) => {
+      vi.stubGlobal("fetch", async () => {
+        if (status === "offline") throw new TypeError("Offline");
+        return Response.json({ error: "Failed" }, { status });
+      });
+      const client = createTestQueryClient();
+      client.setDefaultOptions({ queries: { gcTime: 60_000 } });
+      const key = ["savedListPlaces", "u1", place.listId];
+      client.setQueryData(key, [place]);
+      const { result, unmount } = renderHook(() => useUpdatePlace(place.id), {
+        wrapper: createQueryWrapper(client),
+      });
+      try {
+        await act(async () => {
+          await expect(result.current.mutateAsync({ note: null })).rejects.toThrow();
+        });
+        await waitFor(() =>
+          expect(result.current.noteWrites).toMatchObject([{ value: "", status: "error" }]),
+        );
+        expect(client.getQueryState(key)?.isInvalidated).toBe(status !== 400);
+      } finally {
+        unmount();
+        client.clear();
+      }
+    },
+  );
+
+  it("releases a queued move when the note request times out", async () => {
+    vi.useFakeTimers();
+    const sent: unknown[] = [];
+    respond((_url, init) => {
+      const body = JSON.parse(String(init.body));
+      sent.push(body);
+      if (body.listId) return { ok: true };
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("Aborted")));
+      });
+    });
+    const client = createTestQueryClient();
+    const { result, unmount } = renderHook(() => useUpdatePlace(place.id), {
+      wrapper: createQueryWrapper(client),
+    });
+    try {
+      await act(async () => {
+        const note = result.current.mutateAsync({ note: "First" });
+        const failed = expect(note).rejects.toMatchObject({ code: "timeout" });
+        const move = result.current.mutateAsync({ listId: list().id });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sent).toEqual([{ note: "First" }]);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(sent).toEqual([{ note: "First" }, { listId: list().id }]);
+        await Promise.all([failed, move]);
+      });
+    } finally {
+      unmount();
+      client.clear();
+      vi.useRealTimers();
     }
   });
 

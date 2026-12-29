@@ -7,10 +7,11 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { type SavedPlace, useUpdatePlace } from "@openmapx/core";
+import type { SavedPlace } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
-import { memo, useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useSyncExternalStore } from "react";
+import { useSavedNoteDraft } from "@/hooks/useSavedNoteDraft";
 
 type NoteRowMode = "idle" | "editing" | "refocus";
 
@@ -116,37 +117,12 @@ function SavedPlaceNoteEditor({
   coordinator: NoteEditCoordinator;
 }) {
   const t = useTranslations("saved");
-  const [value, setValue] = useState(initialNote);
-
-  const { mutateAsync } = useUpdatePlace(placeId);
-  // A background refresh must not turn an untouched draft into a write.
-  const baseline = useRef(initialNote.trim());
-  const pending = useRef<{ value: string; token: symbol } | null>(null);
-
-  const submit = async () => {
+  const { value, setValue, saveDraft } = useSavedNoteDraft(placeId, initialNote, (token) =>
+    coordinator.closeIfTokenMatches(listId, placeId, token),
+  );
+  const submit = () => {
     const token = coordinator.getActiveToken(listId, placeId);
-    if (!token) return;
-    const trimmed = value.trim();
-    if (pending.current?.value === trimmed) {
-      pending.current.token = token;
-      return;
-    }
-    // Returning to the original text is a real edit while a save is in flight.
-    if (!pending.current && trimmed === baseline.current) {
-      coordinator.closeIfTokenMatches(listId, placeId, token);
-      return;
-    }
-    const save = { value: trimmed, token };
-    pending.current = save;
-    try {
-      await mutateAsync({ note: trimmed || null });
-      baseline.current = trimmed;
-      coordinator.closeIfTokenMatches(listId, placeId, save.token);
-    } catch {
-      // The mutation reports the error. Keep this draft open for another attempt.
-    } finally {
-      if (pending.current === save) pending.current = null;
-    }
+    if (token) void saveDraft(token);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -157,7 +133,7 @@ function SavedPlaceNoteEditor({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void submit();
+      submit();
     } else if (e.key === "Escape") {
       // Ends the edit only; the panel stays open.
       e.preventDefault();

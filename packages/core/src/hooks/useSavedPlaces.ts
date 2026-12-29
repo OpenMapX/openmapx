@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { isApiClientError } from "../api/client";
 import * as sdk from "../api/saved-sdk";
@@ -264,24 +264,42 @@ export function useRemovePlace(options: MutationHookOptions = {}) {
   });
 }
 
+/** A lost reply or server error can follow a committed write. */
+export function isSavedPlaceUpdateRejected(error: unknown) {
+  return isApiClientError(error) && error.status >= 400 && error.status < 500;
+}
+
 export function useUpdatePlace(id: string, options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
-  return useMutation({
+  const mutationKey = ["updateSavedPlace", owner, id];
+  const noteWrites = useMutationState({
+    filters: { mutationKey },
+    select: ({ mutationId, state }) => {
+      const note = (state.variables as sdk.UpdateSavedPlaceInput | undefined)?.note;
+      if (note === undefined) return undefined;
+      return { id: mutationId, value: note ?? "", status: state.status, error: state.error };
+    },
+  });
+  const mutation = useMutation({
     ...options,
     ...personalWrite,
     // A second editor can open before the previous save reaches the server.
-    mutationKey: ["updateSavedPlace", owner, id],
+    mutationKey,
     scope: { id: `saved-place:${owner}:${id}` },
     mutationFn: (data: sdk.UpdateSavedPlaceInput) =>
-      sdk.updateSavedPlace(id, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
-    onSuccess: (_data, { listId }) => {
+      sdk
+        .updateSavedPlace(id, data, { ...expectedOwner(owner), timeoutMs: 30_000 })
+        .then(sdk.unwrapSavedResponse),
+    onSettled: (_data, error, { listId }) => {
+      if (isSavedPlaceUpdateRejected(error)) return;
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
       if (listId === undefined) return;
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
+  return { ...mutation, noteWrites: noteWrites.filter((write) => write !== undefined) };
 }
 
 export function useUpdateLabel(options: MutationHookOptions = {}) {
