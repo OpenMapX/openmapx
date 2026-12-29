@@ -22,32 +22,74 @@ import {
 
 const BASE = "https://api.openweathermap.org/data/2.5";
 
-/** Map OWM weather condition IDs to WMO codes (approximation). */
+// https://openweathermap.org/weather-conditions
+// The ID ranges group phenomena, not their intensity. Thunderstorm IDs do
+// not indicate hail. Keep ash, squalls and tornadoes as unrecognised source
+// codes so the host shows Unknown without discarding the other readings.
+const CONDITION_CODES: Readonly<Record<number, number>> = {
+  200: 95,
+  201: 95,
+  202: 95,
+  210: 95,
+  211: 95,
+  212: 97,
+  221: 95,
+  230: 95,
+  231: 95,
+  232: 95,
+  300: 51,
+  301: 53,
+  302: 55,
+  310: 51,
+  311: 53,
+  312: 55,
+  313: 53,
+  314: 55,
+  321: 53,
+  500: 61,
+  501: 63,
+  502: 65,
+  503: 65,
+  504: 65,
+  511: 66,
+  520: 80,
+  521: 81,
+  522: 82,
+  531: 81,
+  600: 71,
+  601: 73,
+  602: 75,
+  611: 69,
+  612: 83,
+  613: 84,
+  615: 68,
+  616: 69,
+  620: 85,
+  621: 85,
+  622: 86,
+  701: 45,
+  711: 4,
+  721: 5,
+  731: 6,
+  741: 45,
+  751: 6,
+  761: 6,
+  762: 762,
+  771: 771,
+  781: 781,
+  800: 0,
+  801: 1,
+  802: 2,
+  803: 3,
+  804: 3,
+};
+
 export function owmIdToWmo(id: number | null | undefined): number {
   if (id == null) throw new Error("No OpenWeatherMap condition");
-  if (id >= 200 && id < 300) return id >= 230 ? 95 : 96;
-  if (id >= 300 && id < 400) return id <= 311 ? 51 : 55;
-  if (id >= 500 && id < 600) {
-    if (id === 500) return 61;
-    if (id === 501) return 63;
-    if (id === 502 || id === 503) return 65;
-    if (id === 511) return 66;
-    if (id >= 520) return 80;
-    return 61;
-  }
-  if (id >= 600 && id < 700) {
-    if (id === 600) return 71;
-    if (id === 601) return 73;
-    if (id === 602) return 75;
-    if (id >= 611) return 85;
-    return 71;
-  }
-  if (id >= 700 && id < 800) return 45;
-  if (id === 800) return 0;
-  if (id === 801) return 1;
-  if (id === 802) return 2;
-  if (id === 803 || id === 804) return 3;
-  throw new Error("Unknown OpenWeatherMap condition");
+  const code = CONDITION_CODES[id];
+  if (!Number.isInteger(id) || code === undefined)
+    throw new Error("Unknown OpenWeatherMap condition");
+  return code;
 }
 
 // 2.5 Current Weather response
