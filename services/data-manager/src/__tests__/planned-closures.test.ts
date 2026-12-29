@@ -127,6 +127,26 @@ describe("plannedClosures", () => {
     expect(plan([nightly], Date.parse("2026-09-11T23:00:00Z")).closures).toHaveLength(1);
   });
 
+  it.each(["periods", "exceptions"])(
+    "propagates invalid timezones in %s even outside the box",
+    (field) => {
+      const scheduled = closure(
+        { routingEvidence: evidence({ next_transition_at: "2026-09-11T20:00:00Z" }) },
+        effect("fr1/closure", "closure", {
+          validity: {
+            status: "active",
+            [field]: [{ scheduleTimezone: "Mars/Olympus", startTime: "08:00", duration: "PT8H" }],
+          },
+        }),
+        [
+          [10, 48],
+          [10, 48.004],
+        ],
+      );
+      expect(() => plan([scheduled])).toThrow(RangeError);
+    },
+  );
+
   it("leaves out what a car's route may still use or must not rely on", () => {
     const conditions = [
       closure({ bindingStatus: "ambiguous" }),

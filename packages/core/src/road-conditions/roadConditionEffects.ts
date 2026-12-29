@@ -388,7 +388,7 @@ export function speedCapKph(effect: RoadConditionEffect): number | undefined {
 
 const MS_PER_DAY = 86_400_000;
 // Integer UTC day number for 0000-01-01 (lower bound of 4-digit YYYY-MM-DD dates).
-const MIN_ISO_YEAR_DAY = -719_468;
+const MIN_ISO_YEAR_DAY = -719_528;
 const HH_MM_PATTERN = /^(\d{1,2}):(\d{2})/;
 
 function parseHhMm(s: string | undefined): number | null {

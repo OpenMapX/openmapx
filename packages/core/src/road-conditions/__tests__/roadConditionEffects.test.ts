@@ -1,4 +1,4 @@
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
   actionInForce,
   actionInPlace,
@@ -234,6 +234,17 @@ describe("when an effect is in force", () => {
     expect(validityHoldsAt(works, new Date("2026-09-13T12:59:00Z"))).toBe(true);
     expect(validityHoldsAt(works, new Date("2026-09-13T13:00:00Z"))).toBe(false);
     expect(validityHoldsAt(works, new Date("2026-09-10T03:59:00Z"))).toBe(false);
+  });
+
+  it("keeps a lookback reaching 0000-01-01 on the integer calendar path", () => {
+    const shift = vi.spyOn(Date.prototype, "setUTCDate");
+    try {
+      const schedule = { startDate: "0002-01-01", duration: "P366D", scheduleTimezone: "UTC" };
+      expect(scheduleOccursAt(schedule, new Date("0001-01-01T12:00:00Z"))).toBe(false);
+      expect(shift).not.toHaveBeenCalled();
+    } finally {
+      shift.mockRestore();
+    }
   });
 
   it("clamps long one-off DATEX periods and respects byDay, exceptDate, and malformed bounds", () => {

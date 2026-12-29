@@ -154,6 +154,24 @@ describe("localDateInZone", () => {
     );
   });
 
+  it.each(["unsupported", "unrecognized"])("uses calendar parts when shortOffset is %s", (mode) => {
+    const original = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = new Proxy(original, {
+      construct(target, args) {
+        if (args[1]?.timeZoneName !== "shortOffset") return Reflect.construct(target, args);
+        if (mode === "unsupported") throw new RangeError("shortOffset unavailable");
+        return { formatToParts: () => [{ type: "timeZoneName", value: "UTC+1" }] };
+      },
+    });
+    try {
+      const at = new Date("2026-03-29T23:30:00Z");
+      expect(localDateInZone(at, "Europe/London")).toBe("2026-03-30");
+      expect(() => localDateInZone(at, "Mars/Olympus")).toThrow(RangeError);
+    } finally {
+      Intl.DateTimeFormat = original;
+    }
+  });
+
   it("throws RangeError for an invalid date or unknown timezone", () => {
     expect(() => localDateInZone(new Date(Number.NaN), "Europe/Berlin")).toThrow(RangeError);
     expect(() => localDateInZone(new Date("2026-07-10T12:00:00Z"), "Mars/Olympus")).toThrow(

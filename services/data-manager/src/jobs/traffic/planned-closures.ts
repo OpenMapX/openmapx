@@ -243,7 +243,11 @@ export function plannedClosures(
     if (!condition) continue;
     if (!isRoutingRelevantBinding(condition.bindingStatus)) continue;
     if (!closesRoadForCars(condition.effect)) continue;
-    if (bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north)) continue;
+    // Evaluate schedules before pruning so invalid timezones still surface.
+    const validity = condition.effect.validity;
+    const scheduled = validity?.periods?.length || validity?.exceptions?.length;
+    if (!scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
+      continue;
     const decision = conditionRoutingDecision(condition, routingOptions);
     if (!decision.eligible || decision.validUntil === null) continue;
     const e = condition.routingEvidence;
@@ -255,6 +259,8 @@ export function plannedClosures(
       },
     };
     if (!effectInForceAt(situation, condition.effect, at, now)) continue;
+    if (scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
+      continue;
     let missingGeometry = false;
     for (let s = 0; s < condition.segments.length; s++) {
       if (!condition.segments[s]?.geometry) {

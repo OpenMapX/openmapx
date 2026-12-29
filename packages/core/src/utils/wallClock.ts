@@ -113,59 +113,27 @@ function compareWallClock(left: WallClockParts, right: WallClockParts): number {
   return left.second - right.second;
 }
 
-function parseShortOffsetMinutes(label: string): number {
-  const len = label.length;
-  if (
-    len >= 3 &&
-    label.charCodeAt(0) === 71 &&
-    label.charCodeAt(1) === 77 &&
-    label.charCodeAt(2) === 84
-  ) {
-    if (len === 3) return 0;
-    const signCode = label.charCodeAt(3);
-    if (signCode === 43 || signCode === 45) {
-      const sign = signCode === 45 ? -1 : 1;
-      const h0 = label.charCodeAt(4) - 48;
-      if (h0 >= 0 && h0 <= 9) {
-        let hours = h0;
-        let idx = 5;
-        if (idx < len) {
-          const h1 = label.charCodeAt(idx) - 48;
-          if (h1 >= 0 && h1 <= 9) {
-            hours = hours * 10 + h1;
-            idx++;
-          }
-        }
-        if (idx < len && label.charCodeAt(idx) === 58) idx++;
-        let minutes = 0;
-        if (idx + 1 < len) {
-          const m0 = label.charCodeAt(idx) - 48;
-          const m1 = label.charCodeAt(idx + 1) - 48;
-          if (m0 >= 0 && m0 <= 9 && m1 >= 0 && m1 <= 9) {
-            minutes = m0 * 10 + m1;
-          }
-        }
-        return sign * (hours * 60 + minutes);
-      }
-    }
+function shortOffsetLabel(timeZone: string, utcMs: number): string | undefined {
+  const parts = getShortOffsetFormatter(timeZone).formatToParts(utcMs);
+  for (const part of parts) {
+    if (part.type === "timeZoneName") return part.value;
   }
-  const match = SHORT_OFFSET_PATTERN.exec(label);
-  if (!match) return 0;
-  return (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0));
+  return undefined;
 }
 
-/** Minutes `timeZone` is ahead of UTC at the given instant (DST-aware). */
-function timeZoneOffsetMinutes(timeZone: string, utcMs: number): number {
-  const parts = getShortOffsetFormatter(timeZone).formatToParts(utcMs);
-  let label = "GMT+0";
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (part && part.type === "timeZoneName") {
-      label = part.value;
-      break;
-    }
+/** Only a complete, whole-minute offset can establish a constant day. */
+function probeOffsetMinutes(timeZone: string, utcMs: number): number | null {
+  let label: string | undefined;
+  try {
+    label = shortOffsetLabel(timeZone, utcMs);
+  } catch {
+    // Some Intl implementations support calendar parts but not shortOffset.
+    return null;
   }
-  return parseShortOffsetMinutes(label);
+  if (label === "GMT") return 0;
+  const match = label && /^GMT([+-])(\d{1,2})(?::([0-5]\d))?$/.exec(label);
+  if (!match || Number(match[2]) > 23) return null;
+  return (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0));
 }
 
 /**
@@ -182,17 +150,18 @@ function getDayOffsetInfo(timeZone: string, utcDay: number): DayOffsetInfo {
   const cached = dayOffsetCache.get(Intl.DateTimeFormat, key);
   if (cached !== undefined) return cached;
 
-  const firstOffset = timeZoneOffsetMinutes(
+  const firstOffset = probeOffsetMinutes(
     timeZone,
     dayStartMs + DAY_PROBE_OFFSETS_HOURS[0] * MS_PER_HOUR,
   );
+  if (firstOffset === null) return { constant: false, offsetMinutes: 0 };
   let allEqual = true;
   for (let i = 1; i < DAY_PROBE_OFFSETS_HOURS.length; i++) {
     const hours = DAY_PROBE_OFFSETS_HOURS[i];
-    if (
-      hours !== undefined &&
-      timeZoneOffsetMinutes(timeZone, dayStartMs + hours * MS_PER_HOUR) !== firstOffset
-    ) {
+    if (hours === undefined) continue;
+    const offset = probeOffsetMinutes(timeZone, dayStartMs + hours * MS_PER_HOUR);
+    if (offset === null) return { constant: false, offsetMinutes: 0 };
+    if (offset !== firstOffset) {
       allEqual = false;
       break;
     }
@@ -269,7 +238,14 @@ export function zonedWallClockToInstant(timeZone: string, wallClock: string): Da
 
     const offsets = new Set<number>();
     for (const hours of FALLBACK_PROBE_OFFSETS_HOURS) {
-      offsets.add(timeZoneOffsetMinutes(timeZone, naiveMs + hours * MS_PER_HOUR));
+      // Preserve the original candidate search, including historical sub-minute offsets.
+      const label = shortOffsetLabel(timeZone, naiveMs + hours * MS_PER_HOUR);
+      const offset = label?.match(SHORT_OFFSET_PATTERN);
+      offsets.add(
+        offset
+          ? (offset[1] === "-" ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3] ?? 0))
+          : 0,
+      );
     }
 
     const exact = [...offsets]
