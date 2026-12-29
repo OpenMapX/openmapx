@@ -3,6 +3,7 @@ import type { MapGeoJSONFeature, Map as MaplibreMap, MapMouseEvent } from "mapli
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import {
+  hasInteractiveHit,
   type MapOverlayInteractionEvent,
   registerMapOverlayInteraction,
   removeMapOverlayPopup,
@@ -76,6 +77,28 @@ function event(overrides: Partial<MapMouseEvent> = {}): MapMouseEvent {
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("map interaction arbiter", () => {
+  it("ignores expired features for hover and basemap clicks while retaining other hits", () => {
+    const { map, state } = createMap();
+    state.addLayer("alert");
+    state.setHits("alert", [feature("alert")]);
+    let current = false;
+    const unregister = registerMapOverlayInteraction(map, {
+      id: "weather",
+      layerIds: ["alert"],
+      priority: 20,
+      acceptFeature: () => current,
+      onClick: vi.fn(),
+    });
+    state.emit("mousemove", event());
+    expect(map.getCanvasContainer().style.cursor).toBe("");
+    expect(hasInteractiveHit(map, event().point, ["alert"])).toBe(false);
+    state.setHits("route", [feature("route")]);
+    expect(hasInteractiveHit(map, event().point, ["alert", "route"])).toBe(true);
+    current = true;
+    expect(hasInteractiveHit(map, event().point, ["alert"])).toBe(true);
+    unregister();
+  });
+
   it("suppresses an overlay popup for a picker-owned click", () => {
     const { map, state } = createMap();
     state.addLayer("test-incident");

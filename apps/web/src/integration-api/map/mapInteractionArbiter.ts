@@ -2,7 +2,13 @@ import type {
   MapOverlayInteractionEvent,
   MapOverlayInteractionRegistration,
 } from "@openmapx/web-sdk";
-import type { MapGeoJSONFeature, Map as MaplibreMap, MapMouseEvent, Popup } from "maplibre-gl";
+import type {
+  MapGeoJSONFeature,
+  Map as MaplibreMap,
+  MapMouseEvent,
+  PointLike,
+  Popup,
+} from "maplibre-gl";
 import { retainInteractiveLayers } from "@/integration-api/map/interactiveLayers";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import { type AnimationFrameCoalescer, createAnimationFrameCoalescer } from "@/lib/timers";
@@ -78,6 +84,22 @@ function hitForRegistration(
     // click is safer than breaking the map event pipeline in that frame.
     return null;
   }
+}
+
+/** Basemap and route handlers must ignore the same stale hits as the overlay. */
+export function hasInteractiveHit(map: MaplibreMap, point: PointLike, layers: string[]): boolean {
+  if (!layers.length) return false;
+  const registrations = mapStates.get(map)?.sortedClickRegistrations;
+  return map.queryRenderedFeatures(point, { layers }).some((feature) => {
+    let owned = false;
+    for (const registration of registrations ?? []) {
+      if (!registration.layerIds.includes(feature.layer?.id)) continue;
+      if (!registration.acceptFeature || registration.acceptFeature(feature)) return true;
+      owned = true;
+    }
+    // Host layers with their own click handlers have no overlay registration.
+    return !owned;
+  });
 }
 
 function winningHit(
