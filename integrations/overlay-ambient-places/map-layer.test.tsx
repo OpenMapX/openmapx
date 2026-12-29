@@ -503,7 +503,7 @@ describe("ambient generation lifecycle", () => {
           sources: "osm",
         },
       });
-      const alert = { ...landmark, layer: { ...landmark.layer, id: "alerts" } };
+      const alert = renderedFeature({ layer: { id: "alerts" } });
       test.map.queryRenderedFeatures.mockImplementation((...args: unknown[]) => {
         const { layers } = args[1] as { layers: string[] };
         return layers.includes("alerts") ? [alert] : [landmark];
