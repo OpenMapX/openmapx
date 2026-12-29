@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { envString } from "@openmapx/core/server-env";
+import pMap from "p-map";
 import { fetchCoveredWayIds } from "./covered-ways.js";
 import { tileSuffix } from "./graph-tiles.js";
 import { requestTrafficMaintenance } from "./maintenance.js";
@@ -190,6 +191,8 @@ function clampSpeedField(kph: number): number {
 /** Yield to the event loop periodically so large country-scale bakes never stall HTTP/health checks. */
 const YIELD_EVERY_ENCODED_PROFILES = 250;
 const YIELD_EVERY_SCANNED_PROFILES = 4096;
+/** Bounded parallel filesystem writes for per-tile predicted CSV output. */
+const TILE_WRITE_CONCURRENCY = 32;
 
 interface TileGroup {
   level: number;
@@ -373,11 +376,21 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
 
   await rm(csvDir, { recursive: true, force: true });
   await mkdir(csvDir, { recursive: true });
+  const tileWrites: Array<{ filePath: string; lines: string[] }> = [];
+  const parentDirs = new Set<string>();
   for (const group of tiles.values()) {
     const filePath = join(csvDir, `${tileSuffix(group.level, group.tile)}.csv`);
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, `${group.lines.join("\n")}\n`, "utf8");
+    tileWrites.push({ filePath, lines: group.lines });
+    parentDirs.add(dirname(filePath));
   }
+  await pMap(parentDirs, (dir) => mkdir(dir, { recursive: true }), {
+    concurrency: TILE_WRITE_CONCURRENCY,
+  });
+  await pMap(
+    tileWrites,
+    ({ filePath, lines }) => writeFile(filePath, `${lines.join("\n")}\n`, "utf8"),
+    { concurrency: TILE_WRITE_CONCURRENCY },
+  );
 
   const maintained = await requestTrafficMaintenance({
     plan: "apply-predicted-and-rebuild",

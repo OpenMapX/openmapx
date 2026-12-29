@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -508,6 +508,71 @@ describe("bakePredicted", () => {
       expect(tile0Csv[checkIdx]).toBe(
         `0/3196/${profileIdx},${p.free_flow_kph},${p.constrained_kph},${expected}`,
       );
+    }
+  });
+
+  it("writes exact CSV contents across many tiles and subdirectories concurrently", async () => {
+    const tileCount = 120;
+    const rowsPerTile = 3;
+    const profiles: ProfileSegment[] = [];
+    const waysToEdges = new Map<number, WayEdge[]>();
+    const expectedByPath = new Map<string, string[]>();
+
+    let nextWay = 20_000;
+    for (let t = 0; t < tileCount; t++) {
+      const level = t % 3;
+      const tile = level === 2 ? t * 137 + 5 : t * 17 + 1;
+      const suffix = (await import("../jobs/traffic/bake-predicted.js")).tileSuffix(level, tile);
+      const relPath = `${suffix}.csv`;
+      const lines: string[] = [];
+
+      for (let r = 0; r < rowsPerTile; r++) {
+        const wayId = nextWay++;
+        const kph = 30 + ((t + r * 11) % 70);
+        const freeFlow = 90 + (r % 20);
+        const constrained = 45 + (r % 15);
+        const hourly = flatHourly(kph);
+        profiles.push({
+          way_id: String(wayId),
+          dir: "f",
+          free_flow_kph: freeFlow,
+          constrained_kph: constrained,
+          hourly,
+        });
+        waysToEdges.set(wayId, [{ forward: true, level, tile, index: r }]);
+        lines.push(
+          `${level}/${tile}/${r},${freeFlow},${constrained},${expectedBase64(kph, freeFlow)}`,
+        );
+      }
+      expectedByPath.set(relPath, lines);
+    }
+
+    const result = await bakePredicted(
+      makeDeps({
+        fetchProfiles: async () => profiles,
+        getCoveredWayIds: async () => new Set(waysToEdges.keys()),
+        loadWaysToEdges: async () => waysToEdges,
+      }),
+    );
+
+    expect(result.tiles).toBe(tileCount);
+    expect(result.rows).toBe(tileCount * rowsPerTile);
+
+    const collectFiles = (dir: string, prefix = ""): string[] => {
+      const found: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) found.push(...collectFiles(join(dir, entry.name), rel));
+        else found.push(rel);
+      }
+      return found;
+    };
+
+    const actualFiles = collectFiles(csvDir).sort();
+    expect(actualFiles).toEqual([...expectedByPath.keys()].sort());
+
+    for (const [relPath, lines] of expectedByPath) {
+      expect(readFileSync(join(csvDir, relPath), "utf8")).toBe(`${lines.join("\n")}\n`);
     }
   });
 });

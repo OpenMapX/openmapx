@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import fs, {
   closeSync,
+  fstatSync,
   mkdtempSync,
   openSync,
   readFileSync,
@@ -17,7 +19,13 @@ import { createLiveTrafficWriter } from "../jobs/traffic/live-writer-client.js";
 import type { ShortcutEdges } from "../jobs/traffic/shortcut-edges.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "../jobs/traffic/traffic-speed.js";
 import type { WayEdge } from "../jobs/traffic/ways-to-edges.js";
-import { expireLiveTraffic, writeLiveTraffic as writeDirect } from "../jobs/traffic/write-live.js";
+import {
+  computeGraphGeneration,
+  expireLiveTraffic,
+  hasNonZeroBreakpoint1,
+  parseCsv,
+  writeLiveTraffic as writeDirect,
+} from "../jobs/traffic/write-live.js";
 import { trafficFixture } from "./live-writer-fixture.js";
 
 /**
@@ -1619,6 +1627,368 @@ describe("writeLiveTraffic multi-tile batching and recovery", () => {
         );
         expect(rec).toEqual(encodeTrafficSpeed(null));
       }
+    }
+  });
+});
+
+describe("writeLiveTraffic numeric indexing and streaming parity", () => {
+  it("computes the bit-for-bit identical graphGeneration SHA-256 as JSON.stringify", () => {
+    const referenceDigest = (
+      file: { dev: number; ino: number; birthtimeMs: number; size: number },
+      declaredGeneration: string | undefined,
+      entries: Array<[number, { dataOffset: number; directedEdgeCount: number }]>,
+    ) =>
+      createHash("sha256")
+        .update(
+          JSON.stringify([
+            file.dev,
+            file.ino,
+            file.birthtimeMs,
+            file.size,
+            declaredGeneration ?? null,
+            entries.map(([key, value]) => [String(BigInt(key)), value]),
+          ]),
+        )
+        .digest("hex");
+
+    const file = { dev: 16777234, ino: 987654321, birthtimeMs: 1700000000123.5, size: 88_000_000 };
+
+    // Empty map
+    expect(computeGraphGeneration(file, undefined, new Map())).toBe(
+      referenceDigest(file, undefined, []),
+    );
+
+    // Single tile with special characters in declaredGeneration
+    const single: Array<[number, { dataOffset: number; directedEdgeCount: number }]> = [
+      [0xffffffff, { dataOffset: 1536, directedEdgeCount: 42 }],
+    ];
+    const specialGen = 'epoch-"quoted"\\slash\nunicode-\u2603';
+    expect(computeGraphGeneration(file, specialGen, new Map(single))).toBe(
+      referenceDigest(file, specialGen, single),
+    );
+
+    // Multi-chunk map (> 32 KiB JSON) with large u32 tileIds
+    const many: Array<[number, { dataOffset: number; directedEdgeCount: number }]> = [];
+    for (let i = 0; i < 1500; i++) {
+      const tileId = i === 1499 ? 0xffffffff : i * 8 + (i % 3);
+      many.push([tileId, { dataOffset: 1536 + i * 2048, directedEdgeCount: 100 + (i % 50) }]);
+    }
+    expect(computeGraphGeneration(file, "routing-gen-42", new Map(many))).toBe(
+      referenceDigest(file, "routing-gen-42", many),
+    );
+  });
+
+  it("matches legacy split-based parseCsv on CRLF, blanks, whitespace, and malformed rows", () => {
+    const legacyParseCsv = (csv: string) => {
+      const lines = csv.split(/\r?\n/);
+      const rows: Array<{ wayId: number; dir: "f" | "b"; currentKph: number | null }> = [];
+      let total = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line || line.trim() === "") continue;
+        total++;
+        const parts = line.split(",");
+        const wayId = Number(parts[0]);
+        const dirRaw = parts[1]?.trim();
+        if (!Number.isFinite(wayId) || (dirRaw !== "f" && dirRaw !== "b")) continue;
+        const kphRaw = parts[2]?.trim();
+        let currentKph: number | null = null;
+        if (kphRaw) {
+          const parsed = Number(kphRaw);
+          currentKph = Number.isFinite(parsed) ? parsed : null;
+        }
+        rows.push({ wayId, dir: dirRaw, currentKph });
+      }
+      return { rows, total };
+    };
+
+    const cases = [
+      "",
+      "way_id,dir,current_kph,free_flow_kph,los",
+      "way_id,dir,current_kph,free_flow_kph,los\n",
+      "way_id,dir,current_kph,free_flow_kph,los\r\n100,f,80,100,free\r\n200,b,0,50,stopped",
+      [
+        "way_id,dir,current_kph,free_flow_kph,los",
+        "101,f,60,100,free",
+        "102,b,42.5,80,moderate",
+        "  103 , f ,  75  ,100,free",
+        "104,b,",
+        "105,f",
+        "106,b,   ",
+        "107,f,NaN,100,free",
+        "108,b,Infinity,100,free",
+        "109,f,007,100,free",
+        ",f,55,100,free",
+        "9007199254740991,f,120,120,free",
+        "notanumber,f,50,100,free",
+        "110,x,50,100,free",
+        "nocommahere",
+        "",
+        "   \t \r ",
+        "\u00a0",
+        "\0",
+        "111,f,-10,50,free",
+      ].join("\n"),
+      "header\r\n1,f,50\r\r\n\r\n2,b,30\r\n",
+    ];
+
+    for (const csv of cases) {
+      expect(parseCsv(csv)).toEqual(legacyParseCsv(csv));
+    }
+  });
+
+  it("matches BigInt bits 28..35 extraction in hasNonZeroBreakpoint1 across all bit patterns", () => {
+    const buf = Buffer.alloc(16);
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+
+    const check = (value: bigint, offset = 0) => {
+      buf.writeBigUInt64LE(value, offset);
+      const expected = ((buf.readBigUInt64LE(offset) >> 28n) & 0xffn) !== 0n;
+      expect(hasNonZeroBreakpoint1(view, offset)).toBe(expected);
+    };
+
+    check(0n);
+    check(0xffffffffffffffffn);
+    for (let bit = 0n; bit < 64n; bit++) {
+      check(1n << bit, 0);
+      check(1n << bit, 8);
+      check(~(1n << bit) & 0xffffffffffffffffn, 0);
+    }
+
+    // 1000 deterministic 64-bit values covering every combination of lo/hi bits
+    let state = 0x12345678;
+    const nextU32 = () => {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      return state >>> 0;
+    };
+    for (let i = 0; i < 1000; i++) {
+      const lo = BigInt(nextU32());
+      const hi = BigInt(nextU32());
+      check((hi << 32n) | lo, (i & 1) * 8);
+    }
+  });
+
+  it("preserves exact tar bytes, journal generation, stats, and state across randomized cycles", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "openmapx-traffic-parity-"));
+    try {
+      const tileCount = 6;
+      const edgesPerTile = 20;
+      const tarPath = join(dir, "traffic.tar");
+      const statePath = join(dir, "live-state.json");
+      writeFileSync(tarPath, trafficFixture(tileCount, edgesPerTile));
+
+      // Verify journal graphGeneration matches the reference JSON.stringify formula
+      const waysToEdges = new Map<number, WayEdge[]>();
+      const allRegular: WayEdge[] = [];
+      let nextWay = 1;
+      for (let t = 0; t < tileCount; t++) {
+        for (let idx = 0; idx < 10; idx++) {
+          const edge: WayEdge = { forward: idx % 2 === 0, level: 2, tile: t, index: idx };
+          waysToEdges.set(nextWay++, [edge]);
+          allRegular.push(edge);
+        }
+      }
+      // Include an out-of-bounds edge and a missing-tile edge
+      waysToEdges.set(9001, [{ forward: true, level: 2, tile: 0, index: edgesPerTile + 1 }]);
+      waysToEdges.set(9002, [{ forward: true, level: 2, tile: tileCount + 5, index: 0 }]);
+
+      const csv1 = [
+        "way_id,dir,current_kph,free_flow_kph,los",
+        "1,f,80,100,free",
+        "2,b,40,100,moderate",
+        "3,f,100,120,free",
+        "11,f,30,100,heavy",
+        "21,f,1,100,stopped",
+        "9001,f,50,100,free",
+        "9002,f,50,100,free",
+        "bad,f,50,100,free",
+        "",
+      ].join("\r\n");
+
+      const overrides1 = overrideMap(
+        { closed: true, observationId: "obs:closed", edge: allRegular[2] as WayEdge },
+        { closed: false, capKph: 50, observationId: "obs:cap", edge: allRegular[0] as WayEdge },
+        {
+          closed: true,
+          observationId: "obs:unrecovered-sc",
+          edge: allRegular[10] as WayEdge,
+        },
+        {
+          closed: true,
+          observationId: "obs:oob-sc",
+          edge: allRegular[20] as WayEdge,
+        },
+      );
+
+      const shortcuts: ShortcutEdges[] = [
+        // Normal shortcut over capped edge (index 0, 50 kph) + unmeasured edge
+        {
+          level: 2,
+          tile: 0,
+          index: 12,
+          parts: [
+            { level: 2, tile: 0, index: 0, length: 1000, speed: 100 },
+            { level: 2, tile: 0, index: 9, length: 1000, speed: 100 },
+          ],
+        },
+        // Closed shortcut over closed edge (index 2)
+        {
+          level: 2,
+          tile: 0,
+          index: 13,
+          parts: [
+            { level: 2, tile: 0, index: 2, length: 1000, speed: 100 },
+            { level: 2, tile: 0, index: 9, length: 1000, speed: 100 },
+          ],
+        },
+        // Unrecovered shortcut above closed edge (tile 1, index 0): must withhold obs:unrecovered-sc
+        {
+          level: 2,
+          tile: 1,
+          index: 14,
+          unrecovered: true,
+          parts: [{ level: 2, tile: 1, index: 0, length: 500, speed: 90 }],
+        },
+        // Out-of-bounds shortcut above closed edge (tile 2, index 0): must withhold obs:oob-sc
+        {
+          level: 2,
+          tile: 2,
+          index: edgesPerTile + 2,
+          parts: [{ level: 2, tile: 2, index: 0, length: 500, speed: 90 }],
+        },
+        // Shortcut whose id collides with measured regular edge (tile 0, index 0): must not overwrite
+        {
+          level: 2,
+          tile: 0,
+          index: 0,
+          parts: [{ level: 2, tile: 0, index: 1, length: 500, speed: 90 }],
+        },
+        // Shortcut with zero parts in planned: fast-path skip
+        {
+          level: 2,
+          tile: 3,
+          index: 15,
+          parts: [
+            { level: 2, tile: 3, index: 5, length: 500, speed: 90 },
+            { level: 2, tile: 3, index: 6, length: 500, speed: 90 },
+          ],
+        },
+      ];
+
+      const res1 = await writeDirect({
+        tarPath,
+        statePath,
+        csv: csv1,
+        waysToEdges,
+        overrides: overrides1,
+        shortcuts,
+        graphGeneration: "parity-gen",
+      });
+
+      expect(res1).toEqual({
+        written: 5,
+        matched: 7,
+        total: 8,
+        outOfBounds: 2,
+        closedEdges: 3,
+        cappedEdges: 1,
+        shortcutEdges: 2,
+        closedShortcuts: 1,
+        overridesUnresolved: 2,
+        appliedObservationIds: ["obs:cap", "obs:closed"],
+      });
+
+      const padded = (n: number) => Math.ceil(n / 512) * 512;
+      const memberSize = TRAFFIC_TILE_HEADER_SIZE + edgesPerTile * TRAFFIC_SPEED_RECORD_SIZE;
+      const firstHeader = USTAR_HEADER_SIZE + padded(tileCount * 16);
+      const t0Data = firstHeader + USTAR_HEADER_SIZE;
+      const t3Data = firstHeader + 3 * (USTAR_HEADER_SIZE + padded(memberSize)) + USTAR_HEADER_SIZE;
+
+      // Cycle 1 byte checks: capped edge 0 = 50 kph (not overwritten by colliding shortcut),
+      // closed edge 2 = CLOSED, shortcut 12 = harmonic speed of 50 & 100 = 66.67 -> 66 kph,
+      // shortcut 13 = CLOSED, untouched shortcut 15 = all-zero.
+      expect(
+        readRecordBytes(tarPath, t0Data + TRAFFIC_TILE_HEADER_SIZE + 0 * TRAFFIC_SPEED_RECORD_SIZE),
+      ).toEqual(encodeTrafficSpeed(50));
+      expect(
+        readRecordBytes(tarPath, t0Data + TRAFFIC_TILE_HEADER_SIZE + 2 * TRAFFIC_SPEED_RECORD_SIZE),
+      ).toEqual(encodeClosedTrafficSpeed());
+      expect(
+        readRecordBytes(
+          tarPath,
+          t0Data + TRAFFIC_TILE_HEADER_SIZE + 12 * TRAFFIC_SPEED_RECORD_SIZE,
+        ),
+      ).toEqual(encodeTrafficSpeed(66));
+      expect(
+        readRecordBytes(
+          tarPath,
+          t0Data + TRAFFIC_TILE_HEADER_SIZE + 13 * TRAFFIC_SPEED_RECORD_SIZE,
+        ),
+      ).toEqual(encodeClosedTrafficSpeed());
+      expect(
+        readRecordBytes(
+          tarPath,
+          t3Data + TRAFFIC_TILE_HEADER_SIZE + 15 * TRAFFIC_SPEED_RECORD_SIZE,
+        ),
+      ).toEqual(Buffer.alloc(8));
+
+      // Verify committed journal graphGeneration matches the reference formula on the exact tar file
+      const fd = openSync(tarPath, "r");
+      try {
+        const st = fstatSync(fd);
+        const refEntries = Array.from({ length: tileCount }, (_, t) => [
+          String((BigInt(t) << 3n) | 2n),
+          {
+            dataOffset:
+              firstHeader + t * (USTAR_HEADER_SIZE + padded(memberSize)) + USTAR_HEADER_SIZE,
+            directedEdgeCount: edgesPerTile,
+          },
+        ]);
+        const expectedGen = createHash("sha256")
+          .update(
+            JSON.stringify([st.dev, st.ino, st.birthtimeMs, st.size, "parity-gen", refEntries]),
+          )
+          .digest("hex");
+        const journal = JSON.parse(readFileSync(`${statePath}.journal.json`, "utf8"));
+        expect(journal.graphGeneration).toBe(expectedGen);
+      } finally {
+        closeSync(fd);
+      }
+
+      // Cycle 2: drop all edges and verify every previously written regular + shortcut record clears
+      const res2 = await writeDirect({
+        tarPath,
+        statePath,
+        csv: EMPTY_CSV,
+        waysToEdges,
+        overrides: new Map(),
+        shortcuts,
+        graphGeneration: "parity-gen",
+      });
+      expect(res2.written).toBe(0);
+      expect(res2.shortcutEdges).toBe(0);
+      expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual([]);
+
+      // Edge 0, edge 2, shortcut 12, shortcut 13 were written in cycle 1 and must now be cleared
+      for (const idx of [0, 2, 12, 13]) {
+        expect(
+          readRecordBytes(
+            tarPath,
+            t0Data + TRAFFIC_TILE_HEADER_SIZE + idx * TRAFFIC_SPEED_RECORD_SIZE,
+          ),
+        ).toEqual(encodeTrafficSpeed(null));
+      }
+      // Untouched shortcut 15 in tile 3 must still be all-zero
+      expect(
+        readRecordBytes(
+          tarPath,
+          t3Data + TRAFFIC_TILE_HEADER_SIZE + 15 * TRAFFIC_SPEED_RECORD_SIZE,
+        ),
+      ).toEqual(Buffer.alloc(8));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
