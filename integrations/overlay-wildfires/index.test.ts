@@ -246,6 +246,8 @@ describe("GET /wildfires", () => {
     const getFirePixels = async () => ({
       pixels: [
         pixel(),
+        pixel({ id: "missing", observedAt: undefined, sources: ["missing-time"] }),
+        pixel({ id: "numeric", observedAt: 0 as unknown as string, sources: ["numeric-time"] }),
         pixel({
           id: "unreadable",
           observedAt: "not a time",
@@ -254,7 +256,8 @@ describe("GET /wildfires", () => {
       ],
     });
     const sent = await call("/wildfires", [provider({ getFirePixels })], { ...VIEW, zoom: "8" });
-    expect((sent.body as Body).features).toHaveLength(1);
+    expect(sent.status).toBe(200);
+    expect((sent.body as Body).features.map(({ id }) => id)).toEqual([pixel().id]);
     expect(sent.headers["X-OpenMapX-Sources"]).toBe("nasa-firms-viirs-fires");
   });
 
@@ -836,6 +839,15 @@ describe("batch optimization parity and high-volume coverage", () => {
         (coldBody.features[i]?.properties.ageMs as number) + 120_000,
       );
     }
+
+    serializeReads = false;
+    const cached = store.values().next().value as Body;
+    const first = cached.features[0];
+    if (!first) throw new Error("Missing cached hotspot");
+    first.properties.acqTime = "1100";
+    const updated = await call("/wildfires", providers, query, cache);
+    expect((updated.body as Body).features[0]?.properties.ageMs).toBe(3_600_000 + 120_000);
+    expect(getFirePixels).toHaveBeenCalledTimes(1);
   });
 
   it("snapshots layer contributors cleanly across nifc, effis and smoke features", async () => {

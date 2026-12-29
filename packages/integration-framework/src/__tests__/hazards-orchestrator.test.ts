@@ -448,3 +448,83 @@ describe("batch contributor resolution and density parity", () => {
     expect(res.cells[0]?.contributors).not.toBe(res.cells[1]?.contributors);
   });
 });
+
+test.each(["canonical", "native", "collection"])(
+  "retains blocked %s sources while a second density provider is pending",
+  async (kind) => {
+    const blocked = ["blocked"];
+    const captured = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<Awaited<ReturnType<HazardsProvider["getFireDensity"]>>>();
+    const first = provider({
+      id: "first",
+      getFireDensity: async () => ({
+        sources: kind === "collection" ? blocked : ["allowed"],
+        cells: [
+          {
+            point: [0, 0],
+            get count() {
+              // The host reads this field while copying the cell.
+              captured.resolve();
+              return 1;
+            },
+            frpSumMW: 1,
+            frpMaxMW: 1,
+            sources: kind === "canonical" ? blocked : [],
+            nativeSources: kind === "native" ? blocked : undefined,
+            contributors: [{ sourceId: "blocked", name: "Blocked receipt" }],
+          },
+        ],
+      }),
+    });
+    const second = provider({ id: "second", getFireDensity: () => pending.promise });
+    const read = orchestratorOver([first, second], ["blocked"]).fireDensity([0, 0, 1, 1], {
+      since: "2026-10-09",
+      instrument: "viirs",
+      cellDeg: 1,
+    });
+    await captured.promise;
+    blocked.length = 0;
+    pending.resolve({ cells: [], sources: [] });
+    expect(await read).toEqual({ cells: [], sources: [] });
+  },
+);
+
+test("drops provider-supplied policy fields and detaches shared native IDs", async () => {
+  const nativeSources = ["native"];
+  const cell = {
+    point: [0, 0] as [number, number],
+    count: 1,
+    frpSumMW: 1,
+    frpMaxMW: 1,
+    nativeSources,
+    policySources: ["injected"],
+    collectionSources: ["injected"],
+  };
+  const host = orchestratorOver([
+    provider({
+      getFireDensity: async () => ({ cells: [cell, cell], sources: nativeSources }),
+    }),
+  ]);
+  const result = await host.fireDensity([0, 0, 1, 1], {
+    since: "2026-10-09",
+    instrument: "viirs",
+    cellDeg: 1,
+  });
+  expect(result.cells).toHaveLength(2);
+  expect(result.cells[0]).not.toHaveProperty("policySources");
+  expect(result.cells[0]).not.toHaveProperty("collectionSources");
+  nativeSources.length = 0;
+  expect(result.cells[0]?.nativeSources).toEqual(["native"]);
+  expect(result.cells[0]?.nativeSources).toBe(result.cells[1]?.nativeSources);
+  expect(Object.isFrozen(result.cells[0]?.nativeSources)).toBe(true);
+});
+
+test("detaches alert sources when capturing their receipts", async () => {
+  const sources = ["wind"];
+  const host = orchestratorOver([
+    provider({ getAlerts: async () => ({ alerts: [alert("a", sources)] }) }),
+  ]);
+  const result = await host.alerts([0, 0, 1, 1]);
+  sources.length = 0;
+  expect(result.alerts[0]?.sources).toEqual(["wind"]);
+});

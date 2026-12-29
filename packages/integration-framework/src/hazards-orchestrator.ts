@@ -138,9 +138,11 @@ function captureBatch<
   const out = new Array<T & { contributors: Attribution[] }>(len);
   let i = 0;
   for (const item of items) {
+    const sources = item.sources.slice();
     out[i++] = {
       ...item,
-      contributors: resolveItem(item.contributors, item.sources),
+      sources,
+      contributors: resolveItem(item.contributors, sources),
     };
   }
   return out;
@@ -361,22 +363,38 @@ export function createHazardsOrchestrator(ctx: HostIntegrationContext): HazardsO
         const len = cells.length;
         if (len === 0) return partial ? { items: [], partial } : { items: [] };
         const resolveItem = createBatchContributorResolver(ctx);
-        const resolvePolicySources = createBatchPolicySourcesResolver(sources);
+        // Filtering waits for every provider. Keep the IDs captured with the
+        // receipts even if a provider reuses its arrays while another is pending.
+        const snapshots = new WeakMap<readonly string[], readonly string[]>();
+        const snapshot = (ids: readonly string[]): readonly string[] => {
+          let copy = snapshots.get(ids);
+          if (!copy) {
+            copy = Object.freeze([...ids]);
+            snapshots.set(ids, copy);
+          }
+          return copy;
+        };
+        const collectionSources = snapshot(sources);
+        const resolvePolicySources = createBatchPolicySourcesResolver(collectionSources);
         const items = new Array<SourcedCell>(len);
         let i = 0;
         for (const rawCell of cells) {
-          const cellSources = rawCell.sources ? rawCell.sources.slice() : [];
-          const contributors = resolveItem(rawCell.contributors, rawCell.sources);
-          const cell: FireDensityCell = {
-            ...rawCell,
-            sources: cellSources,
-            contributors,
-          };
+          const {
+            policySources: _ps,
+            collectionSources: _cs,
+            ...cell
+          }: FireDensityCell & {
+            policySources?: unknown;
+            collectionSources?: unknown;
+          } = rawCell;
+          cell.sources = cell.sources ? snapshot(cell.sources) : [];
+          if (cell.nativeSources) cell.nativeSources = snapshot(cell.nativeSources);
+          cell.contributors = resolveItem(cell.contributors, cell.sources);
           items[i++] = {
             cell,
             // Collection IDs remain a conservative rights gate/diagnostic, never display evidence.
-            policySources: resolvePolicySources(rawCell.nativeSources, rawCell.sources),
-            collectionSources: sources,
+            policySources: resolvePolicySources(cell.nativeSources, cell.sources),
+            collectionSources,
           };
         }
         return partial ? { items, partial } : { items };

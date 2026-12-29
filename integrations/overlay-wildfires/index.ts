@@ -196,7 +196,7 @@ function isStandardUtcIso(value: string): boolean {
 
 /** A UTC instant in the canonical form the web validators accept; undefined when unreadable. */
 function canonicalInstant(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
+  if (typeof value !== "string") return undefined;
   if (isStandardUtcIso(value)) {
     return value.length === 24 ? value : `${value.slice(0, 19)}.000Z`;
   }
@@ -247,7 +247,7 @@ function pixelToFeature(
   let acqDate: string;
   let acqTime: string;
   const rawObserved = pixel.observedAt;
-  if (isStandardUtcIso(rawObserved)) {
+  if (typeof rawObserved === "string" && isStandardUtcIso(rawObserved)) {
     acqDate = rawObserved.slice(0, 10);
     acqTime = `${rawObserved.slice(11, 13)}${rawObserved.slice(14, 16)}`;
   } else {
@@ -315,39 +315,15 @@ function acquiredAtMs(acqDate: string, acqTime: string): number {
   return Date.parse(`${acqDate}T${acqTime.slice(0, 2)}:${acqTime.slice(2)}:00Z`);
 }
 
-const hotspotReadTimes = new WeakMap<
-  HotspotRead,
-  { featuresRef: AgelessFireFeature[]; length: number; acquiredAtMs: Float64Array }
->();
-
-function getHotspotAcquiredAtMs(read: HotspotRead): Float64Array {
-  const features = read.features;
-  const len = features.length;
-  const cached = hotspotReadTimes.get(read);
-  if (cached && cached.featuresRef === features && cached.length === len) {
-    return cached.acquiredAtMs;
-  }
-  const times = new Float64Array(len);
-  for (let i = 0; i < len; i++) {
-    const feature = features[i];
-    if (feature) {
-      times[i] = acquiredAtMs(feature.properties.acqDate, feature.properties.acqTime);
-    }
-  }
-  hotspotReadTimes.set(read, { featuresRef: features, length: len, acquiredAtMs: times });
-  return times;
-}
-
 function withAge(read: HotspotRead): FireFeatureCollection {
   const now = Date.now();
   const sourceFeatures = read.features;
   const len = sourceFeatures.length;
-  const times = getHotspotAcquiredAtMs(read);
   const features = new Array<FireFeature>(len);
   for (let i = 0; i < len; i++) {
     const feature = sourceFeatures[i];
-    const acquired = times[i];
-    if (!feature || acquired === undefined) continue;
+    if (!feature) continue;
+    const acquired = acquiredAtMs(feature.properties.acqDate, feature.properties.acqTime);
     features[i] = {
       type: feature.type,
       id: feature.id,
