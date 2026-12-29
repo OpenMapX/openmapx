@@ -14,6 +14,7 @@ import {
   MemoryOfflinePackageStorage,
   resetOfflinePackageStorageForTests,
 } from "./packageStorage";
+import { ensureOfflinePackageRuntime, resetOfflinePackageRuntime } from "./runtime";
 import type { OfflinePackageRecord } from "./types";
 
 const packageId = `omp2-${"a".repeat(64)}`;
@@ -76,6 +77,7 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { storage: {} });
 });
 afterEach(() => {
+  resetOfflinePackageRuntime();
   reopen();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -494,6 +496,60 @@ it("resumes, verifies and deletes a blob after OPFS becomes available", async ()
   await fresh.put(record());
   await expect(fresh.openReady(packageId)).rejects.toMatchObject({ name: "NotFoundError" });
 });
+
+it.each(["removed", "replaced", "paused"])(
+  "does not restore an area %s while checking its archive",
+  async (change) => {
+    const opfs = createPlatformOpfs(true);
+    vi.stubGlobal("navigator", { storage: opfs.storage });
+    const storage = new IndexedDbOfflinePackageStorage();
+    const other = new IndexedDbOfflinePackageStorage();
+    await storage.put({ ...record(), status: "ready" });
+    const replacement: OfflinePackageRecord =
+      change === "paused"
+        ? record()
+        : { ...record(), status: "ready", updatedAt: 3, name: "Replacement" };
+    const directory = await opfs.storage.getDirectory();
+    vi.spyOn(opfs.storage, "getDirectory").mockImplementationOnce(async () => {
+      if (change === "removed") await other.delete(packageId);
+      else await other.put(replacement);
+      return directory;
+    });
+
+    const expected = change === "removed" ? [] : [replacement];
+    const listed = await storage.list();
+    expect(await reopen().get(packageId)).toEqual(expected[0]);
+    expect(listed).toEqual(expected);
+  },
+);
+
+it.each(["removed", "unchanged"])(
+  "only marks missing fonts for the area it checked (%s)",
+  async (change) => {
+    const storage = createOfflinePackageStorage();
+    await storage.put({ ...record(), status: "ready" });
+    const file = await storage.openPartial(packageId);
+    await file.append(new Uint8Array([1, 2, 3]));
+    await file.close();
+    await storage.finalize(packageId);
+    const other = new IndexedDbOfflinePackageStorage();
+    const match = vi.fn(async () => {
+      if (change === "removed") await other.delete(packageId);
+      return undefined;
+    });
+    vi.stubGlobal("caches", { open: async () => ({ match }) });
+
+    expect(await ensureOfflinePackageRuntime()).toBeUndefined();
+    expect(match).toHaveBeenCalledOnce();
+    const stored = await reopen().get(packageId);
+    if (change === "removed") expect(stored).toBeUndefined();
+    else
+      expect(stored).toMatchObject({
+        status: "error",
+        lastError: { code: "OFFLINE_ASSETS_UNAVAILABLE" },
+      });
+  },
+);
 
 it("retains OPFS metadata through transient access failures and retries", async () => {
   const opfs = createPlatformOpfs(true);

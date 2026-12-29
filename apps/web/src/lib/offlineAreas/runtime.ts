@@ -17,13 +17,14 @@ export function ensureOfflinePackageRuntime(): Promise<OfflinePackageResolver | 
     const localRecords = await storage.list();
     for (const record of localRecords) {
       if (record.status !== "ready" || (await hasOfflineGlyphAssets(record.manifest))) continue;
+      const reconcileFrom = record.updatedAt;
       record.status = "error";
       record.lastError = {
         code: "OFFLINE_ASSETS_UNAVAILABLE",
         message: "The offline glyph cache is missing and must be downloaded again.",
       };
       record.updatedAt = Date.now();
-      await storage.put(record);
+      await storage.put(record, reconcileFrom);
     }
     const ready = localRecords.find((record) => record.status === "ready");
     if (ready?.status !== "ready") {

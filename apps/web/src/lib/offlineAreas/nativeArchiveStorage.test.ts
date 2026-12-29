@@ -107,13 +107,11 @@ function buildValidPmtiles(tilePayload = new Uint8Array([0x1a, 0x02, 0x0a, 0x00]
   return buffer;
 }
 
-function makeManifest(
-  archiveBytes: Uint8Array,
-  sha = sha256Hex(archiveBytes),
-): OfflineMapPackageManifest {
+function makeManifest(archiveBytes: Uint8Array, packageId = PACKAGE_ID): OfflineMapPackageManifest {
+  const sha = sha256Hex(archiveBytes);
   return {
     schemaVersion: 2,
-    packageId: PACKAGE_ID,
+    packageId,
     requestKey: "fixture",
     dataset: {
       id: "openmapx",
@@ -128,7 +126,7 @@ function makeManifest(
       maxZoom: 0,
     },
     archive: {
-      url: `/api/offline/packages/${PACKAGE_ID}/archive`,
+      url: `/api/offline/packages/${packageId}/archive`,
       contentType: "application/vnd.pmtiles",
       byteLength: archiveBytes.byteLength,
       sha256: sha,
@@ -197,6 +195,11 @@ function createFakeArchiveBridge() {
         }
         case "archive.put": {
           const record = p.record as OfflinePackageRecord;
+          if (
+            p.reconcileFrom !== undefined &&
+            records.get(record.id)?.updatedAt !== p.reconcileFrom
+          )
+            throw new NativeCommandError("invalid-data");
           records.set(record.id, structuredClone(record));
           return wrap("archive.ok", {});
         }
@@ -441,6 +444,139 @@ describe("NativeOfflinePackageStorage", () => {
     );
   });
 
+  it.each(["missing", "truncated", "finalized"] as const)(
+    "keeps healthy areas when concurrent lists reconcile a %s archive",
+    async (state) => {
+      const { storage, fake, record } = await downloadedArea();
+      const id = `omp2-${"a".repeat(64)}`;
+      const bytes = buildValidPmtiles();
+      fake.records.set(id, {
+        ...record,
+        id,
+        manifest: makeManifest(bytes, id),
+        updatedAt: 1,
+        status: state === "finalized" ? "verifying" : "ready",
+      });
+      if (state !== "missing")
+        fake.ready.set(id, state === "finalized" ? bytes : bytes.slice(0, 1));
+      const requests = vi.spyOn(fake.client, "request");
+
+      const lists = await Promise.all([storage.list(), storage.list()]);
+      const current = fake.records.get(id);
+      expect(current?.status).toBe(state === "finalized" ? "ready" : "error");
+      for (const list of lists) {
+        expect(list).toHaveLength(2);
+        expect(list).toContainEqual(record);
+        expect(list).toContainEqual(current);
+      }
+      expect(requests.mock.calls.filter(([type]) => type === "archive.get")).toHaveLength(1);
+    },
+  );
+
+  it.each(["removed-file", "new-record", "unchanged"])(
+    "only tolerates a stale native verification when the snapshot changed (%s)",
+    async (change) => {
+      const { storage, fake, record } = await downloadedArea();
+      const verifying = { ...record, status: "verifying" as const, updatedAt: 1 };
+      fake.records.set(PACKAGE_ID, verifying);
+      const request = fake.client.request;
+      const refusal = new NativeCommandError("invalid-data");
+      fake.client.request = (type, payload, options) => {
+        if (type === "archive.verify") {
+          if (change === "removed-file") fake.ready.delete(PACKAGE_ID);
+          if (change === "new-record") fake.records.set(PACKAGE_ID, record);
+          throw refusal;
+        }
+        return request(type, payload, options);
+      };
+      if (change === "unchanged") await expect(storage.list()).rejects.toBe(refusal);
+      else expect(await storage.list()).toEqual([change === "new-record" ? record : verifying]);
+    },
+  );
+
+  it("still excludes a bad file when the shell times out recording damage", async () => {
+    const { fake, record } = await downloadedArea();
+    const onCorrupt = vi.fn();
+    const storage = new NativeOfflinePackageStorage({
+      getClient: async () => fake.client,
+      onCorrupt,
+    });
+    fake.records.set(PACKAGE_ID, { ...record, status: "verifying" });
+    fake.ready.set(PACKAGE_ID, new Uint8Array(record.bytesTotal));
+    const request = fake.client.request;
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") throw new BridgeError("timeout");
+      return request(type, payload, options);
+    };
+    expect(await storage.list()).toMatchObject([
+      { status: "error", lastError: { code: "ARCHIVE_CORRUPT" } },
+    ]);
+    expect(onCorrupt).toHaveBeenCalledWith(PACKAGE_ID);
+  });
+
+  it.each(["ready", "verifying"] as const)(
+    "keeps other areas when a %s status write times out",
+    async (status) => {
+      const { storage, fake, record } = await downloadedArea();
+      const id = `omp2-${"a".repeat(64)}`;
+      const bytes = buildValidPmtiles();
+      fake.records.set(id, { ...record, id, manifest: makeManifest(bytes, id), status });
+      fake.ready.set(id, status === "ready" ? bytes.slice(0, 1) : bytes);
+      const request = fake.client.request;
+      fake.client.request = (type, payload, options) => {
+        if (type === "archive.put") throw new BridgeError("timeout");
+        return request(type, payload, options);
+      };
+      const listed = await storage.list();
+      expect(listed).toContainEqual(record);
+      expect(listed.find((area) => area.id === id)?.status).toBe(
+        status === "ready" ? "error" : "verifying",
+      );
+    },
+  );
+
+  it("drops a removed area and ignores stale font checks without recreating it", async () => {
+    const { storage, fake, record } = await downloadedArea();
+    fake.ready.delete(PACKAGE_ID);
+    const request = fake.client.request;
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") fake.records.delete(PACKAGE_ID);
+      return request(type, payload, options);
+    };
+    expect(await storage.list()).toEqual([]);
+    await storage.put({ ...record, status: "error" }, record.updatedAt);
+    expect(fake.records.has(PACKAGE_ID)).toBe(false);
+  });
+
+  it("returns a replacement instead of reporting damage found by a stale check", async () => {
+    const { storage, fake, record } = await downloadedArea();
+    fake.records.set(PACKAGE_ID, { ...record, status: "verifying", updatedAt: 1 });
+    fake.ready.set(PACKAGE_ID, new Uint8Array(record.bytesTotal));
+    const request = fake.client.request;
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") {
+        fake.ready.set(PACKAGE_ID, buildValidPmtiles());
+        fake.records.set(PACKAGE_ID, record);
+      }
+      return request(type, payload, options);
+    };
+    expect(await storage.get(PACKAGE_ID)).toEqual(record);
+    expect(fake.records.get(PACKAGE_ID)).toEqual(record);
+  });
+
+  it("propagates invalid-data when the checked record is unchanged or the write is unconditional", async () => {
+    const { storage, fake, record } = await downloadedArea();
+    fake.ready.delete(PACKAGE_ID);
+    const request = fake.client.request;
+    const refusal = new NativeCommandError("invalid-data");
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") throw refusal;
+      return request(type, payload, options);
+    };
+    await expect(storage.list()).rejects.toBe(refusal);
+    await expect(storage.put(record)).rejects.toBe(refusal);
+  });
+
   it("keeps a request made before the shell begins its handshake", async () => {
     const { client } = createFakeArchiveBridge();
     const waiting = waitForShellArchiveBridge(100);
@@ -534,6 +670,34 @@ describe("NativeOfflinePackageStorage", () => {
     expect((await downloadOfflinePackage(api, storage, manifest)).status).toBe("ready");
     expect(api.openArchive).toHaveBeenCalledTimes(2);
   });
+
+  it.each(["archive.verify", "archive.put"] as const)(
+    "retries recovery after a %s timeout without downloading the verified map again",
+    async (command) => {
+      const { fake, storage, api, manifest, record } = await downloadedArea();
+      const verifying = { ...record, status: "verifying" as const, downloadedAt: undefined };
+      fake.records.set(PACKAGE_ID, verifying);
+      const request = fake.client.request;
+      fake.client.request = (type, payload, options) => {
+        if (type === command) {
+          // A subsequent write would succeed, including an erroneous restart.
+          fake.client.request = request;
+          throw new BridgeError("timeout");
+        }
+        return request(type, payload, options);
+      };
+      const timeoutOnce = fake.client.request;
+      expect(await storage.list()).toEqual([verifying]);
+      fake.client.request = timeoutOnce;
+      await expect(downloadOfflinePackage(api, storage, manifest)).rejects.toThrow("timeout");
+      expect(fake.records.get(PACKAGE_ID)).toEqual(verifying);
+
+      await expect(downloadOfflinePackage(api, storage, manifest)).resolves.toMatchObject({
+        status: "ready",
+      });
+      expect(api.openArchive).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("recovers a native rename interrupted before the ready record was written", async () => {
     const { fake, storage, api, manifest, record } = await downloadedArea();
