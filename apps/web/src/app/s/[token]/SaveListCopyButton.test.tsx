@@ -10,6 +10,7 @@ import { en } from "@openmapx/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, expect, it, vi } from "vitest";
+import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { nth } from "@/test";
 
 const router = { push: vi.fn() };
@@ -18,6 +19,7 @@ const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   save: vi.fn(),
   finish: vi.fn(),
+  options: vi.fn(),
   saved: false,
   listsLoading: false,
   refetchLists: vi.fn(),
@@ -33,17 +35,20 @@ vi.mock("@/components/auth/AuthDialog", () => ({
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSession: () => ({ data: state.user ? { user: state.user } : null, isPending: false }),
-  useImportPlaces: () => ({
-    runBatches: (run: (send: (input: unknown) => Promise<unknown>) => Promise<unknown>) =>
-      run(
-        (input) =>
-          new Promise((onSuccess, onError) => {
-            state.save(input, { onSuccess, onError });
-          }),
-      ).finally(state.finish),
-    isPending: false,
-    isSuccess: state.saved,
-  }),
+  useImportPlaces: (options: unknown) => {
+    state.options(options);
+    return {
+      runBatches: (run: (send: (input: unknown) => Promise<unknown>) => Promise<unknown>) =>
+        run(
+          (input) =>
+            new Promise((onSuccess, onError) => {
+              state.save(input, { onSuccess, onError });
+            }),
+        ).finally(state.finish),
+      isPending: false,
+      isSuccess: state.saved,
+    };
+  },
   useSavedLists: () => ({ isLoading: state.listsLoading, refetch: state.refetchLists }),
 }));
 const { SaveListCopyButton } = await import("./SaveListCopyButton");
@@ -88,6 +93,7 @@ beforeEach(() => {
 it("saves the places with their identities and credits, then opens the new list", async () => {
   press("Lisbon");
   const [{ signal, ...input }, callbacks] = nth(state.save.mock.calls, 0);
+  expect(state.options).toHaveBeenCalledWith(expect.objectContaining({ waitForRetry }));
   expect(signal.aborted).toBe(false);
   expect(savedImportSchema.parse(input)).toEqual({
     target: { name: "Lisbon" },

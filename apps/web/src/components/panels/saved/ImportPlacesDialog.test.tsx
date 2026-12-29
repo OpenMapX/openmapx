@@ -5,6 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParsedImport, ParseOptions } from "@/lib/savedPlacesImport/types";
+import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { nth } from "@/test";
 
 const state = vi.hoisted(() => ({
@@ -12,6 +13,7 @@ const state = vi.hoisted(() => ({
   resolve: vi.fn(),
   mutate: vi.fn(),
   finish: vi.fn(),
+  options: vi.fn(),
   select: vi.fn(),
   credits: vi.fn(),
 }));
@@ -25,10 +27,13 @@ vi.mock("@openmapx/core", async (original) => ({
       { id: "trip", name: "Trip" },
     ],
   }),
-  useImportPlaces: () => ({
-    runBatches: (run: (send: typeof state.mutate) => Promise<void>) =>
-      run(state.mutate).finally(state.finish),
-  }),
+  useImportPlaces: (options: unknown) => {
+    state.options(options);
+    return {
+      runBatches: (run: (send: typeof state.mutate) => Promise<void>) =>
+        run(state.mutate).finally(state.finish),
+    };
+  },
   useSavedPlacesStore: (selector: (store: unknown) => unknown) =>
     selector({ selectList: state.select }),
 }));
@@ -92,6 +97,7 @@ describe("import dialog", () => {
     await screen.findByText(/Imported 1/);
     expect(screen.queryByText(/empty.gpx/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Skipped 2 saved lists/)).not.toBeInTheDocument();
+    expect(state.options).toHaveBeenCalledWith(expect.objectContaining({ waitForRetry }));
     expect(state.mutate).toHaveBeenCalledWith({
       signal: expect.any(AbortSignal),
       target: { name: "Holiday" },
