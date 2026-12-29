@@ -16,6 +16,7 @@ import {
   supportsOperation,
 } from "./provider-operations";
 import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
+import { activateCredentials, credentialStates } from "./remote-binding-credentials";
 import { bindingId, type RemoteBinding, sourceApprovalId } from "./remote-service-binding";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
@@ -168,6 +169,7 @@ async function loadPolicy(
     ]);
     const integrations = getAllIntegrations();
     const bindings = configuredBindings(values["dataUse.remoteBindings"], integrations);
+    activateCredentials(bindings, await credentialStates(bindings.values()));
     const inputs = policyInputs(values, bindings, integrations);
     if (previous?.authoritative && sameInputs(previous.inputs, inputs)) return previous;
     return {
@@ -284,8 +286,10 @@ function staticSourceReview(binding: RemoteBinding) {
 export function providerSettingsPreview(
   values: Record<string, unknown>,
   satelliteApproval?: `maptiler-satellite.v1-${string}`,
+  states?: Awaited<ReturnType<typeof credentialStates>>,
 ) {
   const bindings = configuredBindings(values["dataUse.remoteBindings"], getAllIntegrations());
+  if (states) activateCredentials(bindings, states);
   const catalog = reviewCatalog(undefined, bindings);
   if (satelliteApproval) catalog.set("maptiler-satellite", satelliteApproval);
   const approved = effectiveApprovals(values["dataUse.approvedSources"], catalog);

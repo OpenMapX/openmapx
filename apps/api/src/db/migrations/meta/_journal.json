@@ -15,6 +15,13 @@
       "when": 1798118259123,
       "tag": "0001_database_objects",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798538255484,
+      "tag": "0002_remote_binding_secret",
+      "breakpoints": true
     }
   ]
 }

@@ -91,6 +91,20 @@ export const remoteBindingsSchema = z
   .array(declaration)
   .max(16)
   .refine((rows) => new Set(rows.map((row) => row.integrationId)).size === rows.length);
+export function declarationDigest(spec: z.infer<typeof declaration>) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        ...spec,
+        operations: spec.operations.map((op) => ({
+          ...op,
+          query: Object.entries(op.query).sort(),
+        })),
+      }),
+    )
+    .digest("hex");
+}
+
 export interface RemoteOwner {
   extensionId: string | null;
   integrationId: string;
