@@ -80,7 +80,8 @@ function markerRole(index: number, count: number): string {
  * by road or path, the stops of that trip, which stay where they are.
  */
 function useMarkedWaypoints() {
-  const { isOpen, waypoints } = useDirectionsStore();
+  const isOpen = useDirectionsStore((s) => s.isOpen);
+  const waypoints = useDirectionsStore((s) => s.waypoints);
   const journey = useNavigationStore((s) =>
     s.kind === "ground" && isLiveNavigationStatus(s.status) ? s.journey : null,
   );

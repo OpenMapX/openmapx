@@ -28,6 +28,7 @@ import {
   useTransitPlanningCapabilities,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useShallow } from "zustand/react/shallow";
 import { SectionLabel } from "../shared/SectionLabel";
 
 function CheckRow({
@@ -276,7 +277,20 @@ function CyclingRouteOptions() {
     setBikePreferQuietRoads,
     setBikePreferSmoothSurfaces,
     setBikeSpeedKmh,
-  } = useDirectionsStore();
+  } = useDirectionsStore(
+    useShallow((s) => ({
+      bikeProfile: s.bikeProfile,
+      bikeHillPreference: s.bikeHillPreference,
+      bikePreferQuietRoads: s.bikePreferQuietRoads,
+      bikePreferSmoothSurfaces: s.bikePreferSmoothSurfaces,
+      bikeSpeedKmh: s.bikeSpeedKmh,
+      setBikeProfile: s.setBikeProfile,
+      setBikeHillPreference: s.setBikeHillPreference,
+      setBikePreferQuietRoads: s.setBikePreferQuietRoads,
+      setBikePreferSmoothSurfaces: s.setBikePreferSmoothSurfaces,
+      setBikeSpeedKmh: s.setBikeSpeedKmh,
+    })),
+  );
   const units = useSettingsStore((state) => state.units);
   const speeds = [
     ...new Set([10, 15, 18, 20, 25, 30, 35, ...(bikeSpeedKmh === undefined ? [] : [bikeSpeedKmh])]),
@@ -382,7 +396,17 @@ export function RouteOptions() {
     setAvoidHighways,
     setAvoidTolls,
     setAvoidFerries,
-  } = useDirectionsStore();
+  } = useDirectionsStore(
+    useShallow((s) => ({
+      mode: s.mode,
+      avoidHighways: s.avoidHighways,
+      avoidTolls: s.avoidTolls,
+      avoidFerries: s.avoidFerries,
+      setAvoidHighways: s.setAvoidHighways,
+      setAvoidTolls: s.setAvoidTolls,
+      setAvoidFerries: s.setAvoidFerries,
+    })),
+  );
   const units = useSettingsStore((s) => s.units);
   const setUnits = useSettingsStore((s) => s.setUnits);
   // Closure avoidance is a persisted, account-wide preference (kept in the

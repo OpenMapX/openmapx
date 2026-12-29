@@ -77,10 +77,13 @@ vi.mock("maplibre-gl", async () => ({
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useDataSources: () => ({ data: { sources: [] } }),
-  useDirectionsStore: () => ({
-    waypoints: [{ coords: [0.4, 0] }],
-    setActiveRouteIndex: selectRoute,
-  }),
+  useDirectionsStore: (selector?: (s: unknown) => unknown) => {
+    const storeState = {
+      waypoints: [{ coords: [0.4, 0] }],
+      setActiveRouteIndex: selectRoute,
+    };
+    return selector ? selector(storeState) : storeState;
+  },
 }));
 
 import { RouteLayer } from "./RouteLayer";

@@ -64,28 +64,45 @@ const UNKNOWN_AVAILABILITY_COLOR = "#5F6368";
 const EV_STOPS_SOURCE_ID = "ev-stops-source";
 const EV_STOPS_LAYER_ID = "ev-stops-layer";
 
-function localizedDuration(seconds: number, locale: string): string {
-  if (seconds < 60) {
-    return new Intl.NumberFormat(locale, {
-      style: "unit",
-      unit: "second",
-      unitDisplay: "short",
-    }).format(Math.round(seconds));
+const MAX_DURATION_FORMAT_CACHE = 64;
+const durationFormatCache = new Map<string, Intl.NumberFormat>();
+let cachedNumberFormatCtor: typeof Intl.NumberFormat = Intl.NumberFormat;
+
+function getDurationUnitFormat(
+  locale: string,
+  unit: "second" | "minute" | "hour",
+): Intl.NumberFormat {
+  const NumberFormatCtor = Intl.NumberFormat;
+  if (cachedNumberFormatCtor !== NumberFormatCtor) {
+    durationFormatCache.clear();
+    cachedNumberFormatCtor = NumberFormatCtor;
   }
-  const minutes = Math.round(seconds / 60);
-  const minuteFormat = new Intl.NumberFormat(locale, {
+  const key = `${locale}|${unit}`;
+  const existing = durationFormatCache.get(key);
+  if (existing) return existing;
+  const formatter = new NumberFormatCtor(locale, {
     style: "unit",
-    unit: "minute",
+    unit,
     unitDisplay: "short",
   });
+  if (durationFormatCache.size >= MAX_DURATION_FORMAT_CACHE) {
+    const oldest = durationFormatCache.keys().next().value;
+    if (oldest !== undefined) durationFormatCache.delete(oldest);
+  }
+  durationFormatCache.set(key, formatter);
+  return formatter;
+}
+
+export function localizedDuration(seconds: number, locale: string): string {
+  if (seconds < 60) {
+    return getDurationUnitFormat(locale, "second").format(Math.round(seconds));
+  }
+  const minutes = Math.round(seconds / 60);
+  const minuteFormat = getDurationUnitFormat(locale, "minute");
   if (minutes < 60) return minuteFormat.format(minutes);
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
-  const hourText = new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: "hour",
-    unitDisplay: "short",
-  }).format(hours);
+  const hourText = getDurationUnitFormat(locale, "hour").format(hours);
   return remainder === 0 ? hourText : `${hourText} ${minuteFormat.format(remainder)}`;
 }
 
@@ -95,7 +112,8 @@ export function RouteLayer() {
   const locale = useLocale();
   const t = useTranslations("directions");
   const theme = useTheme();
-  const { waypoints, setActiveRouteIndex } = useDirectionsStore();
+  const waypoints = useDirectionsStore((s) => s.waypoints);
+  const setActiveRouteIndex = useDirectionsStore((s) => s.setActiveRouteIndex);
   const {
     routes: drawn,
     activeRouteIndex,

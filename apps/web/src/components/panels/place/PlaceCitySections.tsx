@@ -126,7 +126,8 @@ function Hotels({ place }: { place: Place }) {
   const bbox = hotelSearchBox(place);
   const { data } = useCategorySearch("hotels", bbox, locale);
   const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
-  const { setActiveCategory, setSearchBbox } = useCategorySearchStore();
+  const setActiveCategory = useCategorySearchStore((s) => s.setActiveCategory);
+  const setSearchBbox = useCategorySearchStore((s) => s.setSearchBbox);
   const setQuery = useSearchStore((s) => s.setQuery);
 
   const hotels = data?.results.slice(0, MAX_HOTEL_CARDS) ?? [];

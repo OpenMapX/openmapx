@@ -5,6 +5,7 @@ import Typography from "@mui/material/Typography";
 import { useHotelSearchStore } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { type ChangeEvent, useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 
 /** Curated currency choices (extensible; the effective currency is prepended if missing). */
@@ -73,7 +74,14 @@ export function HotelRateOptions({
 }) {
   const t = useTranslations("place");
   const locale = useLocale();
-  const { currency, guestNationality, setCurrency, setGuestNationality } = useHotelSearchStore();
+  const { currency, guestNationality, setCurrency, setGuestNationality } = useHotelSearchStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      guestNationality: s.guestNationality,
+      setCurrency: s.setCurrency,
+      setGuestNationality: s.setGuestNationality,
+    })),
+  );
 
   const effCurrency = currency || defaultCurrency;
   // placeCountry can be a non-ISO-alpha-2 value (e.g. an OSM `addr:country` tag

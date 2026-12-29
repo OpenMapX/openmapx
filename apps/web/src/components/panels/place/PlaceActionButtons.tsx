@@ -114,8 +114,9 @@ export function PlaceActionButtons({ place, layout = "circles" }: Props) {
   const [snackbar, setSnackbar] = useState<string | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-  const { setWaypoint, open: openDirections } = useDirectionsStore();
-  const { setSelectedPlace } = usePlaceStore();
+  const setWaypoint = useDirectionsStore((s) => s.setWaypoint);
+  const openDirections = useDirectionsStore((s) => s.open);
+  const setSelectedPlace = usePlaceStore((s) => s.setSelectedPlace);
   const { data: session } = useSession();
   const { data: savedInListIds } = useIsSaved(
     session?.user ? savedPlaceKey(place) : null,

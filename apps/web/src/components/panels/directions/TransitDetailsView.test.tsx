@@ -52,7 +52,10 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     formatDuration: (d: number) => `${d}s`,
     geocodeStopAsPlace: vi.fn().mockResolvedValue(null),
     PANEL: { PLACE_CARD: "PLACE_CARD" },
-    usePlaceStore: () => ({ setSelectedPlace: vi.fn() }),
+    usePlaceStore: (selector?: (s: unknown) => unknown) => {
+      const storeState = { setSelectedPlace: vi.fn() };
+      return selector ? selector(storeState) : storeState;
+    },
     useSidebarStore: Object.assign(() => ({}), {
       getState: () => ({ openDetail: vi.fn() }),
     }),
