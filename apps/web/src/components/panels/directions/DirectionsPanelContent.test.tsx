@@ -1372,6 +1372,14 @@ describe("the panel and the map plan the same journey", () => {
   it.each([
     ["destination", () => useDirectionsStore.getState().setWaypoint(1, [9.99, 53.55], "Hamburg")],
     ["vehicle", () => useSettingsStore.getState().setEvVehicleId("another-vehicle")],
+    [
+      "closure setting and restoring it",
+      () => {
+        const settings = useSettingsStore.getState();
+        settings.setAvoidIncidents(!settings.avoidIncidents);
+        settings.setAvoidIncidents(settings.avoidIncidents);
+      },
+    ],
     ["starting charge", () => useDirectionsStore.getState().setEvSocStartPct(55)],
   ] as const)("limits a network exception to the retried trip after changing the %s", (_, edit) => {
     seedOriginDestination();
