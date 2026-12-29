@@ -10,6 +10,7 @@ pnpm install --frozen-lockfile
 pnpm start          # dev server with live reload
 pnpm typecheck      # check TypeScript before building
 pnpm build          # static output in ./build
+pnpm check:site     # verify the build against a full repository checkout
 pnpm serve          # preview the production build
 ```
 
@@ -49,6 +50,22 @@ docker compose -f docs/deploy/docker-compose.yml -p openmapx-docs up -d
 For rollback, resolve a previously published docs image to its immutable digest and set `OPENMAPX_DOCS_IMAGE` to that digest. SHA aliases can move on a refresh of the same source commit. Application release lockfiles contain only the five application images: API, web, data-manager, CLI and transitous-runner. Deploy the documentation website through its independent image channel above.
 
 Point the docs hostname's DNS at the proxy and configure its ACME challenge before deployment. See `Dockerfile`, `nginx.conf`, and `deploy/docker-compose.yml`.
+
+## Verify the published site
+
+Publishing an image leaves the running website unchanged. From the repository root at the revision you expect to be live, run the following check.
+
+```bash
+node docs/scripts/check-site.mjs --published
+```
+
+The scheduled **Link check** workflow runs this read-only check against `main`. Run it manually on `main` to check after deployment. A pending rollout or intentional rollback can report a mismatch. Pull requests can check their own build with `pnpm -C docs check:site` without contacting the public host.
+
+- A missing or different `content-revision.txt` means the server did not return the expected content marker. Compare the running image digest with the **Build, Scan & Publish Docs** summary. Check the proxy and any cached responses before replacing a container.
+- A missing page or heading identifies a broken incoming link. Check the guide and the referring help text. Restore the original heading ID if the same instructions moved.
+- A connection failure means the check could not verify the site. Check DNS, TLS and host availability.
+
+The marker covers guide sources, navigation, the integration directory, presentation and redirects. A rebuild with identical inputs keeps the same marker. Verify application health and the image digest separately.
 
 ## Brand
 

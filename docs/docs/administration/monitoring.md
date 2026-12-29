@@ -224,7 +224,7 @@ The API exposes Prometheus text at `GET /api/internal/metrics`. **Restrict this 
 
 ## Live road conditions in the routing graph
 
-Data Manager can consume a `road-conditions-feed` such as [OpenConditions](./community-extensions.md#example-openconditions). The live cycle runs every two minutes by default (`TRAFFIC_LIVE_CRON`). In `TRAFFIC_ROAD_CONDITIONS_MODE=shadow`, the default, it evaluates closures and speed caps without applying those changes to Valhalla. Live speeds are separate. Before considering `active`, check source permissions, attribution, capacity and recovery on an isolated deployment.
+Data Manager can consume a `road-conditions-feed` such as [OpenConditions](../guides/openconditions.md). The live cycle runs every two minutes by default (`TRAFFIC_LIVE_CRON`). In `TRAFFIC_ROAD_CONDITIONS_MODE=shadow`, the default, it evaluates closures and speed caps without applying those changes to Valhalla. Live speeds are separate. Before considering `active`, check source permissions, attribution, capacity and recovery on an isolated deployment.
 
 ### Why a closure is not applied
 

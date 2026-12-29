@@ -7,6 +7,7 @@ const redirects = {
   'features/air-quality-eccc': 'features/air-quality#regional-differences',
   'features/air-quality-uk-air': 'features/air-quality#regional-differences',
   'features/air-quality-map': 'features/air-quality#air-quality-monitor-map',
+  'features/crowd-reports': 'guides/openconditions',
   'features/map-framing': 'features/map-layers#align-to-streets',
   'features/natural-language-search': 'features/search#natural-language-search',
   'features/schematic-transit-map': 'features/public-transit#schematic-transit-map',

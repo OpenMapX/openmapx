@@ -35,6 +35,7 @@ import {
   refreshDataUsePolicy,
 } from "./services/data-use-policy";
 import { setRemoteOwnerResolver } from "./services/installed-remote";
+import { remoteBindingsSchema } from "./services/remote-service-binding";
 import { getSecret } from "./services/secrets";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 
@@ -54,10 +55,7 @@ const remote = "https://conditions.example.org:8443/v1";
 const token = "synthetic-local-secret";
 
 function declaration() {
-  const guide = readFileSync(
-    join(repo, "docs/docs/administration/community-extensions.md"),
-    "utf8",
-  );
+  const guide = readFileSync(join(repo, "docs/docs/guides/openconditions.md"), "utf8");
   const block = [...guide.matchAll(/^```json\n([\s\S]*?)\n```/gm)].find(
     (match) => match[1]?.includes('"remoteEndpoint"') && match[1].includes('"extensionId"'),
   );
@@ -166,6 +164,15 @@ function makeNetwork() {
   vi.stubGlobal("fetch", fetch);
   return { requests, fetch, paths: () => requests.map((r) => r.url.pathname) };
 }
+
+it("documents a valid remote declaration for the pinned extension", () => {
+  const pin = JSON.parse(readFileSync(join(repo, "scripts/ci/extension-acceptance.json"), "utf8"))
+    .extensions[id];
+  const bindings = remoteBindingsSchema.parse(declaration());
+  expect(bindings).toEqual([
+    expect.objectContaining({ extensionId: id, integrationId: id, version: pin.version }),
+  ]);
+});
 
 describe.skipIf(!fixture)("pinned installed service through the host", () => {
   let root: string;
