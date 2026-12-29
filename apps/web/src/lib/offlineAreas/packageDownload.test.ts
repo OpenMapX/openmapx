@@ -486,6 +486,23 @@ describe("downloadOfflinePackage", () => {
     },
   );
 
+  it("keeps a ready area available if refreshing styles fails with complete fonts", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    const storage = new MemoryOfflinePackageStorage();
+    const ready = await downloadOfflinePackage(api, storage, current);
+    const match = vi.fn().mockResolvedValue(new Response("complete"));
+    vi.stubGlobal("caches", { open: async () => ({ match }) });
+    const validateStyles = vi.fn().mockRejectedValue(new Error("Sprite unavailable"));
+    await expect(downloadOfflinePackage(api, storage, current, { validateStyles })).rejects.toThrow(
+      "Sprite unavailable",
+    );
+    expect(match).toHaveBeenCalledWith(expect.stringContaining("/glyphs-v1/complete"));
+    expect(await storage.get(packageId)).toEqual(ready);
+    expect(api.openArchive).toHaveBeenCalledTimes(1);
+  });
+
   it("shares one same-package download and keeps active state until it settles", async () => {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);

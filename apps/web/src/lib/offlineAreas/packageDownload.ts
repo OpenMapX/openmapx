@@ -6,6 +6,7 @@ import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { withOfflinePackageLock } from "./packageLock";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
+import { hasOfflineGlyphAssets } from "./packageStyle";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
 import type {
@@ -198,6 +199,7 @@ async function downloadOfflinePackageImpl(
     (record.status === "ready" || ASSET_FAILURES.includes(record.lastError?.code ?? ""))
   ) {
     let readyFile: Awaited<ReturnType<OfflinePackageStorage["openReady"]>> | undefined;
+    const wasReady = record.status === "ready";
     let archiveValid = false;
     try {
       readyFile = await storage.openReady(manifest.packageId);
@@ -234,6 +236,11 @@ async function downloadOfflinePackageImpl(
               : "OFFLINE_ASSETS_UNAVAILABLE",
           message: errorMessage(error),
         };
+        // A transient sprite or style request can fail even though this
+        // area still has the complete font set it already uses offline.
+        if (wasReady && (await hasOfflineGlyphAssets(manifest))) {
+          throw new OfflinePackageApiError(failure.code, 0, failure.message);
+        }
         record.status = "error";
         record.lastError = failure;
         record.updatedAt = Date.now();
