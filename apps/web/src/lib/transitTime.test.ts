@@ -178,4 +178,50 @@ describe("otherDayText", () => {
   it("leaves out an unreadable time", () => {
     expect(otherDayText("soon", { locale: "en", now })).toBeUndefined();
   });
+  it("reuses cached formatters without caching invalid locales or time zones", () => {
+    expect(() =>
+      otherDayText("2026-11-07T08:00:00Z", {
+        locale: "not_a_valid_locale!!!",
+        now,
+        timeZone: "UTC",
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      otherDayText("2026-11-07T08:00:00Z", {
+        locale: "not_a_valid_locale!!!",
+        now,
+        timeZone: "UTC",
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      otherDayText("2026-11-09T08:00:00Z", { locale: "en", now, timeZone: "Invalid/Zone" }),
+    ).toThrow(RangeError);
+    expect(otherDayText("2026-11-07T08:00:00Z", { locale: "en", now, timeZone: "UTC" })).toBe(
+      "tomorrow",
+    );
+    expect(otherDayText("2026-11-09T08:00:00Z", { locale: "en", now, timeZone: "UTC" })).toBe(
+      "Mon, Nov 9",
+    );
+  });
+});
+
+it("refreshes both day labels when Intl constructors change and are restored", () => {
+  const options = { locale: "en", now: Date.parse("2026-11-06T14:00:00Z"), timeZone: "UTC" };
+  const labels = () => ["2026-11-07", "2026-11-09"].map((at) => otherDayText(at, options));
+  const { DateTimeFormat, RelativeTimeFormat } = Intl;
+  const original = labels();
+  try {
+    Object.assign(Intl, {
+      RelativeTimeFormat: new Proxy(RelativeTimeFormat, {
+        construct: (ctor, [, opts]) => new ctor("de", opts),
+      }),
+      DateTimeFormat: new Proxy(DateTimeFormat, {
+        construct: (ctor, [locale, opts]) => new ctor(opts?.weekday ? "de" : locale, opts),
+      }),
+    });
+    expect(labels()).toEqual(["morgen", "Mo., 9. Nov."]);
+  } finally {
+    Object.assign(Intl, { DateTimeFormat, RelativeTimeFormat });
+  }
+  expect(labels()).toEqual(original);
 });

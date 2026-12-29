@@ -360,4 +360,50 @@ describe("navigation progress lookup work", () => {
     expect(prefixReads).toBeLessThan(400);
     expect(coordinateReads).toBeLessThanOrEqual(60);
   });
+
+  it("matches @turf/length bit-for-bit across normal, antimeridian, duplicate and NaN routes", () => {
+    const cases: { name: string; geometry: LngLat[] }[] = [
+      { name: "dense", geometry: DENSE_ROUTE },
+      {
+        name: "antimeridian",
+        geometry: [
+          [179.95, 50],
+          [-179.95, 50.01],
+          [-179.9, 50.02],
+        ],
+      },
+      {
+        name: "duplicates",
+        geometry: [
+          [6.9, 50.9],
+          [6.9, 50.9],
+          [6.95, 50.94],
+          [6.95, 50.94],
+        ],
+      },
+      {
+        name: "nonfinite",
+        geometry: [
+          [6.9, 50.9],
+          [Number.NaN, 50.95],
+          [6.97, 50.95],
+        ],
+      },
+    ];
+    for (const { geometry } of cases) {
+      const prepared = buildNavRouteLine(geometry);
+      assert.isDefined(prepared);
+      if (!prepared) continue;
+      const expectedTotal = length(lineString(geometry), { units: "kilometers" });
+      expect(Object.is(prepared.lengthKm, expectedTotal)).toBe(true);
+      let running = 0;
+      expect(prepared.cumulativeKm[0]).toBe(0);
+      for (let i = 1; i < geometry.length; i++) {
+        running += length(lineString([nth(geometry, i - 1), nth(geometry, i)]), {
+          units: "kilometers",
+        });
+        expect(Object.is(prepared.cumulativeKm[i], running)).toBe(true);
+      }
+    }
+  });
 });

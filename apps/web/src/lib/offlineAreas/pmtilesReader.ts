@@ -6,6 +6,8 @@ const VERSION = 3;
 const NONE = 1;
 const GZIP = 2;
 const MVT = 1;
+const LEAF_READ_CONCURRENCY = 16;
+const MAX_VARINT_MULTIPLIER = Number.MAX_SAFE_INTEGER / 128;
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
@@ -157,23 +159,6 @@ function validateHeader(header: LocalPmtilesHeader, archiveSize: number): LocalP
   return header;
 }
 
-function readVarint(bytes: Uint8Array, start: number): { value: number; next: number } {
-  let value = 0;
-  let multiplier = 1;
-  let offset = start;
-  for (let byte = bytes[offset]; byte !== undefined; byte = bytes[offset]) {
-    offset++;
-    value += (byte & 0x7f) * multiplier;
-    if (!Number.isSafeInteger(value)) throw new Error("PMTiles directory value is too large");
-    if ((byte & 0x80) === 0) return { value, next: offset };
-    if (multiplier > Number.MAX_SAFE_INTEGER / 128) {
-      throw new Error("PMTiles directory value is too large");
-    }
-    multiplier *= 128;
-  }
-  throw new Error("truncated PMTiles directory");
-}
-
 async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") {
     throw new Error("gzip decompression is unavailable in this browser");
@@ -192,49 +177,64 @@ async function decodeInternal(bytes: Uint8Array, compression: number): Promise<U
 
 async function decodeDirectory(bytes: Uint8Array, compression: number): Promise<DirectoryEntry[]> {
   const data = await decodeInternal(bytes, compression);
+  const byteLength = data.byteLength;
   let cursor = 0;
-  const countResult = readVarint(data, cursor);
-  cursor = countResult.next;
-  if (countResult.value <= 0 || !Number.isSafeInteger(countResult.value)) {
+
+  const nextVarint = (): number => {
+    const first = data[cursor];
+    if (first === undefined) throw new Error("truncated PMTiles directory");
+    if (first < 0x80) {
+      cursor++;
+      return first;
+    }
+    let value = 0;
+    let multiplier = 1;
+    for (let byte = data[cursor]; byte !== undefined; byte = data[cursor]) {
+      cursor++;
+      value += (byte & 0x7f) * multiplier;
+      if (!Number.isSafeInteger(value)) throw new Error("PMTiles directory value is too large");
+      if ((byte & 0x80) === 0) return value;
+      if (multiplier > MAX_VARINT_MULTIPLIER) {
+        throw new Error("PMTiles directory value is too large");
+      }
+      multiplier *= 128;
+    }
+    throw new Error("truncated PMTiles directory");
+  };
+
+  const count = nextVarint();
+  if (count <= 0 || !Number.isSafeInteger(count)) {
     throw new Error("invalid PMTiles directory count");
   }
-  if (countResult.value > Math.floor((data.byteLength - cursor) / 4)) {
+  if (count > Math.floor((byteLength - cursor) / 4)) {
     throw new Error("PMTiles directory count exceeds its encoded size");
   }
-  const entries = Array.from({ length: countResult.value }, () => ({
-    tileId: 0,
-    offset: 0,
-    length: 0,
-    runLength: 0,
-  }));
+  const entries = new Array<DirectoryEntry>(count);
   let previousTileId = 0;
-  for (const entry of entries) {
-    const result = readVarint(data, cursor);
-    cursor = result.next;
-    entry.tileId = previousTileId + result.value;
-    previousTileId = entry.tileId;
+  for (let i = 0; i < count; i++) {
+    const tileId = previousTileId + nextVarint();
+    previousTileId = tileId;
+    entries[i] = { tileId, offset: 0, length: 0, runLength: 0 };
   }
-  for (const entry of entries) {
-    const result = readVarint(data, cursor);
-    cursor = result.next;
-    entry.runLength = result.value;
+  for (let i = 0; i < count; i++) {
+    const entry = entries[i];
+    if (entry) entry.runLength = nextVarint();
   }
-  for (const entry of entries) {
-    const result = readVarint(data, cursor);
-    cursor = result.next;
-    entry.length = result.value;
+  for (let i = 0; i < count; i++) {
+    const entry = entries[i];
+    if (entry) entry.length = nextVarint();
   }
   let previousOffset = 0;
   let previousLength = 0;
-  entries.forEach((entry, index) => {
-    const result = readVarint(data, cursor);
-    cursor = result.next;
-    entry.offset =
-      result.value === 0 && index > 0 ? previousOffset + previousLength : result.value - 1;
+  for (let i = 0; i < count; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const rawOffset = nextVarint();
+    entry.offset = rawOffset === 0 && i > 0 ? previousOffset + previousLength : rawOffset - 1;
     previousOffset = entry.offset;
     previousLength = entry.length;
-  });
-  if (cursor !== data.byteLength) throw new Error("PMTiles directory has trailing data");
+  }
+  if (cursor !== byteLength) throw new Error("PMTiles directory has trailing data");
   let previous: DirectoryEntry | undefined;
   for (const entry of entries) {
     if (
@@ -322,6 +322,9 @@ async function readExact(
   return bytes;
 }
 
+/** One instance per failed directory read, shared by every tile awaiting it. */
+export class PmtilesDirectoryError extends Error {}
+
 export class LocalPmtilesReader {
   private headerPromise: Promise<LocalPmtilesHeader> | undefined;
   private readonly directories = new Map<string, Promise<DirectoryEntry[]>>();
@@ -361,9 +364,13 @@ export class LocalPmtilesReader {
     const key = `${offset}:${length}`;
     const cached = this.directories.get(key);
     if (cached) return cached;
-    const reading = readExact(this.file, offset, length).then((bytes) =>
-      decodeDirectory(bytes, header.internalCompression),
-    );
+    const reading = readExact(this.file, offset, length)
+      .then((bytes) => decodeDirectory(bytes, header.internalCompression))
+      .catch((cause: unknown) => {
+        throw new PmtilesDirectoryError(cause instanceof Error ? cause.message : String(cause), {
+          cause,
+        });
+      });
     this.directories.set(key, reading);
     try {
       return await reading;
@@ -416,42 +423,71 @@ export class LocalPmtilesReader {
     const root = await this.rootDirectory(header);
     const tileEntries: DirectoryEntry[] = [];
     const leafRanges: Array<{ offset: number; length: number }> = [];
+    const leafRefs: Array<{ index: number; entry: DirectoryEntry }> = [];
 
-    for (const [index, entry] of root.entries()) {
+    for (let index = 0; index < root.length; index++) {
+      const entry = root[index];
+      if (!entry) continue;
       if (entry.runLength > 0) {
         tileEntries.push(entry);
-        continue;
+      } else {
+        leafRefs.push({ index, entry });
       }
+    }
 
-      const leaf = await this.leafDirectory(header, entry);
-      if (leaf.some((candidate) => candidate.runLength === 0)) {
-        throw new Error("PMTiles leaf directory contains a nested directory pointer");
+    for (let start = 0; start < leafRefs.length; start += LEAF_READ_CONCURRENCY) {
+      const wave = leafRefs.slice(start, start + LEAF_READ_CONCURRENCY);
+      // Observe all failures immediately, then validate in root order.
+      const reads = wave.map(async (ref) => {
+        try {
+          return { ref, leaf: await this.leafDirectory(header, ref.entry) };
+        } catch (error) {
+          return { error };
+        }
+      });
+      for (const read of reads) {
+        const result = await read;
+        if ("error" in result) throw result.error;
+        const { ref, leaf } = result;
+        if (leaf.some((candidate) => candidate.runLength === 0)) {
+          throw new Error("PMTiles leaf directory contains a nested directory pointer");
+        }
+        const nextRootTileId = root[ref.index + 1]?.tileId;
+        if (
+          leaf.some(
+            (candidate) =>
+              candidate.tileId < ref.entry.tileId ||
+              (nextRootTileId !== undefined && candidate.tileId >= nextRootTileId),
+          )
+        ) {
+          throw new Error("PMTiles leaf directory lies outside its root tile range");
+        }
+        leafRanges.push({ offset: ref.entry.offset, length: ref.entry.length });
+        for (const candidate of leaf) tileEntries.push(candidate);
       }
-      const nextRootTileId = root[index + 1]?.tileId;
-      if (
-        leaf.some(
-          (candidate) =>
-            candidate.tileId < entry.tileId ||
-            (nextRootTileId !== undefined && candidate.tileId >= nextRootTileId),
-        )
-      ) {
-        throw new Error("PMTiles leaf directory lies outside its root tile range");
-      }
-      leafRanges.push({ offset: entry.offset, length: entry.length });
-      tileEntries.push(...leaf);
     }
 
     leafRanges.sort((a, b) => a.offset - b.offset || a.length - b.length);
     if (rangesOverlap(leafRanges)) throw new Error("PMTiles leaf directory ranges overlap");
 
-    tileEntries.sort((a, b) => a.tileId - b.tileId);
+    let isTileIdSorted = true;
+    for (let i = 1; i < tileEntries.length; i++) {
+      const prev = tileEntries[i - 1];
+      const curr = tileEntries[i];
+      if (prev && curr && curr.tileId < prev.tileId) {
+        isTileIdSorted = false;
+        break;
+      }
+    }
+    if (!isTileIdSorted) tileEntries.sort((a, b) => a.tileId - b.tileId);
     const minimumTileId = (4 ** header.minZoom - 1) / 3;
     const minimumZoomEnd = (4 ** (header.minZoom + 1) - 1) / 3;
     const maximumZoomStart = (4 ** header.maxZoom - 1) / 3;
     const tileIdLimit = (4 ** (header.maxZoom + 1) - 1) / 3;
     let addressedTiles = 0;
-    const contents = new Map<string, DirectoryEntry>();
-    for (const [index, entry] of tileEntries.entries()) {
+    for (let index = 0; index < tileEntries.length; index++) {
+      const entry = tileEntries[index];
+      if (!entry) continue;
       if (
         entry.runLength <= 0 ||
         entry.tileId < minimumTileId ||
@@ -470,7 +506,6 @@ export class LocalPmtilesReader {
       if (!Number.isSafeInteger(addressedTiles)) {
         throw new Error("PMTiles addressed tile count exceeds browser limits");
       }
-      contents.set(`${entry.offset}:${entry.length}`, entry);
     }
 
     const firstEntry = tileEntries[0];
@@ -482,15 +517,39 @@ export class LocalPmtilesReader {
       throw new Error("PMTiles archive contains no tiles at the declared maximum zoom");
     }
 
-    const contentRanges = [...contents.values()].sort(
-      (a, b) => a.offset - b.offset || a.length - b.length,
-    );
-    if (rangesOverlap(contentRanges)) throw new Error("PMTiles tile content ranges overlap");
+    // Check whether tileEntries is already sorted by (offset, length) to avoid
+    // copying and sorting clustered archives, then deduplicate and check overlap
+    // in one linear pass without allocating per-entry string keys.
+    let byOffset: DirectoryEntry[] = tileEntries;
+    for (let i = 1; i < tileEntries.length; i++) {
+      const prev = tileEntries[i - 1];
+      const curr = tileEntries[i];
+      if (
+        prev &&
+        curr &&
+        (curr.offset < prev.offset || (curr.offset === prev.offset && curr.length < prev.length))
+      ) {
+        byOffset = tileEntries.slice().sort((a, b) => a.offset - b.offset || a.length - b.length);
+        break;
+      }
+    }
+    let uniqueContents = 0;
+    let prevOffset = -1;
+    let prevLength = -1;
+    let prevEnd = Number.NEGATIVE_INFINITY;
+    for (const entry of byOffset) {
+      if (entry.offset === prevOffset && entry.length === prevLength) continue;
+      if (entry.offset < prevEnd) throw new Error("PMTiles tile content ranges overlap");
+      uniqueContents++;
+      prevOffset = entry.offset;
+      prevLength = entry.length;
+      prevEnd = entry.offset + entry.length;
+    }
 
     if (
       addressedTiles !== header.addressedTiles ||
       tileEntries.length !== header.tileEntries ||
-      contents.size !== header.tileContents
+      uniqueContents !== header.tileContents
     ) {
       throw new Error("PMTiles directory tile counts do not match the header");
     }
