@@ -268,7 +268,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
             : { code: "ARCHIVE_CORRUPT", message: ARCHIVE_CORRUPT_MESSAGE },
         };
         if (this.readOnly) this.onCorrupt(record.id);
-        const current = this.readOnly ? next : await this.write(next, record.updatedAt);
+        const current = await this.reconcile(record, next);
         if (current) reconciled.push(current);
       } else {
         const current = await this.recoverFinalized(record, entry);
@@ -330,7 +330,19 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       downloadedAt: now,
       updatedAt: now,
     };
-    return this.readOnly ? ready : this.write(ready, record.updatedAt);
+    return this.reconcile(record, ready);
+  }
+
+  private async reconcile(previous: OfflinePackageRecord, next: OfflinePackageRecord) {
+    if (this.readOnly) return next;
+    try {
+      return await this.write(next, previous.updatedAt);
+    } catch (error) {
+      if (error instanceof NativeCommandError && error.code === "invalid-data") throw error;
+      // A failed status write must not hide healthy areas. Withhold known
+      // damage and retry promotion of verified bytes on the next read.
+      return next.status === "error" ? next : previous;
+    }
   }
 
   async put(record: OfflinePackageRecord, reconcileFrom?: number): Promise<void> {
@@ -496,13 +508,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
         message: code === "ARCHIVE_MISSING" ? ARCHIVE_MISSING_MESSAGE : ARCHIVE_CORRUPT_MESSAGE,
       },
     };
-    // A failed status write must not mask known damage or prevent exclusion.
-    const current = this.readOnly
-      ? next
-      : await this.write(next, record.updatedAt).catch((error) => {
-          if (error instanceof NativeCommandError && error.code === "invalid-data") throw error;
-          return next;
-        });
+    const current = await this.reconcile(record, next);
     if (current === next) this.onCorrupt(record.id);
     return current;
   }

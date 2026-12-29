@@ -509,6 +509,27 @@ describe("NativeOfflinePackageStorage", () => {
     expect(onCorrupt).toHaveBeenCalledWith(PACKAGE_ID);
   });
 
+  it.each(["ready", "verifying"] as const)(
+    "keeps other areas when a %s status write times out",
+    async (status) => {
+      const { storage, fake, record } = await downloadedArea();
+      const id = `omp2-${"a".repeat(64)}`;
+      const bytes = buildValidPmtiles();
+      fake.records.set(id, { ...record, id, manifest: makeManifest(bytes, id), status });
+      fake.ready.set(id, status === "ready" ? bytes.slice(0, 1) : bytes);
+      const request = fake.client.request;
+      fake.client.request = (type, payload, options) => {
+        if (type === "archive.put") throw new BridgeError("timeout");
+        return request(type, payload, options);
+      };
+      const listed = await storage.list();
+      expect(listed).toContainEqual(record);
+      expect(listed.find((area) => area.id === id)?.status).toBe(
+        status === "ready" ? "error" : "verifying",
+      );
+    },
+  );
+
   it("drops a removed area and ignores stale font checks without recreating it", async () => {
     const { storage, fake, record } = await downloadedArea();
     fake.ready.delete(PACKAGE_ID);
