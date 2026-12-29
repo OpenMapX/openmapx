@@ -221,16 +221,17 @@ async function downloadOfflinePackageImpl(
     }
     let readyFile: Awaited<ReturnType<OfflinePackageStorage["openReady"]>> | undefined;
     let archiveValid = false;
+    let archiveMismatch = false;
     try {
       readyFile = await storage.openReady(manifest.packageId);
-      if ((await readyFile.size()) !== manifest.archive.byteLength)
-        throw new Error(ARCHIVE_CORRUPT_MESSAGE);
+      archiveMismatch = (await readyFile.size()) !== manifest.archive.byteLength;
+      if (archiveMismatch) throw new Error(ARCHIVE_CORRUPT_MESSAGE);
       throwIfPaused(options.signal);
       // Native openReady already checks the digest without streaming bytes over the bridge.
       if (recoverFinalized && !native) {
         const hash = await hashPrefix(readyFile, record.bytesTotal, options.signal);
-        if (bytesToHex(hash.digest()) !== manifest.archive.sha256)
-          throw new Error(ARCHIVE_CORRUPT_MESSAGE);
+        archiveMismatch = bytesToHex(hash.digest()) !== manifest.archive.sha256;
+        if (archiveMismatch) throw new Error(ARCHIVE_CORRUPT_MESSAGE);
       }
       await validateLocalPmtilesArchive(readyFile, {
         bounds: manifest.coverage.bbox,
@@ -291,12 +292,15 @@ async function downloadOfflinePackageImpl(
       )
         throw error;
       // An interruption before the move leaves the verified bytes in the
-      // partial file. Only discard a previously published, unusable archive.
+      // partial file. Preserve it when freeing a mismatched recovery file.
       throwIfPaused(options.signal);
       if (recheckReady) {
         await storage.delete(manifest.packageId);
         notifyOfflinePackageChanged(manifest.packageId);
         record = baseRecord(manifest, options.name ?? record.name, Date.now());
+      } else if (archiveMismatch) {
+        await storage.discardArchiveFile?.(manifest.packageId, "ready");
+        record.downloadedAt = undefined;
       }
     }
   }

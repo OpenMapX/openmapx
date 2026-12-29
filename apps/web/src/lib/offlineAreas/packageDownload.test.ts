@@ -745,7 +745,9 @@ describe("downloadOfflinePackage", () => {
       if (backend !== "opfs-move")
         expect(await (await retry.openPartial(packageId)).size()).toBe(bytes.length);
       expect((await downloadOfflinePackage(api, retry, current)).status).toBe("ready");
-      expect(await (await retry.openReady(packageId)).read(0, bytes.length)).toEqual(bytes);
+      expect(Array.from(await (await retry.openReady(packageId)).read(0, bytes.length))).toEqual(
+        Array.from(bytes),
+      );
       expect(await (await retry.openPartial(packageId)).size()).toBe(0);
       expect(api.openArchive).not.toHaveBeenCalled();
     },
@@ -800,12 +802,23 @@ describe("downloadOfflinePackage", () => {
   it("checks the contents before trusting a file found after interrupted verification", async () => {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);
-    const storage = new MemoryOfflinePackageStorage();
+    vi.stubGlobal("navigator", { storage: {} });
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.stubGlobal("Blob", Blob);
+    resetOfflinePackageStorageForTests();
+    const storage = new IndexedDbOfflinePackageStorage();
     await storeCompleteRecord(storage, current, "verifying");
     const partial = await storage.openPartial(packageId);
     await partial.append(new TextEncoder().encode("abcXYZ"));
     await partial.close();
     await storage.finalize(packageId);
+    // Only the space occupied by the damaged file is available for a retry.
+    vi.spyOn(storage, "estimate").mockImplementation(async () => ({
+      available: await storage.openReady(packageId).then(
+        () => 0,
+        () => bytes.length,
+      ),
+    }));
     const retry = apiFor(response(bytes, 200, { etag: current.archive.etag }));
     expect((await downloadOfflinePackage(retry, storage, current)).status).toBe("ready");
     expect(retry.openArchive).toHaveBeenCalledOnce();
