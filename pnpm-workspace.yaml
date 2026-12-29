@@ -77,10 +77,17 @@ overrides:
   "undici@8": "^8.14.1" # GHSA-fgj4-8x8v-fqhm and others
   # Serwist and the hey-api generator pin 7.x releases before the fix.
   "semver@7": "^7.8.6" # GHSA-rfgr-cjwv-66j6
-  # minimatch 3.x and 10.x still accept brace-expansion releases with the
-  # expansion DoS (CVE-2026-102276, CVE-2026-102278).
+  # Jest and test-exclude use the named glob API. Keep the older callback
+  # consumers on 7.x. GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c.
+  "glob@10": "^14.0.6"
+  "glob@13": "^14.0.6"
+  # Expo fingerprinting, graphql-config and test-exclude still request 10.x.
+  # GHSA-c859-jr93-m5j4 and GHSA-g3hv-75wg-m249.
+  "minimatch@10": "^11.0.8"
+  # Keep the expansion fixes (CVE-2026-102276, CVE-2026-102278) and respect
+  # the 5.1.6 minimum requested by minimatch 11.0.28.
   "brace-expansion@1": "^1.1.21"
-  "brace-expansion@5": "^5.0.12"
+  "brace-expansion@5": "^5.1.6"
   # The OTP SDK generator's plugins still declare @graphql-tools/utils 11, which
   # has no release with the fixes for GHSA-7mx3-vvmw-hjmv and GHSA-c4qx-w738-7hr3.
   # The 12.x line keeps the helpers they use; `pnpm check-otp` proves identical output.
