@@ -212,6 +212,38 @@ describe("import dialog", () => {
       places: [{ name: "Place 2000", lat: 52, lng: 13 }],
     });
   });
+  it("keeps every note and stays inside the request byte limit with fewer than 2000 places", async () => {
+    const input = parsed();
+    const note = '東"\\'.repeat(650);
+    const places = Array.from({ length: 1900 }, (_, i) => ({
+      name: `Place ${i}`,
+      note,
+      lat: 52,
+      lng: 13,
+      status: "exact" as const,
+    }));
+    nth(input.lists, 0).places = places;
+    state.parse.mockResolvedValue(input);
+    mount();
+    await screen.findByDisplayValue("Trip");
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(2));
+    const requests = state.mutate.mock.calls.map(([body]) => body as ImportPlacesInput);
+    expect(requests[0]?.target).toEqual({ name: "Trip" });
+    expect(requests[1]?.target).toEqual({ listId: "created" });
+    for (const { target, places } of requests) {
+      expect(
+        new TextEncoder().encode(JSON.stringify({ target, places })).length,
+      ).toBeLessThanOrEqual(8 * 1024 * 1024);
+    }
+    expect(requests.flatMap((request) => request.places.map((place) => place.name))).toEqual(
+      places.map((place) => place.name),
+    );
+    expect(requests.every((request) => request.places.every((place) => place.note === note))).toBe(
+      true,
+    );
+  });
+
   it("displays and sends only the frozen field credits being imported", async () => {
     const receipt = { sourceId: "test-source", name: "Test source" };
     const hidden = { sourceId: "hidden-name", name: "Unused geocoder name" };

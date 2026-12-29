@@ -1,4 +1,5 @@
 import { savedOperations } from "@openmapx/core/api-contracts";
+import { MAX_SAVED_IMPORT_BYTES } from "@openmapx/core/saved-lists";
 import type z from "zod/v4";
 import { createContractRouteRegistrar } from "./contract-route";
 
@@ -22,5 +23,5 @@ export const registerSavedImportRoute = createContractRouteRegistrar(savedOperat
   reuseSchemas: true,
   label: "saved",
   validationPhase: "preHandler",
-  bodyLimit: 8 * 1024 * 1024,
+  bodyLimit: MAX_SAVED_IMPORT_BYTES,
 });

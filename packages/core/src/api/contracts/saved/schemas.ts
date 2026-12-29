@@ -12,7 +12,7 @@ import {
   MAX_PERSISTED_PLACE_ID_LENGTH,
   MAX_SAVED_PLACE_IDS,
 } from "../../../types/placeIds";
-import { MAX_SAVED_NAME_LENGTH } from "../../../utils/savedLists";
+import { MAX_SAVED_IMPORT_PLACES, MAX_SAVED_NAME_LENGTH } from "../../../utils/savedLists";
 
 import { persistedPlaceIdSchema, savedIdsSchema } from "./identity";
 
@@ -219,7 +219,7 @@ export const savedImportSchema = z.strictObject({
       }),
     )
     .min(1)
-    .max(2000),
+    .max(MAX_SAVED_IMPORT_PLACES),
 });
 export type SavedList = z.infer<typeof savedListSchema>;
 export type SavedPlace = z.infer<typeof savedPlaceSchema>;

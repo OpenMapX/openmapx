@@ -28,6 +28,7 @@ import {
   useSavedLists,
   useSavedPlacesStore,
 } from "@openmapx/core";
+import { MAX_SAVED_IMPORT_BYTES, MAX_SAVED_IMPORT_PLACES } from "@openmapx/core/saved-lists";
 import {
   SAVED_PLACE_FIELDS,
   savedPlaceContributors,
@@ -84,6 +85,26 @@ function payloadPlaces(list: ReviewList): ImportPlacesInput["places"] {
           ]
         : [],
     );
+}
+
+function nextImportChunk(
+  target: ImportPlacesInput["target"],
+  places: ImportPlacesInput["places"],
+  offset: number,
+) {
+  // Match the SDK's JSON body, including UTF-8, escaping and separators. The
+  // first target can be a list name and later ones use the created list ID.
+  const encoder = new TextEncoder();
+  const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
+  let remaining = MAX_SAVED_IMPORT_BYTES - bytes({ target, places: [] });
+  const chunk: ImportPlacesInput["places"] = [];
+  for (const place of places.slice(offset, offset + MAX_SAVED_IMPORT_PLACES)) {
+    remaining -= bytes(place) + (chunk.length ? 1 : 0);
+    if (remaining < 0) break;
+    chunk.push(place);
+  }
+  if (!chunk.length) throw new Error("A place exceeds the import request limit");
+  return chunk;
 }
 
 export function ImportPlacesDialog({
@@ -186,8 +207,9 @@ export function ImportPlacesDialog({
         ? { listId: list.target }
         : { name: list.name.trim() };
       try {
-        for (let offset = 0; offset < places.length; offset += 2000) {
-          const chunk = places.slice(offset, offset + 2000);
+        let offset = 0;
+        while (offset < places.length) {
+          const chunk = nextImportChunk(target, places, offset);
           const response = await importChunk({ target, places: chunk }, signal);
           if (signal.aborted) return;
           target = { listId: response.listId };
@@ -195,6 +217,7 @@ export function ImportPlacesDialog({
           outcome.name = response.name;
           outcome.imported += response.imported;
           outcome.skippedDuplicates += response.skippedDuplicates;
+          offset += chunk.length;
           done += chunk.length;
           setProgress({ done, total });
         }

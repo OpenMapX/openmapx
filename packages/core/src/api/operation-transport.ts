@@ -109,6 +109,7 @@ async function consumeTextStream(
 /** Family descriptors are bound once by trusted SDK generation, never supplied by request callers. */
 export function createOperationBinder<const Operations extends Record<string, ApiOperation>>(
   registry: Operations,
+  defaultJsonBytes?: Partial<Record<keyof Operations, number>>,
 ) {
   return (operationId: keyof Operations) => {
     const operation: ApiOperation | undefined = registry[operationId];
@@ -125,7 +126,7 @@ export function createOperationBinder<const Operations extends Record<string, Ap
         cache,
         credentials,
         headers,
-        maxJsonBytes,
+        maxJsonBytes = defaultJsonBytes?.[operationId],
         maxTextBytes,
         maxErrorBytes,
         maxDownloadBytes,
