@@ -1,9 +1,10 @@
 import type { BBox } from "@openmapx/core";
-import { haversineMeters } from "@openmapx/core";
+import { diceSimilarity, haversineMeters } from "@openmapx/core";
 import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import { captureCacheWriter, captureTransitContributors } from "@openmapx/integration-framework";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
+  contributorKey,
   contributorsForField,
   contributorsForRecords,
   snapshotContributors,
@@ -21,17 +22,7 @@ import type {
   TransitStop,
 } from "@openmapx/mobility-core/transit";
 import { expandSearchQuery, getQueryVariants } from "@openmapx/provider-kit/geocoding";
-import {
-  areTwoLines,
-  bucketTimestamps,
-  headsignPlace,
-  headsignsCompatible,
-  headsignsNested,
-  lineNamesCompatible,
-  normalizeHeadsign,
-  normalizeShortName,
-  stationLineName,
-} from "./dedup.js";
+import { headsignPlace, normalizeHeadsign, normalizeShortName, stationLineName } from "./dedup.js";
 import type { LookupOptions, TransitOrchestrator } from "./orchestrator.js";
 import { emptyResult, mergeFreshness } from "./result-merge.js";
 import {
@@ -46,6 +37,117 @@ import {
 /** Place fan-outs look up stops the server found through provider stop search. */
 const DERIVED_IDS: LookupOptions = { idOrigin: "derived" };
 const MAX_TIMETABLE_DRIFT_MS = 90_000;
+const TIMETABLE_BUCKET_MS = 120_000;
+const TIMETABLE_BUCKET_HALF_MS = 60_000;
+const HEADSIGN_SIMILARITY_MIN = 0.6;
+const LINE_KIND_RE = /^(\p{L}+)\d{1,2}$/u;
+const LETTERS_ONLY_RE = /^\p{L}+$/u;
+const HAS_DIGIT_RE = /\d/;
+
+/** Tracks fieldContributors maps owned by retainFieldReceipt to avoid re-cloning on repeated updates. */
+const ownedFieldContributors = new WeakSet<object>();
+/** Tracks Attribution[] arrays already normalized and deduplicated by snapshotContributors. */
+const validatedReceipts = new WeakSet<readonly Attribution[]>();
+
+function snapshotOnce(receipts: readonly Attribution[] | undefined): Attribution[] {
+  if (!receipts || receipts.length === 0) return [];
+  if (validatedReceipts.has(receipts)) {
+    const copy = receipts.slice();
+    validatedReceipts.add(copy);
+    return copy;
+  }
+  const snap = snapshotContributors(receipts);
+  validatedReceipts.add(snap);
+  return snap;
+}
+
+function unionReceipts(
+  existing: readonly Attribution[] | undefined,
+  added: readonly Attribution[] | undefined,
+): Attribution[] {
+  const hasExisting = existing !== undefined && existing.length > 0;
+  const hasAdded = added !== undefined && added.length > 0;
+  if (!hasExisting) return snapshotOnce(added);
+  if (!hasAdded) return snapshotOnce(existing);
+  if (validatedReceipts.has(existing) && validatedReceipts.has(added)) {
+    if (added.length === 1) {
+      const item = added[0];
+      if (item) {
+        const itemKey = contributorKey(item);
+        for (let i = 0; i < existing.length; i++) {
+          const cur = existing[i];
+          if (cur === item || (cur && contributorKey(cur) === itemKey)) {
+            const copy = existing.slice();
+            validatedReceipts.add(copy);
+            return copy;
+          }
+        }
+        const merged = [...existing, item];
+        validatedReceipts.add(merged);
+        return merged;
+      }
+    }
+    const merged = existing.slice();
+    for (let j = 0; j < added.length; j++) {
+      const item = added[j];
+      if (!item) continue;
+      const itemKey = contributorKey(item);
+      let found = false;
+      for (let i = 0; i < merged.length; i++) {
+        const cur = merged[i];
+        if (cur === item || (cur && contributorKey(cur) === itemKey)) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) merged.push(item);
+    }
+    validatedReceipts.add(merged);
+    return merged;
+  }
+  const snap = snapshotContributors(existing, added);
+  validatedReceipts.add(snap);
+  return snap;
+}
+
+function collectRowAttributions(rows: readonly MergedDeparture[]): Attribution[] {
+  const seenRefs = new Set<Attribution>();
+  const seenKeys = new Set<string>();
+  const out: Attribution[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const receipts = rows[i]?.contributors;
+    if (!receipts || receipts.length === 0) continue;
+    if (!validatedReceipts.has(receipts)) {
+      return contributorsForRecords(rows);
+    }
+    for (let j = 0; j < receipts.length; j++) {
+      const item = receipts[j];
+      if (!item || seenRefs.has(item)) continue;
+      seenRefs.add(item);
+      const key = contributorKey(item);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function validatedFieldReceipt(
+  record: {
+    contributors?: readonly Attribution[];
+    fieldContributors?: import("@openmapx/mobility-core/contributors").FieldContributors;
+  },
+  field: string,
+  fallback?: readonly Attribution[],
+): Attribution[] {
+  if (record.fieldContributors === undefined) {
+    return fallback ? snapshotOnce(fallback) : snapshotOnce(record.contributors);
+  }
+  const receipt = contributorsForField(record, field);
+  validatedReceipts.add(receipt);
+  return receipt;
+}
 
 /** Preserve scalar ownership when a weaker row supplies a missing field. */
 function retainFieldReceipt(
@@ -57,22 +159,60 @@ function retainFieldReceipt(
   supplied: readonly Attribution[],
   append = false,
 ): void {
-  const baseline =
-    record.fieldContributors ??
-    Object.fromEntries(
-      Object.entries(record)
-        .filter(([key]) => key !== "contributors" && key !== "fieldContributors")
-        .map(([key, value]) => [
-          key,
-          value === undefined || value === null || (Array.isArray(value) && value.length === 0)
-            ? []
-            : snapshotContributors(record.contributors ?? []),
-        ]),
-    );
-  record.fieldContributors = {
-    ...baseline,
-    [field]: snapshotContributors(append ? (baseline[field] ?? []) : [], supplied),
-  };
+  let target: Record<string, Attribution[]>;
+  if (record.fieldContributors) {
+    if (ownedFieldContributors.has(record.fieldContributors)) {
+      target = record.fieldContributors as Record<string, Attribution[]>;
+    } else {
+      target = { ...record.fieldContributors } as Record<string, Attribution[]>;
+      ownedFieldContributors.add(target);
+      record.fieldContributors = target;
+    }
+  } else {
+    const baseReceipts = snapshotOnce(record.contributors);
+    const hasBase = baseReceipts.length > 0;
+    target = {};
+    for (const key of Object.keys(record)) {
+      if (key === "contributors" || key === "fieldContributors") continue;
+      const value = (record as Record<string, unknown>)[key];
+      const receipts =
+        !hasBase ||
+        value === undefined ||
+        value === null ||
+        (Array.isArray(value) && value.length === 0)
+          ? []
+          : baseReceipts.slice();
+      if (receipts.length > 0 && (key === "providers" || key === "tripIds" || key === "remarks")) {
+        validatedReceipts.add(receipts);
+      }
+      if (key === "__proto__") {
+        Object.defineProperty(target, key, {
+          value: receipts,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        target[key] = receipts;
+      }
+    }
+    ownedFieldContributors.add(target);
+    record.fieldContributors = target;
+  }
+  const existingFieldReceipts = Object.hasOwn(target, field) ? target[field] : undefined;
+  const nextReceipts = append
+    ? unionReceipts(existingFieldReceipts, supplied)
+    : snapshotOnce(supplied);
+  if (field === "__proto__") {
+    Object.defineProperty(target, field, {
+      value: nextReceipts,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    target[field] = nextReceipts;
+  }
 }
 
 /** What a stop's board answered. */
@@ -94,21 +234,20 @@ interface RowStop {
  * The stop a departure leaves from: its own stop when the source states one,
  * else the linked stop whose board listed it.
  */
-function departureStop(dep: Departure, linked: TransitStop): RowStop {
+function departureStop(
+  dep: Departure,
+  linkedRowStop: RowStop,
+  depContributors?: readonly Attribution[],
+): RowStop {
   if (dep.stop?.id && dep.stop.name) {
     return {
       id: dep.stop.id,
       name: dep.stop.name,
-      receipt: contributorsForField(dep, "stop"),
+      receipt: validatedFieldReceipt(dep, "stop", depContributors),
       stated: true,
     };
   }
-  return {
-    id: linked.id,
-    name: linked.name,
-    receipt: contributorsForField(linked, "name"),
-    stated: false,
-  };
+  return linkedRowStop;
 }
 
 /**
@@ -124,38 +263,86 @@ function departureStop(dep: Departure, linked: TransitStop): RowStop {
  * the most specifically named one.
  */
 function nameRowStops(
-  rows: { row: MergedDeparture; stops: RowStop[] }[],
+  rows: MergedDeparture[],
+  folded: Map<MergedDeparture, FoldedDeparture[]>,
   placeName: string,
   openedFor?: string,
 ): void {
-  const keyed = rows.map(({ row, stops }) => ({
-    row,
-    stops: stops.map((stop) => ({ stop, key: stopNameKey(stop.name) })),
-  }));
+  const keyCache = new Map<string, string>();
+  const specificityCache = new Map<string, number>();
+  const keyOf = (name: string): string => {
+    let key = keyCache.get(name);
+    if (key === undefined) {
+      key = stopNameKey(name);
+      keyCache.set(name, key);
+    }
+    return key;
+  };
+  const specificityOf = (key: string): number => {
+    let spec = specificityCache.get(key);
+    if (spec === undefined) {
+      spec = stopNameSpecificity(key);
+      specificityCache.set(key, spec);
+    }
+    return spec;
+  };
+
   const rowsByKey = new Map<string, number>();
-  for (const { stops } of keyed) {
-    for (const key of new Set(stops.map((s) => s.key))) {
-      rowsByKey.set(key, (rowsByKey.get(key) ?? 0) + 1);
+  const seenKeys = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const parts = folded.get(row);
+    if (!parts || parts.length === 0) continue;
+    if (parts.length === 1) {
+      const first = parts[0];
+      if (first) {
+        const k = keyOf(first.stop.name);
+        rowsByKey.set(k, (rowsByKey.get(k) ?? 0) + 1);
+      }
+      continue;
     }
-  }
-  const main = rowsByKey.size > 1 ? mainStopKey(placeName, rowsByKey, openedFor) : undefined;
-  for (const { row, stops } of keyed) {
-    let chosen: { stop: RowStop; key: string } | undefined;
-    for (const candidate of stops) {
-      if (!chosen || rank(candidate) > rank(chosen)) chosen = candidate;
-    }
-    if (!chosen) continue;
-    retainFieldReceipt(row, "stop", chosen.stop.receipt);
-    row.stop = { id: chosen.stop.id, name: chosen.stop.name };
-    row.contributors = snapshotContributors(row.contributors ?? [], chosen.stop.receipt);
-    if (main !== undefined && chosen.key !== main) {
-      retainFieldReceipt(row, "atOtherStop", chosen.stop.receipt);
-      row.atOtherStop = true;
+    seenKeys.clear();
+    for (let j = 0; j < parts.length; j++) {
+      const part = parts[j];
+      if (!part) continue;
+      const k = keyOf(part.stop.name);
+      if (!seenKeys.has(k)) {
+        seenKeys.add(k);
+        rowsByKey.set(k, (rowsByKey.get(k) ?? 0) + 1);
+      }
     }
   }
 
-  function rank({ stop, key }: { stop: RowStop; key: string }): number {
-    return (key === main ? 10_000 : 0) + (stop.stated ? 1_000 : 0) + stopNameSpecificity(key);
+  const main = rowsByKey.size > 1 ? mainStopKey(placeName, rowsByKey, openedFor) : undefined;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const parts = folded.get(row);
+    if (!parts || parts.length === 0) continue;
+    let chosenStop: RowStop | undefined;
+    let chosenKey = "";
+    let chosenScore = -1;
+    for (let j = 0; j < parts.length; j++) {
+      const part = parts[j];
+      if (!part) continue;
+      const stop = part.stop;
+      const key = keyOf(stop.name);
+      const score = (key === main ? 10_000 : 0) + (stop.stated ? 1_000 : 0) + specificityOf(key);
+      if (!chosenStop || score > chosenScore) {
+        chosenStop = stop;
+        chosenKey = key;
+        chosenScore = score;
+      }
+    }
+    if (!chosenStop) continue;
+    retainFieldReceipt(row, "stop", chosenStop.receipt);
+    row.stop = { id: chosenStop.id, name: chosenStop.name };
+    row.contributors = unionReceipts(row.contributors, chosenStop.receipt);
+    if (main !== undefined && chosenKey !== main) {
+      retainFieldReceipt(row, "atOtherStop", chosenStop.receipt);
+      row.atOtherStop = true;
+    }
   }
 }
 
@@ -169,11 +356,125 @@ interface FoldedDeparture {
   tripId: string;
   scheduledMs: number;
   line: string;
+  normLine: string;
+  lineKind: string | undefined;
+  trainNum: string | undefined;
   headsign: string;
   /** The planned platform, else the current one. */
   platform?: string;
+  trackVal: string | undefined;
   /** The departure as its source listed it. */
   departure: Departure;
+}
+
+/** Per-timetable memoized string normalisers and comparison helpers. */
+interface TimetableComparators {
+  normShort: (name: string) => string;
+  lineKind: (normLine: string) => string | undefined;
+  normHeadsign: (headsign: string) => string;
+  headsignPlace: (headsign: string) => Set<string>;
+  headsignsCompatible: (a: string | undefined, b: string | undefined) => boolean;
+  headsignsNested: (a: string, b: string) => boolean;
+  lineNamesCompatible: (a: string | undefined, b: string | undefined) => boolean;
+}
+
+function createTimetableComparators(): TimetableComparators {
+  const shortCache = new Map<string, string>();
+  const kindCache = new Map<string, string | undefined>();
+  const headsignCache = new Map<string, string>();
+  const tokensCache = new Map<string, Set<string>>();
+  const placeCache = new Map<string, Set<string>>();
+
+  const normShort = (name: string): string => {
+    let norm = shortCache.get(name);
+    if (norm === undefined) {
+      norm = normalizeShortName(name);
+      shortCache.set(name, norm);
+    }
+    return norm;
+  };
+
+  const lineKind = (normLine: string): string | undefined => {
+    if (kindCache.has(normLine)) return kindCache.get(normLine);
+    const kind = LINE_KIND_RE.exec(normLine)?.[1];
+    kindCache.set(normLine, kind);
+    return kind;
+  };
+
+  const normHeadsign = (headsign: string): string => {
+    let norm = headsignCache.get(headsign);
+    if (norm === undefined) {
+      norm = normalizeHeadsign(headsign);
+      headsignCache.set(headsign, norm);
+    }
+    return norm;
+  };
+
+  const tokensOf = (norm: string): Set<string> => {
+    let tokens = tokensCache.get(norm);
+    if (tokens === undefined) {
+      tokens = new Set(norm.split(" "));
+      tokensCache.set(norm, tokens);
+    }
+    return tokens;
+  };
+
+  const headsignPlaceCached = (headsign: string): Set<string> => {
+    let words = placeCache.get(headsign);
+    if (words === undefined) {
+      words = headsignPlace(headsign);
+      placeCache.set(headsign, words);
+    }
+    return words;
+  };
+
+  const headsignsCompatible = (a: string | undefined, b: string | undefined): boolean => {
+    if (!a || !b) return true;
+    const na = normHeadsign(a);
+    const nb = normHeadsign(b);
+    if (!na || !nb || na === nb) return true;
+    const ta = tokensOf(na);
+    const tb = tokensOf(nb);
+    const [fewer, more] = ta.size <= tb.size ? [ta, tb] : [tb, ta];
+    let allIn = true;
+    for (const token of fewer) {
+      if (!more.has(token)) {
+        allIn = false;
+        break;
+      }
+    }
+    if (allIn) return true;
+    return diceSimilarity(na, nb) >= HEADSIGN_SIMILARITY_MIN;
+  };
+
+  const headsignsNested = (a: string, b: string): boolean => {
+    const pa = headsignPlaceCached(a);
+    const pb = headsignPlaceCached(b);
+    const [fewer, more] = pa.size <= pb.size ? [pa, pb] : [pb, pa];
+    if (fewer.size === 0) return false;
+    for (const word of fewer) {
+      if (!more.has(word)) return false;
+    }
+    return true;
+  };
+
+  const lineNamesCompatible = (a: string | undefined, b: string | undefined): boolean => {
+    const na = normShort(a ?? "");
+    const nb = normShort(b ?? "");
+    if (!na || !nb || na === nb) return true;
+    const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
+    return LETTERS_ONLY_RE.test(shorter) && longer.startsWith(shorter) && HAS_DIGIT_RE.test(longer);
+  };
+
+  return {
+    normShort,
+    lineKind,
+    normHeadsign,
+    headsignPlace: headsignPlaceCached,
+    headsignsCompatible,
+    headsignsNested,
+    lineNamesCompatible,
+  };
 }
 
 /**
@@ -182,12 +483,17 @@ interface FoldedDeparture {
  * one. Two trains of a line can't leave in the same direction at the same
  * minute, so this holds whatever trip ids the source gave each copy.
  */
-function repeats(part: FoldedDeparture, dep: Departure): boolean {
+function repeats(
+  part: FoldedDeparture,
+  dep: Departure,
+  depNormLine: string,
+  cmp: TimetableComparators,
+): boolean {
   const platform = dep.scheduledPlatform ?? dep.platform;
   return (
     part.departure.scheduledAt === dep.scheduledAt &&
-    normalizeShortName(part.line) === normalizeShortName(dep.route.shortName) &&
-    headsignsCompatible(part.headsign, dep.headsign) &&
+    part.normLine === depNormLine &&
+    cmp.headsignsCompatible(part.headsign, dep.headsign) &&
     (!part.platform || !platform || part.platform === platform)
   );
 }
@@ -201,27 +507,47 @@ function mostStated(
   stated: (departure: Departure) => string | undefined,
   tieBreak?: (value: string) => number,
 ): { value: string; departure: Departure } | undefined {
+  if (parts.length === 0) return undefined;
+  if (parts.length === 1) {
+    const first = parts[0];
+    if (!first) return undefined;
+    const value = stated(first.departure);
+    return value ? { value, departure: first.departure } : undefined;
+  }
   const sources = new Map<string, Set<string>>();
-  for (const { departure, provider } of parts) {
-    const value = stated(departure);
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    const value = stated(part.departure);
     if (!value) continue;
-    const stating = sources.get(value) ?? new Set<string>();
-    stating.add(provider);
-    sources.set(value, stating);
+    let stating = sources.get(value);
+    if (!stating) {
+      stating = new Set<string>();
+      sources.set(value, stating);
+    }
+    stating.add(part.provider);
   }
-  let best: { value: string; departure: Departure; score: [number, number] } | undefined;
-  for (const { departure } of parts) {
-    const value = stated(departure);
+  let bestValue: string | undefined;
+  let bestDeparture: Departure | undefined;
+  let bestCount = -1;
+  let bestTie = -1;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    const value = stated(part.departure);
     if (!value) continue;
-    const score: [number, number] = [sources.get(value)?.size ?? 0, tieBreak?.(value) ?? 0];
-    if (
-      !best ||
-      score[0] > best.score[0] ||
-      (score[0] === best.score[0] && score[1] > best.score[1])
-    )
-      best = { value, departure, score };
+    const count = sources.get(value)?.size ?? 0;
+    const tie = tieBreak ? tieBreak(value) : 0;
+    if (bestValue === undefined || count > bestCount || (count === bestCount && tie > bestTie)) {
+      bestValue = value;
+      bestDeparture = part.departure;
+      bestCount = count;
+      bestTie = tie;
+    }
   }
-  return best && { value: best.value, departure: best.departure };
+  return bestValue !== undefined && bestDeparture
+    ? { value: bestValue, departure: bestDeparture }
+    : undefined;
 }
 
 /**
@@ -237,45 +563,72 @@ function mostStated(
  * first source's.
  */
 function choosePlatform(row: MergedDeparture, parts: readonly FoldedDeparture[]): void {
-  const stated = parts.filter((part) => part.departure.platform);
+  const stated: FoldedDeparture[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part?.departure.platform) stated.push(part);
+  }
   if (stated.length === 0) return;
-  const statingCurrent = (value: string) =>
-    new Set(stated.filter((part) => part.departure.platform === value).map((p) => p.provider)).size;
+  let currentByValue: Map<string, Set<string>> | undefined;
+  const statingCurrent = (value: string) => {
+    if (!currentByValue) {
+      currentByValue = new Map();
+      for (let i = 0; i < stated.length; i++) {
+        const part = stated[i];
+        const plat = part?.departure.platform;
+        if (!part || !plat) continue;
+        let providers = currentByValue.get(plat);
+        if (!providers) {
+          providers = new Set();
+          currentByValue.set(plat, providers);
+        }
+        providers.add(part.provider);
+      }
+    }
+    return currentByValue.get(value)?.size ?? 0;
+  };
   const plan = mostStated(stated, (d) => d.scheduledPlatform ?? d.platform, statingCurrent);
-  const changed = stated.filter(
-    ({ departure: d }) =>
-      platformChanged(d.scheduledPlatform, d.platform) && platformChanged(plan?.value, d.platform),
-  );
+  const changed: FoldedDeparture[] = [];
+  for (let i = 0; i < stated.length; i++) {
+    const part = stated[i];
+    if (!part) continue;
+    const d = part.departure;
+    if (
+      platformChanged(d.scheduledPlatform, d.platform) &&
+      platformChanged(plan?.value, d.platform)
+    ) {
+      changed.push(part);
+    }
+  }
   const current = mostStated(changed.length > 0 ? changed : stated, (d) => d.platform);
   if (!current) return;
   // Without a change, keep a scheduled platform only where a source states it.
-  const scheduled =
-    changed.length > 0
-      ? plan
-      : stated
-          .map(({ departure }) => departure)
-          .filter((d) => d.scheduledPlatform === current.value)
-          .map((departure) => ({ value: current.value, departure }))[0];
+  let scheduled: { value: string; departure: Departure } | undefined;
+  if (changed.length > 0) {
+    scheduled = plan;
+  } else {
+    for (let i = 0; i < stated.length; i++) {
+      const departure = stated[i]?.departure;
+      if (departure && departure.scheduledPlatform === current.value) {
+        scheduled = { value: current.value, departure };
+        break;
+      }
+    }
+  }
   if (row.platform !== current.value) {
-    retainFieldReceipt(row, "platform", contributorsForField(current.departure, "platform"));
+    retainFieldReceipt(row, "platform", validatedFieldReceipt(current.departure, "platform"));
     row.platform = current.value;
-    row.contributors = snapshotContributors(
-      row.contributors ?? [],
-      current.departure.contributors ?? [],
-    );
+    row.contributors = unionReceipts(row.contributors, current.departure.contributors);
   }
   if (row.scheduledPlatform === scheduled?.value) return;
   if (scheduled) {
     retainFieldReceipt(
       row,
       "scheduledPlatform",
-      contributorsForField(scheduled.departure, "scheduledPlatform"),
+      validatedFieldReceipt(scheduled.departure, "scheduledPlatform"),
     );
     row.scheduledPlatform = scheduled.value;
-    row.contributors = snapshotContributors(
-      row.contributors ?? [],
-      scheduled.departure.contributors ?? [],
-    );
+    row.contributors = unionReceipts(row.contributors, scheduled.departure.contributors);
   } else {
     retainFieldReceipt(row, "scheduledPlatform", []);
     delete row.scheduledPlatform;
@@ -284,37 +637,48 @@ function choosePlatform(row: MergedDeparture, parts: readonly FoldedDeparture[])
 
 type Parts = readonly FoldedDeparture[];
 
-type Sameness = (part: FoldedDeparture, other: FoldedDeparture) => boolean;
-
 /** A regional line, whose digits are no train number: "RE 200". */
 const REGIONAL_LINE_RE = /^(?:re|rb|r|s)\s?\d{3}$/i;
 
 /** The number a train runs under: "2204" for "IC 2204". */
-function trainNumber({ departure, line }: FoldedDeparture): string | undefined {
+function trainNumberOfDeparture(departure: Departure, line: string): string | undefined {
   const name = departure.serviceInfo?.trainNumber ?? line.trim();
   return REGIONAL_LINE_RE.test(name) ? undefined : /\d{3,}$/.exec(name)?.[0];
 }
 
 /** The track a train leaves from, without the platform's sections: "8" for "8 D-G". */
-function track({ platform }: FoldedDeparture): string | undefined {
+function trackOfPlatform(platform: string | undefined): string | undefined {
   return platform && (/^\d+/.exec(platform)?.[0] ?? platform);
 }
 
-const sameNumber: Sameness = (part, other) => {
-  const number = trainNumber(part);
-  return number !== undefined && number === trainNumber(other);
-};
+function sameNumber(part: FoldedDeparture, other: FoldedDeparture): boolean {
+  return part.trainNum !== undefined && part.trainNum === other.trainNum;
+}
 
-const sameTrack: Sameness = (part, other) => {
-  const own = track(part);
-  return own !== undefined && own === track(other);
-};
+function sameTrack(part: FoldedDeparture, other: FoldedDeparture): boolean {
+  return part.trackVal !== undefined && part.trackVal === other.trackVal;
+}
 
-const sameDestination: Sameness = (part, other) =>
-  !!part.headsign &&
-  !!other.headsign &&
-  (headsignsNested(part.headsign, other.headsign) ||
-    headsignsCompatible(part.headsign, other.headsign));
+function sameDestination(
+  part: FoldedDeparture,
+  other: FoldedDeparture,
+  cmp: TimetableComparators,
+): boolean {
+  return (
+    !!part.headsign &&
+    !!other.headsign &&
+    (cmp.headsignsNested(part.headsign, other.headsign) ||
+      cmp.headsignsCompatible(part.headsign, other.headsign))
+  );
+}
+
+function areTwoLinesFast(part: FoldedDeparture, other: FoldedDeparture): boolean {
+  return (
+    part.normLine !== other.normLine &&
+    part.lineKind !== undefined &&
+    part.lineKind === other.lineKind
+  );
+}
 
 /**
  * Whether two rows can be one train under two names: they leave at the same time,
@@ -323,16 +687,26 @@ const sameDestination: Sameness = (part, other) =>
  * "ICE 3760") and call a regional one by its line or by its number ("REX1",
  * "REX 22319"); one that combines several feeds can list a train under both.
  */
-function canBeOneTrain(a: Parts, b: Parts): boolean {
-  return a.every((part) =>
-    b.every(
-      (other) =>
-        Math.abs(part.scheduledMs - other.scheduledMs) <= MAX_TIMETABLE_DRIFT_MS &&
-        (part.provider !== other.provider ||
-          (sameNumber(part, other) && sameDestination(part, other))) &&
-        !areTwoLines(part.line, other.line),
-    ),
-  );
+function canBeOneTrain(a: Parts, b: Parts, cmp: TimetableComparators): boolean {
+  for (let i = 0; i < a.length; i++) {
+    const part = a[i];
+    if (!part) continue;
+    for (let j = 0; j < b.length; j++) {
+      const other = b[j];
+      if (!other) continue;
+      if (!(Math.abs(part.scheduledMs - other.scheduledMs) <= MAX_TIMETABLE_DRIFT_MS)) {
+        return false;
+      }
+      if (
+        part.provider === other.provider &&
+        !(sameNumber(part, other) && sameDestination(part, other, cmp))
+      ) {
+        return false;
+      }
+      if (areTwoLinesFast(part, other)) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -340,19 +714,41 @@ function canBeOneTrain(a: Parts, b: Parts): boolean {
  * border ("ICE 148" to Hengelo rather than Amsterdam).
  */
 function haveOneNumber(a: Parts, b: Parts): boolean {
-  return a.some((part) => b.some((other) => sameNumber(part, other)));
+  for (let i = 0; i < a.length; i++) {
+    const part = a[i];
+    if (!part || part.trainNum === undefined) continue;
+    for (let j = 0; j < b.length; j++) {
+      const other = b[j];
+      if (other && part.trainNum === other.trainNum) return true;
+    }
+  }
+  return false;
 }
 
 /** One track and destination. A cancelled train stays beside the one that replaces it. */
-function leaveOneTrack(a: Parts, b: Parts): boolean {
-  return (
-    ![...a, ...b].some((part) => part.departure.canceled) &&
-    a.some((part) => b.some((other) => sameTrack(part, other) && sameDestination(part, other)))
-  );
+function leaveOneTrack(a: Parts, b: Parts, cmp: TimetableComparators): boolean {
+  for (let i = 0; i < a.length; i++) {
+    const part = a[i];
+    if (!part || part.trackVal === undefined || !part.headsign) continue;
+    for (let j = 0; j < b.length; j++) {
+      const other = b[j];
+      if (other && sameTrack(part, other) && sameDestination(part, other, cmp)) return true;
+    }
+  }
+  return false;
 }
 
 function sourceCount(parts: Parts): number {
-  return new Set(parts.map((part) => part.provider)).size;
+  if (parts.length <= 1) return parts.length;
+  if (parts.length === 2) {
+    return parts[0]?.provider === parts[1]?.provider ? 1 : 2;
+  }
+  const seen = new Set<string>();
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part) seen.add(part.provider);
+  }
+  return seen.size;
 }
 
 /**
@@ -361,39 +757,70 @@ function sourceCount(parts: Parts): number {
  * a "Hauptbahnhof" without its town. Then it is the one the most sources state of
  * those that another source confirms.
  */
-function chooseHeadsign(row: MergedDeparture, parts: Parts): void {
-  const confirmed = parts.filter((part) =>
-    parts.some(
-      (other) => other.provider !== part.provider && headsignsNested(part.headsign, other.headsign),
-    ),
-  );
-  if (confirmed.some((part) => part.headsign === row.headsign)) return;
-  const named = parts.filter((part) => headsignPlace(part.headsign).size > 0);
-  const candidates =
-    confirmed.length > 0 || headsignPlace(row.headsign).size > 0 ? confirmed : named;
+function chooseHeadsign(row: MergedDeparture, parts: Parts, cmp: TimetableComparators): void {
+  if (parts.length <= 1) return;
+  const confirmed: FoldedDeparture[] = [];
+  let rowConfirmed = false;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    let isConfirmed = false;
+    for (let j = 0; j < parts.length; j++) {
+      const other = parts[j];
+      if (
+        other &&
+        other.provider !== part.provider &&
+        cmp.headsignsNested(part.headsign, other.headsign)
+      ) {
+        isConfirmed = true;
+        break;
+      }
+    }
+    if (isConfirmed) {
+      if (part.headsign === row.headsign) rowConfirmed = true;
+      confirmed.push(part);
+    }
+  }
+  if (rowConfirmed) return;
+  let candidates: Parts;
+  if (confirmed.length > 0 || cmp.headsignPlace(row.headsign).size > 0) {
+    candidates = confirmed;
+  } else {
+    const named: FoldedDeparture[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part && cmp.headsignPlace(part.headsign).size > 0) named.push(part);
+    }
+    candidates = named;
+  }
   const chosen = mostStated(candidates, (departure) => departure.headsign);
   if (!chosen) return;
-  retainFieldReceipt(row, "headsign", contributorsForField(chosen.departure, "headsign"));
+  retainFieldReceipt(row, "headsign", validatedFieldReceipt(chosen.departure, "headsign"));
   row.headsign = chosen.value;
-  row.contributors = snapshotContributors(
-    row.contributors ?? [],
-    chosen.departure.contributors ?? [],
-  );
+  row.contributors = unionReceipts(row.contributors, chosen.departure.contributors);
 }
 
 /**
  * Show a row's line without a vehicle word ("Tra 5", "Tram 5") when a source
  * writes it that way ("5"). The row's icon already tells the vehicle.
  */
-function chooseLineName(row: MergedDeparture, parts: Parts): void {
-  const line = normalizeShortName(row.route.shortName);
+function chooseLineName(row: MergedDeparture, parts: Parts, cmp: TimetableComparators): void {
+  if (parts.length <= 1) return;
+  const line = cmp.normShort(row.route.shortName);
   const isBare = (name: string) => name.replace(/\s+/g, "").toLowerCase() === line;
   if (isBare(row.route.shortName)) return;
-  const bare = parts.find((part) => isBare(part.line))?.departure;
+  let bare: Departure | undefined;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part && isBare(part.line)) {
+      bare = part.departure;
+      break;
+    }
+  }
   if (!bare) return;
-  retainFieldReceipt(row, "route.shortName", contributorsForField(bare, "route.shortName"));
+  retainFieldReceipt(row, "route.shortName", validatedFieldReceipt(bare, "route.shortName"));
   row.route = { ...row.route, shortName: bare.route.shortName };
-  row.contributors = snapshotContributors(row.contributors ?? [], bare.contributors ?? []);
+  row.contributors = unionReceipts(row.contributors, bare.contributors);
 }
 
 /** Extended Departure with optional feedTag (set by some providers like MOTIS). */
@@ -1128,17 +1555,21 @@ export function createPlaceTransit(
       boards.map(({ result }) => result),
       "timetable",
     );
+    const cmp = createTimetableComparators();
     let rows: MergedDeparture[] = [];
     const byKey = new Map<string, MergedDeparture[]>();
     // The stop, linked-stop provider and trip id of every departure folded into a row.
     const folded = new Map<MergedDeparture, FoldedDeparture[]>();
+    const rowMsMap = new Map<MergedDeparture, number>();
     const allFresh: Freshness[] = [];
 
     function register(row: MergedDeparture, keys: string[]): void {
-      for (const key of keys) {
-        const rows = byKey.get(key);
-        if (!rows) byKey.set(key, [row]);
-        else if (!rows.includes(row)) rows.push(row);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        if (key === undefined) continue;
+        const list = byKey.get(key);
+        if (!list) byKey.set(key, [row]);
+        else if (!list.includes(row)) list.push(row);
       }
     }
 
@@ -1148,6 +1579,7 @@ export function createPlaceTransit(
       scheduledMs: number,
       stopProvider: string,
       matchedBy: "line" | "headsign",
+      depNormLine: string,
     ): boolean {
       const parts = folded.get(row) ?? [];
       // A replacement bus takes the line, time and destination of the cancelled
@@ -1155,24 +1587,37 @@ export function createPlaceTransit(
       if ((row.route.mode === "bus") !== (dep.route.mode === "bus")) return false;
       // Checking just the row's earliest time would let successively earlier
       // reports pull two distinct trips into one row.
-      if (parts.some((part) => Math.abs(part.scheduledMs - scheduledMs) > MAX_TIMETABLE_DRIFT_MS))
-        return false;
-      // The same trip seen at two linked stops, e.g. a station and its platform.
-      if (dep.tripId && parts.some((part) => part.tripId === dep.tripId)) return true;
-      const fromSameSource = parts.filter((part) => part.provider === stopProvider);
-      if (fromSameSource.length > 0) {
-        // Another row of the same source is another departure, such as the
-        // next train of a frequent line, unless it repeats one: some sources
-        // list a train twice under two trip ids (RMV's "RE1" and "RE 1 (RR").
-        return fromSameSource.some((part) => repeats(part, dep));
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part && Math.abs(part.scheduledMs - scheduledMs) > MAX_TIMETABLE_DRIFT_MS) {
+          return false;
+        }
       }
+      // The same trip seen at two linked stops, e.g. a station and its platform.
+      if (dep.tripId) {
+        for (let i = 0; i < parts.length; i++) {
+          if (parts[i]?.tripId === dep.tripId) return true;
+        }
+      }
+      let hasSameSource = false;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part && part.provider === stopProvider) {
+          hasSameSource = true;
+          // Another row of the same source is another departure, such as the
+          // next train of a frequent line, unless it repeats one: some sources
+          // list a train twice under two trip ids (RMV's "RE1" and "RE 1 (RR").
+          if (repeats(part, dep, depNormLine, cmp)) return true;
+        }
+      }
+      if (hasSameSource) return false;
       if (matchedBy === "headsign")
-        return lineNamesCompatible(row.route.shortName, dep.route.shortName);
+        return cmp.lineNamesCompatible(row.route.shortName, dep.route.shortName);
       // One train can have its destination in two languages: "Kortrijk" and "Courtrai".
       const trainNumber = dep.serviceInfo?.trainNumber;
       return (
         (trainNumber !== undefined && trainNumber === row.serviceInfo?.trainNumber) ||
-        headsignsCompatible(row.headsign, dep.headsign)
+        cmp.headsignsCompatible(row.headsign, dep.headsign)
       );
     }
 
@@ -1180,43 +1625,51 @@ export function createPlaceTransit(
       existing: MergedDeparture,
       dep: DepartureWithFeed,
       providerNames: string[],
+      depMs: number,
     ): void {
       let contributed = false;
+      const depContributors =
+        dep.contributors && validatedReceipts.has(dep.contributors)
+          ? dep.contributors
+          : snapshotOnce(dep.contributors);
+      const depField = (field: string) => validatedFieldReceipt(dep, field, depContributors);
       for (const p of providerNames) {
         if (!existing.providers.includes(p)) {
-          retainFieldReceipt(existing, "providers", dep.contributors ?? [], true);
+          retainFieldReceipt(existing, "providers", depContributors, true);
           existing.providers.push(p);
           contributed = true;
         }
       }
       if (dep.tripId) {
         if (!existing.tripId) {
-          retainFieldReceipt(existing, "tripId", contributorsForField(dep, "tripId"));
+          retainFieldReceipt(existing, "tripId", depField("tripId"));
           existing.tripId = dep.tripId;
           contributed = true;
         }
         // Collect all non-empty tripIds for fallback lookups
         if (!existing.tripIds) existing.tripIds = existing.tripId ? [existing.tripId] : [];
         if (!existing.tripIds.includes(dep.tripId)) {
-          retainFieldReceipt(existing, "tripIds", contributorsForField(dep, "tripId"), true);
+          retainFieldReceipt(existing, "tripIds", depField("tripId"), true);
           existing.tripIds.push(dep.tripId);
           contributed = true;
         }
       }
-      if (Date.parse(dep.scheduledAt) < Date.parse(existing.scheduledAt)) {
-        retainFieldReceipt(existing, "scheduledAt", contributorsForField(dep, "scheduledAt"));
+      const existingMs = rowMsMap.get(existing) ?? Date.parse(existing.scheduledAt);
+      if (depMs < existingMs) {
+        retainFieldReceipt(existing, "scheduledAt", depField("scheduledAt"));
         existing.scheduledAt = dep.scheduledAt;
+        rowMsMap.set(existing, depMs);
         contributed = true;
       }
       if (!existing.expectedAt && dep.expectedAt) {
-        retainFieldReceipt(existing, "expectedAt", contributorsForField(dep, "expectedAt"));
-        retainFieldReceipt(existing, "delaySeconds", contributorsForField(dep, "delaySeconds"));
+        retainFieldReceipt(existing, "expectedAt", depField("expectedAt"));
+        retainFieldReceipt(existing, "delaySeconds", depField("delaySeconds"));
         existing.expectedAt = dep.expectedAt;
         contributed = true;
         existing.delaySeconds = dep.delaySeconds;
       }
       if (dep.canceled && !existing.canceled) {
-        retainFieldReceipt(existing, "canceled", contributorsForField(dep, "canceled"));
+        retainFieldReceipt(existing, "canceled", depField("canceled"));
         existing.canceled = true;
         contributed = true;
       }
@@ -1225,12 +1678,7 @@ export function createPlaceTransit(
         for (const r of dep.remarks) {
           if (!existingTexts.has(r.text)) {
             existing.remarks = existing.remarks ?? [];
-            retainFieldReceipt(
-              existing,
-              "remarks",
-              r.contributors ?? contributorsForField(dep, "remarks"),
-              true,
-            );
+            retainFieldReceipt(existing, "remarks", r.contributors ?? depField("remarks"), true);
             existing.remarks.push(r);
             contributed = true;
             existingTexts.add(r.text);
@@ -1238,43 +1686,102 @@ export function createPlaceTransit(
         }
       }
       if (contributed)
-        existing.contributors = snapshotContributors(
-          existing.contributors ?? [],
-          dep.contributors ?? [],
-        );
+        existing.contributors = unionReceipts(existing.contributors, depContributors);
     }
 
     /**
      * Fold rail rows that are one train into the row of more sources, each into the
      * one closest in time. Expects and keeps the rows in order of time.
      */
-    function foldTrains(isOne: (a: Parts, b: Parts) => boolean): void {
-      const kept: { row: MergedDeparture; parts: Parts; ms: number }[] = [];
+    function foldTrains(mode: "number" | "track"): void {
+      interface KeptEntry {
+        row: MergedDeparture;
+        parts: FoldedDeparture[];
+        ms: number;
+        sources: number;
+        hasCanceled: boolean;
+        hasTrainNum: boolean;
+        hasTrackAndHeadsign: boolean;
+      }
+      const kept: KeptEntry[] = [];
       let from = 0;
-      for (const row of rows) {
-        const next = { row, parts: folded.get(row) ?? [], ms: Date.parse(row.scheduledAt) };
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row) continue;
+        const parts = folded.get(row) ?? [];
+        const ms = rowMsMap.get(row) ?? Date.parse(row.scheduledAt);
+        let hasCanceled = false;
+        let hasTrainNum = false;
+        let hasTrackAndHeadsign = false;
+        for (let p = 0; p < parts.length; p++) {
+          const part = parts[p];
+          if (!part) continue;
+          if (part.departure.canceled) hasCanceled = true;
+          if (part.trainNum !== undefined) hasTrainNum = true;
+          if (part.trackVal !== undefined && part.headsign) hasTrackAndHeadsign = true;
+        }
+        const next: KeptEntry = {
+          row,
+          parts,
+          ms,
+          sources: sourceCount(parts),
+          hasCanceled,
+          hasTrainNum,
+          hasTrackAndHeadsign,
+        };
         while ((kept[from]?.ms ?? next.ms) < next.ms - MAX_TIMETABLE_DRIFT_MS) from++;
-        const match =
-          row.route.mode === "rail"
-            ? kept
-                .slice(from)
-                .findLast(
-                  (other) =>
-                    other.row.route.mode === "rail" &&
-                    isOne(other.parts, next.parts) &&
-                    canBeOneTrain(other.parts, next.parts),
-                )
-            : undefined;
+        let match: KeptEntry | undefined;
+        if (row.route.mode === "rail") {
+          if (mode === "number") {
+            if (next.hasTrainNum) {
+              for (let j = kept.length - 1; j >= from; j--) {
+                const other = kept[j];
+                if (
+                  other &&
+                  other.row.route.mode === "rail" &&
+                  other.hasTrainNum &&
+                  haveOneNumber(other.parts, next.parts) &&
+                  canBeOneTrain(other.parts, next.parts, cmp)
+                ) {
+                  match = other;
+                  break;
+                }
+              }
+            }
+          } else if (!next.hasCanceled && next.hasTrackAndHeadsign) {
+            for (let j = kept.length - 1; j >= from; j--) {
+              const other = kept[j];
+              if (
+                other &&
+                other.row.route.mode === "rail" &&
+                !other.hasCanceled &&
+                other.hasTrackAndHeadsign &&
+                leaveOneTrack(other.parts, next.parts, cmp) &&
+                canBeOneTrain(other.parts, next.parts, cmp)
+              ) {
+                match = other;
+                break;
+              }
+            }
+          }
+        }
         if (!match) {
           kept.push(next);
           continue;
         }
-        const [into, joins] =
-          sourceCount(next.parts) > sourceCount(match.parts) ? [next, match] : [match, next];
-        for (const part of joins.parts) mergeInto(into.row, part.departure, part.providers);
+        const [into, joins] = next.sources > match.sources ? [next, match] : [match, next];
+        for (let p = 0; p < joins.parts.length; p++) {
+          const part = joins.parts[p];
+          if (part) mergeInto(into.row, part.departure, part.providers, part.scheduledMs);
+        }
+        const mergedParts = [...into.parts, ...joins.parts];
         match.row = into.row;
-        match.parts = [...into.parts, ...joins.parts];
-        folded.set(match.row, [...match.parts]);
+        match.parts = mergedParts;
+        match.sources = sourceCount(mergedParts);
+        match.hasCanceled = into.hasCanceled || joins.hasCanceled;
+        match.hasTrainNum = into.hasTrainNum || joins.hasTrainNum;
+        match.hasTrackAndHeadsign = into.hasTrackAndHeadsign || joins.hasTrackAndHeadsign;
+        folded.set(match.row, mergedParts);
       }
       rows = kept.map((entry) => entry.row);
     }
@@ -1283,54 +1790,94 @@ export function createPlaceTransit(
       if (result.status !== "fulfilled") continue;
       const stopProvider = stop.provider;
       allFresh.push(result.value.freshness);
+      const linkedRowStop: RowStop = {
+        id: stop.id,
+        name: stop.name,
+        receipt: validatedFieldReceipt(stop, "name"),
+        stated: false,
+      };
 
       for (const dep of captureTransitContributors(
         result.value.data,
         result.value.attributions,
       ) as DepartureWithFeed[]) {
+        if (dep.contributors) validatedReceipts.add(dep.contributors);
         // Include both feed-level tag (e.g. "de_DELFI") and instance provider (e.g. "mo")
         const feedProviders: string[] = [];
         if (dep.feedTag) feedProviders.push(dep.feedTag);
         if (stopProvider && stopProvider !== dep.feedTag) feedProviders.push(stopProvider);
         const providerName = feedProviders[0] ?? stopProvider;
-        // Index and query both buckets. Only one of two nearby times may pick
-        // the other's bucket as its neighbour.
-        const [bucket0, bucket1] = bucketTimestamps(dep.scheduledAt);
-        const normShort = normalizeShortName(dep.route.shortName);
-        const normHeadsign = dep.headsign ? normalizeHeadsign(dep.headsign) : null;
-        // Line keys, then headsign keys ("trip:"-prefixed) for one bucket.
-        const keysIn = (bucket: string) => [
-          `${normShort}:${bucket}`,
-          ...(normHeadsign && dep.platform
-            ? [`trip:${normHeadsign}:${bucket}:${dep.platform}`]
-            : []),
-          ...(normHeadsign ? [`trip:${normHeadsign}:${bucket}`] : []),
-        ];
-        const keys = [...keysIn(bucket0), ...keysIn(bucket1)];
 
         const scheduled = Date.parse(dep.scheduledAt);
+        // Index and query both 2-minute buckets. Only one of two nearby times may pick
+        // the other's bucket as its neighbour.
+        let bucket0: string;
+        let bucket1: string;
+        if (Number.isFinite(scheduled)) {
+          const lower = Math.floor(scheduled / TIMETABLE_BUCKET_MS) * TIMETABLE_BUCKET_MS;
+          const neighbor =
+            scheduled < lower + TIMETABLE_BUCKET_HALF_MS
+              ? lower - TIMETABLE_BUCKET_MS
+              : lower + TIMETABLE_BUCKET_MS;
+          bucket0 = String(lower);
+          bucket1 = String(neighbor);
+        } else {
+          const raw = `raw:${dep.scheduledAt}`;
+          bucket0 = raw;
+          bucket1 = raw;
+        }
+        const normShort = cmp.normShort(dep.route.shortName);
+        const normHeadsign = dep.headsign ? cmp.normHeadsign(dep.headsign) : null;
+        // Line keys, then headsign keys ("trip:"-prefixed) for each bucket, preserving tie order.
+        const keys: string[] = [];
+        const pushBucketKeys = (bucket: string) => {
+          keys.push(`${normShort}:${bucket}`);
+          if (normHeadsign) {
+            if (dep.platform) {
+              keys.push(`trip:${normHeadsign}:${bucket}:${dep.platform}`);
+            }
+            keys.push(`trip:${normHeadsign}:${bucket}`);
+          }
+        };
+        pushBucketKeys(bucket0);
+        pushBucketKeys(bucket1);
+
         let existing: MergedDeparture | undefined;
         let distance = Number.POSITIVE_INFINITY;
-        for (const key of keys) {
+        for (let k = 0; k < keys.length; k++) {
+          const key = keys[k];
+          if (key === undefined) continue;
+          const candidates = byKey.get(key);
+          if (!candidates) continue;
           const matchedBy = key.startsWith("trip:") ? "headsign" : "line";
-          for (const row of byKey.get(key) ?? []) {
-            const gap = Math.abs(Date.parse(row.scheduledAt) - scheduled);
-            if (gap < distance && isSameDeparture(row, dep, scheduled, stopProvider, matchedBy)) {
+          for (let c = 0; c < candidates.length; c++) {
+            const row = candidates[c];
+            if (!row) continue;
+            const gap = Math.abs((rowMsMap.get(row) ?? Number.NaN) - scheduled);
+            if (
+              gap < distance &&
+              isSameDeparture(row, dep, scheduled, stopProvider, matchedBy, normShort)
+            ) {
               existing = row;
               distance = gap;
             }
           }
         }
 
+        const platform = dep.scheduledPlatform ?? dep.platform;
         const part: FoldedDeparture = {
-          stop: departureStop(dep, stop),
+          stop: departureStop(dep, linkedRowStop, dep.contributors),
           provider: stopProvider,
           providers: feedProviders.length ? feedProviders : [providerName],
           tripId: dep.tripId ?? "",
           scheduledMs: scheduled,
           line: dep.route.shortName,
+          normLine: normShort,
+          lineKind: cmp.lineKind(normShort),
+          trainNum: trainNumberOfDeparture(dep, dep.route.shortName),
           headsign: dep.headsign,
-          platform: dep.scheduledPlatform ?? dep.platform,
+          platform,
+          trackVal: trackOfPlatform(platform),
           departure: dep,
         };
         if (!existing) {
@@ -1342,32 +1889,31 @@ export function createPlaceTransit(
           };
           rows.push(entry);
           folded.set(entry, [part]);
+          rowMsMap.set(entry, scheduled);
           register(entry, keys);
         } else {
           register(existing, keys);
           folded.get(existing)?.push(part);
-          mergeInto(existing, dep, part.providers);
+          mergeInto(existing, dep, part.providers, scheduled);
         }
       }
     }
 
-    rows.sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
-    foldTrains(haveOneNumber);
-    foldTrains(leaveOneTrack);
-    for (const row of rows) {
+    rows.sort((a, b) => (rowMsMap.get(a) ?? Number.NaN) - (rowMsMap.get(b) ?? Number.NaN));
+    foldTrains("number");
+    foldTrains("track");
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row) continue;
       const parts = folded.get(row) ?? [];
       choosePlatform(row, parts);
-      chooseHeadsign(row, parts);
-      chooseLineName(row, parts);
+      chooseHeadsign(row, parts, cmp);
+      chooseLineName(row, parts, cmp);
     }
-    nameRowStops(
-      rows.map((row) => ({ row, stops: (folded.get(row) ?? []).map((part) => part.stop) })),
-      placeName,
-      openedFor,
-    );
+    nameRowStops(rows, folded, placeName, openedFor);
     return {
       data: rows,
-      attributions: contributorsForRecords(rows),
+      attributions: collectRowAttributions(rows),
       freshness: withPartial(mergeFreshness(...allFresh), partial),
     };
   }
