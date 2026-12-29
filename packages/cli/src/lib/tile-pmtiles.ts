@@ -26,6 +26,17 @@ const INTERNAL_COMPRESSION_GZIP = 2;
 const TILE_COMPRESSION_NONE = 1;
 const TILE_COMPRESSION_GZIP = 2;
 const TILE_TYPE_MVT = 1;
+const LEAF_CACHE_MAX_LEAVES = 4;
+const LEAF_CACHE_MAX_TOTAL_ENTRIES = 250_000;
+const IO_BUFFER_BYTES = 1024 * 1024;
+const MAX_PMTILES_READ_LENGTH = 16_777_216;
+const HILBERT_CHILD_OX = [0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1] as const;
+const HILBERT_CHILD_OY = [0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0] as const;
+const HILBERT_CHILD_STATE = [1, 0, 0, 3, 0, 1, 1, 2, 3, 2, 2, 1, 2, 3, 3, 0] as const;
+const ZXY_OFFSETS_U32 = [
+  0, 1, 5, 21, 85, 341, 1_365, 5_461, 21_845, 87_381, 349_525, 1_398_101, 5_592_405, 22_369_621,
+  89_478_485, 357_913_941,
+] as const;
 
 export function pmtilesIdentity(stat: import("node:fs").Stats) {
   return [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(":");
@@ -93,19 +104,6 @@ interface DirectorySections {
   leafCount: number;
 }
 
-function writeVarint(value: bigint): Buffer {
-  if (value < 0n) throw new Error("PMTiles varint cannot encode a negative value");
-  const bytes: number[] = [];
-  let remaining = value;
-  do {
-    let byte = Number(remaining & 0x7fn);
-    remaining >>= 7n;
-    if (remaining > 0n) byte |= 0x80;
-    bytes.push(byte);
-  } while (remaining > 0n);
-  return Buffer.from(bytes);
-}
-
 function readVarint(buffer: Buffer, offset: number): { value: bigint; next: number } {
   let value = 0n;
   let shift = 0n;
@@ -120,22 +118,78 @@ function readVarint(buffer: Buffer, offset: number): { value: bigint; next: numb
   throw new Error("truncated PMTiles varint");
 }
 
-function encodeDirectory(entries: TileEntry[]): Buffer {
-  if (entries.length === 0) throw new Error("PMTiles directory cannot be empty");
-  const parts: Buffer[] = [writeVarint(BigInt(entries.length))];
+function encodeDirectory(entries: TileEntry[], start = 0, end = entries.length): Buffer {
+  const count = end - start;
+  if (count <= 0) throw new Error("PMTiles directory cannot be empty");
+  let buf = new Uint8Array(Math.max(64, count * 16 + 16));
+  let pos = 0;
+
+  const ensure = (extra: number): void => {
+    const needed = pos + extra;
+    if (needed <= buf.length) return;
+    let nextLength = buf.length * 2;
+    while (nextLength < needed) nextLength *= 2;
+    const grown = new Uint8Array(nextLength);
+    grown.set(buf.subarray(0, pos));
+    buf = grown;
+  };
+
+  const writeVarintU32 = (value: number): void => {
+    if (value < 0) throw new Error("PMTiles varint cannot encode a negative value");
+    ensure(5);
+    let v = value >>> 0;
+    while (v > 0x7f) {
+      buf[pos++] = (v & 0x7f) | 0x80;
+      v >>>= 7;
+    }
+    buf[pos++] = v;
+  };
+
+  const writeVarintBig = (value: bigint): void => {
+    if (value < 0n) throw new Error("PMTiles varint cannot encode a negative value");
+    if (value <= 0xffffffffn) {
+      writeVarintU32(Number(value));
+      return;
+    }
+    ensure(10);
+    let remaining = value;
+    do {
+      if (pos >= buf.length) ensure(10);
+      let byte = Number(remaining & 0x7fn);
+      remaining >>= 7n;
+      if (remaining > 0n) byte |= 0x80;
+      buf[pos++] = byte;
+    } while (remaining > 0n);
+  };
+
+  writeVarintU32(count);
   let previousTileId = 0n;
-  for (const entry of entries) {
-    parts.push(writeVarint(entry.tileId - previousTileId));
+  for (let i = start; i < end; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    writeVarintBig(entry.tileId - previousTileId);
     previousTileId = entry.tileId;
   }
-  for (const entry of entries) parts.push(writeVarint(BigInt(entry.runLength)));
-  for (const entry of entries) parts.push(writeVarint(BigInt(entry.length)));
+  for (let i = start; i < end; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    if (entry.runLength <= 0xffffffff) writeVarintU32(entry.runLength);
+    else writeVarintBig(BigInt(entry.runLength));
+  }
+  for (let i = start; i < end; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    if (entry.length <= 0xffffffff) writeVarintU32(entry.length);
+    else writeVarintBig(BigInt(entry.length));
+  }
   let nextByte = 0n;
-  entries.forEach((entry, index) => {
-    parts.push(writeVarint(index > 0 && entry.offset === nextByte ? 0n : entry.offset + 1n));
+  for (let i = start; i < end; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    writeVarintBig(i > start && entry.offset === nextByte ? 0n : entry.offset + 1n);
     nextByte = entry.offset + BigInt(entry.length);
-  });
-  return gzipSync(Buffer.concat(parts), { level: 9 });
+  }
+  return gzipSync(buf.subarray(0, pos), { level: 9 });
 }
 
 function decodeDirectory(encoded: Buffer, compression: number): TileEntry[] {
@@ -197,29 +251,49 @@ function decodeDirectory(encoded: Buffer, compression: number): TileEntry[] {
   return entries;
 }
 
-function rotateHilbert(n: number, x: number, y: number, rx: number, ry: number): [number, number] {
-  if (ry === 0) {
-    if (rx === 1) {
-      x = n - 1 - x;
-      y = n - 1 - y;
+function zxyToTileIdU32(z: number, x: number, y: number): number {
+  if (z === 0) return 0;
+  let d = 0;
+  let cx = x | 0;
+  let cy = y | 0;
+  for (let size = 1 << (z - 1); size > 0; size >>>= 1) {
+    const rx = (cx & size) !== 0 ? 1 : 0;
+    const ry = (cy & size) !== 0 ? 1 : 0;
+    d += size * size * ((3 * rx) ^ ry);
+    if (ry === 0) {
+      if (rx === 1) {
+        cx = size - 1 - cx;
+        cy = size - 1 - cy;
+      }
+      const tmp = cx;
+      cx = cy;
+      cy = tmp;
     }
-    return [y, x];
   }
-  return [x, y];
+  return (ZXY_OFFSETS_U32[z] ?? 0) + d;
 }
 
 function zxyToTileId(z: number, x: number, y: number): bigint {
-  const n = 2 ** z;
-  let d = 0;
-  let currentX = x;
-  let currentY = y;
-  for (let size = n / 2; size > 0; size = Math.floor(size / 2)) {
-    const rx = (currentX & size) > 0 ? 1 : 0;
-    const ry = (currentY & size) > 0 ? 1 : 0;
-    d += size * size * ((3 * rx) ^ ry);
-    [currentX, currentY] = rotateHilbert(size, currentX, currentY, rx, ry);
+  if (z === 0) return 0n;
+  if (z <= 15) return BigInt(zxyToTileIdU32(z, x, y));
+  let d = 0n;
+  let cx = BigInt(x);
+  let cy = BigInt(y);
+  for (let size = 1n << BigInt(z - 1); size > 0n; size >>= 1n) {
+    const rx = (cx & size) > 0n ? 1n : 0n;
+    const ry = (cy & size) > 0n ? 1n : 0n;
+    d += size * size * ((3n * rx) ^ ry);
+    if (ry === 0n) {
+      if (rx === 1n) {
+        cx = size - 1n - cx;
+        cy = size - 1n - cy;
+      }
+      const tmp = cx;
+      cx = cy;
+      cy = tmp;
+    }
   }
-  return (4n ** BigInt(z) - 1n) / 3n + BigInt(d);
+  return ((1n << BigInt(2 * z)) - 1n) / 3n + d;
 }
 
 function lonToTileX(longitude: number, zoom: number): number {
@@ -254,8 +328,8 @@ function declaredTileCompression(metadata: Map<string, string>): number | undefi
   throw new Error(`unsupported MBTiles tile compression ${compression}`);
 }
 
-function detectedTileCompression(tile: Buffer): number {
-  return tile.length >= 2 && tile[0] === 0x1f && tile[1] === 0x8b
+function detectedTileCompressionAt(tile: Uint8Array, offset: number, length: number): number {
+  return length >= 2 && tile[offset] === 0x1f && tile[offset + 1] === 0x8b
     ? TILE_COMPRESSION_GZIP
     : TILE_COMPRESSION_NONE;
 }
@@ -269,19 +343,68 @@ function writeAll(fd: number, bytes: Uint8Array): void {
   }
 }
 
-function copyRange(
-  sourceFd: number,
-  destinationFd: number,
-  sourceOffset: number,
+class BufferedFileWriter {
+  private readonly buffer: Buffer;
+  private offset = 0;
+  private readonly hash: ReturnType<typeof createHash> | undefined;
+  private totalWritten = 0;
+
+  constructor(
+    private readonly fd: number,
+    capacity: number,
+    computeSha256: boolean,
+  ) {
+    this.buffer = Buffer.allocUnsafe(capacity);
+    this.hash = computeSha256 ? createHash("sha256") : undefined;
+  }
+
+  write(chunk: Uint8Array): void {
+    const length = chunk.byteLength;
+    if (length === 0) return;
+    this.totalWritten += length;
+    if (length >= this.buffer.length) {
+      if (this.offset > 0) this.flush();
+      if (this.hash) this.hash.update(chunk);
+      writeAll(this.fd, chunk);
+      return;
+    }
+    if (this.offset + length > this.buffer.length) {
+      this.flush();
+    }
+    this.buffer.set(chunk, this.offset);
+    this.offset += length;
+  }
+
+  flush(): void {
+    if (this.offset === 0) return;
+    const slice = this.buffer.subarray(0, this.offset);
+    if (this.hash) this.hash.update(slice);
+    writeAll(this.fd, slice);
+    this.offset = 0;
+  }
+
+  get bytesWritten(): number {
+    return this.totalWritten;
+  }
+
+  digestHex(): string {
+    if (!this.hash) throw new Error("SHA-256 digest was not enabled");
+    this.flush();
+    return this.hash.digest("hex");
+  }
+}
+
+function readExactFromFd(
+  fd: number,
+  target: Buffer,
   length: number,
+  position: number,
+  errorMessage: string,
 ): void {
-  const buffer = Buffer.allocUnsafe(Math.min(1024 * 1024, length));
   let copied = 0;
   while (copied < length) {
-    const chunkLength = Math.min(buffer.length, length - copied);
-    const bytesRead = readSync(sourceFd, buffer, 0, chunkLength, sourceOffset + copied);
-    if (bytesRead !== chunkLength) throw new Error("truncated PMTiles tile spool");
-    writeAll(destinationFd, buffer.subarray(0, bytesRead));
+    const bytesRead = readSync(fd, target, copied, length - copied, position + copied);
+    if (bytesRead <= 0) throw new Error(errorMessage);
     copied += bytesRead;
   }
 }
@@ -419,17 +542,19 @@ function buildDirectorySections(entries: TileEntry[]): DirectorySections {
   for (;;) {
     const leafDirectories: Buffer[] = [];
     const rootEntries: TileEntry[] = [];
+    let leafOffsetBytes = 0n;
     for (let start = 0; start < entries.length; start += chunkSize) {
-      const leafEntries = entries.slice(start, start + chunkSize);
-      const [firstEntry] = leafEntries;
+      const end = Math.min(start + chunkSize, entries.length);
+      const firstEntry = entries[start];
       if (!firstEntry) break;
-      const leaf = encodeDirectory(leafEntries);
+      const leaf = encodeDirectory(entries, start, end);
       rootEntries.push({
         tileId: firstEntry.tileId,
-        offset: BigInt(leafDirectories.reduce((total, current) => total + current.length, 0)),
+        offset: leafOffsetBytes,
         length: leaf.length,
         runLength: 0,
       });
+      leafOffsetBytes += BigInt(leaf.length);
       leafDirectories.push(leaf);
     }
     const root = encodeDirectory(rootEntries);
@@ -515,20 +640,67 @@ export async function validatePmtilesPackage(
   return metadata;
 }
 
-// Feed the same TMS rows into the bounded offline archive writer as SQLite.
-function* pmRows(
-  source: ReturnType<typeof openLocalPmtiles>,
+function visitHilbertRange(
   zoom: number,
   xMin: number,
   xMax: number,
   yMin: number,
   yMax: number,
-) {
-  for (let x = xMin; x <= xMax; x++)
-    for (let y = yMin; y <= yMax; y++) {
-      const data = source.readCompressed(zoom, x, y);
-      if (data) yield { tile_column: x, tile_row: 2 ** zoom - 1 - y, tile_data: data };
+  visit: (tileId: bigint) => void,
+): void {
+  if (zoom < 0 || xMin > xMax || yMin > yMax) return;
+  if (zoom === 0) {
+    if (xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0) {
+      visit(0n);
     }
+    return;
+  }
+  const rootSize = 2 ** zoom;
+  if (xMax < 0 || xMin >= rootSize || yMax < 0 || yMin >= rootSize) return;
+  const baseOffset = ((1n << BigInt(2 * zoom)) - 1n) / 3n;
+
+  if (zoom <= 26) {
+    const walkSafe = (level: number, x0: number, y0: number, state: number, d: number): void => {
+      if (level === 0) {
+        visit(baseOffset + BigInt(d));
+        return;
+      }
+      const half = 2 ** (level - 1);
+      const baseIdx = state * 4;
+      const nextBaseD = d * 4;
+      for (let q = 0; q < 4; q++) {
+        const idx = baseIdx + q;
+        const cx0 = x0 + (HILBERT_CHILD_OX[idx] ?? 0) * half;
+        const cy0 = y0 + (HILBERT_CHILD_OY[idx] ?? 0) * half;
+        if (cx0 > xMax || cx0 + half - 1 < xMin || cy0 > yMax || cy0 + half - 1 < yMin) {
+          continue;
+        }
+        walkSafe(level - 1, cx0, cy0, HILBERT_CHILD_STATE[idx] ?? 0, nextBaseD + q);
+      }
+    };
+    walkSafe(zoom, 0, 0, 0, 0);
+    return;
+  }
+
+  const walkBig = (level: number, x0: number, y0: number, state: number, d: bigint): void => {
+    if (level === 0) {
+      visit(baseOffset + d);
+      return;
+    }
+    const half = 2 ** (level - 1);
+    const baseIdx = state * 4;
+    const nextBaseD = d << 2n;
+    for (let q = 0; q < 4; q++) {
+      const idx = baseIdx + q;
+      const cx0 = x0 + (HILBERT_CHILD_OX[idx] ?? 0) * half;
+      const cy0 = y0 + (HILBERT_CHILD_OY[idx] ?? 0) * half;
+      if (cx0 > xMax || cx0 + half - 1 < xMin || cy0 > yMax || cy0 + half - 1 < yMin) {
+        continue;
+      }
+      walkBig(level - 1, cx0, cy0, HILBERT_CHILD_STATE[idx] ?? 0, nextBaseD | BigInt(q));
+    }
+  };
+  walkBig(zoom, 0, 0, 0, 0n);
 }
 
 export async function extractPmtilesPackage(
@@ -549,6 +721,11 @@ export async function extractPmtilesPackage(
   let archiveFd: number | undefined;
   try {
     let metadata: Map<string, string>;
+    let tileCompression: number | undefined;
+    const tileEntries: TileEntry[] = [];
+    let tileOffset = 0n;
+    let tileSpoolBytes = 0;
+
     if (options.sourcePmtilesPath !== undefined) {
       pm = openLocalPmtiles(options.sourcePmtilesPath);
       if (options.sourceIdentity && pmtilesIdentity(pm.stat) !== options.sourceIdentity)
@@ -557,80 +734,114 @@ export async function extractPmtilesPackage(
         ["json", JSON.stringify({ vector_layers: pm.metadata.vector_layers })],
         ["compression", pm.header.tileCompression === 2 ? "gzip" : "none"],
       ]);
+      tileCompression = declaredTileCompression(metadata);
+
+      // Pass 1: metadata-only lookup in strictly ascending Hilbert tileId order
+      // so every source leaf directory is decoded at most once and no spool file is written.
+      let tileDataBytes = 0;
+      const pmSource = pm;
+      for (
+        let zoom = options.request.effective.minZoom;
+        zoom <= options.request.effective.maxZoom;
+        zoom++
+      ) {
+        if (zoom < pmSource.header.minZoom || zoom > pmSource.header.maxZoom) continue;
+        const xMin = lonToTileX(options.request.effective.bbox.west, zoom);
+        const xMax = lonToTileX(options.request.effective.bbox.east, zoom);
+        const yMin = latToTileY(options.request.effective.bbox.north, zoom);
+        const yMax = latToTileY(options.request.effective.bbox.south, zoom);
+        visitHilbertRange(zoom, xMin, xMax, yMin, yMax, (tileId) => {
+          const loc = pmSource.lookupCompressedByTileId(tileId);
+          if (!loc) return;
+          if (loc.length > MAX_PMTILES_READ_LENGTH) throw Error("Invalid PMTiles range");
+          if (
+            tileEntries.length >= 1_000_000 ||
+            (options.maxPackageBytes !== undefined &&
+              tileDataBytes + loc.length > options.maxPackageBytes)
+          ) {
+            throw Error("offline package extraction limit exceeded");
+          }
+          tileEntries.push({
+            tileId,
+            offset: tileOffset,
+            sourceOffset: loc.offset,
+            length: loc.length,
+            runLength: 1,
+          });
+          tileOffset += BigInt(loc.length);
+          tileDataBytes += loc.length;
+        });
+      }
+      if (tileEntries.length === 0 || tileCompression === undefined) {
+        throw new Error("no tiles found for requested package coverage");
+      }
     } else {
       db = new DatabaseSync(options.sourceMbtilesPath, { readOnly: true });
       metadata = readMbtilesMetadata(db);
-    }
-    const tileRows = db?.prepare(
-      `SELECT zoom_level, tile_column, tile_row, tile_data
-         FROM tiles
-         WHERE zoom_level BETWEEN ? AND ?
-           AND tile_column BETWEEN ? AND ?
-           AND tile_row BETWEEN ? AND ?`,
-    );
-    const tileEntries: TileEntry[] = [];
-    tileSpoolFd = openSync(tileSpoolPath, "wx+");
-    let tileSpoolBytes = 0;
-    let tileCompression = declaredTileCompression(metadata);
-    for (
-      let zoom = options.request.effective.minZoom;
-      zoom <= options.request.effective.maxZoom;
-      zoom++
-    ) {
-      const tileCount = 2 ** zoom;
-      const xMin = lonToTileX(options.request.effective.bbox.west, zoom);
-      const xMax = lonToTileX(options.request.effective.bbox.east, zoom);
-      const yMin = latToTileY(options.request.effective.bbox.north, zoom);
-      const yMax = latToTileY(options.request.effective.bbox.south, zoom);
-      const tmsMin = tileCount - 1 - yMax;
-      const tmsMax = tileCount - 1 - yMin;
-      const rows = (
-        pm
-          ? pmRows(pm, zoom, xMin, xMax, yMin, yMax)
-          : tileRows?.iterate(zoom, zoom, xMin, xMax, tmsMin, tmsMax)
-      ) as Iterable<{
-        tile_column: number;
-        tile_row: number;
-        tile_data: Uint8Array;
-      }>;
-      for (const row of rows) {
-        const y = tileCount - 1 - row.tile_row;
-        if (y < yMin || y > yMax) continue;
-        const data = Buffer.from(row.tile_data);
-        const detected = detectedTileCompression(data);
-        if (tileCompression === undefined) tileCompression = detected;
-        else if (tileCompression !== detected) {
-          throw new Error("MBTiles contains mixed tile compression");
+      tileCompression = declaredTileCompression(metadata);
+      const tileRows = db.prepare(
+        `SELECT zoom_level, tile_column, tile_row, tile_data
+           FROM tiles
+           WHERE zoom_level BETWEEN ? AND ?
+             AND tile_column BETWEEN ? AND ?
+             AND tile_row BETWEEN ? AND ?`,
+      );
+      tileSpoolFd = openSync(tileSpoolPath, "wx+");
+      const spoolWriter = new BufferedFileWriter(tileSpoolFd, IO_BUFFER_BYTES, false);
+      for (
+        let zoom = options.request.effective.minZoom;
+        zoom <= options.request.effective.maxZoom;
+        zoom++
+      ) {
+        const tileCount = 2 ** zoom;
+        const xMin = lonToTileX(options.request.effective.bbox.west, zoom);
+        const xMax = lonToTileX(options.request.effective.bbox.east, zoom);
+        const yMin = latToTileY(options.request.effective.bbox.north, zoom);
+        const yMax = latToTileY(options.request.effective.bbox.south, zoom);
+        const tmsMin = tileCount - 1 - yMax;
+        const tmsMax = tileCount - 1 - yMin;
+        const rows = tileRows.iterate(zoom, zoom, xMin, xMax, tmsMin, tmsMax) as Iterable<{
+          tile_column: number;
+          tile_row: number;
+          tile_data: Uint8Array;
+        }>;
+        for (const row of rows) {
+          const y = tileCount - 1 - row.tile_row;
+          if (y < yMin || y > yMax) continue;
+          const data = row.tile_data;
+          const detected = detectedTileCompressionAt(data, 0, data.byteLength);
+          if (tileCompression === undefined) tileCompression = detected;
+          else if (tileCompression !== detected) {
+            throw new Error("MBTiles contains mixed tile compression");
+          }
+          if (
+            options.maxPackageBytes !== undefined &&
+            tileSpoolBytes + data.byteLength > options.maxPackageBytes
+          ) {
+            throw Error("offline package extraction limit exceeded");
+          }
+          tileEntries.push({
+            tileId: zxyToTileId(zoom, row.tile_column, y),
+            offset: 0n,
+            sourceOffset: BigInt(tileSpoolBytes),
+            length: data.byteLength,
+            runLength: 1,
+          });
+          spoolWriter.write(data);
+          tileSpoolBytes += data.byteLength;
         }
-        // Long runs of identical tiles can fit the byte quota yet consume
-        // millions of directory objects before sorting. Bound both resources.
-        if (
-          (pm && tileEntries.length >= 1_000_000) ||
-          (options.maxPackageBytes !== undefined &&
-            tileSpoolBytes + data.length > options.maxPackageBytes)
-        )
-          throw Error("offline package extraction limit exceeded");
-        tileEntries.push({
-          tileId: zxyToTileId(zoom, row.tile_column, y),
-          offset: 0n,
-          sourceOffset: BigInt(tileSpoolBytes),
-          length: data.length,
-          runLength: 1,
-        });
-        writeAll(tileSpoolFd, data);
-        tileSpoolBytes += data.length;
+      }
+      spoolWriter.flush();
+      if (tileEntries.length === 0 || tileCompression === undefined) {
+        throw new Error("no tiles found for requested package coverage");
+      }
+      tileEntries.sort((a, b) => (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0));
+      for (const entry of tileEntries) {
+        entry.offset = tileOffset;
+        tileOffset += BigInt(entry.length);
       }
     }
-    if (tileEntries.length === 0 || tileCompression === undefined) {
-      throw new Error("no tiles found for requested package coverage");
-    }
-    tileEntries.sort((a, b) => (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0));
 
-    let tileOffset = 0n;
-    for (const entry of tileEntries) {
-      entry.offset = tileOffset;
-      tileOffset += BigInt(entry.length);
-    }
     const directories = buildDirectorySections(tileEntries);
     const metadataBuffer = metadataJson(metadata, options.request);
     const rootOffset = BigInt(PMTILES_HEADER_LENGTH);
@@ -668,28 +879,161 @@ export async function extractPmtilesPackage(
       tileOffset + tileDataOffset > BigInt(options.maxPackageBytes)
     )
       throw Error("offline package extraction limit exceeded");
+
     archiveFd = openSync(temporaryPath, "wx");
+    const archiveWriter = new BufferedFileWriter(archiveFd, IO_BUFFER_BYTES, true);
     for (const section of [header, directories.root, metadataBuffer, directories.leaves]) {
-      writeAll(archiveFd, section);
+      archiveWriter.write(section);
     }
-    for (const entry of tileEntries) {
-      const sourceOffset = Number(entry.sourceOffset);
-      if (!Number.isSafeInteger(sourceOffset)) throw new Error("tile spool exceeds browser limits");
-      copyRange(tileSpoolFd, archiveFd, sourceOffset, entry.length);
+
+    const readBuffer = Buffer.allocUnsafe(IO_BUFFER_BYTES);
+    if (pm) {
+      // Pass 2 (PMTiles): stream tiles directly from source PMTiles into the buffered
+      // archive writer + streaming SHA-256, coalescing contiguous source-offset runs.
+      let index = 0;
+      while (index < tileEntries.length) {
+        const entry = tileEntries[index];
+        if (!entry || entry.sourceOffset === undefined) {
+          index++;
+          continue;
+        }
+        if (entry.length > readBuffer.length) {
+          let copied = 0;
+          while (copied < entry.length) {
+            const chunkLength = Math.min(readBuffer.length, entry.length - copied);
+            pm.readRangeInto(entry.sourceOffset + BigInt(copied), readBuffer, 0, chunkLength);
+            if (
+              copied === 0 &&
+              detectedTileCompressionAt(readBuffer, 0, chunkLength) !== tileCompression
+            ) {
+              throw new Error("MBTiles contains mixed tile compression");
+            }
+            archiveWriter.write(readBuffer.subarray(0, chunkLength));
+            copied += chunkLength;
+          }
+          index++;
+          continue;
+        }
+        const runStartOffset = entry.sourceOffset;
+        let runBytes = entry.length;
+        let nextIndex = index + 1;
+        while (nextIndex < tileEntries.length) {
+          const next = tileEntries[nextIndex];
+          if (
+            !next ||
+            next.sourceOffset !== runStartOffset + BigInt(runBytes) ||
+            runBytes + next.length > readBuffer.length
+          ) {
+            break;
+          }
+          runBytes += next.length;
+          nextIndex++;
+        }
+        pm.readRangeInto(runStartOffset, readBuffer, 0, runBytes);
+        let tileOffsetInBuffer = 0;
+        for (let k = index; k < nextIndex; k++) {
+          const tileEntry = tileEntries[k];
+          if (!tileEntry) continue;
+          if (
+            detectedTileCompressionAt(readBuffer, tileOffsetInBuffer, tileEntry.length) !==
+            tileCompression
+          ) {
+            throw new Error("MBTiles contains mixed tile compression");
+          }
+          tileOffsetInBuffer += tileEntry.length;
+        }
+        archiveWriter.write(readBuffer.subarray(0, runBytes));
+        index = nextIndex;
+      }
+    } else if (tileSpoolFd !== undefined) {
+      // Pass 2 (MBTiles): stream tiles from spool into buffered archive writer + SHA-256,
+      // coalescing contiguous spool runs.
+      let index = 0;
+      while (index < tileEntries.length) {
+        const entry = tileEntries[index];
+        if (!entry) {
+          index++;
+          continue;
+        }
+        const sourceOffset = Number(entry.sourceOffset);
+        if (!Number.isSafeInteger(sourceOffset)) {
+          throw new Error("tile spool exceeds browser limits");
+        }
+        if (entry.length === 0) {
+          index++;
+          continue;
+        }
+        if (entry.length > readBuffer.length) {
+          let copied = 0;
+          while (copied < entry.length) {
+            const chunkLength = Math.min(readBuffer.length, entry.length - copied);
+            readExactFromFd(
+              tileSpoolFd,
+              readBuffer,
+              chunkLength,
+              sourceOffset + copied,
+              "truncated PMTiles tile spool",
+            );
+            archiveWriter.write(readBuffer.subarray(0, chunkLength));
+            copied += chunkLength;
+          }
+          index++;
+          continue;
+        }
+        let runBytes = entry.length;
+        let nextIndex = index + 1;
+        while (nextIndex < tileEntries.length) {
+          const next = tileEntries[nextIndex];
+          if (!next) break;
+          const nextOffset = Number(next.sourceOffset);
+          if (
+            !Number.isSafeInteger(nextOffset) ||
+            nextOffset !== sourceOffset + runBytes ||
+            runBytes + next.length > readBuffer.length
+          ) {
+            break;
+          }
+          runBytes += next.length;
+          nextIndex++;
+        }
+        readExactFromFd(
+          tileSpoolFd,
+          readBuffer,
+          runBytes,
+          sourceOffset,
+          "truncated PMTiles tile spool",
+        );
+        archiveWriter.write(readBuffer.subarray(0, runBytes));
+        index = nextIndex;
+      }
     }
+
+    const sha256 = archiveWriter.digestHex();
+    const byteLength = archiveWriter.bytesWritten;
     closeSync(archiveFd);
     archiveFd = undefined;
-    closeSync(tileSpoolFd);
-    tileSpoolFd = undefined;
-    const inspected = await inspectPmtiles(temporaryPath);
+    if (tileSpoolFd !== undefined) {
+      closeSync(tileSpoolFd);
+      tileSpoolFd = undefined;
+    }
     renameSync(temporaryPath, options.destinationPath);
-    rmSync(tileSpoolPath, { force: true });
+    if (tileSpoolBytes > 0 || options.sourceMbtilesPath !== undefined) {
+      rmSync(tileSpoolPath, { force: true });
+    }
+    const parsedHeader = parseHeader(header);
     return {
-      ...inspected,
+      byteLength,
+      sha256,
+      etag: `sha256-${sha256}`,
+      bounds: parsedHeader.bounds,
+      minZoom: parsedHeader.minZoom,
+      maxZoom: parsedHeader.maxZoom,
+      tileCount: tileEntries.length,
+      tileCompression: tileCompression === TILE_COMPRESSION_GZIP ? "gzip" : "none",
       attribution: options.request.source.attribution,
       sourceBytesRead: pm?.bytesRead ?? statSync(options.sourceMbtilesPath ?? "").size,
-      destinationBytesWritten: inspected.byteLength,
-      temporaryBytesPeak: inspected.byteLength + tileSpoolBytes,
+      destinationBytesWritten: byteLength,
+      temporaryBytesPeak: byteLength + tileSpoolBytes,
     };
   } catch (error) {
     if (archiveFd !== undefined) closeSync(archiveFd);
@@ -724,19 +1068,48 @@ export function openLocalPmtiles(path: string) {
   try {
     const stat = fstatSync(fd);
     let bytesRead = 0;
+    function readRangeInto(
+      offset: bigint,
+      target: Buffer,
+      targetOffset: number,
+      length: number,
+    ): void {
+      const bigLength = BigInt(length);
+      if (
+        !stat.isFile() ||
+        offset < 0n ||
+        length <= 0 ||
+        bigLength > BigInt(MAX_PMTILES_READ_LENGTH) ||
+        offset + bigLength > BigInt(stat.size) ||
+        targetOffset < 0 ||
+        targetOffset + length > target.length
+      )
+        throw Error("Invalid PMTiles range");
+      let copied = 0;
+      while (copied < length) {
+        const chunk = readSync(
+          fd,
+          target,
+          targetOffset + copied,
+          length - copied,
+          Number(offset) + copied,
+        );
+        if (chunk <= 0) throw Error("Truncated PMTiles range");
+        copied += chunk;
+      }
+      bytesRead += length;
+    }
     function read(offset: bigint, length: bigint) {
       if (
         !stat.isFile() ||
         offset < 0n ||
         length <= 0n ||
-        length > 16777216n ||
+        length > BigInt(MAX_PMTILES_READ_LENGTH) ||
         offset + length > BigInt(stat.size)
       )
         throw Error("Invalid PMTiles range");
-      const buf = Buffer.alloc(Number(length));
-      if (readSync(fd, buf, 0, buf.length, Number(offset)) !== buf.length)
-        throw Error("Truncated PMTiles range");
-      bytesRead += buf.length;
+      const buf = Buffer.allocUnsafe(Number(length));
+      readRangeInto(offset, buf, 0, buf.length);
       return buf;
     }
     const header = parseHeader(read(0n, 127n));
@@ -756,6 +1129,59 @@ export function openLocalPmtiles(path: string) {
       }).toString(),
     ) as Record<string, unknown>;
     const leaves = new Map<bigint, TileEntry[]>();
+    let cachedLeafEntries = 0;
+    let lastLeafOffset = -1n;
+    let lastLeaf: TileEntry[] | undefined;
+
+    function lookupCompressedByTileId(id: bigint): { offset: bigint; length: number } | undefined {
+      let entry = readDirectoryEntry(root, id);
+      if (entry?.runLength === 0) {
+        if (entry.offset + BigInt(entry.length) > header.leafLength)
+          throw Error("Invalid PMTiles leaf");
+        let leaf: TileEntry[] | undefined;
+        if (entry.offset === lastLeafOffset && lastLeaf !== undefined) {
+          leaf = lastLeaf;
+        } else {
+          leaf = leaves.get(entry.offset);
+          if (leaf) {
+            leaves.delete(entry.offset);
+            leaves.set(entry.offset, leaf);
+          } else {
+            leaf = decodeDirectory(
+              read(header.leafOffset + entry.offset, BigInt(entry.length)),
+              header.internalCompression,
+            );
+            while (
+              leaves.size > 0 &&
+              (leaves.size >= LEAF_CACHE_MAX_LEAVES ||
+                cachedLeafEntries + leaf.length > LEAF_CACHE_MAX_TOTAL_ENTRIES)
+            ) {
+              const oldest = leaves.entries().next().value;
+              if (!oldest) break;
+              leaves.delete(oldest[0]);
+              cachedLeafEntries -= oldest[1].length;
+            }
+            if (leaf.length <= LEAF_CACHE_MAX_TOTAL_ENTRIES) {
+              leaves.set(entry.offset, leaf);
+              cachedLeafEntries += leaf.length;
+            }
+          }
+          if (leaf.length <= LEAF_CACHE_MAX_TOTAL_ENTRIES) {
+            lastLeafOffset = entry.offset;
+            lastLeaf = leaf;
+          } else {
+            lastLeafOffset = -1n;
+            lastLeaf = undefined;
+          }
+        }
+        entry = readDirectoryEntry(leaf, id);
+      }
+      if (!entry) return undefined;
+      if (!entry.runLength || entry.offset + BigInt(entry.length) > header.tileDataLength)
+        throw Error("Invalid PMTiles tile");
+      return { offset: header.tileDataOffset + entry.offset, length: entry.length };
+    }
+
     function readCompressed(zoom: number, x: number, y: number) {
       if (
         zoom < header.minZoom ||
@@ -766,34 +1192,25 @@ export function openLocalPmtiles(path: string) {
         y >= 2 ** zoom
       )
         return undefined;
-      const id = zxyToTileId(zoom, x, y);
-      let entry = readDirectoryEntry(root, id);
-      if (entry?.runLength === 0) {
-        if (entry.offset + BigInt(entry.length) > header.leafLength)
-          throw Error("Invalid PMTiles leaf");
-        let leaf = leaves.get(entry.offset);
-        if (!leaf) {
-          leaf = decodeDirectory(
-            read(header.leafOffset + entry.offset, BigInt(entry.length)),
-            header.internalCompression,
-          );
-          if (leaves.size >= 4) leaves.delete(leaves.keys().next().value ?? -1n);
-          leaves.set(entry.offset, leaf);
-        }
-        entry = readDirectoryEntry(leaf, id);
-      }
-      if (!entry) return undefined;
-      if (!entry.runLength || entry.offset + BigInt(entry.length) > header.tileDataLength)
-        throw Error("Invalid PMTiles tile");
-      return read(header.tileDataOffset + entry.offset, BigInt(entry.length));
+      const loc = lookupCompressedByTileId(zxyToTileId(zoom, x, y));
+      if (!loc) return undefined;
+      return read(loc.offset, BigInt(loc.length));
     }
     return {
       stat,
       header,
       metadata,
       readCompressed,
+      lookupCompressedByTileId,
+      readRangeInto,
       get bytesRead() {
         return bytesRead;
+      },
+      get leafCacheCount() {
+        return leaves.size;
+      },
+      get leafCacheEntries() {
+        return cachedLeafEntries;
       },
       close: () => closeSync(fd),
     };
