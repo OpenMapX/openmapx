@@ -62,18 +62,6 @@ export const SEVERITY_PRIORITY: Record<AlertSeverity, number> = {
   info: 1,
 };
 
-/** Board rows flag only the strongest severe or critical alert for a line. */
-export function boardAlertSeverities(alerts: readonly ServiceAlert[] = []) {
-  const byRoute = new Map<string, AlertSeverity>();
-  for (const { severity, affectedRouteIds } of alerts) {
-    if (severity !== "severe" && severity !== "critical") continue;
-    for (const id of affectedRouteIds) {
-      if (byRoute.get(id) !== "critical") byRoute.set(id, severity);
-    }
-  }
-  return byRoute;
-}
-
 interface AlertCardProps {
   alert: ServiceAlert;
   /** Smaller, for the alerts of a leg. */

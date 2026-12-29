@@ -157,3 +157,8 @@ export function appliesBetween(
     )
   );
 }
+
+/** Station boards show service alerts for the next 24 hours. */
+export function inStopAlertWindow(alert: ServiceAlert, now: number): boolean {
+  return appliesBetween(alert, now, now + 24 * 60 * 60_000);
+}

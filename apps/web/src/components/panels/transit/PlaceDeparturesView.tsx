@@ -12,15 +12,14 @@ import {
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { MergedDeparture, TransportMode } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useNow } from "@/lib/useNow";
-import { boardAlertSeverities } from "./AlertCard";
 import { DepartureRow } from "./DepartureRow";
 import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
 import { TransitQueryNotice } from "./TransitDataStatus";
 import { transportMode } from "./transportMode";
 import { useArrivalRows } from "./useArrivalRows";
+import { useBoardAlerts } from "./useBoardAlerts";
 
 export interface PlaceDeparturesViewProps {
   place: Place;
@@ -47,10 +46,8 @@ export function PlaceDeparturesView({
   const { isLoading: arrivalsLoading } = arrivalsQuery;
   const arrivals = useArrivalRows(arrivalsQuery.data);
 
-  const alertsQuery = useLinkedTransitAlerts(place);
-  const { data: alerts } = alertsQuery;
-
-  const alertSeverities = useMemo(() => boardAlertSeverities(alerts), [alerts]);
+  const { data: stopAlerts } = useLinkedTransitAlerts(place);
+  const { alerts, alertSeverities } = useBoardAlerts(stopAlerts, now);
 
   const activeQuery = tab === "departures" ? departuresQuery : arrivalsQuery;
   const uncertain = activeQuery.isError || activeQuery.freshness?.isPartial;
@@ -62,7 +59,7 @@ export function PlaceDeparturesView({
   const displayedAlertIds = new Set((filtered ?? []).map((row) => row.route.id));
   const mergedAttributions = contributorsForRecords([
     ...(filtered ?? []),
-    ...(alerts ?? []).filter(
+    ...alerts.filter(
       (alert) =>
         (alert.severity === "severe" || alert.severity === "critical") &&
         alert.affectedRouteIds.some((id) => displayedAlertIds.has(id)),
