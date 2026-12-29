@@ -768,19 +768,134 @@ export function snapOntoFirstPass(
   limitMeters: number,
 ): SnapResult | null {
   const idx = (prepared as IndexedMatcher)[INTERNALS];
+  if (!idx) throw new Error("not a prepared route matcher");
   const inputPoint = point(raw);
+  const maxGap = limitMeters / LATER_PASS_RATIO;
+
+  if (
+    idx.exhaustive ||
+    idx.edges === 0 ||
+    !Number.isFinite(limitMeters) ||
+    limitMeters < 0 ||
+    !Number.isFinite(raw[0]) ||
+    !Number.isFinite(raw[1])
+  ) {
+    let best: SnapResult | null = null;
+    for (let edge = 0; edge < idx.edges; edge++) {
+      // Nothing is closer by more than the limit.
+      if (best && numberAt(idx.prefix, edge) - best.alongMeters > maxGap) {
+        break;
+      }
+      const projection = projectOntoEdge(idx, edge, inputPoint);
+      if (!projection || projection.deviationMeters > limitMeters) continue;
+      const gap: number = best ? projection.alongMeters - best.alongMeters : 0;
+      const advantage = gap > limitMeters ? gap * LATER_PASS_RATIO : 0;
+      if (!best || projection.deviationMeters < best.deviationMeters - advantage) best = projection;
+    }
+    return best;
+  }
+
+  const qLat = degreesToRadians(raw[1]);
+  const qLng = degreesToRadians(raw[0]);
+  const cosQLat = Math.cos(qLat);
+  const qx = cosQLat * Math.cos(qLng);
+  const qy = cosQLat * Math.sin(qLng);
+  const qz = Math.sin(qLat);
+
   let best: SnapResult | null = null;
-  for (let edge = 0; edge < idx.edges; edge++) {
-    // Nothing is closer by more than the limit.
-    if (best && numberAt(idx.prefix, edge) - best.alongMeters > limitMeters / LATER_PASS_RATIO) {
-      break;
+  let stopped = false;
+  let alwaysPos = 0;
+  const always = idx.always;
+  const alwaysLen = always.length;
+
+  const evaluateEdge = (edge: number): void => {
+    if (stopped) return;
+    if (best && numberAt(idx.prefix, edge) - best.alongMeters > maxGap) {
+      stopped = true;
+      return;
     }
     const projection = projectOntoEdge(idx, edge, inputPoint);
-    if (!projection || projection.deviationMeters > limitMeters) continue;
+    if (!projection || projection.deviationMeters > limitMeters) return;
     const gap: number = best ? projection.alongMeters - best.alongMeters : 0;
     const advantage = gap > limitMeters ? gap * LATER_PASS_RATIO : 0;
     if (!best || projection.deviationMeters < best.deviationMeters - advantage) best = projection;
-  }
+  };
+
+  const drainAlwaysBefore = (edgeLimit: number): void => {
+    while (alwaysPos < alwaysLen && !stopped) {
+      const alwaysEdge = indexAt(always, alwaysPos);
+      if (alwaysEdge >= edgeLimit) break;
+      alwaysPos++;
+      evaluateEdge(alwaysEdge);
+    }
+  };
+
+  // `idx.indexed` is strictly ascending and every BVH node covers a contiguous
+  // slice `[nodeLo, nodeHi)`, so left-then-right traversal visits indexed edges
+  // in exact ascending route order.
+  const visit = (node: number): void => {
+    if (stopped) return;
+    const lo = indexAt(idx.nodeLo, node);
+    const firstEdge = indexAt(idx.indexed, lo);
+    if (best && numberAt(idx.prefix, firstEdge) - best.alongMeters > maxGap) {
+      drainAlwaysBefore(firstEdge);
+      if (stopped) return;
+      if (best && numberAt(idx.prefix, firstEdge) - best.alongMeters > maxGap) {
+        stopped = true;
+        return;
+      }
+    }
+    if (counting) counters.visitedNodes++;
+    // `best.deviationMeters` is monotonically non-increasing and <= `limitMeters`,
+    // so no future edge with deviation > activeLimit can ever beat `best`.
+    const activeLimit = best ? best.deviationMeters : limitMeters;
+    const bound = capLowerBound(
+      qx,
+      qy,
+      qz,
+      numberAt(idx.nodeX, node),
+      numberAt(idx.nodeY, node),
+      numberAt(idx.nodeZ, node),
+      numberAt(idx.nodeR, node),
+    );
+    if (prunable(bound, activeLimit)) return;
+    const left = indexAt(idx.nodeLeft, node);
+    if (left < 0) {
+      const hi = indexAt(idx.nodeHi, node);
+      for (let p = lo; p < hi; p++) {
+        if (stopped) return;
+        const e = indexAt(idx.indexed, p);
+        if (best && numberAt(idx.prefix, e) - best.alongMeters > maxGap) {
+          drainAlwaysBefore(e);
+          if (stopped) return;
+          if (best && numberAt(idx.prefix, e) - best.alongMeters > maxGap) {
+            stopped = true;
+            return;
+          }
+        }
+        const edgeBound = capLowerBound(
+          qx,
+          qy,
+          qz,
+          numberAt(idx.capX, e),
+          numberAt(idx.capY, e),
+          numberAt(idx.capZ, e),
+          numberAt(idx.capR, e),
+        );
+        const edgeLimit = best ? best.deviationMeters : limitMeters;
+        if (prunable(edgeBound, edgeLimit)) continue;
+        drainAlwaysBefore(e);
+        if (stopped) return;
+        evaluateEdge(e);
+      }
+      return;
+    }
+    visit(left);
+    if (!stopped) visit(indexAt(idx.nodeRight, node));
+  };
+
+  if (idx.root >= 0) visit(idx.root);
+  drainAlwaysBefore(idx.edges);
   return best;
 }
 
@@ -806,18 +921,200 @@ export function snapWithinStretch(
     if (numberAt(idx.prefix, mid) < fromMeters) first = mid;
     else end = mid;
   }
-  let best: SnapResult | null = null;
-  for (let edge = first; edge < idx.edges && numberAt(idx.prefix, edge) <= toMeters; edge++) {
-    const projection = projectOntoEdge(idx, edge, inputPoint);
-    if (
-      projection &&
-      projection.alongMeters >= fromMeters &&
-      projection.alongMeters <= toMeters &&
-      (!best || projection.deviationMeters < best.deviationMeters)
-    ) {
-      best = projection;
+
+  if (
+    idx.exhaustive ||
+    idx.edges === 0 ||
+    !Number.isFinite(raw[0]) ||
+    !Number.isFinite(raw[1]) ||
+    Number.isNaN(fromMeters) ||
+    Number.isNaN(toMeters)
+  ) {
+    let best: SnapResult | null = null;
+    for (let edge = first; edge < idx.edges && numberAt(idx.prefix, edge) <= toMeters; edge++) {
+      const projection = projectOntoEdge(idx, edge, inputPoint);
+      if (
+        projection &&
+        projection.alongMeters >= fromMeters &&
+        projection.alongMeters <= toMeters &&
+        (!best || projection.deviationMeters < best.deviationMeters)
+      ) {
+        best = projection;
+      }
+    }
+    return best;
+  }
+
+  if (numberAt(idx.prefix, first) > toMeters) return null;
+
+  let lo = first;
+  let hi = idx.edges - 1;
+  if (numberAt(idx.prefix, hi) <= toMeters) {
+    lo = hi;
+  } else {
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (numberAt(idx.prefix, mid) <= toMeters) lo = mid;
+      else hi = mid - 1;
     }
   }
+  const last = lo;
+
+  if (last - first < LEAF_EDGES || idx.root < 0) {
+    let best: SnapResult | null = null;
+    for (let edge = first; edge <= last; edge++) {
+      const projection = projectOntoEdge(idx, edge, inputPoint);
+      if (
+        projection &&
+        projection.alongMeters >= fromMeters &&
+        projection.alongMeters <= toMeters &&
+        (!best || projection.deviationMeters < best.deviationMeters)
+      ) {
+        best = projection;
+      }
+    }
+    return best;
+  }
+
+  let best: SnapResult | null = null;
+  let bestEdge = -1;
+  let bestDist = Number.POSITIVE_INFINITY;
+
+  const evaluate = (edge: number): void => {
+    const projection = projectOntoEdge(idx, edge, inputPoint);
+    if (
+      !projection ||
+      !(projection.alongMeters >= fromMeters && projection.alongMeters <= toMeters)
+    ) {
+      return;
+    }
+    if (
+      !best ||
+      projection.deviationMeters < bestDist ||
+      (projection.deviationMeters === bestDist && edge < bestEdge)
+    ) {
+      best = projection;
+      bestEdge = edge;
+      bestDist = projection.deviationMeters;
+    }
+  };
+
+  const always = idx.always;
+  if (always.length > 0) {
+    let aLo = 0;
+    let aHi = always.length;
+    while (aLo < aHi) {
+      const mid = (aLo + aHi) >> 1;
+      if (indexAt(always, mid) < first) aLo = mid + 1;
+      else aHi = mid;
+    }
+    for (let a = aLo; a < always.length; a++) {
+      const edge = indexAt(always, a);
+      if (edge > last) break;
+      evaluate(edge);
+    }
+  }
+
+  const qLat = degreesToRadians(raw[1]);
+  const qLng = degreesToRadians(raw[0]);
+  const cosQLat = Math.cos(qLat);
+  const qx = cosQLat * Math.cos(qLng);
+  const qy = cosQLat * Math.sin(qLng);
+  const qz = Math.sin(qLat);
+
+  const overlaps = (node: number): boolean =>
+    indexAt(idx.indexed, indexAt(idx.nodeLo, node)) <= last &&
+    indexAt(idx.indexed, indexAt(idx.nodeHi, node) - 1) >= first;
+
+  const visit = (node: number): void => {
+    if (counting) counters.visitedNodes++;
+    const left = indexAt(idx.nodeLeft, node);
+    if (left < 0) {
+      const nodeHi = indexAt(idx.nodeHi, node);
+      for (let p = indexAt(idx.nodeLo, node); p < nodeHi; p++) {
+        const e = indexAt(idx.indexed, p);
+        if (e < first) continue;
+        if (e > last) break;
+        const bound = capLowerBound(
+          qx,
+          qy,
+          qz,
+          numberAt(idx.capX, e),
+          numberAt(idx.capY, e),
+          numberAt(idx.capZ, e),
+          numberAt(idx.capR, e),
+        );
+        if (prunable(bound, bestDist)) continue;
+        evaluate(e);
+      }
+      return;
+    }
+    const right = indexAt(idx.nodeRight, node);
+    const leftOverlaps = overlaps(left);
+    const rightOverlaps = overlaps(right);
+    if (leftOverlaps && rightOverlaps) {
+      const boundL = capLowerBound(
+        qx,
+        qy,
+        qz,
+        numberAt(idx.nodeX, left),
+        numberAt(idx.nodeY, left),
+        numberAt(idx.nodeZ, left),
+        numberAt(idx.nodeR, left),
+      );
+      const boundR = capLowerBound(
+        qx,
+        qy,
+        qz,
+        numberAt(idx.nodeX, right),
+        numberAt(idx.nodeY, right),
+        numberAt(idx.nodeZ, right),
+        numberAt(idx.nodeR, right),
+      );
+      const firstNode = boundL <= boundR ? left : right;
+      const secondNode = boundL <= boundR ? right : left;
+      const firstBound = Math.min(boundL, boundR);
+      const secondBound = Math.max(boundL, boundR);
+      if (!prunable(firstBound, bestDist)) visit(firstNode);
+      if (!prunable(secondBound, bestDist)) visit(secondNode);
+    } else if (leftOverlaps) {
+      const boundL = capLowerBound(
+        qx,
+        qy,
+        qz,
+        numberAt(idx.nodeX, left),
+        numberAt(idx.nodeY, left),
+        numberAt(idx.nodeZ, left),
+        numberAt(idx.nodeR, left),
+      );
+      if (!prunable(boundL, bestDist)) visit(left);
+    } else if (rightOverlaps) {
+      const boundR = capLowerBound(
+        qx,
+        qy,
+        qz,
+        numberAt(idx.nodeX, right),
+        numberAt(idx.nodeY, right),
+        numberAt(idx.nodeZ, right),
+        numberAt(idx.nodeR, right),
+      );
+      if (!prunable(boundR, bestDist)) visit(right);
+    }
+  };
+
+  if (overlaps(idx.root)) {
+    const rootBound = capLowerBound(
+      qx,
+      qy,
+      qz,
+      numberAt(idx.nodeX, idx.root),
+      numberAt(idx.nodeY, idx.root),
+      numberAt(idx.nodeZ, idx.root),
+      numberAt(idx.nodeR, idx.root),
+    );
+    if (!prunable(rootBound, bestDist)) visit(idx.root);
+  }
+
   return best;
 }
 

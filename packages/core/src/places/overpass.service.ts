@@ -96,11 +96,13 @@ export async function overpassPoiSearch(
   if (isOverpassRuntimeLimit(data.remark)) throw new OverpassTimeoutError();
   const truncated = data.elements.length > OVERPASS_FETCH_LIMIT;
   const elements = truncated ? data.elements.slice(0, OVERPASS_FETCH_LIMIT) : data.elements;
+  const baseContributors = snapshotContributors(data.contributors ?? []);
+  const results = mapOverpassElements(elements, data.contributors);
+  for (const result of results) {
+    result.contributors = baseContributors.slice();
+  }
   return {
-    results: mapOverpassElements(elements, data.contributors).map((result) => ({
-      ...result,
-      contributors: snapshotContributors(data.contributors ?? []),
-    })),
+    results,
     truncated,
     ...(data.partial ? { partial: true } : {}),
   };
@@ -237,21 +239,34 @@ const FILTERABLE_TAG_KEYS = [
   "wikipedia",
 ] as const;
 
+const EMPTY_TAGS: Readonly<Record<string, string>> = Object.freeze({});
+const DEFAULT_OPERATOR_KEYS: readonly string[] = ["brand"];
+
 /** The tag a category comes from travels along: "kitchen" alone is an amenity and a shop. */
 function pickFilterableTags(
-  tags: Record<string, string>,
+  tags: Readonly<Record<string, string>>,
   category: CategoryTag | undefined,
 ): Record<string, string> | undefined {
-  const picked: Record<string, string> = category ? { [category.key]: category.value } : {};
+  let picked: Record<string, string> | undefined;
+  if (category) {
+    picked = { [category.key]: category.value };
+  }
   for (const key of FILTERABLE_TAG_KEYS) {
     const value = tags[key];
-    if (value) picked[key] = value;
+    if (value) {
+      picked ??= {};
+      picked[key] = value;
+    }
   }
   // The plugs a charging station's row shows.
-  for (const plug of stationPlugs(tags)) {
-    for (const key of plug.tags) picked[key] = tags[key] ?? "";
+  const plugs = stationPlugs(tags);
+  if (plugs.length > 0) {
+    picked ??= {};
+    for (const plug of plugs) {
+      for (const key of plug.tags) picked[key] = tags[key] ?? "";
+    }
   }
-  return Object.keys(picked).length > 0 ? picked : undefined;
+  return picked;
 }
 
 /** The keys a result's category comes from, most telling first. */
@@ -281,7 +296,7 @@ export const POI_CATEGORY_KEYS = [
 
 type CategoryTag = { key: string; value: string };
 
-function getCategoryTag(tags: Record<string, string>): CategoryTag | undefined {
+function getCategoryTag(tags: Readonly<Record<string, string>>): CategoryTag | undefined {
   for (const key of POI_CATEGORY_KEYS) {
     const value = tags[key];
     if (value !== undefined) return { key, value };
@@ -301,9 +316,41 @@ const OPERATOR_KEYS: Readonly<Record<string, readonly string[] | undefined>> = {
 
 /** What a place without `name` is called when people know it by who runs it. */
 export function operatorName(tags: Readonly<Record<string, string>>): string | undefined {
-  const keys = OPERATOR_KEYS[tags.amenity ?? ""] ?? ["brand"];
-  const key = keys.find((candidate) => tags[candidate]);
-  return key && tags[key];
+  const keys =
+    (tags.amenity && Object.hasOwn(OPERATOR_KEYS, tags.amenity)
+      ? OPERATOR_KEYS[tags.amenity]
+      : undefined) ?? DEFAULT_OPERATOR_KEYS;
+  for (const candidate of keys) {
+    const value = tags[candidate];
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function hasAddressTags(tags: Readonly<Record<string, string>>): boolean {
+  return (
+    tags["addr:housenumber"] !== undefined ||
+    tags["addr:housename"] !== undefined ||
+    tags["addr:street"] !== undefined ||
+    tags["addr:place"] !== undefined ||
+    tags["addr:full"] !== undefined ||
+    tags["addr:postcode"] !== undefined ||
+    tags["addr:city"] !== undefined ||
+    tags["addr:town"] !== undefined ||
+    tags["addr:state"] !== undefined ||
+    tags["addr:country"] !== undefined
+  );
+}
+
+function hasContactTags(tags: Readonly<Record<string, string>>): boolean {
+  return (
+    tags.phone !== undefined ||
+    tags["contact:phone"] !== undefined ||
+    tags["contact:mobile"] !== undefined ||
+    tags.mobile !== undefined ||
+    tags.website !== undefined ||
+    tags["contact:website"] !== undefined
+  );
 }
 
 /**
@@ -316,13 +363,19 @@ export function mapOverpassElements(
   elements: readonly OverpassElement[],
   contributors?: ContributingRecord["contributors"],
 ): CategoryPlaceResult[] {
-  const provenance = (): PlaceProvenance[] =>
+  const provenanceSourceIds =
     contributors && contributors.length > 0
-      ? contributors.map((receipt) => ({ sourceId: receipt.sourceId, dataset: "OpenStreetMap" }))
-      : [{ sourceId: "overpass", dataset: "OpenStreetMap" }];
+      ? contributors.map((receipt) => receipt.sourceId)
+      : undefined;
+  const singleSourceId =
+    provenanceSourceIds === undefined
+      ? "overpass"
+      : provenanceSourceIds.length === 1
+        ? provenanceSourceIds[0]
+        : undefined;
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
-    const tags = el.tags ?? {};
+    const tags = el.tags ?? EMPTY_TAGS;
     // Nobody looks for a private place that has no name, except in an emergency.
     const isPrivate = tags.access === "private" || tags.access === "no";
     if (isPrivate && !tags.name && (tags.emergency ?? "no") === "no") continue;
@@ -339,21 +392,29 @@ export function mapOverpassElements(
       continue;
     }
 
+    const id = `osm:${el.type}/${el.id}`;
     const category = getCategoryTag(tags);
+    const contacts = hasContactTags(tags) ? contactsFromOsmTags(tags) : undefined;
+    const provenance: PlaceProvenance[] =
+      singleSourceId !== undefined
+        ? [{ sourceId: singleSourceId, dataset: "OpenStreetMap" }]
+        : (provenanceSourceIds ?? []).map((sourceId) => ({
+            sourceId,
+            dataset: "OpenStreetMap",
+          }));
     results.push({
-      id: `osm:${el.type}/${el.id}`,
+      id,
       name: tags.name ?? operatorName(tags) ?? "",
       coordinates: [lon, lat],
       category: category?.value,
-      addressComponents: addressComponentsFromOsmTags(tags),
-      ...contactsFromOsmTags(tags),
+      addressComponents: hasAddressTags(tags) ? addressComponentsFromOsmTags(tags) : {},
+      phone: contacts?.phone,
+      website: contacts?.website,
       openingHours: tags.opening_hours ?? undefined,
-      openingHoursSource: tags.opening_hours
-        ? openingHoursSourceFromOsm(`osm:${el.type}/${el.id}`, tags)
-        : undefined,
+      openingHoursSource: tags.opening_hours ? openingHoursSourceFromOsm(id, tags) : undefined,
       countryCode: tags["addr:country"] ?? undefined,
       osmTags: pickFilterableTags(tags, category),
-      provenance: provenance(),
+      provenance,
     });
   }
   return results;
