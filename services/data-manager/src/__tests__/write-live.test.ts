@@ -214,6 +214,172 @@ describe("writeLiveTraffic", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("counts unique stations on the final regular edges, after overwrites, caps, closures and unknowns", async () => {
+    const edges = Array.from({ length: 7 }, (_, index) => ({ ...FORWARD_EDGE, index }));
+    const waysToEdges = new Map<number, WayEdge[]>(edges.map((edge, i) => [100 + i, [edge]]));
+    waysToEdges.set(200, edges.slice(0, 2));
+    const csv = [
+      `${SPEED_CSV_HEADER},speed_sites`,
+      "200,f,30,,heavy,0,1,,nl-ndw-flow:1767225600000:1;2",
+      "102,f,31,,heavy,0,1,,nl-ndw-flow:1767225600000:1",
+      "103,f,50,,heavy,0,1,,nl-ndw-flow:1767225600000:3",
+      "104,f,20,,heavy,0,1,,nl-ndw-flow:1767225600000:4",
+      "105,f,1,,heavy,0,1,,nl-ndw-flow:1767225600000:5",
+      "106,f,20,,heavy,0,1,,nl-ndw-flow:1767225600000:6",
+      "107,f,20,,heavy,0,1,,nl-ndw-flow:1767225600000:7",
+      "101,f,20,,heavy,0,1,,other:1767225600000:1",
+      "101,f,40,,heavy,0,1,,other:1767225600000:2",
+      "101,b,40,,heavy,0,1,,other:1767225600000:3",
+    ].join("\r\n");
+    const overrides = new Map<string, EdgeOverride & { edge: WayEdge }>();
+    for (const [index, cap] of [
+      [2, 40],
+      [3, 40],
+      [4, 0],
+    ] as const) {
+      const edge = { ...FORWARD_EDGE, index };
+      overrides.set(
+        edgeKey(edge),
+        cap
+          ? { edge, closed: false, capKph: cap, observationId: "cap" }
+          : { edge, closed: true, observationId: "closure" },
+      );
+    }
+    const result = await writeLiveTraffic({ tarPath, statePath, waysToEdges, csv, overrides });
+    expect(result).toMatchObject({ written: 6, closedEdges: 1, cappedEdges: 2, outOfBounds: 1 });
+    expect(result.speedCoverage).toEqual({
+      asOf: "2026-01-01T00:00:00.000Z",
+      unattributedRows: 0,
+      bySource: [
+        {
+          source: "nl-ndw-flow",
+          received: 7,
+          unmatched: { missing_way: 1 },
+          matched: 6,
+          resolved: 5,
+          applied: 2,
+          appliedEdges: 2,
+        },
+        {
+          source: "other",
+          received: 3,
+          matched: 2,
+          unmatched: { no_directed_edge: 1 },
+          resolved: 2,
+          applied: 1,
+          appliedEdges: 1,
+        },
+      ],
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(31));
+    expect(readRecordBytes(tarPath, backwardRecordOffset())).toEqual(encodeTrafficSpeed(40));
+    const evidence = () => JSON.parse(readFileSync(join(dir, "publication-evidence.json"), "utf8"));
+    expect(evidence().speedCoverage).toEqual(result.speedCoverage);
+    expect(JSON.stringify(evidence())).not.toContain("1767225600000:1");
+    const expired = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      waysToEdges,
+      csv,
+      validUntil: new Date(0).toISOString(),
+    });
+    expect(expired.speedCoverage?.bySource.map((row) => row.applied)).toEqual([0, 0]);
+    expect(evidence().speedCoverage).toEqual(expired.speedCoverage);
+    await writeLiveTraffic({ tarPath, statePath, waysToEdges, csv: SPEED_CSV_HEADER });
+    expect(evidence()).not.toHaveProperty("speedCoverage");
+  });
+
+  it("keeps station evidence out of routing decisions and rejects truncated annotated rows", async () => {
+    const csv = [
+      `${SPEED_CSV_HEADER},speed_sites`,
+      "700,f,30,,heavy,0.25,0.75,5.1225 52.12;5.1275 52.12,flow:1767225600000:7",
+      "700,f,40,,heavy,0,1,",
+      "700,f,40,,heavy,0,1,,flow:1767225600000:0",
+      "700,f,40,,heavy,0,1,,unsafe source:1767225600000:9",
+      "700,f,42,,heavy,0,1,,flow:1767225900000:10",
+      "700,f,44,,heavy,0,1,,flow:1767225600000:1;bad",
+      "700,f,46,,heavy,0,1,,",
+    ].join("\n");
+    const { rows } = parseSpeedCsv(csv, true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.partial?.span.geometry).toEqual([
+      [5.1225, 52.12],
+      [5.1275, 52.12],
+    ]);
+    const waysToEdges = new Map([[700, [FORWARD_EDGE]]]);
+    const result = await writeLiveTraffic({ tarPath, statePath, waysToEdges, csv });
+    expect(result).toMatchObject({
+      total: 7,
+      matched: 5,
+      written: 1,
+      speedCoverage: {
+        unattributedRows: 6,
+        bySource: [
+          {
+            source: "flow",
+            received: 1,
+            matched: 0,
+            unmatched: { unverified_link: 1 },
+            resolved: 0,
+            applied: 0,
+            appliedEdges: 0,
+          },
+        ],
+      },
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(46));
+  });
+
+  it("counts a matched station once even if other intervals fail in different ways", async () => {
+    const lines = [
+      "701,f,30,,heavy,0,1,,flow:1000:1;2",
+      "700,b,30,,heavy,0,1,,flow:1000:1;2",
+      "700,f,30,,heavy,0,1,,flow:1000:1",
+      "700,f,30,,heavy,0.2,0.4,,flow:1000:3",
+    ];
+    for (const order of [lines, lines.slice().reverse()]) {
+      const csv = [`${SPEED_CSV_HEADER},speed_sites`, ...order].join("\n");
+      const result = await writeLiveTraffic({
+        tarPath,
+        statePath,
+        waysToEdges: new Map([[700, [FORWARD_EDGE]]]),
+        csv,
+      });
+      expect(result.speedCoverage?.bySource).toEqual([
+        {
+          source: "flow",
+          received: 3,
+          matched: 1,
+          resolved: 1,
+          applied: 1,
+          appliedEdges: 1,
+          unmatched: { multiple: 1, invalid_row: 1 },
+        },
+      ]);
+    }
+  });
+
+  it("bounds per-source evidence and continues writing valid speeds beyond the budget", async () => {
+    const csv = [
+      `${SPEED_CSV_HEADER},speed_sites`,
+      ...Array.from(
+        { length: 129 },
+        (_, i) => `700,f,${i + 10},,heavy,0,1,,feed-${i}:1767225600000:1`,
+      ),
+      `700,f,52,,heavy,0,1,,feed-0:1767225600000:${"1;".repeat(9000)}2`,
+    ].join("\n");
+    const result = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      waysToEdges: new Map([[700, [FORWARD_EDGE]]]),
+      csv,
+    });
+    expect(result.speedCoverage?.bySource).toHaveLength(128);
+    expect(result.speedCoverage?.unattributedRows).toBe(2);
+    expect(result.speedCoverage?.bySource.every((row) => !row.applied)).toBe(true);
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(52));
+  });
+
   it("writes a partial link only to its proven edge and clears it when proof disappears", async () => {
     const waysToEdges = new Map([
       [700, [FORWARD_EDGE, BACKWARD_EDGE, { ...FORWARD_EDGE, index: 1 }]],

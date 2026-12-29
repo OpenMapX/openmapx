@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readCapabilityDocument } from "../../capability-read.js";
+import { CapabilityReadError, readCapabilityDocument } from "../../capability-read.js";
 
 /** The capability whose provider serves the documents below. */
 export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
@@ -74,6 +74,8 @@ export const FEED_READS_IN_FLIGHT = 2;
 
 export const SPEED_CSV_HEADER =
   "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape";
+
+export const SPEED_COVERAGE_HEADER = `${SPEED_CSV_HEADER},speed_sites`;
 
 let readsInFlight = 0;
 const waitingReads: Array<() => void> = [];
@@ -227,9 +229,9 @@ export const speedCsvSchema = z.string().refine(
   (text) => {
     const end = text.indexOf("\n");
     const header = (end === -1 ? text : text.slice(0, end)).trim();
-    return header === SPEED_CSV_HEADER;
+    return header === SPEED_CSV_HEADER || header === SPEED_COVERAGE_HEADER;
   },
-  { message: `expected "${SPEED_CSV_HEADER}"` },
+  { message: `expected "${SPEED_CSV_HEADER}" or "${SPEED_COVERAGE_HEADER}"` },
 );
 
 export interface ConditionsDocument {
@@ -316,20 +318,43 @@ interface FeedRead {
   timeoutMs: number;
 }
 
-export async function readSpeedCsv({ url, token, timeoutMs }: FeedRead): Promise<string> {
-  const { text } = await withFeedReadSlot(() =>
-    readCapabilityDocument({
-      capability: ROAD_CONDITIONS_CAPABILITY,
-      endpoint: url,
-      path: "/segments/speed.csv",
-      label: "speed feed",
-      token,
-      maxBytes: SPEED_CSV_MAX_BYTES,
-      timeoutMs,
-      format: "text",
-      schema: speedCsvSchema,
-    }),
-  );
+export async function readSpeedCsv({
+  url,
+  token,
+  timeoutMs,
+  coverage,
+}: FeedRead & { coverage?: boolean }): Promise<string> {
+  const { text } = await withFeedReadSlot(async () => {
+    const read = (path: `/${string}`, budget: number) =>
+      readCapabilityDocument({
+        capability: ROAD_CONDITIONS_CAPABILITY,
+        endpoint: url,
+        path,
+        label: "speed feed",
+        token,
+        maxBytes: SPEED_CSV_MAX_BYTES,
+        timeoutMs: budget,
+        format: "text",
+        schema: speedCsvSchema,
+      });
+    const path = "/segments/speed.csv";
+    if (!coverage) return read(path, timeoutMs);
+    // Strict providers can reject an unknown query or route. Retry only
+    // those responses, on the same origin and within the original budget.
+    const deadline = performance.now() + timeoutMs;
+    try {
+      return await read(`${path}?coverage=1`, timeoutMs);
+    } catch (error) {
+      const remaining = Math.floor(deadline - performance.now());
+      if (
+        !(error instanceof CapabilityReadError) ||
+        (error.status !== 400 && error.status !== 404 && error.status !== 422) ||
+        remaining <= 0
+      )
+        throw error;
+      return read(path, remaining);
+    }
+  });
   return text;
 }
 

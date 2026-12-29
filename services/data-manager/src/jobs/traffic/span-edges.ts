@@ -260,8 +260,9 @@ export async function resolveSpeedEdges(
   trace: typeof traceSpanEdges = traceSpanEdges,
 ) {
   const spans = new Map<string, BoundSpan>();
-  // A partial link always has at least two vertices. Avoid parsing whole-way feeds on the scheduler thread.
-  if (csv.includes(";"))
+  // A shape needs both a coordinate space and a vertex separator.
+  // Station lists alone have semicolons and need no scheduler-side parse.
+  if (csv.includes(" ") && csv.includes(";"))
     for (const row of parseSpeedCsv(csv, true).rows) {
       if (row.partial && deps.waysToEdges.has(row.wayId))
         spans.set(row.partial.key, row.partial.span);

@@ -212,7 +212,8 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
     timeoutMs: TRAFFIC_LIVE_FETCH_TIMEOUT_MS,
   };
 
-  const fetchLiveTrafficCsv = options.fetchLiveTrafficCsv ?? (() => readSpeedCsv(feedRead));
+  const fetchLiveTrafficCsv =
+    options.fetchLiveTrafficCsv ?? (() => readSpeedCsv({ ...feedRead, coverage: true }));
 
   const loadWaysToEdgesSeam = options.loadWaysToEdges;
   const loadCoveredWaysToEdgesFromSeam = loadWaysToEdgesSeam
@@ -774,6 +775,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         matched: result.matched,
         total: result.total,
         matchRatePct,
+        ...(result.speedCoverage ? { speedCoverage: result.speedCoverage } : {}),
         outOfBounds: result.outOfBounds,
         shortcutEdges: result.shortcutEdges ?? 0,
         shortcutIndex: shortcuts === null ? "missing" : shortcuts.length,

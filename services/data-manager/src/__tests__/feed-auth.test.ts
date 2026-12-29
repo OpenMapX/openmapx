@@ -39,7 +39,7 @@ const provider = createServer((request, response) => {
     url: `${ROAD_CONDITIONS_FEED_URL}${url}`,
     authorization: request.headers.authorization,
   });
-  if (url.endsWith("/segments/speed.csv")) response.end(HEADER_ONLY_CSV);
+  if (url.split("?")[0]?.endsWith("/segments/speed.csv")) response.end(HEADER_ONLY_CSV);
   else if (url.endsWith("/segments/profiles.json")) response.end("[]");
   else response.end(JSON.stringify({ schema_version: 2, complete: true, conditions: [] }));
 });
@@ -123,7 +123,7 @@ describe("road-conditions feed token", () => {
     }
     expect(seen.map((s) => s.url).sort()).toEqual([
       `${ROAD_CONDITIONS_FEED_URL}/segments/conditions.json`,
-      `${ROAD_CONDITIONS_FEED_URL}/segments/speed.csv`,
+      `${ROAD_CONDITIONS_FEED_URL}/segments/speed.csv?coverage=1`,
     ]);
     expect(seen.every((s) => s.authorization === `Bearer ${TOKEN}`)).toBe(true);
   });

@@ -22,8 +22,13 @@ import {
   type ShortcutPart,
   shortcutLiveValue,
 } from "./shortcut-edges.js";
+import type { SpeedContribution, SpeedCoverage } from "./speed-coverage.js";
 import { parseSpeedCsv } from "./speed-rows.js";
-import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "./traffic-speed.js";
+import {
+  encodeClosedTrafficSpeed,
+  encodeTrafficSpeed,
+  representableTrafficSpeed,
+} from "./traffic-speed.js";
 import type { WayEdge } from "./ways-to-edges.js";
 
 /**
@@ -239,6 +244,8 @@ export interface WriteLiveTrafficDeps {
 }
 
 export interface WriteLiveTrafficResult {
+  /** Distinct stations, only when this feed carries response-local attribution. */
+  speedCoverage?: SpeedCoverage;
   /**
    * Number of `TrafficSpeed` records actually written this cycle for regular
    * edges: one per edge, so an edge carrying both a CSV speed and an override
@@ -325,6 +332,8 @@ interface ResolvedOffset {
 
 /** One edge's merged outcome for this cycle: the live speed after overrides. */
 interface PlannedWrite {
+  /** Survives only while the measured speed determines this regular edge. */
+  contribution?: SpeedContribution;
   offset: ResolvedOffset;
   /** Speed to encode; `null` writes the "unknown" sentinel. Ignored when `closed`. */
   kph: number | null;
@@ -704,7 +713,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
   if (existsSync(join(dirname(deps.tarPath), ".traffic-maintenance.json")))
     throw new Error("Traffic graph maintenance is in progress");
   const statePath = deps.statePath || defaultStatePath();
-  const { rows, total } = parseSpeedCsv(deps.csv);
+  const { rows, total, coverage } = parseSpeedCsv(deps.csv);
 
   const fd = openSync(deps.tarPath, "r+");
   try {
@@ -777,7 +786,12 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
 
     for (const row of rows) {
       const edges = deps.waysToEdges.get(row.wayId);
-      if (!edges || edges.length === 0) continue;
+      if (!edges || edges.length === 0) {
+        if (row.contribution) row.contribution.miss = "missing_way";
+        continue;
+      }
+      if (row.contribution)
+        row.contribution.miss = row.partial ? "unverified_link" : "no_directed_edge";
       const forward = row.dir === "f";
       let covered: EdgeSet | undefined;
       if (row.partial) {
@@ -798,8 +812,10 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
         matchedRow = true;
         const offset = resolveIdentityOffset(idxMap, edge, noteOutOfBounds);
         if (offset === null) continue;
+        if (row.contribution) row.contribution.resolved = true;
         planned.set(offset.identity, {
           offset,
+          contribution: row.contribution,
           kph: row.currentKph,
           closed: false,
           capped: false,
@@ -807,7 +823,10 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
           contributorIds: [],
         });
       }
-      if (matchedRow) matched++;
+      if (matchedRow) {
+        matched++;
+        if (row.contribution) row.contribution.miss = null;
+      }
     }
 
     for (const override of deps.overrides?.values() ?? []) {
@@ -857,6 +876,10 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
         kph: previous?.kph != null ? Math.min(previous.kph, override.capKph) : override.capKph,
         closed,
         capped: !closed,
+        contribution:
+          !closed && previous?.kph != null && previous.kph <= override.capKph
+            ? previous.contribution
+            : undefined,
         // A cap that lost to an existing closure changed nothing on this edge,
         // so the closure's observation stays the one credited with the record.
         observationId: closed ? (previous?.observationId ?? null) : override.observationId,
@@ -1050,7 +1073,15 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       tileUpdates.push({ index, record });
     };
 
-    for (const { offset, kph, closed, capped, contributorIds, shortcut } of planned.values()) {
+    for (const {
+      offset,
+      kph,
+      closed,
+      capped,
+      contributorIds,
+      shortcut,
+      contribution,
+    } of planned.values()) {
       const record = closed ? CLOSED_SPEED_RECORD : cachedTrafficSpeedRecord(kph);
       queueTileUpdate(offset.dataOffset, offset.identity.index, record);
       if (shortcut) {
@@ -1058,6 +1089,8 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
         if (closed) closedShortcuts++;
       } else {
         written++;
+        if (contribution && !closed && representableTrafficSpeed(kph) !== null)
+          contribution.appliedEdges++;
         if (closed) closedEdges++;
         if (capped) cappedEdges++;
       }
@@ -1113,6 +1146,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     });
 
     const result = {
+      ...(coverage ? { speedCoverage: coverage.finish(total) } : {}),
       written,
       matched,
       total,
