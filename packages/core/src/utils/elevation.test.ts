@@ -105,6 +105,21 @@ describe("measureTrack", () => {
       profile: null,
     });
   });
+
+  it("preserves exact sample addition order across neighboring stretches", () => {
+    const { profile } = measureTrack([
+      [
+        [0, 0, 1.4],
+        [0, 0.0003, 0.2],
+        [0, 0.0004, -0.1],
+        [0, 0.001, 0],
+      ],
+    ]);
+    expect(profile).not.toBeNull();
+    expect(profile?.points[0]?.elevation).toBe((1.4 + 0.2 + -0.1) / 3);
+    expect(profile?.stats.maxElevation).toBe(0);
+    expect(profile?.stats.totalDescent).toBe(0);
+  });
 });
 
 describe("downsampleLTTB", () => {

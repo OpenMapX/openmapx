@@ -182,8 +182,8 @@ const TRACK_INTERVAL_M = 30;
 
 interface HeightStretch {
   first: ElevationPoint;
-  sum: number;
-  count: number;
+  start: number;
+  end: number;
 }
 
 /**
@@ -207,6 +207,9 @@ export function measureTrack(
       continue;
     }
     const stretches = new Map<number, HeightStretch>();
+    const lineHeights: number[] = [];
+    let lastKey = Number.NaN;
+    let lastStretch: HeightStretch | undefined;
     let lineDist = 0;
     const firstPos = line[0];
     let prevLng = firstPos?.[0] ?? 0;
@@ -231,21 +234,24 @@ export function measureTrack(
       if (elevation !== undefined) {
         const sampleDistance = distance + lineDist;
         const key = Math.floor(sampleDistance / TRACK_INTERVAL_M);
-        const stretch = stretches.get(key);
-        if (stretch) {
-          stretch.sum += elevation;
-          stretch.count += 1;
+        const heightIndex = lineHeights.length;
+        lineHeights.push(elevation);
+        if (lastStretch !== undefined && Object.is(key, lastKey)) {
+          lastStretch.end = heightIndex + 1;
         } else {
-          stretches.set(key, {
+          const stretch: HeightStretch = {
             first: { distance: sampleDistance, elevation, lngLat: [lng, lat] },
-            sum: elevation,
-            count: 1,
-          });
+            start: heightIndex,
+            end: heightIndex + 1,
+          };
+          stretches.set(key, stretch);
+          lastKey = key;
+          lastStretch = stretch;
         }
       }
     }
 
-    const averaged = averageHeights(stretches);
+    const averaged = averageHeights(stretches, lineHeights);
     profiles.push(averaged);
     totalPoints += averaged.length;
     distance += lineDist;
@@ -295,13 +301,32 @@ export function measureTrack(
  * One point per 30 m with the average height of its stretch and the ones next
  * to it. The corners of a planned track are further apart and keep their heights.
  */
-function averageHeights(stretches: Map<number, HeightStretch>): ElevationPoint[] {
+function averageHeights(
+  stretches: Map<number, HeightStretch>,
+  lineHeights: readonly number[],
+): ElevationPoint[] {
   const result: ElevationPoint[] = [];
-  for (const [key, { first, sum, count }] of stretches) {
+  for (const [key, { first, start, end }] of stretches) {
     const prev = stretches.get(key - 1);
     const next = stretches.get(key + 1);
-    const totalSum = (prev ? prev.sum : 0) + sum + (next ? next.sum : 0);
-    const totalCount = (prev ? prev.count : 0) + count + (next ? next.count : 0);
+    let totalSum = 0;
+    let totalCount = 0;
+    if (prev) {
+      for (let i = prev.start; i < prev.end; i++) {
+        totalSum += lineHeights[i] ?? 0;
+      }
+      totalCount += prev.end - prev.start;
+    }
+    for (let i = start; i < end; i++) {
+      totalSum += lineHeights[i] ?? 0;
+    }
+    totalCount += end - start;
+    if (next) {
+      for (let i = next.start; i < next.end; i++) {
+        totalSum += lineHeights[i] ?? 0;
+      }
+      totalCount += next.end - next.start;
+    }
     result.push({
       distance: first.distance,
       elevation: totalSum / totalCount,

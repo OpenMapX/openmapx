@@ -17,6 +17,28 @@ describe("forecastTimeZone", () => {
   it("states UTC for a coordinate without a resolvable zone", () => {
     expect(forecastTimeZone([0, 95])).toBe("UTC");
   });
+
+  it("does not cache transient DateTimeFormat constructor failures", () => {
+    const Original = Intl.DateTimeFormat;
+    let calls = 0;
+    Intl.DateTimeFormat = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        calls += 1;
+        if (calls === 1) {
+          throw new Error("transient Intl failure");
+        }
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+    try {
+      expect(forecastTimeZone([-74.006, 40.7128])).toBe("UTC");
+      expect(forecastTimeZone([-74.006, 40.7128])).toBe("America/New_York");
+      expect(forecastTimeZone([-74.006, 40.7128])).toBe("America/New_York");
+      expect(calls).toBe(2);
+    } finally {
+      Intl.DateTimeFormat = Original;
+    }
+  });
 });
 
 describe("groupByLocalDay", () => {

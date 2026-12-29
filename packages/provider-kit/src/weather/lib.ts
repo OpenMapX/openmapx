@@ -46,7 +46,7 @@ export async function fetchJsonWithTimeout<T>(
 
 const MAX_CACHED_ZONES = 256;
 let activeDateTimeFormat: typeof Intl.DateTimeFormat | undefined;
-const validTimeZones = new Map<string, boolean>();
+const validTimeZones = new Set<string>();
 const localDayFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function syncIntlCaches(): typeof Intl.DateTimeFormat {
@@ -94,27 +94,24 @@ export function forecastTimeZone(coords: LngLat): string {
   const zone = timeZoneAt(coords[1], coords[0]);
   if (!zone) return "UTC";
   const ctor = syncIntlCaches();
-  const cached = validTimeZones.get(zone);
-  if (cached !== undefined) {
+  if (validTimeZones.has(zone)) {
     if (validTimeZones.size >= MAX_CACHED_ZONES) {
       validTimeZones.delete(zone);
-      validTimeZones.set(zone, cached);
+      validTimeZones.add(zone);
     }
-    return cached ? zone : "UTC";
+    return zone;
   }
-  let valid = false;
   try {
     new ctor("en-CA", { timeZone: zone });
-    valid = true;
   } catch {
-    valid = false;
+    return "UTC";
   }
   if (validTimeZones.size >= MAX_CACHED_ZONES) {
-    const oldest = validTimeZones.keys().next().value;
+    const oldest = validTimeZones.values().next().value;
     if (oldest !== undefined) validTimeZones.delete(oldest);
   }
-  validTimeZones.set(zone, valid);
-  return valid ? zone : "UTC";
+  validTimeZones.add(zone);
+  return zone;
 }
 
 export interface LocalDay<T> {
