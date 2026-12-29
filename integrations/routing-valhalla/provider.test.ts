@@ -492,6 +492,7 @@ describe("buildExclusions", () => {
 // shape is polyline6 for two [0,0] points: each coord encodes to "?" (value 0 → char 63 = "?").
 const MINIMAL_VALHALLA_RESPONSE = {
   trip: {
+    locations: [{ original_index: 0 }, { original_index: 1 }],
     summary: { length: 1, time: 60 },
     legs: [
       {

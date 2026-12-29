@@ -30,3 +30,4 @@ export {
   composeSchedule,
   departureAfter,
 } from "./tripSchedule";
+export { isValidWaypointOrder } from "./waypointOrder";

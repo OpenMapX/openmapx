@@ -562,15 +562,18 @@ describe("valhallaService", () => {
       expect(result?.optimizedOrder).toEqual([0, 2, 1, 3]);
     });
 
-    it("falls back to sequential order when locations have no original_index", async () => {
-      const resp = makeValhallaResponse({
-        trip: makeTrip({ locations: undefined }),
-      });
-      mockFetch.mockResolvedValueOnce(mockOk(resp));
+    it.each([
+      { indices: undefined },
+      { indices: [0, undefined, 2, 3] },
+      { indices: [0, 2, 2, 3] },
+      { indices: [0, 1, 3, 2] },
+    ])("rejects an invalid optimized trip order $indices", async ({ indices }) => {
+      const locations = indices?.map((original_index) => ({ original_index }));
+      mockFetch.mockResolvedValueOnce(mockOk(makeOptimizeResponse({ locations })));
 
-      const result = await valhallaService.optimizeRoute?.(fourWaypoints, "walking");
-
-      expect(result?.optimizedOrder).toEqual([0, 1, 2, 3]);
+      await expect(valhallaService.optimizeRoute?.(fourWaypoints, "walking")).rejects.toThrow(
+        /invalid trip order/,
+      );
     });
 
     it("returns routes from the trip", async () => {

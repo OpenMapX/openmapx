@@ -87,6 +87,7 @@ afterEach(() => vi.unstubAllGlobals());
 const labels = () => useDirectionsStore.getState().waypoints.map((wp) => wp.label);
 
 it("applies an Optimize answer that lands while the route details are open", async () => {
+  act(() => useDirectionsStore.getState().insertWaypoint(2, [13.74, 51.05], "Dresden"));
   render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
   fireEvent.click(screen.getByRole("button", { name: /directions.optimizeStopOrder/ }));
   await waitFor(() => expect(resolveOptimize).not.toBeNull());
@@ -97,7 +98,12 @@ it("applies an Optimize answer that lands while the route details are open", asy
 
   await act(async () => {
     resolveOptimize?.(
-      Response.json({ waypoints: [], routes: [], activeRouteIndex: 0, optimizedOrder: [0, 2, 1] }),
+      Response.json({
+        waypoints: [],
+        routes: [],
+        activeRouteIndex: 0,
+        optimizedOrder: [0, 2, 1, 3],
+      }),
     );
   });
   await waitFor(() =>
@@ -105,7 +111,7 @@ it("applies an Optimize answer that lands while the route details are open", asy
   );
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-  expect(labels()).toEqual(["Berlin", "Munich", "Leipzig"]);
+  expect(labels()).toEqual(["Berlin", "Dresden", "Leipzig", "Munich"]);
   fireEvent.click(screen.getByRole("button", { name: "common.back" }));
   expect((await screen.findByRole("alert")).textContent).toBe("directions.routeOptimized");
 });

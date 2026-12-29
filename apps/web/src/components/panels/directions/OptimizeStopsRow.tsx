@@ -29,7 +29,8 @@ export function OptimizeStopsRow({
 }: OptimizeStopsRowProps) {
   const t = useTranslations("directions");
 
-  if (waypoints.length <= 2 || !allWaypointsFilled || UNOPTIMIZED_MODES.has(mode)) return null;
+  // The endpoints stay fixed, so at least two intermediate stops must be movable.
+  if (waypoints.length < 4 || !allWaypointsFilled || UNOPTIMIZED_MODES.has(mode)) return null;
 
   // Reordering could move a stop past its appointment, and the optimize engine
   // has no notion of time windows, so it is refused rather than silently wrong.

@@ -35,7 +35,7 @@ Choose **Add stop**, pick a place and drag it into position. You can have ten po
 
 Use the clock on a stop to set **Leave after**, **Be there by** or **Appointment at** in local time. Add a visit of up to 24 hours under **Time at this stop**. For a 14:00 appointment and a 30-minute visit, you leave at 14:30 even if you arrive at 13:45. This also works for an appointment at the start. Otherwise, visits at the start or destination don't count.
 
-Check **Trip timeline** for waiting, visits and conflicting times. The route card shows travel time alone. To optimize the order, clear fixed times first. You can keep visit durations. The first and last stops stay fixed.
+Check **Trip timeline** for waiting, visits and conflicting times. The route card shows travel time alone. With two or more intermediate stops, you can choose **Optimize stop order**. Clear any fixed times first. You can keep visit durations. The first and last stops stay fixed.
 
 ### Find stops before you start
 

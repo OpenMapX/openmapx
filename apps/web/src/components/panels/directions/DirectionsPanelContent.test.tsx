@@ -1338,6 +1338,7 @@ describe("scheduled trips", () => {
     act(() => {
       useDirectionsStore.getState().addWaypoint(0);
       useDirectionsStore.getState().setWaypoint(1, [12.37, 51.34], "Leipzig");
+      useDirectionsStore.getState().insertWaypoint(2, [13.74, 51.05], "Dresden");
       useDirectionsStore.getState().setWaypointSchedule(1, { fixedAt: "2026-09-01T14:00" });
     });
     renderPanel();
@@ -1352,6 +1353,7 @@ describe("scheduled trips", () => {
     act(() => {
       useDirectionsStore.getState().addWaypoint(0);
       useDirectionsStore.getState().setWaypoint(1, [12.37, 51.34], "Leipzig");
+      useDirectionsStore.getState().insertWaypoint(2, [13.74, 51.05], "Dresden");
       useDirectionsStore.getState().setWaypointSchedule(1, { dwellSeconds: 1800 });
     });
     renderPanel();
@@ -2411,8 +2413,16 @@ describe("directions input behaviour", () => {
     screen.getAllByRole("combobox").map((input) => (input as HTMLInputElement).value);
 
   describe("Optimize", () => {
+    it("hides optimization when the only stop between the endpoints cannot move", () => {
+      seedThreeStops();
+      renderPanel();
+      expect(screen.queryByRole("button", { name: /directions.optimizeStopOrder/ })).toBeNull();
+      expect(optimizeMutate).not.toHaveBeenCalled();
+    });
+
     it("asks for the best order of the filled stops with the active mode", () => {
       seedThreeStops();
+      act(() => useDirectionsStore.getState().insertWaypoint(2, [13.74, 51.05], "Dresden"));
       renderPanel();
 
       fireEvent.click(screen.getByRole("button", { name: /directions.optimizeStopOrder/ }));
@@ -2422,6 +2432,7 @@ describe("directions input behaviour", () => {
       expect(request.waypoints).toEqual([
         [13.3, 52.5],
         [12.37, 51.34],
+        [13.74, 51.05],
         [11.5, 48.1],
       ]);
       expect(request.mode).toBe("driving");
@@ -2429,6 +2440,7 @@ describe("directions input behaviour", () => {
 
     it("moves each stop with its label to the optimized position", () => {
       seedThreeStops();
+      act(() => useDirectionsStore.getState().insertWaypoint(2, [13.74, 51.05], "Dresden"));
       renderPanel();
       fireEvent.click(screen.getByRole("button", { name: /directions.optimizeStopOrder/ }));
       const [, callbacks] = optimizeMutate.mock.calls[0] as [
@@ -2436,18 +2448,20 @@ describe("directions input behaviour", () => {
         { onSuccess: (result: { optimizedOrder: number[] }) => void },
       ];
 
-      act(() => callbacks.onSuccess({ optimizedOrder: [0, 2, 1] }));
+      act(() => callbacks.onSuccess({ optimizedOrder: [0, 2, 1, 3] }));
 
       expect(useDirectionsStore.getState().waypoints.map((wp) => wp.label)).toEqual([
         "Berlin",
-        "Munich",
+        "Dresden",
         "Leipzig",
+        "Munich",
       ]);
-      expect(inputValues()).toEqual(["Berlin", "Munich", "Leipzig"]);
+      expect(inputValues()).toEqual(["Berlin", "Dresden", "Leipzig", "Munich"]);
     });
 
     it("keeps the order and reports a failed optimization", async () => {
       seedThreeStops();
+      act(() => useDirectionsStore.getState().insertWaypoint(2, [13.74, 51.05], "Dresden"));
       renderPanel();
       fireEvent.click(screen.getByRole("button", { name: /directions.optimizeStopOrder/ }));
       const [, callbacks] = optimizeMutate.mock.calls[0] as [
@@ -2457,7 +2471,7 @@ describe("directions input behaviour", () => {
 
       act(() => callbacks.onError(new Error("offline")));
 
-      expect(inputValues()).toEqual(["Berlin", "Leipzig", "Munich"]);
+      expect(inputValues()).toEqual(["Berlin", "Leipzig", "Dresden", "Munich"]);
       await screen.findByText("directions.routeRequestFailed");
     });
   });

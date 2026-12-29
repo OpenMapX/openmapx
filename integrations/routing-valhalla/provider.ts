@@ -7,7 +7,7 @@ import type {
   RoutingTrafficProof,
   TravelMode,
 } from "@openmapx/core";
-import { decodePolyline, parseEngineJson } from "@openmapx/core";
+import { decodePolyline, isValidWaypointOrder, parseEngineJson } from "@openmapx/core";
 import {
   type HttpClient,
   isStadiaValhalla,
@@ -1321,6 +1321,10 @@ export function createValhallaService(
           throw error;
         });
       if (data === null) return { waypoints, routes: [], activeRouteIndex: 0 };
+      const optimizedOrder = data.trip.locations?.map((loc) => loc.original_index);
+      if (!isValidWaypointOrder(optimizedOrder, waypoints.length)) {
+        throw new Error("Valhalla returned an invalid trip order");
+      }
       const travelMode = mode as TravelMode;
       const trafficProof =
         usesCurrentClosures && !client.hostedByStadia
@@ -1336,10 +1340,6 @@ export function createValhallaService(
       const routes: Route[] = [transformTrip(data.trip, travelMode, options.units, options.lang)];
       if (mode === "walking") await refineWalkingRoutes(client, routes, [data.trip], options.lang);
       summarizeRoutes(routes, options.lang);
-
-      // Extract optimized order from trip.locations[].original_index
-      const optimizedOrder =
-        data.trip.locations?.map((loc) => loc.original_index ?? 0) ?? waypoints.map((_, i) => i);
 
       for (const route of routes) {
         route.sourceIds = sourceIds;

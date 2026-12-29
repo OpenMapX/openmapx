@@ -63,13 +63,15 @@ export function useOptimizeStops(routeWaypoints: LngLat[], onNotify: (message: s
       { waypoints: routeWaypoints, ...routeOptions, units },
       {
         onSuccess: (result) => {
-          if (!result.optimizedOrder || !isCurrent()) return;
-          // Moves each waypoint whole, so a stop's dwell travels with it.
-          onNotify(
-            useDirectionsStore.getState().applyWaypointOrder(result.optimizedOrder)
-              ? t("routeOptimized")
-              : t("scheduleOptimizeBlocked"),
-          );
+          if (!isCurrent()) return;
+          const current = useDirectionsStore.getState();
+          if (current.hasScheduleConstraints()) {
+            onNotify(t("scheduleOptimizeBlocked"));
+          } else if (result.optimizedOrder && current.applyWaypointOrder(result.optimizedOrder)) {
+            onNotify(t("routeOptimized"));
+          } else {
+            onNotify(t("routeRequestFailed"));
+          }
         },
         onError: (error) => {
           if (isCurrent()) onNotify(t(planErrorText(error)));
