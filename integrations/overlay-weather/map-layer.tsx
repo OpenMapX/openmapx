@@ -26,6 +26,7 @@ const OWM_SOURCE_ID = "weather-owm-source";
 const OWM_LAYER_ID = "weather-owm-layer";
 const WINDOW_SIZE = 5;
 const RADAR_REFRESH_MS = 5 * 60 * 1000;
+const RADAR_RETRY_MS = 60_000;
 
 const OWM_LAYER_MAP: Record<WeatherSubLayer, string | null> = {
   radar: null,
@@ -133,24 +134,39 @@ export function WeatherLayer() {
   useEffect(() => {
     if (!radarActive) return;
     let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      // Keep a regular refresh scheduled even if this request hangs.
+      timer = setTimeout(tick, RADAR_REFRESH_MS);
+      void refresh();
+    };
     const refresh = async () => {
       controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
+      let res: Response | undefined;
       try {
         setRadarLoading(true);
-        const res = await fetch(`${env.apiUrl}/api/integrations/overlay-weather/radar/meta`, {
+        res = await fetch(`${env.apiUrl}/api/integrations/overlay-weather/radar/meta`, {
           signal,
         });
         if (signal.aborted) return;
-        if (res.status === 451) setRadarMeta("", [], []);
         if (!res.ok) throw new Error("Radar unavailable");
         const data = (await res.json()) as RadarMeta;
         if (signal.aborted) return;
         setRadarMeta(data.host, data.past, data.nowcast);
         setRadarUnavailable(false);
       } catch {
-        if (!signal.aborted) setRadarUnavailable(true);
+        if (signal.aborted) return;
+        // The unavailable legend has no playback controls. Retire the frames
+        // with it so the map cannot keep cycling through stale observations.
+        setRadarMeta("", [], []);
+        setRadarUnavailable(true);
+        // A policy denial can wait until the usual refresh.
+        if (res?.status !== 451) {
+          clearTimeout(timer);
+          timer = setTimeout(tick, RADAR_RETRY_MS);
+        }
       } finally {
         if (!signal.aborted) setRadarLoading(false);
       }
@@ -159,11 +175,6 @@ export function WeatherLayer() {
     // refresh, retire the old "Now" frame before starting playback again.
     const { radarUpdatedAt } = useWeatherStore.getState();
     const age = radarUpdatedAt === null ? null : Date.now() - radarUpdatedAt;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      void refresh();
-      timer = setTimeout(tick, RADAR_REFRESH_MS);
-    };
     if (age !== null && age >= 0 && age < RADAR_REFRESH_MS) {
       timer = setTimeout(tick, RADAR_REFRESH_MS - age);
     } else {
