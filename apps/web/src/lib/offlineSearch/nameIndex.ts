@@ -26,6 +26,9 @@ const BLOCK_LEVELS = 4;
 /** Blocks whose names stay in memory, and tiles kept while a house number is typed. */
 const RECENT_BLOCKS = 48;
 const RECENT_TILES = 24;
+/** Bounded concurrency for reading tiles in a block and deleting stored name keys. */
+const TILE_READ_CONCURRENCY = 16;
+const DELETE_CONCURRENCY = 16;
 
 /** A name with the folded forms it is searched by: `| brandenburger tor| brandenburg gate|`. */
 export interface IndexedName extends TileName {
@@ -155,16 +158,24 @@ function remember<T>(recent: Map<string, T>, key: string, value: T, limit: numbe
   return value;
 }
 
+async function deleteKeys(keys: readonly string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += DELETE_CONCURRENCY) {
+    await Promise.all(keys.slice(i, i + DELETE_CONCURRENCY).map((key) => idbDelete(key)));
+  }
+}
+
 /** Deletes an area's names. Call it under the lock of the removal, before the area itself goes. */
 export async function deleteStoredNames(packageId: string): Promise<void> {
-  for (const key of await idbKeys(packagePrefix(packageId))) await idbDelete(key);
+  await deleteKeys(await idbKeys(packagePrefix(packageId)));
 }
 
 /** Deletes the names of areas that went without a removal, for example because the browser evicted them. */
 export async function deleteOrphanedNames(packageIds: readonly string[]): Promise<void> {
   const kept = packageIds.map(packagePrefix);
-  for (const key of await idbKeys(prefixedStorageKey("offlineSearchIndex", "")))
-    if (!kept.some((prefix) => key.startsWith(prefix))) await idbDelete(key);
+  const orphaned = (await idbKeys(prefixedStorageKey("offlineSearchIndex", ""))).filter(
+    (key) => !kept.some((prefix) => key.startsWith(prefix)),
+  );
+  await deleteKeys(orphaned);
 }
 
 /**
@@ -349,25 +360,74 @@ export class OfflineNameIndex {
     const coverage = this.resolver.get(packageId)?.manifest.coverage;
     if (!coverage) throw new OfflinePackageOpenError("offline package is gone");
     const reader = await this.resolver.openReader(packageId);
-    const built = { places: "", names: "" };
     const levels = nameZoom - area.z;
     const first = tileAt([coverage.bbox.west, coverage.bbox.north], nameZoom);
     const last = tileAt([coverage.bbox.east, coverage.bbox.south], nameZoom);
     const from = (start: number, limit: number) => Math.max(start << levels, limit);
     const to = (start: number, limit: number) => Math.min(((start + 1) << levels) - 1, limit);
-    for (let y = from(area.y, first.y); y <= to(area.y, last.y); y++)
+
+    const coords: Array<{ x: number; y: number }> = [];
+    for (let y = from(area.y, first.y); y <= to(area.y, last.y); y++) {
       for (let x = from(area.x, first.x); x <= to(area.x, last.x); x++) {
-        checkWanted();
-        const bytes = await reader.tile(nameZoom, x, y).catch(async (cause: unknown) => {
-          checkWanted();
-          if (!(await reader.canReadHeader()))
-            throw new OfflinePackageOpenError("offline archive is unavailable", { cause });
-          throw cause;
-        });
-        if (!bytes) continue;
-        for (const name of readTileNames(bytes, { z: nameZoom, x, y }))
-          built[name.type === "region" ? "places" : "names"] += encodeName(name);
+        coords.push({ x, y });
       }
+    }
+
+    const placesParts: string[] = [];
+    const namesParts: string[] = [];
+    for (let i = 0; i < coords.length; i += TILE_READ_CONCURRENCY) {
+      checkWanted();
+      const batchEnd = Math.min(i + TILE_READ_CONCURRENCY, coords.length);
+      const batchPromises: Array<Promise<Uint8Array | undefined>> = [];
+      let launchError: unknown;
+      let hasLaunchError = false;
+      for (let j = i; j < batchEnd; j++) {
+        try {
+          checkWanted();
+          const coord = coords[j];
+          if (!coord) continue;
+          batchPromises.push(reader.tile(nameZoom, coord.x, coord.y));
+        } catch (error) {
+          launchError = error;
+          hasLaunchError = true;
+          break;
+        }
+      }
+      const settled = await Promise.allSettled(batchPromises);
+      if (hasLaunchError) {
+        throw launchError;
+      }
+      let rejection: { has: true; reason: unknown } | { has: false } = { has: false };
+      for (const outcome of settled) {
+        if (outcome.status === "rejected") {
+          rejection = { has: true, reason: outcome.reason };
+          break;
+        }
+      }
+      if (rejection.has) {
+        checkWanted();
+        if (!(await reader.canReadHeader()))
+          throw new OfflinePackageOpenError("offline archive is unavailable", {
+            cause: rejection.reason,
+          });
+        throw rejection.reason;
+      }
+      for (let j = 0; j < settled.length; j++) {
+        checkWanted();
+        const outcome = settled[j];
+        if (!outcome || outcome.status !== "fulfilled") continue;
+        const bytes = outcome.value;
+        const coord = coords[i + j];
+        if (!bytes || !coord) continue;
+        for (const name of readTileNames(bytes, { z: nameZoom, x: coord.x, y: coord.y })) {
+          const encoded = encodeName(name);
+          if (!encoded) continue;
+          if (name.type === "region") placesParts.push(encoded);
+          else namesParts.push(encoded);
+        }
+      }
+    }
+    const built = { places: placesParts.join(""), names: namesParts.join("") };
     // Under the lock of downloads and removals, in every tab, so names never outlive their area.
     // While it is busy they are not stored, only used, and read again at the next visit.
     await withOfflinePackageLock(packageId, "store-names", async () => {

@@ -216,6 +216,51 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
       });
     }
 
+    if (backend === "blob") {
+      it("buffers many appended chunks without nested Blob stack overflows and isolates mutations", async () => {
+        const storage = new IndexedDbOfflinePackageStorage();
+        await storage.put(record());
+        const partial = await storage.openPartial(packageId);
+
+        const chunkCount = 1500;
+        const chunkSize = 16;
+        const expected = new Uint8Array(chunkCount * chunkSize);
+        const scratch = new Uint8Array(chunkSize);
+        for (let i = 0; i < chunkCount; i++) {
+          for (let j = 0; j < chunkSize; j++) {
+            scratch[j] = (i * 13 + j) & 0xff;
+          }
+          expected.set(scratch, i * chunkSize);
+          await partial.append(scratch);
+          // Mutate caller buffer immediately after append
+          scratch.fill(0xff);
+        }
+
+        expect(await partial.size()).toBe(expected.byteLength);
+        expect(await partial.read(0, 32)).toEqual(expected.subarray(0, 32));
+        expect(await partial.read(12_000, 64)).toEqual(expected.subarray(12_000, 12_064));
+        expect(await partial.read(expected.byteLength - 20, 40)).toEqual(
+          expected.subarray(expected.byteLength - 20),
+        );
+
+        await partial.truncate(expected.byteLength + 100);
+        expect(await partial.size()).toBe(expected.byteLength);
+
+        await partial.truncate(100);
+        expect(await partial.size()).toBe(100);
+        await partial.append(new Uint8Array([9, 8, 7]));
+        await partial.close();
+
+        const fresh = reopen();
+        const resumed = await fresh.openPartial(packageId);
+        expect(await resumed.size()).toBe(103);
+        expect(await resumed.read(96, 10)).toEqual(
+          new Uint8Array([...expected.subarray(96, 100), 9, 8, 7]),
+        );
+        await resumed.close();
+      });
+    }
+
     if (backend !== "blob") {
       it("preserves committed partial bytes when writable close rejects", async () => {
         const storage = new IndexedDbOfflinePackageStorage();
