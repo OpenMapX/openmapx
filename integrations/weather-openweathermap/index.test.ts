@@ -123,7 +123,7 @@ describe("owmIdToWmo condition mapping", () => {
     [616, 69], // rain and snow
     [620, 85], // light snow showers
     [622, 86], // heavy snow showers
-    [701, 45], // mist
+    [701, 10], // mist
     [711, 4], // smoke
     [721, 5], // haze
     [731, 6], // dust whirls
@@ -322,6 +322,31 @@ describe("OpenWeatherMap weather provider", () => {
     expect(hourly.points[2]?.precipitation).toBe(2);
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("/forecast?");
   });
+
+  it.each([
+    [520, 502, 0.8, 0.8, 65], // heavy rain beats a light shower despite the lower WMO code
+    [502, 520, 0.8, 0.8, 65],
+    [504, 212, 1, 1, 97], // heavy thunderstorm
+    [800, 701, 0, 0, 10], // mist
+    [800, 781, 0, 0, 781], // keep the unsupported tornado code
+    [800, 741, null, null, 45], // both probabilities missing
+    [500, 212, 0.8, 0.5, 61], // higher probability still wins
+  ] as const)(
+    "chooses the daily condition for OWM %i and %i at probabilities %s and %s",
+    async (first, second, firstPop, secondPop, expected) => {
+      const step = (hour: number, id: number, pop: number | null) => ({
+        dt: 1_741_600_800 + hour * 3600,
+        main: { temp: 8 },
+        weather: [{ id }],
+        pop,
+      });
+      mockFetch.mockResolvedValueOnce(
+        mockOk({ list: [step(0, first, firstPop), step(3, second, secondPop)] }),
+      );
+      const daily = await getProvider().getDailyForecast(COORDS, 1);
+      expect(daily.points[0]?.weatherCode).toBe(expected);
+    },
+  );
 
   it("aggregates daily summaries using the highest-pop dominant code", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(forecastResponse()));

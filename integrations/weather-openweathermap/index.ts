@@ -67,7 +67,7 @@ const CONDITION_CODES: Readonly<Record<number, number>> = {
   620: 85,
   621: 85,
   622: 86,
-  701: 45,
+  701: 10,
   711: 4,
   721: 5,
   731: 6,
@@ -158,6 +158,45 @@ function forecastCondition(entry: OWM25ForecastEntry): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+// Break probability ties by severity, keeping the first of equally severe steps.
+// WMO numbers group phenomena, so a light shower (80) can rank below heavy rain (65).
+const DAILY_SEVERITY = [
+  [0],
+  [1],
+  [2],
+  [3],
+  [5, 10], // haze and mist
+  [4, 6, 45], // smoke, dust and fog
+  [51],
+  [53],
+  [55],
+  [61, 68, 71, 80, 83, 85], // light precipitation
+  [63, 69, 73, 81, 84], // moderate
+  [65, 75, 82, 86], // heavy
+  [66], // freezing rain
+  [762, 771, 781], // retain unknown ash, squalls and tornadoes over fair weather
+  [95],
+  [97],
+];
+
+function dailyCondition(entries: readonly OWM25ForecastEntry[]): number | undefined {
+  let best: { code: number; probability: number; severity: number } | undefined;
+  for (const entry of entries) {
+    const code = forecastCondition(entry);
+    if (code === undefined) return undefined;
+    const probability = entry.pop ?? Number.NEGATIVE_INFINITY;
+    const severity = DAILY_SEVERITY.findIndex((group) => group.includes(code));
+    if (
+      !best ||
+      probability > best.probability ||
+      (probability === best.probability && severity > best.severity)
+    ) {
+      best = { code, probability, severity };
+    }
+  }
+  return best?.code;
 }
 
 /** The key travels as the `appid` query parameter, as OpenWeatherMap requires. */
@@ -300,13 +339,10 @@ export function setup(ctx: IntegrationContext): void {
         timeZone,
       )) {
         if (result.length >= days) break;
+        const weatherCode = dailyCondition(entries);
         if (
-          entries.some(
-            (e) =>
-              e.main.temp == null ||
-              !Number.isFinite(e.main.temp) ||
-              forecastCondition(e) === undefined,
-          )
+          weatherCode === undefined ||
+          entries.some((e) => e.main.temp == null || !Number.isFinite(e.main.temp))
         )
           continue;
         let tMin = Infinity;
@@ -314,8 +350,6 @@ export function setup(ctx: IntegrationContext): void {
         let precipSum = 0;
         let windMax = Number.NEGATIVE_INFINITY;
         let hasWind = true;
-        let dominantCode = entries[0]?.weather[0]?.id;
-        let maxPop = Number.NEGATIVE_INFINITY;
 
         for (const e of entries) {
           if (e.main.temp == null) continue;
@@ -324,16 +358,12 @@ export function setup(ctx: IntegrationContext): void {
           precipSum += forecastPrecipitation(e);
           if (e.wind?.speed == null) hasWind = false;
           else if (e.wind.speed * windMul > windMax) windMax = e.wind.speed * windMul;
-          if (e.pop != null && e.pop > maxPop) {
-            maxPop = e.pop;
-            dominantCode = e.weather[0]?.id;
-          }
         }
 
         result.push({
           date,
           timeZone,
-          weatherCode: owmIdToWmo(dominantCode),
+          weatherCode,
           temperatureMax: tMax,
           temperatureMin: tMin,
           precipitationSum: precipSum,

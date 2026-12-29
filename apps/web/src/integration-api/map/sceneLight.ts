@@ -288,8 +288,9 @@ export function computeSceneLight(input: SceneLightInput): SceneLight {
   };
 }
 
-/** WMO weather codes from fog upwards: fog, drizzle, rain, snow, showers, thunderstorms. */
-const FIRST_OBSCURED_CODE = 45;
+/** Smoke, haze, dust and mist can obscure the sun even with little cloud cover. */
+const OBSCURATION_CODES = new Set([4, 5, 6, 10]);
+const FOG_CODE = 45;
 const OVERCAST_CODE = 3;
 
 /** How overcast the current weather is, 0 to 1. */
@@ -297,7 +298,7 @@ export function overcastFromWeather(
   current: Pick<CurrentWeather, "cloudCover" | "weatherCode"> | null | undefined,
 ): number {
   if (!current) return 0;
-  if (current.weatherCode >= FIRST_OBSCURED_CODE) return 1;
+  if (current.weatherCode >= FOG_CODE || OBSCURATION_CODES.has(current.weatherCode)) return 1;
   if (current.cloudCover != null) return clamp((current.cloudCover - 50) / 50, 0, 1);
   return current.weatherCode === OVERCAST_CODE ? 0.6 : 0;
 }

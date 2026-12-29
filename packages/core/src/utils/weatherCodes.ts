@@ -60,6 +60,11 @@ const WMO_CODES: Record<number, CodeEntry> = {
     dayIcon: "dust-fill",
     nightIcon: "dust-fill",
   },
+  10: {
+    description: "Mist",
+    dayIcon: "mist-fill",
+    nightIcon: "mist-fill",
+  },
   45: {
     description: "Fog",
     dayIcon: "fog-day-fill",

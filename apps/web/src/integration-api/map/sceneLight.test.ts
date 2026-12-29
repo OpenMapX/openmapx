@@ -247,6 +247,10 @@ describe("computeSceneLight", () => {
 });
 
 describe("overcastFromWeather", () => {
+  it.each([4, 5, 6, 10, 45])("softens direct light for WMO %i without clouds", (weatherCode) => {
+    expect(overcastFromWeather({ cloudCover: 0, weatherCode })).toBe(1);
+  });
+
   it("maps weather to an overcast factor", () => {
     expect(overcastFromWeather({ cloudCover: 40, weatherCode: 2 })).toBe(0);
     expect(overcastFromWeather({ cloudCover: 75, weatherCode: 3 })).toBe(0.5);

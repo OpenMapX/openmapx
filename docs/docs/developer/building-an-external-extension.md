@@ -116,6 +116,8 @@ In particular, `parseProviderRecords` treats a nonempty list whose every row fai
 
 `weatherCode` remains a required number in the host's WMO weather-code vocabulary. Hosts render codes `0–6`, `45`, `48`, `51`, `53`, `55–57`, `61`, `63`, `65–69`, `71`, `73`, `75`, `77`, `80–86`, `89`, `90`, `95–97`, `99` with condition descriptions and Meteocons icons. This includes WMO 4677 present-weather codes `4` (smoke), `5` (haze) and `6` (dust). Other numeric codes keep the generic Unknown description and overcast icon. When the source does not identify day or night, hosts choose the icon variant from the sun's position at the place and time, so omit `isDay` rather than guessing it. Preserve the source's code rather than substituting a made-up known code.
 
+The host also displays WMO 4677 code `10` as **Mist** with its own icon. When mapping a provider's conditions, keep mist distinct from haze (`5`) and fog (`45`).
+
 ### Choosing the HTTP path
 
 Use `ctx.http` (or its injected `HttpClient`) for approved remote requests and `ctx.upstreamRuntime` for quota-bound acquisition. The host checks the destination, method, headers and parameters on each call. SDK helpers such as `fetchJson` and `safeFetch*` cannot use a remote operation grant. The host refuses redirects for these operations.
