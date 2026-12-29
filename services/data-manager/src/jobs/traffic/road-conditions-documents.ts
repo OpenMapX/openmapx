@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { readCapabilityDocument } from "../../capability-read.js";
+import { CapabilityReadError, readCapabilityDocument } from "../../capability-read.js";
 
 /** The capability whose provider serves the documents below. */
 export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
@@ -324,19 +324,37 @@ export async function readSpeedCsv({
   timeoutMs,
   coverage,
 }: FeedRead & { coverage?: boolean }): Promise<string> {
-  const { text } = await withFeedReadSlot(() =>
-    readCapabilityDocument({
-      capability: ROAD_CONDITIONS_CAPABILITY,
-      endpoint: url,
-      path: coverage ? "/segments/speed.csv?coverage=1" : "/segments/speed.csv",
-      label: "speed feed",
-      token,
-      maxBytes: SPEED_CSV_MAX_BYTES,
-      timeoutMs,
-      format: "text",
-      schema: speedCsvSchema,
-    }),
-  );
+  const { text } = await withFeedReadSlot(async () => {
+    const read = (path: `/${string}`, budget: number) =>
+      readCapabilityDocument({
+        capability: ROAD_CONDITIONS_CAPABILITY,
+        endpoint: url,
+        path,
+        label: "speed feed",
+        token,
+        maxBytes: SPEED_CSV_MAX_BYTES,
+        timeoutMs: budget,
+        format: "text",
+        schema: speedCsvSchema,
+      });
+    const path = "/segments/speed.csv";
+    if (!coverage) return read(path, timeoutMs);
+    // Strict providers can reject an unknown query or route. Retry only
+    // those responses, on the same origin and within the original budget.
+    const deadline = performance.now() + timeoutMs;
+    try {
+      return await read(`${path}?coverage=1`, timeoutMs);
+    } catch (error) {
+      const remaining = Math.floor(deadline - performance.now());
+      if (
+        !(error instanceof CapabilityReadError) ||
+        (error.status !== 400 && error.status !== 404 && error.status !== 422) ||
+        remaining <= 0
+      )
+        throw error;
+      return read(path, remaining);
+    }
+  });
   return text;
 }
 

@@ -20,6 +20,7 @@ import {
   readConditionsDocument,
   readProfiles,
   readSpeedCsv,
+  SPEED_CSV_HEADER,
 } from "../src/jobs/traffic/road-conditions-documents.js";
 
 async function withServer<T>(
@@ -524,4 +525,48 @@ describe("overlapping feed reads", () => {
     );
     expect(most).toBe(FEED_READS_IN_FLIGHT);
   });
+});
+
+describe("optional speed coverage", () => {
+  it.each([400, 404, 422])(
+    "reads the plain feed once if a provider rejects the query with HTTP %i",
+    async (status) => {
+      const requests: unknown[] = [];
+      const csv = `${SPEED_CSV_HEADER}\n10,f,50,,heavy,0,1,`;
+      await withServer(
+        (req, res) => {
+          requests.push([req.url, req.headers.authorization]);
+          if (req.url?.includes("?")) res.writeHead(status).end();
+          else res.end(csv);
+        },
+        async (url) => {
+          expect(
+            await readSpeedCsv({ url, token: "fixture", timeoutMs: 5000, coverage: true }),
+          ).toBe(csv);
+          expect(requests).toEqual([
+            ["/segments/speed.csv?coverage=1", "Bearer fixture"],
+            ["/segments/speed.csv", "Bearer fixture"],
+          ]);
+        },
+      );
+    },
+  );
+  it.each([200, 302, 401, 403, 429, 500])(
+    "does not bypass validation, redirects, authorization or provider errors (%i)",
+    async (status) => {
+      const requests: string[] = [];
+      await withServer(
+        (req, res) => {
+          requests.push(req.url ?? "");
+          res.writeHead(status).end("bad header");
+        },
+        async (url) => {
+          await expect(readSpeedCsv({ url, timeoutMs: 5000, coverage: true })).rejects.toThrow(
+            "speed feed",
+          );
+          expect(requests).toEqual(["/segments/speed.csv?coverage=1"]);
+        },
+      );
+    },
+  );
 });

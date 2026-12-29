@@ -50,6 +50,11 @@ export interface CapabilityDocumentRequest<T> {
 
 export class CapabilityReadError extends Error {
   override name = "CapabilityReadError";
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
 }
 
 /** The provider's service id from its platform alias, else the host as given. */
@@ -68,7 +73,7 @@ function boundedGet(
   url: URL,
   headers: Record<string, string>,
   limits: { maxBytes: number; timeoutMs: number; idleTimeoutMs: number },
-  fail: (message: string) => CapabilityReadError,
+  fail: (message: string, status?: number) => CapabilityReadError,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -101,7 +106,7 @@ function boundedGet(
           return;
         }
         if (status < 200 || status >= 300) {
-          abort(fail(`responded ${status}`));
+          abort(fail(`responded ${status}`, status));
           return;
         }
         const declared = Number(headerText(response.headers["content-length"]) ?? Number.NaN);
@@ -151,7 +156,8 @@ export async function readCapabilityDocument<T>(
 ): Promise<{ text: string; document: T }> {
   const endpoint = new URL(read.endpoint);
   const prefix = `${read.capability} from ${providerName(endpoint)}: ${read.label}`;
-  const fail = (message: string) => new CapabilityReadError(`${prefix} ${message}`);
+  const fail = (message: string, status?: number) =>
+    new CapabilityReadError(`${prefix} ${message}`, status);
   const url = new URL(read.path, endpoint);
   if (
     url.origin !== endpoint.origin ||

@@ -7,13 +7,16 @@ import {
   type BoundSpan,
   spanKey,
 } from "../jobs/traffic/conditions-to-edges.js";
+import { SPEED_COVERAGE_HEADER } from "../jobs/traffic/road-conditions-documents.js";
 import {
   loadSpanEdgeCache,
   resolveSpanEdges,
+  resolveSpeedEdges,
   type SpanEdgeCache,
   saveSpanEdgeCache,
   traceSpanEdges,
 } from "../jobs/traffic/span-edges.js";
+import * as speedRows from "../jobs/traffic/speed-rows.js";
 import type { WayEdge } from "../jobs/traffic/ways-to-edges.js";
 import { boundCondition, effect } from "./fixtures/road-condition.js";
 
@@ -478,4 +481,20 @@ describe("measured speed boundaries", () => {
       ),
     ).toBeNull();
   });
+});
+
+it("skips whole-way speed parsing on the scheduler even with several station numbers", async () => {
+  const parse = vi.spyOn(speedRows, "parseSpeedCsv");
+  const deps = { valhallaUrl: "http://v:8002", waysToEdges: W2E };
+  const trace = vi.fn(async () => null);
+  const csv = `${SPEED_COVERAGE_HEADER}\n10,f,50,,heavy,0,1,,nl-ndw-flow:123:1;2`;
+  try {
+    await resolveSpeedEdges(csv, new Map(), deps, trace);
+    expect(parse).not.toHaveBeenCalled();
+    const partial = `${csv}\n10,f,40,,heavy,0.6,1,6.81 51.2;6.82 51.2,nl-ndw-flow:123:1;2`;
+    await resolveSpeedEdges(partial, new Map(), deps, trace);
+    expect(trace).toHaveBeenCalledTimes(1);
+  } finally {
+    parse.mockRestore();
+  }
 });
