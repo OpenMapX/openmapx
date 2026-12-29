@@ -12,7 +12,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: mapContext.mapRef, mapReady: true, styleVersion: 0 }),
 }));
 
-import { CyclingLayer } from "../map-layer";
+import { CyclingLayer, findBasemapSource } from "../map-layer";
 import { useCyclingStore } from "../store";
 
 const BASEMAP_LAYERS = [
@@ -146,5 +146,34 @@ describe("CyclingLayer map layers", () => {
     expect(fake.state.layers.has(CYCLING_LAYER_IDS.paths)).toBe(true);
     expect(fake.state.layers.has(CYCLING_LAYER_IDS.parking)).toBe(false);
     expect(fake.state.layers.has(CYCLING_LAYER_IDS.labels)).toBe(false);
+  });
+
+  it("finds basemap sources via live StyleLayer lookup without serializing the style", () => {
+    const getStyle = vi.fn();
+    const layers = new Map<string, Record<string, unknown>>([
+      ["bg", { id: "bg", type: "background" }],
+      ["road", { id: "road", type: "line", source: "openmaptiles", sourceLayer: "transportation" }],
+      ["poi", { id: "poi", type: "symbol", source: "openmaptiles", sourceLayer: "poi" }],
+    ]);
+    const liveMap = {
+      getLayersOrder: () => [...layers.keys()],
+      getLayer: (id: string) => layers.get(id),
+      getStyle,
+    } as unknown as FakeMap["map"];
+
+    expect(findBasemapSource(liveMap, "transportation")).toBe("openmaptiles");
+    expect(findBasemapSource(liveMap, "poi")).toBe("openmaptiles");
+    expect(findBasemapSource(liveMap, "missing")).toBeNull();
+    expect(getStyle).not.toHaveBeenCalled();
+
+    const fakeGetStyle = vi.spyOn(fake.map, "getStyle");
+    expect(findBasemapSource(fake.map, "transportation")).toBe("basemap");
+    expect(fakeGetStyle).not.toHaveBeenCalled();
+
+    const stubMap = {
+      getStyle: () => ({ layers: BASEMAP_LAYERS }),
+    } as unknown as FakeMap["map"];
+    expect(findBasemapSource(stubMap, "poi")).toBe("basemap");
+    expect(findBasemapSource(stubMap, "missing")).toBeNull();
   });
 });

@@ -6,6 +6,21 @@ export interface BuildingSourceReference {
   sourceLayer: string;
 }
 
+type InspectableBuildingLayer = {
+  id: string;
+  type: string;
+  source?: unknown;
+  sourceLayer?: unknown;
+  "source-layer"?: unknown;
+  layout?: { visibility?: unknown };
+  paint?: Record<string, unknown>;
+};
+
+function readSourceLayer(layer: InspectableBuildingLayer): string | undefined {
+  const sourceLayer = layer.sourceLayer ?? layer["source-layer"];
+  return typeof sourceLayer === "string" ? sourceLayer : undefined;
+}
+
 /**
  * Resolve the vector source that an existing building style layer actually uses.
  * Style order is intentional and deterministic: prefer the first visible match,
@@ -13,12 +28,42 @@ export interface BuildingSourceReference {
  * building layer remain compatible.
  */
 export function findBuildingSourceReference(map: maplibregl.Map): BuildingSourceReference | null {
+  if (
+    typeof map.getLayersOrder === "function" &&
+    typeof map.getLayer === "function" &&
+    typeof map.getSource === "function" &&
+    typeof map.getLayoutProperty === "function"
+  ) {
+    let firstHidden: BuildingSourceReference | null = null;
+    for (const id of map.getLayersOrder()) {
+      const layer = map.getLayer(id) as InspectableBuildingLayer | undefined;
+      if (!layer || typeof layer.source !== "string") continue;
+      const sourceLayer = readSourceLayer(layer);
+      if (sourceLayer === undefined) continue;
+      if (
+        !isBuildingStyleLayer({
+          id: layer.id,
+          type: layer.type,
+          "source-layer": sourceLayer,
+        })
+      ) {
+        continue;
+      }
+      if (map.getSource(layer.source)?.type !== "vector") continue;
+      const visibility = map.getLayoutProperty(id, "visibility") ?? layer.layout?.visibility;
+      const candidate: BuildingSourceReference = { source: layer.source, sourceLayer };
+      if (visibility !== "none") return candidate;
+      if (!firstHidden) firstHidden = candidate;
+    }
+    return firstHidden;
+  }
+
   const style = map.getStyle();
-  const sources = style.sources;
-  const layers = style.layers;
+  const sources = style?.sources;
+  const layers = style?.layers;
   if (!sources || !layers) return null;
 
-  const matches: Array<BuildingSourceReference & { hidden: boolean }> = [];
+  let firstHidden: BuildingSourceReference | null = null;
   for (const layer of layers) {
     if (!isBuildingStyleLayer(layer) || !("source" in layer) || typeof layer.source !== "string") {
       continue;
@@ -28,15 +73,12 @@ export function findBuildingSourceReference(map: maplibregl.Map): BuildingSource
     const sourceLayer = layer["source-layer"];
     if (source?.type !== "vector" || sourceLayer === undefined) continue;
 
-    matches.push({
-      source: layer.source,
-      sourceLayer,
-      hidden: layer.layout?.visibility === "none",
-    });
+    const candidate: BuildingSourceReference = { source: layer.source, sourceLayer };
+    if (layer.layout?.visibility !== "none") return candidate;
+    if (!firstHidden) firstHidden = candidate;
   }
 
-  const match = matches.find((candidate) => !candidate.hidden) ?? matches[0];
-  return match ? { source: match.source, sourceLayer: match.sourceLayer } : null;
+  return firstHidden;
 }
 
 /** Match the visible roof to the basemap, including its dark theme. */
@@ -44,10 +86,34 @@ export function findBuildingRoofColor(
   map: maplibregl.Map,
   reference: BuildingSourceReference,
 ): string | null {
-  const layers = map.getStyle().layers ?? [];
-  for (const layer of [...layers].reverse()) {
+  if (
+    typeof map.getLayersOrder === "function" &&
+    typeof map.getLayer === "function" &&
+    typeof map.getPaintProperty === "function"
+  ) {
+    const order = map.getLayersOrder();
+    for (let i = order.length - 1; i >= 0; i -= 1) {
+      const id = order[i];
+      if (id === undefined) continue;
+      const layer = map.getLayer(id) as InspectableBuildingLayer | undefined;
+      if (
+        layer?.type !== "fill" ||
+        layer.source !== reference.source ||
+        readSourceLayer(layer) !== reference.sourceLayer
+      ) {
+        continue;
+      }
+      const color = map.getPaintProperty(id, "fill-color") ?? layer.paint?.["fill-color"];
+      if (typeof color === "string") return color;
+    }
+    return null;
+  }
+
+  const layers = map.getStyle()?.layers ?? [];
+  for (let i = layers.length - 1; i >= 0; i -= 1) {
+    const layer = layers[i];
     if (
-      layer.type !== "fill" ||
+      layer?.type !== "fill" ||
       layer.source !== reference.source ||
       layer["source-layer"] !== reference.sourceLayer
     ) {

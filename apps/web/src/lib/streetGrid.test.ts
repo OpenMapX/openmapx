@@ -1,5 +1,5 @@
-import type { MapGeoJSONFeature } from "maplibre-gl";
-import { describe, expect, it } from "vitest";
+import type { MapGeoJSONFeature, Map as MaplibreMap } from "maplibre-gl";
+import { describe, expect, it, vi } from "vitest";
 import { createFakeMap, nth } from "@/test";
 import {
   ALIGN_MIN_WEIGHT_PX,
@@ -60,9 +60,34 @@ function gridMap(angleDeg: number, zoom = 15) {
 }
 
 describe("streetGrid", () => {
-  it("discovers transportation line layers for either basemap flavour", () => {
+  it("discovers transportation line layers for either basemap flavour without calling getStyle", () => {
     const fake = createFakeMap({ baseLayers: roadLayers as never });
+    const getStyle = vi.spyOn(fake.map, "getStyle");
     expect(roadLineLayerIds(fake.map)).toEqual(["highway-minor", "road_secondary"]);
+    expect(getStyle).not.toHaveBeenCalled();
+
+    const liveLayers = new Map<string, Record<string, unknown>>([
+      ["highway-minor", { id: "highway-minor", type: "line", sourceLayer: "transportation" }],
+      [
+        "highway-name-minor",
+        { id: "highway-name-minor", type: "symbol", sourceLayer: "transportation_name" },
+      ],
+      ["road_secondary", { id: "road_secondary", type: "line", sourceLayer: "transportation" }],
+      ["water", { id: "water", type: "fill", sourceLayer: "water" }],
+    ]);
+    const liveGetStyle = vi.fn();
+    const liveMap = {
+      getLayersOrder: () => [...liveLayers.keys()],
+      getLayer: (id: string) => liveLayers.get(id),
+      getStyle: liveGetStyle,
+    } as unknown as MaplibreMap;
+    expect(roadLineLayerIds(liveMap)).toEqual(["highway-minor", "road_secondary"]);
+    expect(liveGetStyle).not.toHaveBeenCalled();
+
+    const stubMap = {
+      getStyle: () => ({ layers: roadLayers }),
+    } as unknown as MaplibreMap;
+    expect(roadLineLayerIds(stubMap)).toEqual(["highway-minor", "road_secondary"]);
   });
 
   it("samples the central 70 % of the visible viewport, inset per axis", () => {
@@ -196,10 +221,17 @@ describe("streetGrid", () => {
 
   it("survives a style teardown race", () => {
     const fake = gridMap(30);
-    (fake.map as unknown as { getStyle: () => unknown }).getStyle = () => {
+    (fake.map as unknown as { getLayersOrder: () => string[] }).getLayersOrder = () => {
       throw new Error("style removed");
     };
     expect(computeStreetGridAlignment(fake.map)).toEqual({ status: "no-grid" });
+
+    const stubMap = {
+      getStyle: () => {
+        throw new Error("style removed");
+      },
+    } as unknown as MaplibreMap;
+    expect(roadLineLayerIds(stubMap)).toEqual([]);
   });
 
   it("keys equivalent geometry alike and invalidates each style, camera and viewport dependency", () => {

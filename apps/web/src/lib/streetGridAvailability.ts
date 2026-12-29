@@ -82,11 +82,29 @@ class StreetGridAvailability {
 
   private refreshRoadSources(): void {
     try {
-      this.roadSourceIds = new Set(
-        (this.map.getStyle()?.layers ?? []).flatMap((layer) =>
-          layer.type === "line" && layer["source-layer"] === "transportation" ? [layer.source] : [],
-        ),
-      );
+      const sources = new Set<string>();
+      if (
+        typeof this.map.getLayersOrder === "function" &&
+        typeof this.map.getLayer === "function"
+      ) {
+        for (const id of this.map.getLayersOrder()) {
+          const layer = this.map.getLayer(id) as
+            | { type: string; source?: unknown; sourceLayer?: unknown; "source-layer"?: unknown }
+            | undefined;
+          if (layer?.type !== "line") continue;
+          const sourceLayer = layer.sourceLayer ?? layer["source-layer"];
+          if (sourceLayer === "transportation" && typeof layer.source === "string") {
+            sources.add(layer.source);
+          }
+        }
+      } else {
+        for (const layer of this.map.getStyle()?.layers ?? []) {
+          if (layer.type === "line" && layer["source-layer"] === "transportation") {
+            sources.add(layer.source);
+          }
+        }
+      }
+      this.roadSourceIds = sources;
     } catch {
       this.roadSourceIds.clear();
     }
