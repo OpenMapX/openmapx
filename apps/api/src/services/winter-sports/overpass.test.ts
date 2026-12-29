@@ -120,6 +120,29 @@ describe("winter sports overpass", () => {
     expect(geometry).toEqual([polygon]);
   });
 
+  it("ignores an inherited slab index when assigning a hole to its shell", async () => {
+    const hole = [
+      { lon: 6.705, lat: 51.201 },
+      { lon: 6.707, lat: 51.201 },
+      { lon: 6.707, lat: 51.203 },
+      { lon: 6.705, lat: 51.201 },
+    ];
+    const previous = Object.getOwnPropertyDescriptor(Object.prototype, "slabIndex");
+    try {
+      Object.defineProperty(Object.prototype, "slabIndex", {
+        configurable: true,
+        get() {
+          throw new Error("inherited slab index");
+        },
+      });
+      const result = await polygons([member(1, ring), member(2, hole, "inner")]);
+      expect(result).toEqual([[coordinates(ring), coordinates(hole)]]);
+    } finally {
+      if (previous) Object.defineProperty(Object.prototype, "slabIndex", previous);
+      else Reflect.deleteProperty(Object.prototype, "slabIndex");
+    }
+  });
+
   it("places a split hole touching a vertex in the innermost containing outer", async () => {
     const square = (lo: number, hi: number) => [
       { lon: lo, lat: lo },
@@ -186,5 +209,60 @@ describe("winter sports overpass", () => {
     query.mockResolvedValue({ elements: [] });
     await fetchWinterSportsFeatures(51.16, 6.6, 51.24, 6.8, onIncomplete);
     expect(onIncomplete).not.toHaveBeenCalled();
+  });
+
+  it("places shared-boundary holes and nested islands accurately inside large (>64v) outer shells", async () => {
+    const circle = (cx: number, cy: number, r: number, vertices: number) => {
+      const pts: Array<{ lon: number; lat: number }> = [];
+      for (let i = 0; i < vertices; i++) {
+        const angle = (i / vertices) * Math.PI * 2;
+        pts.push({ lon: cx + Math.cos(angle) * r, lat: cy + Math.sin(angle) * r });
+      }
+      const first = pts[0];
+      if (first) pts.push(first);
+      return pts;
+    };
+
+    const giantOuter = circle(11.0, 47.0, 0.2, 240);
+    const islandOuter = circle(11.0, 47.0, 0.05, 80);
+    const disjointOuter = circle(12.0, 47.0, 0.05, 80);
+
+    // Hole sharing 10 consecutive vertices with giantOuter and dipping inside it.
+    const sharedHole = [
+      ...giantOuter.slice(10, 20),
+      { lon: 11.12, lat: 47.05 },
+      giantOuter[10] ?? { lon: 11.2, lat: 47.0 },
+    ];
+    // Hole strictly inside islandOuter (must attach to islandOuter, not giantOuter).
+    const islandHole = circle(11.0, 47.0, 0.01, 12);
+    // Hole strictly outside all shells (must be ignored).
+    const outsideHole = circle(13.0, 47.0, 0.01, 8);
+    // Hole touching giantOuter at a vertex while extending outside (must be rejected).
+    const externalTouch = [
+      giantOuter[0] ?? { lon: 11.2, lat: 47.0 },
+      { lon: 11.25, lat: 47.01 },
+      { lon: 11.25, lat: 46.99 },
+      giantOuter[0] ?? { lon: 11.2, lat: 47.0 },
+    ];
+
+    const result = await polygons([
+      // Split giantOuter across two reversed ways to exercise assembleRings caching too.
+      member(1, giantOuter.slice(0, 121).reverse()),
+      member(2, giantOuter.slice(120)),
+      member(3, islandOuter),
+      member(4, disjointOuter),
+      member(5, sharedHole, "inner"),
+      member(6, islandHole, "inner"),
+      member(7, outsideHole, "inner"),
+      member(8, externalTouch, "inner"),
+    ]);
+
+    expect(result).toHaveLength(3);
+    // giantOuter gets only sharedHole (islandOuter gets islandHole, disjointOuter gets none).
+    expect(result?.[0]).toHaveLength(2);
+    expect(result?.[0]?.[1]).toEqual(coordinates(sharedHole));
+    expect(result?.[1]).toHaveLength(2);
+    expect(result?.[1]?.[1]).toEqual(coordinates(islandHole));
+    expect(result?.[2]).toHaveLength(1);
   });
 });
