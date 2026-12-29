@@ -23,12 +23,14 @@ export async function exportSavedList(
   filename: string,
   options: OperationRequestOptions = {},
 ): Promise<void> {
-  const signal = fileSaveSignal();
+  const session = fileSaveSignal();
+  const signal = options.signal ? AbortSignal.any([session, options.signal]) : session;
   const blob = unwrapSavedResponse(
     await acquireSavedListExport(
       listId,
       { format },
-      { ...options, timeoutMs: options.timeoutMs ?? 60_000 },
+      // The deadline includes the transfer of up to 200 MiB, even on mobile.
+      { ...options, signal, timeoutMs: options.timeoutMs ?? 10 * 60_000 },
     ),
   );
   await downloadFile(blob, filename, signal);

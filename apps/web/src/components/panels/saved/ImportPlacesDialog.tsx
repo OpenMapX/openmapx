@@ -21,7 +21,6 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import {
   CALLER_SHOWS_ERRORS,
   type ImportPlacesInput,
-  isApiClientError,
   isSystemSavedList,
   MAX_SAVED_NAME_LENGTH,
   useImportPlaces,
@@ -38,6 +37,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import Dialog from "@/components/ui/Dialog";
 import { RADIUS } from "@/integration-api/runtime/theme";
+import { nextImportChunk } from "@/lib/savedPlacesImport/nextImportChunk";
 import type { ImportPlace } from "@/lib/savedPlacesImport/types";
 import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
@@ -57,8 +57,6 @@ interface ImportOutcome {
   /** Set when the server refused the list for an account limit. */
   limit?: Extract<SavedWriteError, { key: "listLimitReached" | "placeLimitReached" }>;
 }
-/** Throttled chunks wait for Retry-After and resume; past this many waits the list fails. */
-const IMPORT_THROTTLE_RETRIES = 10;
 const IMPORT_LIMIT_MESSAGES = {
   listLimitReached: "importListLimit",
   placeLimitReached: "importPlaceLimit",
@@ -101,7 +99,7 @@ export function ImportPlacesDialog({
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const { data: savedLists } = useSavedLists();
-  const mutation = useImportPlaces(CALLER_SHOWS_ERRORS);
+  const mutation = useImportPlaces({ ...CALLER_SHOWS_ERRORS, waitForRetry });
   const selectList = useSavedPlacesStore((state) => state.selectList);
   const [phase, setPhase] = useState<ImportPhase>("parsing");
   const [progress, setProgress] = useState({ done: 0, total: files.length });
@@ -146,19 +144,7 @@ export function ImportPlacesDialog({
   // SessionAuthorityBoundary unmounts this dialog on every authority change.
   const activeImport = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => activeImport.current?.abort(), []);
-  async function importChunk(input: ImportPlacesInput, signal: AbortSignal) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        signal.throwIfAborted();
-        return await mutation.mutateAsync({ ...input, signal });
-      } catch (error) {
-        if (!isApiClientError(error) || error.status !== 429 || attempt >= IMPORT_THROTTLE_RETRIES)
-          throw error;
-        await waitForRetry(Math.max(1, error.retryAfterSeconds ?? 5), signal);
-      }
-    }
-  }
-  async function runImport() {
+  async function runImport(send: typeof mutation.mutateAsync) {
     activeImport.current?.abort();
     activeImport.current = new AbortController();
     const { signal } = activeImport.current;
@@ -186,15 +172,17 @@ export function ImportPlacesDialog({
         ? { listId: list.target }
         : { name: list.name.trim() };
       try {
-        for (let offset = 0; offset < places.length; offset += 2000) {
-          const chunk = places.slice(offset, offset + 2000);
-          const response = await importChunk({ target, places: chunk }, signal);
+        let offset = 0;
+        while (offset < places.length) {
+          const chunk = nextImportChunk(target, places, offset);
+          const response = await send({ target, places: chunk, signal });
           if (signal.aborted) return;
           target = { listId: response.listId };
           outcome.listId = response.listId;
           outcome.name = response.name;
           outcome.imported += response.imported;
           outcome.skippedDuplicates += response.skippedDuplicates;
+          offset += chunk.length;
           done += chunk.length;
           setProgress({ done, total });
         }
@@ -404,7 +392,7 @@ export function ImportPlacesDialog({
             </Button>
             {phase === "review" && (
               <Button
-                onClick={() => void runImport()}
+                onClick={() => void mutation.runBatches(runImport)}
                 variant="contained"
                 disabled={!eligible.length || invalidName}
               >

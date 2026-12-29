@@ -48,7 +48,7 @@ Files are read in your browser. To locate missing or approximate points, OpenMap
 - **Approximate** locations are unverified estimates. Include them only if that uncertainty is acceptable.
 - **Not found** places are skipped. Expand the count to see their names.
 
-Each file and its expanded contents may be up to 200 MiB with at most 10,000 archive entries. The app submits up to 2,000 places per batch. A batch that would exceed an account limit fails as a whole. Large imports can pause and resume automatically. Closing the import or switching accounts cancels pending work. Check the summary before trying again because accepted batches stay saved.
+Each file and its expanded contents may be up to 200 MiB with at most 10,000 archive entries. The app sends up to 2,000 places or 8 MiB per batch, whichever comes first. A batch that would exceed an account limit fails as a whole. Large imports can pause and resume automatically. Closing the import or switching accounts cancels pending work. Check the summary before trying again because accepted batches stay saved.
 
 ## Exporting a list
 
@@ -68,7 +68,7 @@ Open a list, press **Share** and choose the link type. **Live** and **Snapshot**
 - **Snapshot**: viewers see the places selected when you created the link. Later list edits do not change the snapshot. Source restrictions still apply.
 - **Invitation**: one person with an account on the same instance adds the list to their own. See [Share a list with another account](#share-a-list-with-another-account).
 
-The page behind a share link shows the places on a map and in a list. Choose a place in the list to see it on the map, or tap a point on the map to find it in the list. People with an account can press **Save a copy** to add the places to a new list of their own, which later changes to yours don't reach.
+The page behind a share link shows the places on a map and in a list. Choose a place in the list to see it on the map, or tap a point on the map to find it in the list. People with an account can press **Save a copy** to add the places to a new list of their own, which later changes to yours don't reach. Large lists are copied in batches. If a later batch fails, choose **Resume copy** on the same page to add the remaining places to the new list. Leaving the page keeps the places already saved.
 
 Invitations expire after 7 days by default. Live and snapshot links default to **Never**. Before creating a link, you can choose **Never** or an expiry of 1, 7 or 30 days. You can **reset** a link to replace its URL immediately or **delete** it at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
 
