@@ -13,7 +13,7 @@ import {
   serializeContributors,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -183,14 +183,22 @@ export function TransitRouteLayer() {
     ),
   );
 
+  const lastFit = useRef<string | null>(null);
   useEffect(() => {
-    void selectedPlaceId; // selecting another stop on the route re-fits it
-    if (!mapReady || !geometry) return;
+    if (!mapReady || !activeRouteId) {
+      lastFit.current = null;
+      return;
+    }
+    if (!geometry) return;
     const lineCoords =
       geometry.type === "MultiLineString" ? geometry.coordinates.flat() : geometry.coordinates;
     if (lineCoords.length < 2) return;
     const bounds = positionBounds(lineCoords);
     if (!bounds) return;
+    // A refresh can replace the geometry while the user is exploring the same line.
+    const key = JSON.stringify([activeRouteId, selectedPlaceId, bounds]);
+    if (lastFit.current === key) return;
+    lastFit.current = key;
     fitBounds(
       [
         [bounds.west, bounds.south],
@@ -198,7 +206,7 @@ export function TransitRouteLayer() {
       ],
       60,
     );
-  }, [mapReady, geometry, selectedPlaceId, fitBounds]);
+  }, [mapReady, activeRouteId, geometry, selectedPlaceId, fitBounds]);
 
   return null;
 }

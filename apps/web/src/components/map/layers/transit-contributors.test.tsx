@@ -9,6 +9,8 @@ const state = vi.hoisted(() => {
     a,
     b,
     c,
+    fitBounds: vi.fn(),
+    selection: {} as { selectedPlace?: { id: string }; activeRouteId?: string | null },
     route: {
       contributors: [a],
       geometry: {
@@ -43,7 +45,13 @@ const mapRef = {
   },
 };
 vi.mock("@/integration-api/map/MapContext", () => ({
-  useMap: () => ({ mapRef, mapReady: true, styleVersion: 0, fitBounds: vi.fn(), flyTo: vi.fn() }),
+  useMap: () => ({
+    mapRef,
+    mapReady: true,
+    styleVersion: 0,
+    fitBounds: state.fitBounds,
+    flyTo: vi.fn(),
+  }),
 }));
 vi.mock("@openmapx/core", () => ({
   routeColor: () => "#0055aa",
@@ -52,6 +60,7 @@ vi.mock("@openmapx/core", () => ({
       selectedPlace: { id: "stop", rawCategory: "transit_stop" },
       activeRouteId: "route",
       transitMapFocus: null,
+      ...state.selection,
     };
     return selector ? selector(s) : s;
   }, {}),
@@ -76,6 +85,8 @@ function Layers() {
 }
 
 beforeEach(() => {
+  state.fitBounds.mockClear();
+  state.selection = {};
   fake = createFakeMap({ styleLoaded: true, zoom: 16 });
   state.stops = [{ id: "stop", name: "Stop", lat: 50, lng: 8, contributors: [state.a] }];
   state.live = { vehicles: [{ id: "vehicle", lat: 50, lng: 8, contributors: [state.b] }] };
@@ -172,6 +183,41 @@ describe("core transit map acquisition receipts", () => {
       expect(fake.state.sources.get("transit-route-detail-source")?.data).toMatchObject({
         geometry: { coordinates: expected },
       });
+    } finally {
+      state.route = route;
+    }
+  });
+
+  it("keeps the camera on refresh and refits for new bounds, selections and reopened lines", () => {
+    const route = state.route;
+    try {
+      const { rerender } = render(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(1);
+
+      state.stops = structuredClone(state.stops);
+      state.route = structuredClone(route);
+      state.route.geometry.coordinates.splice(1, 0, [8.05, 50.05]);
+      rerender(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(1);
+      expect(fake.state.sources.get("transit-route-detail-source")?.data).toMatchObject({
+        geometry: state.route.geometry,
+      });
+
+      state.route = { ...route, geometry: { ...route.geometry, coordinates: [first, last] } };
+      rerender(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(2);
+      expect(state.fitBounds).toHaveBeenLastCalledWith([first, localLast], 60);
+      state.selection.selectedPlace = { id: "another-stop" };
+      rerender(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(3);
+      state.selection.activeRouteId = "another-route";
+      rerender(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(4);
+      state.selection.activeRouteId = null;
+      rerender(<TransitRouteLayer />);
+      state.selection.activeRouteId = "another-route";
+      rerender(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(5);
     } finally {
       state.route = route;
     }
