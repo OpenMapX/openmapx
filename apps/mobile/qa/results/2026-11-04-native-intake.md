@@ -1,6 +1,6 @@
 # Native sharing and file intake qualification
 
-Dates: 2026-11-04–2026-11-05. Development identity `org.openmapx.intake.dev`, scheme `openmapx-intake-dev`. Source/build checks and runtime observations are separate; this is not store-release acceptance.
+Testing ran on 4 and 5 November 2026. Development identity `org.openmapx.intake.dev`, scheme `openmapx-intake-dev`. Source/build checks and runtime observations are separate; this is not store-release acceptance.
 
 ## Automated evidence
 

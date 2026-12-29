@@ -107,15 +107,15 @@ When cloud is active, OpenMapX publishes secret-free processor metadata on the l
 
 Open **Admin → Integrations**, select `search-nlp` and open **Configuration**. Provider definitions are edited as JSON; the API validates nested objects, discriminated provider shapes, URLs, conditional processor requirements, bounds, and unknown properties before saving them. Credentials remain in the vault-backed Credentials tab. `providers` is the sole provider/model configuration surface; there is no parallel per-vendor model or endpoint setting.
 
-| Setting                         | Default                    | Meaning                                                                             |
-| ------------------------------- | -------------------------- | ----------------------------------------------------------------------------------- |
-| `providers`                     | Local Ollama, then keyword | Ordered definitions described above                                                 |
-| `privacyMode`                   | `consent`                  | `strict`, `consent`, or `open`                                                      |
-| `roundCoordsDecimals`           | `2`                        | Decimal places for local prompts and cache keys (0–5). Cloud prompts use at most 2. |
-| `intentCacheTtlSeconds`         | `86400`                    | Parsed-intent cache lifetime                                                        |
-| `rateLimitPerIpPerHour`         | `200`                      | Parses per client network per hour; see the API notes below                         |
-| `cloudRequestsPerDay`           | `1000`                     | Cloud provider calls per day for the whole deployment                               |
-| `cloudRequestsPerClientPerHour` | `20`                       | Cloud provider calls per hour for one user or client network                        |
+| Setting                         | Default                    | Meaning                                                                                |
+| ------------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
+| `providers`                     | Local Ollama, then keyword | Ordered definitions described above                                                    |
+| `privacyMode`                   | `consent`                  | `strict`, `consent`, or `open`                                                         |
+| `roundCoordsDecimals`           | `2`                        | Decimal places for local prompts and cache keys (0 to 5). Cloud prompts use at most 2. |
+| `intentCacheTtlSeconds`         | `86400`                    | Parsed-intent cache lifetime                                                           |
+| `rateLimitPerIpPerHour`         | `200`                      | Parses per client network per hour; see the API notes below                            |
+| `cloudRequestsPerDay`           | `1000`                     | Cloud provider calls per day for the whole deployment                                  |
+| `cloudRequestsPerClientPerHour` | `20`                       | Cloud provider calls per hour for one user or client network                           |
 
 Definitions whose required credential is absent are skipped with an operator warning. If the whole provider array is invalid, for example because of duplicate IDs or a public endpoint marked `local`, OpenMapX logs the validation error and uses the safe local-first defaults.
 

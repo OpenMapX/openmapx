@@ -1,39 +1,58 @@
 ---
 title: Choose or host map tiles
-description: Set the base map provider, build local vector tiles and glyphs, or add street detail, terrain and traffic overlays.
+description: Choose online or local maps, build tiles and fonts, add satellite imagery or restore a working map archive.
 ---
 
 # Choose or host map tiles
 
-To use [OpenFreeMap](https://openfreemap.org/) online, open **Admin → Settings → Map**. Choose **OpenFreeMap** under **Hosted vector basemap** and enable **Allow OpenFreeMap online maps** only if you are authorized to accept the service terms. Browsers send IP addresses, tile coordinates and font requests to OpenFreeMap. Review its [privacy policy](https://openfreemap.org/privacy/). Save and reload. The equivalent settings in `infra/docker/.env` are `BASEMAP_PROVIDER=openfreemap` and `BASEMAP_ONLINE_APPROVED=true`. Environment values override Admin.
+Choose where browsers get vector tiles and fonts. Keep credits visible for OpenStreetMap, OpenMapTiles and your provider. [Satellite imagery](#satellite-imagery), [search](./geocoders.md) and other services have separate settings.
 
-**Local queries only** blocks these requests even with approval. Automatic selection and saved MapTiler preferences cannot enable hosted vectors. For local maps, [build local tiles](#tileserver-gl-inputs) or [host a worldwide archive](#host-a-worldwide-basemap). Managed tiles take precedence and use local fonts. A local request failure does not trigger a hosted fallback. If the public configuration API fails, the page tries conventional `/tiles` paths. Restore the API and reload before changing providers.
+| Map                                              | Who receives tile requests                                                                            | What you maintain                             |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| [Online OpenFreeMap](#online-openfreemap)        | OpenFreeMap                                                                                           | Approval and access to the service            |
+| [Local region](#tileserver-gl-inputs)            | Your instance, with [optional hosted tiles outside the region](#show-a-map-beyond-your-local-extract) | An OpenStreetMap extract and a regional build |
+| [Local worldwide map](#host-a-worldwide-basemap) | Your instance                                                                                         | A planet archive and replacement space        |
 
-OpenMapX supplies its own light and dark styles and sprites. Keep the map credits visible, including OpenStreetMap, OpenMapTiles and the selected provider. Review terrain, imagery, [search](./geocoders.md) and other external requests separately.
+Run host commands from the instance directory as its owner. For local maps, start with [Data Manager running](../install/preparing-data.md#check-the-data-service).
+
+## Online OpenFreeMap
+
+1. Review [OpenFreeMap’s privacy policy](https://openfreemap.org/privacy/). Visitors send their IP address, tile coordinates and font requests to the provider.
+2. In **Admin → Settings → Map**, choose **OpenFreeMap** under **Hosted vector basemap**. Enable **Allow OpenFreeMap online maps** only if authorized to accept the terms. Save and reload.
+3. Zoom in until streets and labels appear. Check the credits. If the map stays blank, check **Local queries only** under **Admin → Settings → Data use**. It blocks these requests even with approval.
+
+`BASEMAP_PROVIDER=openfreemap` and `BASEMAP_ONLINE_APPROVED=true` in `infra/docker/.env` override Admin. Automatic selection and saved MapTiler preferences cannot enable online vectors. Managed tiles take precedence and use local fonts. If the configuration API fails, the page tries local `/tiles` paths. Restore the API and reload before changing providers.
 
 ## Show a map beyond your local extract
 
-If you host a region such as Germany, the main map can use a hosted provider elsewhere. This is off by default. In **Admin → Settings → Map**, approve OpenFreeMap as described above, enable **Use hosted tiles outside local coverage**, save and reload the map. A verified regional archive is required.
+By default, the map stays local. If you enable hosted tiles outside coverage, **OpenFreeMap supplies any tile that crosses the boundary**, including its local part. For small extracts, almost every tile may be hosted until you zoom well inside the region. Above zoom 14 the map enlarges zoom 14 tiles from the same source.
 
-The main map, the car map and the mobile shell use this setting. Embedded maps, share previews, minimaps and offline packages continue to use local tiles only.
+1. [Build local tiles](#tileserver-gl-inputs) from a recorded regional download. Remove custom tile overrides. For an older installation, rebuild, run `openmapx data link` and start TileServer GL again.
+2. [Approve OpenFreeMap](#online-openfreemap), enable **Use hosted tiles outside local coverage**, save and reload.
+3. Check `/api/map-config` for `fallbackCoverage` and `fallbackRevision`. Move outside the region. The browser requests TileJSON metadata and tiles directly, revealing the viewed area and visitor IP. Look for OpenFreeMap in the credits.
 
-OpenMapX checks the archive opened by TileServer GL against its build record. Downloading a new extract has no effect on a running map. A copied archive without matching build evidence, an unavailable service or an unsplit boundary across the antimeridian leaves the map local. To enable fallback on an older installation, [build local tiles](#tileserver-gl-inputs) from a recorded regional download, run `openmapx data link` and start TileServer GL again. Allow time at startup to check the archive. Remove old custom tile overrides.
+This setting covers the main map, car map and mobile shell. Embedded maps, share previews, minimaps and offline packages stay local. Missing local tiles, worldwide archive outages and gaps in street detail never trigger hosted requests.
 
-With approval enabled, check `/api/map-config` for `fallbackCoverage` and `fallbackRevision`. The browser checks the current revision before requesting hosted metadata and before each group of hosted tiles. A revoked approval or a changed archive stops new hosted requests from the old map. Reload after switching regions. Missing local tiles, worldwide archive outages and gaps in street detail do not trigger this backup.
+<details>
+<summary>The map stays local outside the region</summary>
 
-Each vector tile comes from one source. Only tiles wholly inside the boundary stay local. The hosted provider supplies every outside or crossing tile, including the part inside the extract. For a very small region almost everything may be hosted. Local tiles appear only at high zoom well inside the boundary. Above zoom 14 the map enlarges zoom 14 tiles and keeps their original source. Local street detail ends at the boundary.
+OpenMapX checks the archive opened by TileServer GL against its build record. Allow time for verification. A fresh extract download alone changes nothing. A copied archive without matching evidence, an unavailable service or an unsplit boundary across the antimeridian prevents fallback.
 
-The first hosted tile also triggers a request for the provider’s TileJSON metadata. Tile coordinates reveal roughly where people look. OpenFreeMap receives the browser’s IP address directly. The hosted provider appears in the map credits alongside OpenStreetMap and OpenMapTiles while its tiles are visible.
+The browser checks the revision before fetching metadata and each group of hosted tiles. Revoking approval or changing archives stops new hosted requests from the old map. Reload after switching regions.
+
+</details>
 
 ## Host a worldwide basemap
 
-Use the planet archive of [OpenFreeMap](https://openfreemap.org/) to serve worldwide vector tiles without building them from an OpenStreetMap extract. This changes the basemap only. You can still run regional routing, search and street detail. The server contacts OpenFreeMap to check and download releases, exposing its IP address. Browsers fetch the managed tiles and fonts locally. The regional hosted fallback stays off for this source, even during an outage.
+[OpenFreeMap](https://openfreemap.org/) publishes worldwide PMTiles archives. Only the server contacts OpenFreeMap for releases, revealing its IP address. Routing, search and [street detail](#street-detail) can stay regional.
 
 ### Plan disk space and updates
 
-Each release is one PMTiles file, about 88 GB. A replacement downloads the entire new file in resumable ranges. Budget around 200 GB for two generations on one local filesystem supporting hard links, plus space for fonts, any existing regional data and offline packages. The downloader requires 5 GiB free beyond the remaining download. Open files can delay space reclamation.
+Allow about 200 GB on a local filesystem supporting hard links for two releases of about 88 GB each. Add space for fonts, regional data and offline packages. The downloader reserves 5 GiB beyond the remaining download. Open files can delay space reclamation.
 
-**Automatic replacement is on by default in worldwide mode.** Data Manager checks at 03:00 on the first day of each month in its container time zone. At current sizes, twelve replacements transfer about 1 TB. Set one of these values in `infra/docker/.env` to change the schedule or opt out, then run `openmapx services start data-manager` to apply changes.
+**Worldwide mode replaces the archive automatically.** Data Manager checks at 03:00 on the first day of each month in its container time zone. Each replacement downloads a full file in resumable ranges. Twelve replacements can transfer about 1 TB.
+
+To change or disable the schedule, edit `infra/docker/.env`. [Apply the Data Manager configuration](../install/configuration.md#deployment-settings) after changes.
 
 ```dotenv
 # Every Sunday at 04:30
@@ -42,14 +61,28 @@ OPENFREEMAP_REFRESH_CRON="30 4 * * 0"
 # OPENFREEMAP_REFRESH_CRON=off
 ```
 
-With space for only one copy, disable the schedule. There is no in-place update. To replace it, plan downtime, stop Data Manager and TileServer GL, copy the entire `infra/docker/data/openfreemap/` directory to external storage preserving hard links, and verify the backup against the SHA-256 from `status` before freeing space. Repeat the initial installation. To restore, stop both services, put the verified directory back and run `openmapx data openfreemap recover` before starting them.
+If only one copy fits, disable the schedule. Replacing the archive in place is unsafe.
+
+<details>
+<summary>Replace an archive when only one copy fits</summary>
+
+Plan downtime. Stop Data Manager and TileServer GL. Copy all of `infra/docker/data/openfreemap/` to external storage, preserving hard links. Verify the backup against the SHA-256 from `openmapx data openfreemap status` before freeing space. Repeat the initial installation.
+
+To restore, stop both services, put the verified directory back and run `openmapx data openfreemap recover` before starting them.
+
+</details>
 
 ### Install and verify
 
-From the instance directory, preview the exact size and date. The first download and activation are always manual. Stop an existing TileServer GL before initial activation. Skip the font download if the glyphs are already installed.
+Preview the size and date. The first installation is manual.
 
 ```bash
 openmapx data openfreemap download --dry-run
+```
+
+If the download fits, stop an existing TileServer GL before activation. Skip the font download if the glyphs are already installed.
+
+```bash
 openmapx data download fonts
 openmapx services enable tileserver
 openmapx data openfreemap download
@@ -59,22 +92,33 @@ openmapx data openfreemap activate
 Set `TILESERVER_BASEMAP=openfreemap` in `infra/docker/.env`. Remove explicit tile and glyph URL overrides and use the OpenMapX style. Leave `BASEMAP_PROVIDER` alone. It selects a hosted provider.
 
 ```bash
-openmapx services start data-manager tileserver api
+openmapx services start tileserver api
+openmapx services start data-manager
+openmapx system converge
 openmapx data openfreemap status
 curl -fsS http://127.0.0.1:8080/data/world.json
 curl -fsS http://127.0.0.1:8080/data/world/0/0/0.pbf -o /dev/null
 curl -fsS http://127.0.0.1:8080/fonts/Noto%20Sans%20Regular/0-255.pbf -o /dev/null
 ```
 
-Adjust the port if you changed it. Compare the served `osm_date` with the active OSM date in `status`. Reload the map, check labels in a distant city and keep the OpenFreeMap, OpenMapTiles and OpenStreetMap credits visible. Browser and proxy caches can show older tiles until they expire.
+`system converge` applies pending changes to running services. [Check for remaining differences](../install/configuration.md#deployment-settings), especially for Data Manager. Adjust the probe port if needed. Compare the served `osm_date` with the active OSM date in `status`. Reload the map, check labels in a distant city and keep the OpenFreeMap, OpenMapTiles and OpenStreetMap credits visible. Browser and proxy caches can show older tiles until they expire.
 
-Bulk builds skip TileServer GL in this mode. For optional [street detail](#street-detail), prepare a regional extract, stop TileServer GL, run `openmapx services build tileserver --region europe/germany` with your region and start the service again. The build refuses to replace an existing regional `tiles.mbtiles`. Back it up outside the build directory first and move it aside. To revert, restore or [build local tiles](#tileserver-gl-inputs) with `TILESERVER_BASEMAP=build`, then apply all three services again. Switching modes leaves the world archive on disk.
+<details>
+<summary>Add regional street detail or switch back to regional tiles</summary>
+
+Bulk builds skip TileServer GL in this mode. For optional [street detail](#street-detail), prepare a regional extract, stop TileServer GL, run `openmapx services build tileserver --region europe/germany` with your region and start the service again. The build refuses to replace an existing regional `tiles.mbtiles`. Back it up outside the build directory first and move it aside.
+
+To revert, restore or [build local tiles](#tileserver-gl-inputs) with `TILESERVER_BASEMAP=build`, then apply all three services again. Switching modes leaves the world archive on disk.
+
+</details>
 
 ### Refresh or recover the map
 
-Run `openmapx data openfreemap refresh` to trigger the scheduled workflow immediately, even with scheduling off. It checks the running server and verifies the active file before recycling an older rollback copy. It validates the download against the published SHA-256, archive metadata and sample tiles before switching. TileServer GL briefly reloads. If the new date and a tile cannot be served, OpenMapX restores the previous file and holds the failed release. Check Data Manager logs and repeat the probes above.
+Run `openmapx data openfreemap refresh` to trigger the scheduled workflow immediately, even with scheduling off. It checks the running server and verifies the active file before recycling an older rollback copy. It validates the download against the published SHA-256, archive metadata and sample tiles before switching.
 
-Use `openmapx data openfreemap status` before taking action:
+TileServer GL briefly reloads. If the new date and a tile cannot be served, OpenMapX restores the previous file and holds the failed release. Check Data Manager logs and repeat the probes above.
+
+Check `openmapx data openfreemap status` before taking action.
 
 - Run `openmapx data openfreemap rollback` to return to the previous copy. Verify the served date again. The rejected copy is held so the next timer cannot immediately undo your decision.
 - For manual replacement, use `download` and `activate` as above. If the second slot contains a previous copy, `openmapx data openfreemap prune --previous --yes` gives up that rollback option. A manual download or held release pauses automatic replacement.
@@ -84,13 +128,22 @@ Use `openmapx data openfreemap status` before taking action:
 
 ## Build local tiles {/* #tileserver-gl-inputs */}
 
-Start with a working [installation](../install/getting-started.md) and Data Manager. Reserve space for the OpenStreetMap extract, build workspace, active tiles and replacements. For a larger build host, see [Preparing data](../install/preparing-data.md). To keep a hosted base map and add only street detail, [choose that mode first](#street-detail).
+Reserve space for the OpenStreetMap extract, build workspace, active tiles and replacements. For a larger build host, see [Preparing data](../install/preparing-data.md). To keep a hosted base map and add only street detail, [choose that mode first](#street-detail).
 
-Choose the builder in `infra/docker/.env` before running the build. With `PLANETILER_ENGINE=auto` (the default), the CLI uses Rust to reduce memory use when building only regional street detail (`TILESERVER_BASEMAP=hosted` or `openfreemap`). It uses Java when building both archives or processing a planet PBF.
+Use `TILESERVER_BASEMAP=build` in `infra/docker/.env` for a regional basemap (the default). Stop a running server with `openmapx services stop tileserver` before rebuilding.
 
-Set `PLANETILER_ENGINE=rust` or `PLANETILER_ENGINE=java` to use that engine for the entire build. The CLI prints the selected image and only pulls it if needed. Java can download just the parts of the water and lake datasets needed for a regional basemap. [Planetiler Rust](https://github.com/iandees/planetiler-rust) downloads the full supporting archives for a basemap. Its image is pinned to a development build. Some merged shapes and transliterated names can differ. Use Java for planet builds until you have verified Rust at that scale.
+<details>
+<summary>Choose a builder and size its workspace</summary>
 
-From the instance directory, download the glyphs and an extract for your region. Skip inputs you already have. For **rebuilds**, stop the running server with `openmapx services stop tileserver` before replacing archives.
+`PLANETILER_ENGINE=auto` selects Rust for regional street detail alone (`TILESERVER_BASEMAP=hosted` or `openfreemap`). It selects Java when building both archives or processing a planet PBF. Override with `rust` or `java`. The CLI prints the image and pulls it if needed.
+
+Java can fetch parts of the water and lake datasets for regional basemaps. [Planetiler Rust](https://github.com/iandees/planetiler-rust) downloads the full supporting archives. It uses a pinned development build. Some merged shapes and transliterations can differ. Use Java for planet builds until you verify Rust at that scale.
+
+`PLANETILER_WORK_DIR` holds scratch space and cached sources. Preserve sparse files in Java cache backups or budget for their full size. `PLANETILER_JAVA_TOOL_OPTIONS` controls the Java heap only. Java prints it at startup, so keep secrets out. Use `OPENMAPTILES_FONTS_URL` for a trusted font mirror.
+
+</details>
+
+Download glyphs and an extract for your region. Skip inputs you already have.
 
 ```bash
 openmapx data download fonts
@@ -101,8 +154,6 @@ openmapx services start tileserver
 ```
 
 Planetiler writes `street_detail.mbtiles` and, when building a basemap, `tiles.mbtiles` under `infra/docker/data/tile-mbtiles/`. If Planetiler fails, restart the service to serve the previous archives or change the engine and retry while the service is stopped. If the CLI reports an error after replacing the archives, check the files and resolve the error before restarting.
-
-Use `PLANETILER_WORK_DIR` for scratch space and cached sources. When backing up Java’s sparse cache files, check that the copy preserves sparse files or allow for their full size. `PLANETILER_JAVA_TOOL_OPTIONS` controls the Java heap and has no effect on Rust. Keep secrets out of this setting because Java prints it at startup. Use `OPENMAPTILES_FONTS_URL` for a trusted font mirror.
 
 Check TileJSON, a vector tile and a font range on the Docker host. The last two commands return silently on success. Skip the `openmapx` checks in street-detail-only mode.
 
@@ -115,7 +166,7 @@ curl -fsS -o /dev/null 'http://127.0.0.1:8080/fonts/Noto%20Sans%20Regular/0-255.
 
 Run `openmapx services start api` to pick up the changed selection, then reload the map and zoom into the extract. If streets are missing, check `/tiles/data/openmapx.json` through the public origin and the proxy route. If labels are missing, check the font URL.
 
-### Use another tile server
+### Tile and font URLs {/* #use-another-tile-server */}
 
 OpenMapX uses managed `/tiles/data/openmapx.json` or `/tiles/data/world.json`, `/tiles/fonts` and bundled sprites. Legacy browser tile, style and font URL settings do not authorize a custom origin. Remove those overrides when switching to the managed service. Use [operator imagery](#satellite-imagery) for a local raster dataset.
 
@@ -133,16 +184,26 @@ Hosted terrain, contours and cycling raster tiles are unavailable. A vector choi
 
 Choose **Satellite imagery** independently of vectors in **Admin → Settings → Map**. The map requests imagery when you select **Satellite**. At higher zoom the map enlarges the last available level. Gaps do not trigger a different provider. NASA GIBS in **Map details** is a separate dated scientific overlay.
 
-For **operator**, use a Web Mercator XYZ WebP dataset that you control and may serve publicly with a plain-text credit. Put files at `infra/docker/data/imagery/<id>/<z>/<x>/<y>.webp` on the host. Use a new immutable ID for every release, with lowercase letters, digits and hyphens. Allow the API user to read the files without symlinks. Set the following in `infra/docker/.env`, replacing the example values with your dataset ID, exact credit, limits in west/south/east/north order, tile size (256 or 512) and highest available zoom (0–22).
+### Serve local imagery
+
+For **operator**, use a Web Mercator XYZ WebP dataset that you control and may serve publicly with a plain-text credit. Put files at `infra/docker/data/imagery/<id>/<z>/<x>/<y>.webp` on the host. Use a new immutable ID for every release, with lowercase letters, digits and hyphens. Allow the API user to read the files without symlinks.
+
+In `infra/docker/.env`, set the dataset ID, exact credit, bounds in west/south/east/north order, tile size (256 or 512) and highest available zoom (0 to 22).
 
 ```dotenv
 OPERATOR_IMAGERY='{"id":"survey-v1","credit":"© Example Survey Office","bounds":[5,47,16,56],"tileSize":512,"maxZoom":13}'
 BASEMAP_IMAGERY=operator
 ```
 
-Run `openmapx services start api`. Reload and inspect `/api/map-config` for `imagery.available` and `imagery.endpoint`. Select **Satellite** inside the bounds and check the credit. If no image appears, check the dataset ID, XYZ row direction, mount permissions and coverage. To disable imagery set `BASEMAP_IMAGERY=off`, restart the API and reload. Local datasets remain on disk.
+Run `openmapx services start api`. Reload and inspect `/api/map-config` for `imagery.available` and `imagery.endpoint`. Select **Satellite** inside the bounds and check the credit. If no image appears, check the dataset ID, XYZ row direction, mount permissions and coverage. To disable imagery set `BASEMAP_IMAGERY=off`, run `openmapx services start api` and reload. Local datasets remain on disk.
 
-For **MapTiler**, verify that your written agreement covers forwarding satellite tiles through this public API, map display with labels, navigation, supported clients and any exports you permit. Configure the server key, select **MapTiler** under **Satellite imagery** and confirm **Written approval for the MapTiler satellite proxy** only for an authorized account. Save, then approve `maptiler-satellite` under **System settings → Approved source IDs**. New credentials require a fresh approval. The key stays on the server. Requests count toward your quota. The proxy uses no shared cache. **Local queries only** suspends MapTiler. Previously cached third-party content on older clients or downstream caches may require separate removal. Update clients and clear old proxy entries before resuming service.
+### Serve MapTiler imagery
+
+1. Verify that your written agreement covers forwarding satellite tiles through this public API, map display with labels, navigation, supported clients and any permitted exports.
+2. In **Admin → Settings → Map**, configure the server key, select **MapTiler** under **Satellite imagery** and confirm **Written approval for the MapTiler satellite proxy**. Save.
+3. [Approve](../administration/integrations-administration.md#data-use-policy) `maptiler-satellite` under **Admin → Settings → Data use → Approved source IDs**. New credentials require fresh approval. **Local queries only** suspends MapTiler.
+
+The key stays on the server. Requests count toward your quota. The proxy uses no shared cache. Update older clients and clear previously cached third-party content from clients and downstream caches before resuming service.
 
 ## Offline packages
 
@@ -152,7 +213,7 @@ The server stores up to 32 prepared packages or 20 GB. When it needs room, it de
 
 ## Martin overlays
 
-Martin serves traffic-flow tiles from PostGIS independently of the base map. You need a flow provider such as [OpenConditions](../administration/community-extensions.md#example-openconditions) to get traffic data.
+Martin serves traffic-flow tiles from PostGIS independently of the base map. You need a flow provider such as [OpenConditions](./openconditions.md) to get traffic data.
 
 Generate a unique value with `openssl rand -hex 32` and set `MARTIN_DB_PASSWORD` in `infra/docker/.env`. During a database maintenance window, apply the password and start Martin.
 

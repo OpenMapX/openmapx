@@ -1,186 +1,227 @@
 ---
-title: "Mobile architecture"
-description: "Trace the web and native parts of a session, handle the bridge and verify location, sign-in, speech and file sharing."
+title: Mobile architecture
+description: Find the owner of a trip, change the WebView bridge safely and trace server selection, authentication and offline recovery.
 ---
 
 # Mobile architecture
 
-The installed app in `apps/mobile` shows the web map in a React Native WebView at the selected server’s origin. The web page handles phone rendering, search and planning. The native shell handles permissions and system sign-in, and runs the trip session outside the page. A browser page runs the same session itself. The [device test guide](./mobile-feasibility.md) distinguishes source capabilities from behavior qualified on hardware.
+The phone app in `apps/mobile` loads the selected server's web map in a React Native WebView. Keep map rendering, search and planning in the web app. Put guidance rules in the [shared trip session](#the-trip-session), and device services such as background location in the shell.
 
-## The authority matrix
+If you're changing the bridge or an API called directly from the phone, check [compatibility and rollout](#the-native-client-contract) before changing any fields. Use the [device test guide](./mobile-feasibility.md) to qualify behavior on hardware.
 
-| Concern                                                   | Browser or PWA                             | Installed shell                                                                                                 |
-| --------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| Rendering, search and route planning                      | Web UI                                     | Web UI                                                                                                          |
-| Road and transit navigation                               | Shared trip session, run by the page       | The same session, run outside the page                                                                          |
-| Position, speech and a screen that stays on during a trip | Browser facilities, while the page runs    | Native, also in the background and with the page suspended                                                      |
-| Get-off reminders                                         | On screen and spoken, while the page runs  | Native local alerts, with the notification grant                                                                |
-| A trip after a restart                                    | Checkpoint in IndexedDB, offered to resume | SQLite session, resumed after a process restart                                                                 |
-| One-shot location, settings and authentication commands   | Browser flows                              | Answered by the shell services                                                                                  |
-| Deep-link delivery                                        | Browser flows                              | OS URLs validated, queued through document loading, delivered after bridge negotiation                          |
-| Installed extension UI                                    | Loaded by the page from the instance       | Part of the page inside the WebView, with the page's full access; the SDK's device functions use the bridge     |
-| Microphone input                                          | Subject to browser support and permission  | Native on-device search on iOS and Android 13+ when the voice probe answers available; WebView capture disabled |
-| Offline map packages and glyphs                           | IndexedDB, OPFS and Cache Storage          | Native per-server archive store excluded from cloud backup, accessed through fenced `archive.*` bridge commands |
-| Saving a file                                             | Download through a link                    | Android: the system save dialog, through `export.*` bridge commands. iOS: the page opens the share sheet        |
+## Where each feature runs {/* #the-authority-matrix */}
+
+| Feature                    | Browser or installed web app   | Phone app                                                    |
+| -------------------------- | ------------------------------ | ------------------------------------------------------------ |
+| Road and transit guidance  | Page                           | Native host outside the WebView                              |
+| Location and speech        | While the page runs            | Can continue in the background with OS permission            |
+| Get-off reminders          | Screen and speech              | Local alerts with notification permission                    |
+| Trip recovery              | IndexedDB checkpoint           | SQLite session                                               |
+| Account                    | Web UI                         | Web UI and [system browser](#authentication)                 |
+| Deep links                 | Browser                        | Shell validates, queues and delivers after negotiation       |
+| Voice input                | Browser support and permission | [On-device recognition](#voice-input)                        |
+| Downloaded areas and fonts | Browser storage                | [Native storage per server](./offline-maps.md#installed-app) |
+| Saving files               | Browser download               | [Android save dialog or iOS share sheet](#saving-files)      |
+
+Installed extension UI has the page's full access inside the WebView. Treat every capability exposed through the bridge as available to that code.
 
 ## The trip session
 
-`packages/navigation-session` guides every road and transit trip, in a browser page and in the app. It keeps the state of one trip, turns positions into progress, decides what is spoken, looks for a new route after a wrong turn, asks for live data and publishes snapshots. The screens show what those snapshots say and change the trip only through `TripCommands`. Put guidance rules in the session or in `@openmapx/core/navigation`, so both follow them.
+`packages/navigation-session` turns position fixes into progress, speech, reminders, route changes and live data requests. Screens render snapshots and send changes through `TripCommands`. Keep shared decisions in this package or `@openmapx/core/navigation`.
 
-`createTripHost` connects the session to its surroundings: speech, reminders, storage, connectivity, permissions and the source of positions. The page supplies browser versions in `apps/web/src/lib/navigation/trip/pageTrip.ts`, and `PageTripRuntime` watches the position and holds the screen on. The browser keeps one trip at a time, for the account that started it. The tab that guides along it holds a Web Lock, so another open tab neither overwrites the checkpoint nor offers to resume the trip meanwhile. The app supplies native versions in `apps/mobile/src/navigation/createForegroundNavigation.ts`. Add platform code there only for something that a page cannot do, such as background location or an operating-system reminder.
+`createTripHost` takes adapters for position, speech, storage, permissions, connectivity and alerts. In a browser, `apps/web/src/lib/navigation/trip/pageTrip.ts` supplies them. `PageTripRuntime` watches position and keeps the screen awake. Where Web Locks are available, only the guiding tab can update or offer its [saved trip](./offline-maps.md#offline-navigation).
 
-The shell descriptor selects who runs the session before the bridge handshake. A page inside the app never starts one, even when the shell lacks the requested capability. This avoids duplicate location streams, speech and session records.
+### Native navigation
 
-`apps/mobile/src/App.tsx` connects shell services and foreground navigation to `createShellBridge`. `NavigationCoordinator` serializes session commands. One-shot location, settings and browser sign-in wait outside that queue so a prompt cannot block location batches. A separate lock serializes permission prompts, including session start, one-shot location and microphone access.
+The shell descriptor selects the host before the handshake. A page inside the shell never starts a second session, even if a capability is unavailable. This prevents duplicate tracking, speech and checkpoints.
 
-Persist the current session in SQLite. Each fix commits only the session's state; the start package with the route has a row of its own, which is written and validated only when something about the route changes. A loaded package is frozen and shared, so replace it to change it. Every route of a trip has an ID of its own. An answer about a route counts only while the trip still follows that route. Ignore stale events, and deduplicate cues after recovery. A suspended page cannot be responsible for background progress or alerts. OS scheduling and permissions still determine whether the device delivers a fix or notification.
+- `apps/mobile/src/App.tsx` connects `createShellBridge` to shell services and `src/navigation/createForegroundNavigation.ts`.
+- `NavigationCoordinator` serializes session commands. Keep one-shot location, system settings and browser sign-in outside that queue so prompts cannot block incoming fixes. Use the separate permission lock for session start, one-shot position and microphone prompts.
+- `SessionRepository` commits state to SQLite per fix. Only write and validate the separate start package when the route changes. Replace frozen packages instead of mutating them. Ignore replies for an old route ID and deduplicate cues on recovery.
 
-While a trip is shared, the session itself tells the API every 20 seconds, and at once on arrival, where the trip is. The page creates the share and stops it, and never sends a position. With `sharing.update`, `start` hands over the key that writes, the link's token and the account that shares. `end` has the session drop the key first and then tell the server, so the trip sends nothing more even if the server cannot be reached. It names the token, so it leaves any other share alone. Snapshots carry the token and the account, never the key. Shares live in the memory of the primary API process. A process with `OPENMAPX_API_SERVE_ONLY=1` refuses to create, update or stop one with `503`.
+Keep one session across phone and [Android Auto](./android-auto.md), which has its own map WebView and templates. Test projected Android Auto separately from Android Automotive OS or CarPlay. Delivery of background fixes and notifications depends on the OS and permissions.
 
-For transit, keep schedule-based estimates distinct from GPS and stale evidence. A timetable cannot prove which stop a rider has reached. Preserve the selected journey through refresh and never expose its rotating token in UI state, logs or bridge messages. See [transit navigation](./navigation-performance.md#transit-navigation) and [provider selection](./transit-integrations.md).
+For [transit navigation](./navigation-performance.md#transit-navigation), preserve the chosen journey through refresh. A timetable cannot prove which stop a rider has reached. Distinguish stale evidence, GPS and scheduled estimates. Keep rotating provider tokens out of UI state, logs and bridge messages.
 
-[Android Auto](./android-auto.md) uses a separate map WebView and templates. Keep a single navigation session across phone and car. Phone-projected Android Auto, Android Automotive OS and CarPlay require separate qualification.
+### Live arrival sharing
+
+The page creates the [share](../features/directions.md#share-your-arrival). `sharing.update` with `start` hands the session the publish key, public token and owner. Only the session publishes progress, every 20 seconds and on arrival. Snapshots expose the token and owner but never the key.
+
+Stop the matching token only. The page asks the session and API to stop independently. The session drops the key before contacting the server. If only the session confirms, warn that the last position can remain visible for an hour. If neither confirms, let the user retry.
+
+`apps/api/src/services/trip-shares.ts` holds the latest update in primary process memory. A restart loses the share. It expires after 15 minutes without a first update, an hour without a subsequent update or 24 hours overall. Processes with `OPENMAPX_API_SERVE_ONLY=1` reject mutations with 503.
 
 ## The bridge protocol
 
-Negotiate the protocol and capabilities for each document. Accept messages only for the expected origin and live document. Pass `replyTo(command)` to `NativeBridge.send`. It includes the document nonce and a native generation counter. A replacement page can inherit the same nonce before the first load finishes. Each document start and handshake advances the generation, so late replies and handshake results are dropped. A sign-in result, a location fix or an archive reply for one page therefore never reaches the next. A command is answered with an acknowledgment only; what it changed arrives as a snapshot. Only messages native starts itself, such as snapshots, inbox changes and the end of a trip, go to whichever document is current. Cancel outstanding work at teardown. The shell answers a command it knows but cannot carry out with `unsupported-capability`. It drops a message type it does not know without an answer, so a page that uses a newer command must also handle the request’s timeout. Archive commands (`archive.*`) are always resolved natively against the selected server’s own directory using validated package and glyph identifiers, never raw page paths. Browser extensions inside the WebView share the page's access. Keep the exposed surface narrow.
+Start with `packages/core/src/navigation/mobileProtocol.ts` for message schemas, `apps/mobile/src/bridge/nativeBridge.ts` for dispatch and `apps/web/src/lib/mobile/bridgeClient.ts` for page requests.
 
-The shell ignores a message ID that it already had from the same document. A page that reloaded can repeat a command about the trip with its old ID. The command then does not run a second time, not even while the first is still waiting for the user, and the page gets the answer that the first one had. The app keeps these answers for a day, so this also works after it restarted. It keeps at most 1,024 of them and drops a trip's answers when that trip ends. `snapshot.request` always returns the current state. `session.stop` and `session.complete` must name the trip they end. They run again and report the recorded end of a trip that is already over, but never end the trip after it.
+For a new request and reply, register the pair in `EXPECTED_REPLY` in `bridgeClient.ts`. An unexpected or unmapped reply rejects the pending request with `invalid-response`.
+
+1. Check the exact origin and live document. Negotiate version and capabilities with `web.hello` and `native.hello` for every document. Stamp queued messages only after negotiation.
+2. Enforce size limits before parsing, validate the schema and check aggregate route bounds before any side effects. Keep commands narrow. For instance, `archive.*` resolves validated IDs under the selected server's directory and accepts no raw path.
+3. Use `sendReply` in `apps/mobile/src/bridge/bridgePort.ts`. It binds a reply to the document nonce and native generation and reports invalid payloads to the requester. Raw `send` only returns `invalid` to the caller. A replacement can reuse a nonce, so advance the generation on both document start and handshake. Drop late results and cancel outstanding work on teardown.
+4. Use the acknowledgment to confirm a command and the snapshot to render its effect. Only unsolicited native events such as snapshots, inbox changes and trip endings target whichever document is current.
+
+### Handle retries and stale results
+
+The channel rejects duplicate message IDs in its recent history for a document. Across reloads, a trip command with the same origin and ID joins any pending execution or receives the stored reply. SQLite retains up to 1,024 replies for a day and drops the trip's replies when it ends.
+
+`snapshot.request` always reads current state. `session.stop` and `session.complete` identify the trip to end. Repeating either can return the recorded end without affecting a new trip.
+
+When changing routes or stops, send `session.replace` with the displayed route or itinerary ID in `replaces`. On `revision-conflict`, request a fresh snapshot. Read stops and options from the snapshot's journey. Display the replacement only when it appears there.
+
+For faster routes, answer the snapshot's offer ID with `route.offer`. Use `accept` or `dismiss` for driver input. Use `switch` for automatic selection after the countdown. The session rejects automatic switches while the page is hidden and ignores withdrawn offers. Keep the route itself in the session.
+
+### Diagnose missing replies
+
+| Result                        | Handling                                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Unknown command               | Expect no reply. Handle a timeout in newer clients.                                                                                   |
+| Known but unavailable command | Handle `unsupported-capability`.                                                                                                      |
+| Correlated `native.error`     | Reject with `NativeCommandError` and the shell's code. A late reply cannot settle an expired request but may still reach subscribers. |
+| Invalid reply on the page     | Fail immediately with `invalid-response`. Log only the type, once per type.                                                           |
+| Invalid send from native      | Record a `typed.error` with the type only. For a reply, send `native.error` with `internal-error`.                                    |
+
+Type send payloads with `NativeToWebPayload` and `WebToNativePayload`. Check native outcomes (`sent`, `queued`, `dropped` or `invalid`). The page also validates correlated requests at runtime. Never include payloads in diagnostics.
+
+Ordinary reads allow five seconds, preparation 15 seconds and starting a session ten minutes plus 15 seconds for permissions and settings. A deadline leaves the native operation running. On a start timeout, report the failure and request a snapshot. A late start can still succeed. Reload after an initial handshake timeout.
+
+Treat `no-session` as complete when stopping a trip, ending sharing or updating settings. For other stop failures, request a snapshot. A refusal means guidance is still running. A lost channel or timeout leaves the outcome unknown. Ask the user to check the trip.
 
 ### The native client contract
 
-The car and the trip session call ten API operations themselves, without a WebView: geocode, directions, route match, navigation landmarks, navigation alerts, road conditions, country lookup, transit plan refresh, vehicle journey (for journey captures) and the progress of a shared trip. They are declared as `nativeClientOperations` in `@openmapx/core/api-contracts`. Their requests name exactly what the app sends; their responses name the main fields the app reads and let other fields through, so the server may add fields but must keep these. What the providers supply inside a route, a road condition or a transit leg is not declared field by field: check by hand that a change to it leaves an older app working.
+Android Auto and background navigation call the API directly. `nativeClientOperations` in `packages/core/src/api/contracts/native-client/index.ts` covers geocoding, directions, matching, landmarks, alerts, road conditions, country lookup, transit refresh, vehicle journeys and shared progress.
 
-The same protocol number versions this contract. In the app the operations go through `createNativeApiClient` (`apps/mobile/src/api/nativeApiClient.ts`), which omits credentials and sends `X-OpenMapX-Mobile-Protocol: <MOBILE_PROTOCOL_MAX>`. The API's `onRequest` hook answers a header outside `[MOBILE_PROTOCOL_MIN, MOBILE_PROTOCOL_MAX]` with `426` and `code: "MOBILE_PROTOCOL_UNSUPPORTED"`; requests without the header (the web app) are not affected. The app treats a `426` as "update required": the car shows its update message for search and route planning, a reroute fails at once with `update-required` and the navigation notification asks for an update, and transit refresh and journey polling stop with the same notice. A shared arrival is not updated any more, which the page and the notification say. A restored transit session tries live times once after the app restarts. If the versions still differ, polling stops again. Voice references and the speed limits from route matching are optional: without them, prompts stay plain and only limits that the routing engine attached to the route are shown.
+`createNativeApiClient` omits cookies, rejects redirects and sends `X-OpenMapX-Mobile-Protocol` set to `MOBILE_PROTOCOL_MAX`. The API rejects unsupported versions with HTTP 426 and `MOBILE_PROTOCOL_UNSUPPORTED`. Web requests without this header are unaffected.
 
-Within a protocol version the bridge messages and these operations only grow. You can add an optional field, or a message or operation that the other side can do without. Receivers ignore fields they do not know, so the server and the app update independently. Anything else raises `MOBILE_PROTOCOL_MIN` and `MOBILE_PROTOCOL_MAX` together: a field that is required, removed or changed, a new value of a closed list, and every field of the strict schemas for stored files and the planned journey.
+On 426, show the update notice in the car and navigation notification. Stop rerouting, transit refresh, journey polling and arrival updates. A restored transit trip tries live times once after restart. Missing optional landmarks and matched limits leave ordinary prompts and route-supplied speed limits available.
 
-`packages/core/src/navigation/__fixtures__/mobile-protocol-<version>.txt` holds the format that the version was published with. `mobileProtocolContract.test.ts` compares the schemas with it and refuses every change that is not such an addition. Record an addition by running the test with `-u`. After raising the version, delete the old file and run the test to write the new one. `packages/core/src/api/contracts/native-client.test.ts` checks that the declared requests match what the core fetch functions actually send.
+### Change a message or API
 
-These tests guard the declared copy, not the routes the server serves. No server route is registered from these schemas or checked against them, so a change to the geocoding, routing or transit route that drops or renames a field the app reads passes this gate. When you change one of those routes, compare its response with the matching `nativeClientOperations` entry by hand, and raise the protocol if a field the app reads changes.
+Run the contract checks from the repository root.
 
-Bridge requests use runtime timers by default. Preparation has a 15-second budget and ordinary reads have a five-second budget. Start's web request budget is ten minutes plus 15 seconds to accommodate permission screens and a settings round trip; a person can still keep native permission UI open longer. A start timeout requests a fresh snapshot without delaying the reported failure. The deadline does not cancel the native operation, and an authoritative snapshot can still show the trip as active later. A timed-out initial handshake requires a page reload to negotiate again.
+```bash
+pnpm test packages/core/src/navigation/mobileProtocolContract.test.ts packages/core/src/api/contracts/native-client.test.ts
+```
 
-A correlated `native.error` rejects the page's request with a `NativeCommandError` that carries the shell's code; it never resolves as the reply the command expected. A refusal that arrives after the page's deadline finds no pending request and is ignored. A reply that fails the page's schema fails its request at once with `invalid-response` instead of leaving it to its deadline; the page logs the message type, never its payload, once per type. The navigation commands treat `no-session` as done for End and for a settings change, because there is nothing left to end and the next start reads the stored preference. Every other refusal fails the command. A failed End asks for a fresh snapshot and shows a notice, a fresh one for each failure. A refusal says navigation is still running. No answer (a timeout or a lost channel) says the end could not be confirmed and asks the user to check the trip, because native may have ended it. A stop that names no session, sent when there is none, is answered with `no-session`.
+- **Compatible additions.** New fields must be optional and accepted by older readers. New commands and operations need capability checks or a fallback. Update the published fixture with `pnpm test packages/core/src/navigation/mobileProtocolContract.test.ts -u` and review the diff.
+- **Breaking changes.** Raise `MOBILE_PROTOCOL_MIN` and `MOBILE_PROTOCOL_MAX` together for removed, required or changed fields, new closed-list values and any new fields in strict stored-file or planned-journey schemas. Delete the superseded `packages/core/src/navigation/__fixtures__/mobile-protocol-<version>.txt` and generate the new fixture with the same update command.
 
-When someone picks another route, adds a stop or removes one during a road trip, the page sends the new route with `session.replace` and shows it once the snapshot carries it. Snapshots hold neither the remaining stops nor the routing options, so the page reads both from the journey they do carry. `replaces` names the route or itinerary that the page had in view. A trip that follows another one by the time the command arrives, for example after a reroute, refuses it with `revision-conflict`, and the page asks for a fresh snapshot.
-
-The session finds faster routes itself. Its snapshot carries the offer, and the page answers with `route.offer`: the offer’s ID and one of three answers. `accept` and `dismiss` are what the driver chose. `switch` means that the page took the route by itself after its countdown, so the route still counts as the router’s choice; the session refuses it while the driver cannot see the page, for example behind the list of servers. The route never crosses the bridge a second time, and an answer to an offer that has been withdrawn changes nothing.
-
-Every native send reports `sent`, `queued`, `dropped` or `invalid`. Its payload is typed by the message type it names (`NativeToWebPayload`), so a wrong payload does not compile; the bridge adds the id of the command a reply answers. The page's fire-and-forget `send` is typed the same way (`WebToNativePayload`); its correlated `request` is checked against the same schema at run time. A message that fails its schema is not sent; the bridge records its type (never its payload) as a `typed.error` diagnostic. A correlated reply that fails its schema is followed by `native.error` with `internal-error`, so the page gets an answer instead of waiting out its deadline.
+The tests compare declared schemas and requests produced by core clients. They cannot detect a server handler dropping a field. Check actual responses against `nativeClientOperations` and older readers, including provider-specific fields nested in routes, road conditions and transit legs.
 
 ### Rollout order
 
-The server and the app update independently as long as both speak the same protocol version. A new field may be missing on either side, so handle its absence.
+For a protocol change, make the matching phone build available before switching the web app and API together. Ask riders to finish active trips first. Rollbacks also need compatible server and phone builds.
 
-A raised protocol version stops older apps from navigating with the new server. Make the matching phone build available before switching the web page and API together. Ask riders to finish active trips before changing versions. A rollback also needs compatible phone and server versions.
+Keep mismatch reporting readable across versions. `web.hello` sends the build ID and range. For incompatible ranges, return a correlated `native.hello` with the shell's range, null selection, no active session and required capabilities false.
 
-When the versions differ, **Start** explains which side needs an update. If the app cannot tell, it asks for an app or server update. Searching and planning remain available on a loaded page, but the page does not take over navigation.
-
-Keep the fields needed to report a mismatch stable. The page sends `web.hello` with its build ID and range. The shell replies with a correlated `native.hello` containing its range, a null selection, no active session and the required capability flags set to false. The bundled offline map displays an update notice and stops before requesting snapshots or archives.
-
-Queued navigation messages are stamped only after negotiation. Pending inbox items survive until a compatible page opens them, the user discards them, or their 24-hour expiry.
+A loaded page can still search and plan. **Start** explains which side needs an update where known. The bundled offline map stops before reading snapshots or archives. Pending inbox items survive until opened by a compatible page, discarded or expired after 24 hours.
 
 ## Instances {/* #instances */}
 
-Open **Servers** above the map. Choose a saved server, or choose **Add server**, enter the ASCII host name or HTTPS origin and tap **Check server**. Use Punycode for international host names. The check sends the server your IP address and the app’s protocol version. Check the displayed origin before choosing **Use server**. Only use servers whose operators and extensions you trust. They provide the page and can receive searches, routes, sign-in details, shared files and location. Open or discard pending shares before switching.
+### Verify a server {/* #fixed-origin */}
 
-During guidance, choosing a different server asks whether to end the trip. **Cancel** keeps guidance running. **End trip and switch** stops guidance and cancels trip alerts before the new server opens. If tracking or alerts remain active, the app keeps the current server selected. Choose the server again to retry cleanup. If another trip starts during confirmation, the app leaves it running. A trip that was only prepared, and has not started, ends without a question. Finish any pending permission prompt on the current server first.
+The default is `https://openmapx.com`. `apps/mobile/config/mobileConfig.ts` validates the build's web and API origins. Added servers must serve the page, `/health` and `/api` at one origin. Release builds require HTTPS with a trusted certificate. A second port on the same host is refused because cookies span ports.
 
-To forget an added server, choose **Remove server** beside its name. Check the address before confirming. End any trip on that server first. Removing the selected server opens the build’s default server, which always stays listed. Removing another server keeps the current selection. Removal deletes local trip records, alerts, cached replies, car destinations and native offline map archives for that server. It leaves the account and data on the server intact.
+1. Open **Servers → Add server** and enter an ASCII hostname or HTTPS origin. Use Punycode for international names.
+2. **Check server** sends a cookie-free `GET /health` with the protocol header. The server sees the device's public IP. Require a direct 200, `status: "ok"` and numeric `mobileProtocol` matching the requested version. A 426 requires an update. If the version is missing, check proxy caching and header forwarding. Without the header the endpoint returns only `{"status":"ok"}`.
+3. Check the displayed origin before choosing **Use server**. Only add servers whose operators and extensions you trust. The operator and extensions provide the page and can receive searches, routes, sign-in details, files and location. The document still needs to negotiate the bridge.
 
-Removal also clears website data on the phone, including sign-in cookies, website storage, service workers and cached responses. Android and iOS can group servers under one registrable domain. Removing `a.example.org` can sign you out of `b.example.org` and erase its website data too. If the other server’s map is open, it stays open even if its stored data is gone.
+A self-hosted distribution needs its own identifier, signing, scheme, associations, origin and trademark-compliant name.
 
-If clearing fails, the server stays listed. Retry removal even if some website data has already gone. Older Android WebViews can only clear some data. Update Android System WebView and try again.
+### Switch or remove a server
 
-In a debug build, **Servers** → **Clear all website data** clears the app’s website data across servers and reloads the map. The server list, native navigation records and native offline map archives stay on the phone.
+Finish permission prompts and open or discard pending shares first. During guidance, choose **End trip and switch** to stop tracking and cancel alerts, or **Cancel** to keep navigating. If cleanup fails, the current server stays selected. Retry the switch. A new trip started during confirmation stays active. An unstarted preparation ends without confirmation.
 
-The build defaults to `https://openmapx.com`. `config/mobileConfig.ts` validates the default web and API origins, including public-host checks for release builds. Added servers serve the web page, `/health` and `/api` on one origin. Release builds require HTTPS. Use a publicly trusted certificate. A second port on the same host is refused because cookies can be shared across ports.
+**Remove server** deletes local trip data, alerts, cached replies, car destinations and native offline maps. It also clears website storage, service workers, cached responses and cookies. Removing `a.example.org` can sign you out of `b.example.org` and erase its website data even while that map stays open. Server-side accounts and data remain.
 
-**Check server** sends `GET /health` with the app’s `X-OpenMapX-Mobile-Protocol` header and no cookies. The app offers confirmation only for a direct `200` response with `status: "ok"` and a numeric `mobileProtocol` matching the requested version. A `426` calls for an app or server update. If a healthy server fails verification, check that the reverse proxy forwards the header and does not cache the response. A probe without the header returns only `{"status":"ok"}`. The acknowledgement checks compatibility. You still need to trust the operator and each loaded document must negotiate `web.hello`.
+End the trip on that server first. Removing the selected server opens the permanent default. Other removals leave the selection unchanged. If clearing fails, the server stays listed even if some data is gone. Update Android System WebView if needed and retry.
 
-One SQLite database stores the server list and selected origin. A trip belongs to the exact web origin that started it. Only that server can read or change the trip, see its alerts in a snapshot or retrieve its stop acknowledgement. The command cache keys replies by origin and message ID. The phone, background task and Android Auto restore the trip’s server as the selection before startup. All three use that selection until the next switch. Navigation discards buffered location fixes that predate the trip. Android Auto also rejects updates for a different server. Native API requests reject redirects.
+In debug builds, **Clear all website data** reloads the map and clears website data across servers. It preserves the list, native navigation records and native archives.
 
-Switching creates a new WebView, bridge and navigation composition. A failed selection read offers a retry without contacting another server. Map and navigation intents go to the selected server. An HTTPS link for another origin cannot change it.
+### Keep sessions separate
 
-The iOS build omits App-Bound Domains so added servers can use the document-start script and message handlers. The built-in offline map works independently of a service worker and WebView caches. See [offline storage](./offline-maps.md#download-and-storage-guarantees).
+SQLite stores the server list, selection and trip origin. The phone, background task and Android Auto restore the active trip's origin before startup. Only that origin may access the trip, alerts, replies or stop acknowledgment. Ignore fixes predating the trip and car updates for other servers.
 
-`App.tsx` applies an exact-origin navigation allowlist, WebView geolocation disabled on Android (the switch has no iOS counterpart) and denied media capture. The microphone boundary applies to browser capture, not native voice search. iOS denies capture with `mediaCapturePermissionGrantType="deny"`; the Android WebView patch denies audio and video capture. The web shell microphone flag remains false even when native voice input is available. Deep-link parsing reduces accepted links to a map query or an active-navigation intent; parser support does not establish end-to-end OS link delivery in the current app.
-
-Self-hosted distributions need their own application identifier, scheme, signing, associations, origin and trademark-compliant name.
+Recreate the WebView, bridge and navigation host on switch. Retry selection read failures without contacting another server. Route map and navigation intents to the selected server. A link from elsewhere cannot switch it. Parsing a link alone does not establish OS delivery.
 
 ## Authentication
 
-Email/password, verification, email-code password reset and TOTP use the web UI and its session cookie. Only the build’s associated host has a verified callback. On added servers, use email, password and TOTP in the web view. The shell answers provider and passkey requests with `auth.result` set to `unsupported` before generating a verifier or opening a browser. A handoff started on the default server can only return to the document that requested it. On the associated host, OAuth and passkeys go through `auth.open`: the shell opens `/mobile-auth` with `expo-web-browser` (a Custom Tab on Android, `ASWebAuthenticationSession` on iOS). That page signs the user in inside the real browser when needed and then hands back a callback code on `/mobile-auth/callback` of its own origin, a verified link: an Android App Link or an iOS Universal Link. The custom scheme still carries map and navigation deep links, but never the sign-in callback.
-
-The verified callback needs an HTTPS origin whose association files name the build's application identifier and signing identity (see [Store operations](./mobile-store-operations.md#verified-links)). On iOS it requires 17.4 or later, where `ASWebAuthenticationSession` can match an HTTPS callback. On earlier versions the shell does not open a browser and answers `auth.result` with `unsupported` instead of falling back to a custom scheme; the sign-in dialog then explains that the device needs iOS 17.4 or later and turns off provider and passkey sign-in, leaving email and password. The deployment target stays at iOS 16.4. The deployment's well-known service lists the allowed app identifiers; development builds use `org.openmapx.app.dev` and their own signing certificate, so they complete the handoff only when the operator also lists that identifier (and, on Android, its fingerprint). A development build against a plain-HTTP origin, or without an Apple Team ID, cannot complete the handoff at all. When the OS does not take the link over, the browser shows the callback page, which asks the user to return to the app.
+Email, password, verification, password reset and TOTP use the web session cookie. Provider and passkey handoffs require the build's associated HTTPS host and [verified links](./mobile-store-operations.md#verified-links). Added servers and iOS before 17.4 return `auth.result` with `unsupported` before opening a browser. Keep email and password available. iOS offers no provider sign-in but can connect a provider to an account.
 
 ### Sign-in handoff
 
-The shell opens `/mobile-auth` in the system browser with a random state and PKCE challenge. The user confirms the purpose of the transfer. Verified links route `/mobile-auth/callback` to the app. Accept the exact compiled origin, path and state. A custom URL scheme alone cannot establish that association. See [verified link setup](./mobile-store-operations.md#verified-links).
+1. `auth.open` opens `/mobile-auth` with random state and a PKCE challenge through `expo-web-browser`. Android uses a Custom Tab and iOS uses `ASWebAuthenticationSession`. The user signs in if needed and confirms the transfer.
+2. The browser requests a code from `/api/mobile-auth/issue` for `sign-in`. Accept only the exact compiled origin, `/mobile-auth/callback` path and matching state through an Android App Link or iOS Universal Link. Keep callbacks out of ordinary deep-link handling. Never fall back to a custom scheme.
+3. Return the code and verifier to the requesting document only. The WebView exchanges them with the state at `/api/mobile-auth/exchange`. The API stores only a code hash. Codes expire in two minutes and are consumed atomically even for a wrong, well-formed verifier.
 
-The API stores a hash of each short-lived code, expires it after two minutes and consumes it atomically, including on an incorrect well-formed verifier. The issue and exchange routes enforce trusted web origins. That check protects browsers and cannot authenticate the native app. Never log codes, verifiers or session credentials. Keep callback URLs out of normal deep-link handling.
+Issue and exchange enforce trusted web origins, which protect browser requests without authenticating the app. Never log codes, verifiers or credentials. If the OS leaves the callback in the browser, check associations for the build identifier, Apple Team ID or Android signing fingerprint. Development builds need their own association for `org.openmapx.app.dev` and HTTPS.
 
 ### Account changes in the browser
 
-Connecting an OpenStreetMap or Mapillary account, adding a passkey and allowing OpenMapX to write OpenStreetMap notes or edits also need the system browser. Each opens `/mobile-auth` with a purpose from the closed list `AUTH_PURPOSES`. The page names the account the browser is signed in to. For `add-passkey` it shows the account's passkeys. For `link-provider` it shows the connected accounts and, for a connected OpenStreetMap account, the permissions for notes and map edits. Each permission has its own button. It asks OpenStreetMap for that permission and those already given. The page leaves out a permission that the operator has switched off. The user makes the change there, returns to the same handoff after a provider's consent page, and chooses **Continue to the app**.
+Use `AUTH_PURPOSES` for account management. `add-passkey` shows the browser account's passkeys. `link-provider` shows OpenStreetMap or Mapillary connections. For OpenStreetMap, request notes and edits separately, retaining existing grants and omitting disabled actions. Return from provider consent to the same page and choose **Continue to the app**.
 
-The app keeps its session, because the browser can be signed in to another account. For these purposes the page asks the API for no code. The callback carries a fixed word in its place, and `/api/mobile-auth/issue` accepts only `sign-in`. Whatever the outcome, the app reads the passkeys, connected accounts or OpenStreetMap permissions of its own account again, because closing the browser does not undo a change made there. The iOS build offers no provider for signing in, but can connect one to an existing account.
+These callbacks use a fixed marker instead of a sign-in code. Keep the app session because the browser may use another account. Refresh the app's passkeys, connections and permissions even on cancellation. Closing the browser cannot undo changes.
 
 ## Content Security Policy
 
-`apps/web/src/proxy.ts` supplies a per-request script nonce. The production `script-src` excludes `unsafe-inline` and `unsafe-eval`; `strict-dynamic` allows scripts loaded by trusted scripts. Installed extension bundles load by `import()` from a nonced script under `'strict-dynamic'`, with no policy change. Inline styles remain allowed for runtime styling. Image and connection origins remain broad enough for configured map and data providers. These directives do not replace the bridge's document checks.
+Inspect production headers and the rendered page when changing `apps/web/src/proxy.ts`. Production scripts use a per-request nonce and `strict-dynamic` without `unsafe-inline` or `unsafe-eval`. Installed extension bundles load through `import()` from trusted scripts. Runtime styles still allow inline values. Configurable map providers need broad image and connection sources.
 
-Inspect the served production headers and rendered page when changing CSP. Source and policy tests alone do not prove a deployed browser enforced it.
+Check the exact WebView origin independently. Android disables WebView geolocation. iOS has no equivalent switch and omits App-Bound Domains to support added servers. Deny audio and video capture through the Android WebView patch and iOS `mediaCapturePermissionGrantType="deny"`. Keep the web microphone flag false even when native voice input is available.
 
 ## Offline behavior
 
-A captured route can advance without a network connection when the OS delivers location fixes. Foreground coasting cannot wake a suspended process. Losing connectivity leaves a loaded map in place. If the hosted document fails or the service worker returns its static offline page, the shell mounts the built-in map. On Android the service worker can answer the home page with a [copy of the app](./offline-maps.md#copy-of-the-app) instead, which the shell treats as the hosted document. If that copy lacks a script or does not fit the version of the app, it never completes the bridge handshake. After 20 seconds the shell then mounts the built-in map, or loads the page again if the phone was offline and has a network now. The copy says itself that it is one, through the `data-openmapx-stored-copy` attribute that the service worker adds, because the phone can have a network that does not reach the server. A page from the server that does not connect, such as a sign-in page of a proxy, stays open. Keep that attribute, and the `data-openmapx-offline` marker on the static page. The WebView can report the originally requested URL even when it receives that page.
+Losing connectivity leaves a loaded map in place. A captured trip can advance with OS fixes. Foreground position estimates cannot wake a suspended process.
 
-The inline document has a separate channel. It can negotiate, read snapshots and read verified downloads for the selected server. It cannot navigate to the hosted UI or modify downloads. **Try again** replaces it with a new hosted document. The shell keeps **End navigation** available during a trip until the hosted document loads and completes the bridge handshake. If the renderer stops, the shell remounts the current view with a fresh channel up to twice per mode. After a third failure, **Try again** starts a new attempt. The native navigation runtime survives these changes. Test suspension, missing fixes, renderer loss, audio, alerts and recovery on the actual device.
+- If loading fails or a static page has `data-openmapx-offline`, mount the bundled map. The WebView URL may still name the original page.
+- On Android the service worker may supply a [stored copy](./offline-maps.md#copy-of-the-app) marked `data-openmapx-stored-copy`. Allow 20 seconds to complete its handshake. On timeout, reload if connectivity returned or open the bundled map. Leave unmarked server pages, such as a proxy login, open.
+- Give the bundled document a separate channel for negotiation, snapshots and [read-only verified archives](./offline-maps.md#installed-app). Block writes and direct navigation to the server. **Try again** creates a fresh hosted document.
 
-In the installed app, downloaded offline map packages, package records and required glyph/script-font assets are stored by the local `openmapx-offline-archive` Expo module under app-private native storage excluded from iCloud and Android backups (`<documents>/offline/<instance-key>/` on iOS and `<noBackupFilesDir>/offline/<instance-key>/` on Android), keyed by the SHA-256 of the selected server’s exact origin. Downloads run in the foreground through the shared `OfflinePackageStorage` interface and transfer binary chunks over the bridge in 24 KiB base64 frames. Native code verifies the archive’s exact byte length and SHA-256 (`CryptoKit` on iOS, `MessageDigest` on Android) before finalizing and on open, while the web reader validates PMTiles headers and directories over ranged reads. Missing, truncated or bit-flipped archives are marked in an error state and excluded from rendering. See [Offline map packages and route snapshots](./offline-maps.md#download-and-storage-guarantees).
+Keep **End navigation** available until the hosted document connects. On renderer failure, remount with a fresh channel up to twice per mode. Offer **Try again** after a third failure. The native session survives renderer changes. Verify suspension, missing fixes, audio, alerts and recovery on hardware.
 
 ## Saving files
 
-Give every file the page creates to `downloadFile` in `apps/web/src/lib/downloadFile.ts`. Built-in integrations import it from `@/integration-api/runtime/downloadFile`. Installed extensions cannot. A browser downloads the file. Neither web view does, so inside the shell `saveInApp` hands it to the system. It resolves to `false` when the file was not saved, and `FileSaveNotice` tells the user why. The shell saves one file at a time.
+Use `downloadFile` in `apps/web/src/lib/downloadFile.ts`. Built-in integrations import it from `@/integration-api/runtime/downloadFile`. Installed extensions cannot. Capture `fileSaveSignal()` before fetching and pass it to the helper so a late download cannot cross sign-out. The helper resolves to `false` if unsaved. `FileSaveNotice` explains failures.
 
-A file belongs to the session that asked for it. Take `fileSaveSignal()` before loading a file and pass it on, so that a file which arrives after the user has signed out is dropped.
+The shell permits one file at a time up to 50 MiB (`MAX_SAVED_FILE_BYTES`). Check capabilities after negotiation. Keep file names, contents and system error messages out of logs and bridge errors.
 
-On iOS the page calls `navigator.share`, which opens the share sheet with **Save to Files**. WebKit requires a tap within the last five seconds. If fetching the file took longer, a dialog asks for another tap.
+- **iOS.** `navigator.share` opens the share sheet with **Save to Files**. WebKit requires a tap within five seconds. Ask for another tap after a slow fetch.
+- **Android.** Check `fileSave`. Send 24 KiB binary chunks encoded as base64 with `export.append` starting at offset zero, then `export.save`. The shell sanitizes the name. `openmapx-file-save` derives the type and opens `ACTION_CREATE_DOCUMENT` without storage permission.
 
-Android's WebView has no Web Share. The page sends the file in 24 KiB base64 frames with `export.append`, where offset 0 starts a new file, and then sends `export.save` with a suggested name. The shell announces this with the `fileSave` capability and cleans the name again. The `openmapx-file-save` module collects one file, takes its type from the name and opens `ACTION_CREATE_DOCUMENT`, so the app needs no storage permission. Its copy is an open file in the app's private cache whose name is removed before anything is written, so nothing is left when the app is ended. It is closed after saving, cancelling or a failure, when the page goes away or repeats the handshake, and when the page sends nothing for a minute. While the dialog is open, the file stays, also for longer than that, until the user answers or the app's screen is closed.
+Android unlinks the private draft before writing. Close it on completion, failure, cancellation, document replacement, repeated handshake or a minute without data. Keep it during the picker until the user responds or the screen closes. Write only to another app's document. Never delete the destination, which may replace an older file. Interruption can leave it empty or incomplete.
 
-The module writes only to a document that belongs to another app, and never deletes it, because it may be an older file the user replaces. It stays empty if Android ends the app while the dialog is open, and holds only a part if writing fails.
-
-A file can have up to 50 MiB (`MAX_SAVED_FILE_BYTES`). The page stops loading a larger data export. It waits for the handshake before it says that an app without the capability needs an update. Never put a file name, its contents or a system error message in a log or a bridge error.
-
-A link to a file that the server sends as an attachment does not pass through the page or `downloadFile`. The iPhone app would take the file for a new page and stay on its loading screen. Where `useOpensAttachments` returns `false`, load a small file and give it to `downloadFile`, as the audit log export does. Turn the button off for a large one, as for backups.
+Server attachments bypass this helper and can stall an iPhone WebView. When `useOpensAttachments` returns `false`, fetch small files such as audit exports and call `downloadFile`. Disable direct download of large files such as backups.
 
 ## Voice input
 
-The native shell uses on-device recognition where available. Android requires API 33 or later, an on-device service and an installed locale. Missing models may trigger a download. On iOS, require on-device support for the requested locale. If the device cannot meet the requirement, keep text entry available. Never fall back to network recognition.
+Use on-device recognition only. Android needs API 33 or later, an on-device service and an installed locale. Missing models may trigger a download. On iOS check on-device locale support. Keep typing available without a network recognition fallback.
 
-Deny WebView microphone and camera capture. Native recognition checks permission and requires a recent shell-observed touch for each start, with an exception for screen-reader activation. Use a new request ID per utterance. Ignore events for canceled or replaced requests. Release the microphone and resume eligible guidance on completion, cancellation, backgrounding and teardown.
+Require permission and a recent shell-observed touch per start, except for screen-reader activation. Give each utterance a new ID and ignore cancelled or replaced requests. Release the microphone and resume eligible guidance on completion, cancellation, backgrounding and teardown.
 
-OpenMapX does not persist audio or log transcripts. A submitted transcript follows the ordinary search processing and history rules, which can include network requests. Verify recognition separately from search using [the voice test procedure](./mobile-feasibility.md#voice-input-qualification).
+OpenMapX stores no audio and logs no transcripts. Submitted text follows ordinary search and history rules, including possible network requests. [Test recognition separately from search](./mobile-feasibility.md#voice-input-qualification).
 
 ## Reviewing native diagnostics
 
-When the page fails to load or navigation needs recovery, tap **Review diagnostics** below the recovery actions. The native shell reads the local diagnostic buffer only for this preview. It can do so even if navigation startup failed. **Close report** discards the preview. **Share report** hands the exact displayed JSON text to the system share sheet. Pick a recipient there or cancel. Opening a share sheet does not confirm delivery. The app creates no temporary export file, sends no report to the WebView and has no automatic upload path. A recipient can keep its own copy.
+From recovery, open **Review diagnostics** even if navigation startup failed. **Close report** discards the preview. **Share report** sends exactly the displayed JSON text to the system share sheet. The recipient can retain it. Opening the sheet does not confirm delivery. There is no temporary export file, WebView transfer or automatic upload.
 
-The version 2 report includes the app version, platform, recovery screen, counts of location batches, audio outcomes, offline transitions and errors by category. It omits individual events, times, identifiers, positions, routes, speech text, links and credentials. `DiagnosticRepository` checks each event type, field and value at recording time. `buildDiagnosticExport` applies the same rules again to records from previous versions. Corrupt records cannot abort the whole report. Reading a report leaves stored rows unchanged. The local buffer uses the existing 5,000-row and 1 MiB limits, with no age-based purge.
+Version 2 reports include app version, platform, recovery screen and counts of location batches, audio outcomes, offline transitions and errors. Exclude individual events, times, identifiers, positions, routes, speech, links and credentials.
+
+`DiagnosticRepository` validates writes. `buildDiagnosticExport` rechecks older rows and skips corrupt entries without changing stored data. The local buffer has limits of 5,000 rows and 1 MiB with no age-based purge.
 
 ## Native sharing and geographic files
 
-Treat incoming URLs, text and GPX, GeoJSON or KML files as untrusted input. Validate the scheme, size and format before delivery. Bind the pending import to its recipient and document. Do not fetch a shared URL just because another app supplied it. Preserve cancellation and explicit user confirmation before acquisition. For iOS provisioning see [the Share Extension](./mobile-store-operations.md#share-extension-provisioning).
+Treat URLs, text and GPX, GeoJSON or KML files as untrusted. Validate scheme, format and size before delivery. Bind imports to the recipient and document. Require confirmation before fetching linked content and preserve cancellation. See [iOS Share Extension provisioning](./mobile-store-operations.md#share-extension-provisioning).
 
 ### Shared travel plans
 
-German DB Navigator connection text is recognized before generic location search. The source-adapter registry in `packages/core/src/travel-plans/index.ts` is pure: new sharing apps implement `TravelPlanAdapter` and produce `SharedTravelPlan`; they do not change the native protocol or implement their own transit resolver. The DB adapter accepts an optional route header, explicit weekday/date/year, service, optional headsign, and ordered `Ab`/`An` station/time lines. Overnight calendar dates are inferred. Walking blocks, missing years, DST-discontinuous wall times, cross-offset travel and day-long transfers are unsupported. A DB booking link alone requests the full text; it is never fetched. The web app uses the same parser and resolver for text from its share target and for text pasted into the search bar.
+In `packages/core/src/travel-plans/index.ts`, implement `TravelPlanAdapter` returning `SharedTravelPlan` to support another sharing app. Reuse the web and native resolver without changing the bridge.
 
-A recognized connection is looked up at once through the configured OpenMapX API client. Station search supplies geographic anchors, corroborated by nearby baseline rail stops. Unrelated partial global discovery is not train identity evidence. Complete, non-stale anchored departure and vehicle-journey responses must confirm every operational train number and both scheduled stop times. The native app keeps the share after a failure, an ambiguity or a cancellation; the web app keeps it until its notice is closed. Cancellation of a **train** is displayed on the verified trip rather than replaced by another train. Current platform/delay changes do not change identity. The resolver bounds station records/candidate journeys and has a 60-second cancelable deadline. Exact availability depends on the enabled sources and their timetable horizon; historical trains can be absent.
+German DB Navigator connection text takes priority over location search in shared and pasted text. Supply weekday, date with year, service and ordered `Ab`/`An` station and time lines. Route header and headsign are optional. The parser infers overnight dates. Walking blocks, missing years, skipped or repeated local times, changes of offset and day-long transfers are unsupported. A booking URL alone prompts for the text without fetching the URL.
 
-`GET /api/integrations/transit/stops/:id/departures?time=<UTC ISO>&minutes=60` selects the explicit optional provider method `getDeparturesAt`; current-only providers return 501 rather than ignoring the anchor. Anchored requests have separate cache keys and `no-store` response headers. MOTIS local/hosted support this through their existing transport/source policy.
+1. Resolve recognized text immediately through the configured API client. Anchor station matches to nearby baseline rail stops. Bound candidates and allow cancellation within the 60-second deadline.
+2. Call `GET /api/integrations/transit/stops/:id/departures?time=<UTC ISO>&minutes=60`. Require `getDeparturesAt`. Current-only providers return 501. Both local and hosted MOTIS use separate anchored cache keys and `no-store` responses under their existing source policies.
+3. Require complete, fresh departures and vehicle journeys confirming each operational train number and both scheduled times. Keep the provider, stop IDs and scheduled instants. If ordinary planning omits the train, `POST /api/integrations/transit/plan/resolve` checks bounded references and dataset epoch before reconstruction.
 
-Keep the selected trip bound to the exact provider, stop IDs and scheduled instants. If an ordinary plan omits that train, `POST /api/integrations/transit/plan/resolve` accepts bounded references and checks the dataset epoch before structured reconstruction. Reject ambiguous matches and substituted legs. Preserve accessibility requirements and source credits. Derive displayed fares, cancellations, platforms and geometry from the provider. A changed trip should prompt a new selection.
+Reject ambiguity and substitutions. Ask for a new selection if the trip changes. Keep accessibility requirements and credits. Use provider fares, geometry, cancellations, platforms and delays. A cancelled train stays on the verified trip. Delays and platform changes preserve identity.
+
+Timetable coverage may exclude older trips. On failure, ambiguity or user cancellation, native intake retains the share. The web page retains it until its notice closes.

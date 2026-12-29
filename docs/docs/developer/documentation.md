@@ -31,9 +31,13 @@ Write a guide for decisions the directory cannot make, such as when a fallback s
 
 ## Write for the next action
 
-Use the visible control names and sentence-case headings. Keep each paragraph on one line in Markdown. Use a new sentence, a comma or parentheses instead of an em or en dash. See the [writing rules for contributors](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#code-style) for exceptions. Describe what readers can do now. Cut promotional claims, repeated summaries and implementation history. Include a date or version only when it changes what the reader should do.
+Use the visible control names and sentence-case headings. Keep each paragraph on one line in Markdown. Use a new sentence, a comma or parentheses instead of an em or en dash. Write ranges with “to”. Name missing values in tables. Never separate links or facts with a middle dot. See the [writing rules for contributors](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#code-style) for exceptions. Describe what readers can do now. Cut promotional claims, repeated summaries and implementation history. Include a date or version only when it changes what the reader should do.
 
 State the required access, platform and working directory before a command. Give a complete example and explain placeholders. Put the expected result and recovery step beside the command. Warn before a step loses data or sends it elsewhere. Distinguish an optional integration from a default, and an accepted job from a finished one.
+
+Before adding a paragraph, follow the task from its first step to a visible result. Replace the old instructions where the decision happens. Keep prerequisites and warnings before the action, especially for permissions, charges and data loss. Move alternatives and uncommon failures out of the main sequence.
+
+For example, the [first installation](../install/getting-started.md) gives one set of answers for reaching a map. The [configuration reference](../install/configuration.md#initial-provider-choices) explains the alternatives. Use a short disclosure for an optional example within a step. Give a separate task, such as [replacing a lost host](../administration/rebuild-instance.md), a direct link that someone can find during an outage.
 
 ## Keep links working
 
@@ -56,7 +60,8 @@ pnpm exec prettier --check docs/docs/developer/documentation.md
 pnpm -C docs directory --check
 pnpm -C docs typecheck
 pnpm -C docs build
+pnpm -C docs check:site
 pnpm -C docs serve --host 127.0.0.1 --port 3005 --no-open
 ```
 
-Open `http://127.0.0.1:3005`. Test navigation from a fresh page, keyboard search and incoming links. Check narrow screens, both themes, tables and code. The build rejects broken internal links and anchors. Test examples against the owning code or a disposable environment. Report which commands, devices or recovery steps you could only review statically. Follow the [quality bar](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#quality-bar) before pushing.
+Open `http://127.0.0.1:3005`. Test navigation from a fresh page, keyboard search and incoming links. Check narrow screens, both themes, tables and code. The build rejects broken internal links and anchors. `check:site` checks the local build against the current content and incoming help links. [Check the public site](https://github.com/OpenMapX/openmapx/blob/main/docs/README.md#verify-the-published-site) separately after deployment. Test examples against the owning code or a disposable environment. Report which commands, devices or recovery steps you could only review statically. Follow the [quality bar](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#quality-bar) before pushing.

@@ -16,7 +16,9 @@ import {
   supportsOperation,
 } from "./provider-operations";
 import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
+import { activateCredentials, credentialStates } from "./remote-binding-credentials";
 import { bindingId, type RemoteBinding, sourceApprovalId } from "./remote-service-binding";
+import { retireRemoteSessions } from "./remote-sessions";
 import { resolveSettingValues, settingDefinition, settingFromEnvironment } from "./settings";
 
 type Bindings = ReturnType<typeof configuredBindings>;
@@ -168,6 +170,7 @@ async function loadPolicy(
     ]);
     const integrations = getAllIntegrations();
     const bindings = configuredBindings(values["dataUse.remoteBindings"], integrations);
+    activateCredentials(bindings, await credentialStates(bindings.values()));
     const inputs = policyInputs(values, bindings, integrations);
     if (previous?.authoritative && sameInputs(previous.inputs, inputs)) return previous;
     return {
@@ -228,7 +231,7 @@ function reviewCatalog(needed?: Set<string>, bindings?: Bindings) {
       facts.set(id, entries);
     };
     const binding = bindings?.get(owner);
-    if (binding && !binding.sourceId) {
+    if (binding && !binding.sourceId && (binding.spec.schemaVersion === 1 || binding.generation)) {
       for (const { purpose } of binding.spec.operations)
         add(bindingId(binding, purpose), [binding.identity, purpose]);
     }
@@ -284,8 +287,10 @@ function staticSourceReview(binding: RemoteBinding) {
 export function providerSettingsPreview(
   values: Record<string, unknown>,
   satelliteApproval?: `maptiler-satellite.v1-${string}`,
+  states?: Awaited<ReturnType<typeof credentialStates>>,
 ) {
   const bindings = configuredBindings(values["dataUse.remoteBindings"], getAllIntegrations());
+  if (states) activateCredentials(bindings, states);
   const catalog = reviewCatalog(undefined, bindings);
   if (satelliteApproval) catalog.set("maptiler-satellite", satelliteApproval);
   const approved = effectiveApprovals(values["dataUse.approvedSources"], catalog);
@@ -323,7 +328,7 @@ export function providerSettingsPreview(
     }
   >();
   for (const [owner, binding] of bindings) {
-    if (binding.sourceId) continue;
+    if (binding.sourceId || (binding.spec.schemaVersion === 2 && !binding.generation)) continue;
     for (const purpose of new Set(binding.spec.operations.map((op) => op.purpose))) {
       const id = bindingId(binding, purpose);
       const effective = decideProvider(previewSnapshot, {
@@ -571,6 +576,7 @@ export async function refreshDataUsePolicy(): Promise<void> {
         )
         .digest("hex")
         .slice(0, 20)}:`;
+      if (access.revision !== revision) retireRemoteSessions(access.bindings);
       access = {
         ready: authoritative,
         missingAccounts: absent,
@@ -642,6 +648,7 @@ export function stopDataUsePolicyRefresh(): void {
 export function invalidateDataUsePolicy(
   committed: readonly { key: string; value: unknown }[] = [],
 ): void {
+  retireRemoteSessions(access.bindings);
   generation++;
   inFlight = null;
   if (!cache) return;

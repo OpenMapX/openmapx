@@ -117,7 +117,7 @@ export const UNREADABLE_ATTEMPTS = "The update's attempt files cannot be read";
 
 /** The sentence a revert is confirmed with. */
 export function revertConfirmation(manifest: BackupManifest): string {
-  return `The database returns to ${manifest.createdAt}. Everything written after that is lost.`;
+  return `The database returns to ${manifest.createdAt}. Later changes are lost. Everyone must sign in again. Share links, invitations, shared list access and stored provider approvals are cleared. Check environment overrides first.`;
 }
 
 /**

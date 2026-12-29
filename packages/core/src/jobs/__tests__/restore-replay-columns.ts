@@ -9,9 +9,15 @@ import { join } from "node:path";
  * use, so a test that mocks `node:fs` can still import this module.
  */
 export function pinnedRestoreReplayColumns(): readonly string[] {
-  cachedColumns ??= JSON.parse(
-    readFileSync(join(import.meta.dirname, "fixtures", "restore-replay-columns-v1.json"), "utf8"),
-  ) as string[];
+  cachedColumns ??= [1, 2].flatMap(
+    (version) =>
+      JSON.parse(
+        readFileSync(
+          join(import.meta.dirname, "fixtures", `restore-replay-columns-v${version}.json`),
+          "utf8",
+        ),
+      ) as string[],
+  );
   return cachedColumns;
 }
 

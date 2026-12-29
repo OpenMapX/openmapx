@@ -172,12 +172,21 @@ export function createHttpClient(
     const timeout = AbortSignal.timeout(options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
     return operationSignal ? AbortSignal.any([operationSignal, timeout]) : timeout;
   };
-  const readJson = <T>(response: Response, options?: HttpClientOptions) =>
-    readBoundedJsonResponse<T>(response, {
-      maxBytes: options?.maxResponseBytes ?? configuredJsonMaxBytes(),
-      label: "integration HTTP response",
-      sensitive: !!policy.authorization,
-    });
+  const sensitive = !!policy.authorization || !!policy.authenticated;
+  const readJson = async <T>(response: Response, maxBytes: number, signal?: AbortSignal) => {
+    const remote = policy.authenticated?.();
+    try {
+      return await readBoundedJsonResponse<T>(response, {
+        maxBytes,
+        label: "integration HTTP response",
+        sensitive,
+        signal,
+      });
+    } catch (error) {
+      if (!signal?.aborted) remote?.report("response");
+      throw error;
+    }
+  };
   const urlFor = (url: string, options?: HttpClientOptions) => {
     // URL canonicalization erases dot segments before the destination guard sees them.
     if (
@@ -222,15 +231,21 @@ export function createHttpClient(
       options?.beforeDispatch,
     );
     if (!response.ok) {
+      // Only getResponse opts into handling a missing record.
+      if (response.status === 404) policy.authenticated?.()?.report("response");
       await response.body?.cancel().catch(() => {});
       // Provider keys often sit in the query string, so the message never names the URL.
       throw new FetchJsonHttpError(
-        `HTTP ${response.status}${!policy.authorization && response.statusText ? ` ${response.statusText}` : ""}`,
+        `HTTP ${response.status}${!sensitive && response.statusText ? ` ${response.statusText}` : ""}`,
         response.status,
         parseRetryAfterMs(response.headers.get("retry-after")) ?? undefined,
       );
     }
-    const data = await readJson<T>(response, options);
+    const data = await readJson<T>(
+      response,
+      options?.maxResponseBytes ?? configuredJsonMaxBytes(),
+      signal,
+    );
     await policy.revalidate?.();
     if (
       policy.allowDestination?.(new URL(url), {
@@ -272,12 +287,7 @@ export function createHttpClient(
     if (!headers.has("content-type") && options.fallbackContentType) {
       headers.set("content-type", options.fallbackContentType);
     }
-    const body = await readBoundedJsonResponse<T>(new Response(stream, { headers }), {
-      maxBytes: options.maxBytes,
-      label: "integration HTTP response",
-      sensitive: !!policy.authorization,
-      signal,
-    });
+    const body = await readJson<T>(new Response(stream, { headers }), options.maxBytes, signal);
     return {
       status: response.status,
       headers: selectedHeaders(response, options.responseHeaders),

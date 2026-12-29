@@ -108,6 +108,7 @@ export function assertSecretsConfigured(): void {
  * then fails to decrypt.
  */
 export const secretAad = {
+  remoteBinding: (key: string, generation: string) => `remote_binding_secret:${key}:${generation}`,
   systemSecret: (key: string) => `system_secret:${key}`,
   integrationSecret: (integrationId: string, key: string) =>
     `integration_secret:${integrationId}:${key}`,

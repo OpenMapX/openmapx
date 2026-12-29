@@ -34,6 +34,19 @@ test("a directions link draws the route and its card", async ({ page }) => {
   await expectRouteDrawn(page);
 });
 
+test("a compact phone keeps the stop and the top of the destination pin tappable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(
+    "/?panel=directions&mode=driving&waypoint=52.51,13.38,Origin&waypoint=52.52,13.40,Midstop&waypoint=52.53,13.43,Goal",
+  );
+  await expect(page.getByRole("button", { name: "Start", exact: true }).last()).toBeVisible();
+  const markers = page.locator(".maplibregl-marker");
+  await markers.filter({ hasText: /^1$/ }).click({ trial: true });
+  await markers.locator("svg").click({ position: { x: 10, y: 4 }, trial: true });
+});
+
 test("style switches keep the route on the map", async ({ page }) => {
   await page.goto(DIRECTIONS_URL);
   await expectRouteDrawn(page);

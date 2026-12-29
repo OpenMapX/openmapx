@@ -76,7 +76,16 @@ export function configuredBindings(raw: unknown, integrations: readonly LoadedIn
         continue;
     }
     const binding = resolveRemoteBinding(installed, spec, owner.config);
-    if (binding) result.set(owner, binding);
+    if (!binding) continue;
+    if (
+      binding.spec.schemaVersion === 2 &&
+      Object.values(owner.resolvedServices ?? {}).some(
+        (service) =>
+          service.enabled && URL.parse(service.url)?.origin === new URL(binding.base).origin,
+      )
+    )
+      continue;
+    result.set(owner, binding);
   }
   return result;
 }

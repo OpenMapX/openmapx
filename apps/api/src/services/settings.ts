@@ -1,7 +1,9 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, notInArray } from "drizzle-orm";
 import { db } from "../db";
+import { remoteBindingSecret } from "../db/remote-binding-secret-schema";
 import { systemSecret, systemSetting } from "../db/schema";
 import { actorUserIdOrNull } from "../utils/actor";
+import { declarationDigest, remoteBindingsSchema } from "./remote-service-binding";
 import { assertSecretsConfigured, decrypt, encrypt, secretAad } from "./secrets";
 import { SETTING_DEFS, type SettingDef, settingEnvName } from "./setting-defs";
 
@@ -22,6 +24,7 @@ interface ResolvedSetting {
   description?: string;
   type: string;
   options?: string[];
+  remoteCredentials?: import("@openmapx/core/api-contracts").AdminSetting["remoteCredentials"];
   providerChoices?: {
     id: string;
     name: string;
@@ -339,6 +342,16 @@ export async function saveSystemSettings(
           target: systemSetting.key,
           set: { value: value as never, updatedAt: new Date(), updatedByUserId },
         });
+      if (key === "dataUse.remoteBindings") {
+        const keep = remoteBindingsSchema
+          .parse(value)
+          .filter((spec) => spec.schemaVersion === 2)
+          .map(declarationDigest);
+        // Locked by the setting upsert, just like a credential rotation.
+        await transaction
+          .delete(remoteBindingSecret)
+          .where(notInArray(remoteBindingSecret.declaration, keep));
+      }
     }
   });
 }

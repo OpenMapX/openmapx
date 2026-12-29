@@ -191,7 +191,7 @@ The MOTIS snapshot has priority, followed by adapters in registration order. Pro
 
 When the orchestrator marks the inventory partial because a snapshot is incomplete or an adapter failed or timed out, search reports `unavailable`. The route returns the remaining results with `Cache-Control: no-store`. A successful Transitous fallback can still supply a complete snapshot.
 
-**Large datasets belong in an external ingest extension.** When an upstream returns a whole national registry in one request, do not fetch it per request. Bulk sources belong in an installable extension such as [OpenConditions](../administration/community-extensions.md#example-openconditions), which ingests and links them and supplies records through the matching provider contract (for example `charging-sites`).
+**Large datasets belong in an external ingest extension.** When an upstream returns a whole national registry in one request, do not fetch it per request. Bulk sources belong in an installable extension such as [OpenConditions](../guides/openconditions.md), which ingests and links them and supplies records through the matching provider contract (for example `charging-sites`).
 
 Acquisition limits and safe downloading for those bulk feeds belong to the extension's ingest service. Its integration adapter consumes the resulting typed records and still enforces accepted runtime sources, current source policy, pagination limits and partial-result propagation. See [Runtime data sources](./integration-system.md#runtime-data-sources).
 

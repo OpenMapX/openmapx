@@ -10,6 +10,7 @@ import { bindAdminDownloadTarget } from "../../admin-sdk-transport";
 import {
   clearAdminCacheRequest,
   copyAdminServiceBackupRequest,
+  deleteAdminRemoteCredentialRequest,
   deleteAdminServiceBackupCopyRequest,
   downloadAdminDiagnosticsReportRequest,
   downloadAdminServiceBackupRequest,
@@ -38,6 +39,7 @@ import {
   listAdminServiceBackupsRequest,
   listAdminServicesRequest,
   previewAdminOperationRequest,
+  putAdminRemoteCredentialRequest,
   resetAdminProviderHealthRequest,
   runAdminOperationRequest,
   runAdminSystemDiagnosticsRequest,
@@ -66,6 +68,16 @@ import type {
   CopyAdminServiceBackup500,
   CopyAdminServiceBackupBody,
   CopyAdminServiceBackupHeaders,
+  DeleteAdminRemoteCredential200,
+  DeleteAdminRemoteCredential400,
+  DeleteAdminRemoteCredential401,
+  DeleteAdminRemoteCredential403,
+  DeleteAdminRemoteCredential409,
+  DeleteAdminRemoteCredential413,
+  DeleteAdminRemoteCredential415,
+  DeleteAdminRemoteCredential429,
+  DeleteAdminRemoteCredential500,
+  DeleteAdminRemoteCredentialParams,
   DeleteAdminServiceBackupCopy200,
   DeleteAdminServiceBackupCopy400,
   DeleteAdminServiceBackupCopy401,
@@ -321,6 +333,16 @@ import type {
   PreviewAdminOperation429,
   PreviewAdminOperation500,
   PreviewAdminOperationBody,
+  PutAdminRemoteCredential200,
+  PutAdminRemoteCredential400,
+  PutAdminRemoteCredential401,
+  PutAdminRemoteCredential403,
+  PutAdminRemoteCredential409,
+  PutAdminRemoteCredential413,
+  PutAdminRemoteCredential415,
+  PutAdminRemoteCredential429,
+  PutAdminRemoteCredential500,
+  PutAdminRemoteCredentialBody,
   ResetAdminProviderHealth200,
   ResetAdminProviderHealth400,
   ResetAdminProviderHealth401,
@@ -2840,6 +2862,187 @@ export const updateAdminSettings = async (
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(updateAdminSettingsBody),
   });
+};
+
+export type putAdminRemoteCredentialResponse200 = {
+  data: PutAdminRemoteCredential200;
+  status: 200;
+};
+
+export type putAdminRemoteCredentialResponse400 = {
+  data: PutAdminRemoteCredential400;
+  status: 400;
+};
+
+export type putAdminRemoteCredentialResponse401 = {
+  data: PutAdminRemoteCredential401;
+  status: 401;
+};
+
+export type putAdminRemoteCredentialResponse403 = {
+  data: PutAdminRemoteCredential403;
+  status: 403;
+};
+
+export type putAdminRemoteCredentialResponse409 = {
+  data: PutAdminRemoteCredential409;
+  status: 409;
+};
+
+export type putAdminRemoteCredentialResponse413 = {
+  data: PutAdminRemoteCredential413;
+  status: 413;
+};
+
+export type putAdminRemoteCredentialResponse415 = {
+  data: PutAdminRemoteCredential415;
+  status: 415;
+};
+
+export type putAdminRemoteCredentialResponse429 = {
+  data: PutAdminRemoteCredential429;
+  status: 429;
+};
+
+export type putAdminRemoteCredentialResponse500 = {
+  data: PutAdminRemoteCredential500;
+  status: 500;
+};
+
+export type putAdminRemoteCredentialResponseSuccess = putAdminRemoteCredentialResponse200 & {
+  headers: Headers;
+};
+export type putAdminRemoteCredentialResponseError = (
+  | putAdminRemoteCredentialResponse400
+  | putAdminRemoteCredentialResponse401
+  | putAdminRemoteCredentialResponse403
+  | putAdminRemoteCredentialResponse409
+  | putAdminRemoteCredentialResponse413
+  | putAdminRemoteCredentialResponse415
+  | putAdminRemoteCredentialResponse429
+  | putAdminRemoteCredentialResponse500
+) & {
+  headers: Headers;
+};
+
+export type putAdminRemoteCredentialResponse =
+  putAdminRemoteCredentialResponseSuccess | putAdminRemoteCredentialResponseError;
+
+export const getPutAdminRemoteCredentialUrl = (bindingKey: string) => {
+  return `/api/admin/settings/remote-bindings/${encodeURIComponent(String(bindingKey))}/credential`;
+};
+
+export const putAdminRemoteCredential = async (
+  bindingKey: string,
+  putAdminRemoteCredentialBody: PutAdminRemoteCredentialBody,
+  options?: Parameters<typeof putAdminRemoteCredentialRequest>[1],
+): Promise<putAdminRemoteCredentialResponse> => {
+  return putAdminRemoteCredentialRequest<putAdminRemoteCredentialResponse>(
+    getPutAdminRemoteCredentialUrl(bindingKey),
+    {
+      ...options,
+      method: "PUT",
+      headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+      body: JSON.stringify(putAdminRemoteCredentialBody),
+    },
+  );
+};
+
+export type deleteAdminRemoteCredentialResponse200 = {
+  data: DeleteAdminRemoteCredential200;
+  status: 200;
+};
+
+export type deleteAdminRemoteCredentialResponse400 = {
+  data: DeleteAdminRemoteCredential400;
+  status: 400;
+};
+
+export type deleteAdminRemoteCredentialResponse401 = {
+  data: DeleteAdminRemoteCredential401;
+  status: 401;
+};
+
+export type deleteAdminRemoteCredentialResponse403 = {
+  data: DeleteAdminRemoteCredential403;
+  status: 403;
+};
+
+export type deleteAdminRemoteCredentialResponse409 = {
+  data: DeleteAdminRemoteCredential409;
+  status: 409;
+};
+
+export type deleteAdminRemoteCredentialResponse413 = {
+  data: DeleteAdminRemoteCredential413;
+  status: 413;
+};
+
+export type deleteAdminRemoteCredentialResponse415 = {
+  data: DeleteAdminRemoteCredential415;
+  status: 415;
+};
+
+export type deleteAdminRemoteCredentialResponse429 = {
+  data: DeleteAdminRemoteCredential429;
+  status: 429;
+};
+
+export type deleteAdminRemoteCredentialResponse500 = {
+  data: DeleteAdminRemoteCredential500;
+  status: 500;
+};
+
+export type deleteAdminRemoteCredentialResponseSuccess = deleteAdminRemoteCredentialResponse200 & {
+  headers: Headers;
+};
+export type deleteAdminRemoteCredentialResponseError = (
+  | deleteAdminRemoteCredentialResponse400
+  | deleteAdminRemoteCredentialResponse401
+  | deleteAdminRemoteCredentialResponse403
+  | deleteAdminRemoteCredentialResponse409
+  | deleteAdminRemoteCredentialResponse413
+  | deleteAdminRemoteCredentialResponse415
+  | deleteAdminRemoteCredentialResponse429
+  | deleteAdminRemoteCredentialResponse500
+) & {
+  headers: Headers;
+};
+
+export type deleteAdminRemoteCredentialResponse =
+  deleteAdminRemoteCredentialResponseSuccess | deleteAdminRemoteCredentialResponseError;
+
+export const getDeleteAdminRemoteCredentialUrl = (
+  bindingKey: string,
+  params: DeleteAdminRemoteCredentialParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/settings/remote-bindings/${encodeURIComponent(String(bindingKey))}/credential?${stringifiedParams}`
+    : `/api/admin/settings/remote-bindings/${encodeURIComponent(String(bindingKey))}/credential`;
+};
+
+export const deleteAdminRemoteCredential = async (
+  bindingKey: string,
+  params: DeleteAdminRemoteCredentialParams,
+  options?: Parameters<typeof deleteAdminRemoteCredentialRequest>[1],
+): Promise<deleteAdminRemoteCredentialResponse> => {
+  return deleteAdminRemoteCredentialRequest<deleteAdminRemoteCredentialResponse>(
+    getDeleteAdminRemoteCredentialUrl(bindingKey, params),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
 };
 
 export type sendAdminTestEmailResponse200 = {

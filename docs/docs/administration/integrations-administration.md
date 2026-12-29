@@ -32,7 +32,7 @@ To reduce costs, start with the default [service selection](../install/managing-
 2. If it needs a local service, follow the feature guide above to prepare and start it. When changing the selection from the CLI, apply it to the API with `openmapx services start api`. Allow for a brief interruption.
 3. Enter any endpoint and options under **Configuration**. Put API keys under **Credentials**. To [use an engine on another machine](../install/configuration.md#backend-endpoint-overrides), set its URL and optional **Endpoint authorization**, then verify the source on **Health**. Where available, the setup guide beside a field links to the provider's registration page. Check current prices and set usage limits on the provider account.
 4. Save the settings and enable the integration. If several providers can answer, check [provider order](#provider-order) on the feature's own integration.
-5. Check **Health**, then try a real request and read the map's credits. For a geocoder, search for a known address in your region. A result from a fallback can hide a missing key or incomplete import.
+5. If the provider needs [approval](#data-use-policy), review the saved account before testing. Check **Health**, then try a real request and read the map's credits. For a geocoder, search for a known address in your region. A result from a fallback can hide a missing key or incomplete import.
 
 Changes to credentials, provider order, configuration and the enabled switch take effect without restarting containers. OpenMapX checks the new settings before saving them. A disabled integration uses its saved settings the next time you enable it.
 
@@ -44,7 +44,7 @@ If a change fails, check [Activity](./monitoring.md) before trying again.
 
 ### Provider order
 
-Open the feature, for example **Geocoding → Configuration → Provider order**. For geocoding, only listed providers participate. Use **Add** under **Available** and move your preferred provider up. A saved order overrides automatic selection even when you add or remove a local engine. For reverse lookups outside a known extract, OpenMapX skips managed Nominatim and Pelias. Inside, a successful lookup with no address stops the search. Review [address search and suggestions](../guides/geocoders.md) before sending private queries.
+Open **Geocoding → Configuration → Provider order**. Check the current list before adding a provider from **Available**. Move your preferred provider up. Each change saves immediately. A saved list overrides automatic selection even when you add or remove a local engine. Check [how reverse lookup and suggestions work](../guides/geocoders.md) before entering private queries.
 
 For [directions](../guides/routing-engines.md) and [transit](../guides/transit-engines.md), a trip crossing the edge of a known region can reach another enabled provider even when the local engine is healthy. Even inside the street extract, an empty managed MOTIS plan can reach another provider. Check hosted fallback permissions before relying on a local engine for privacy.
 
@@ -70,7 +70,7 @@ Check the effective source in **Configuration** or **Credentials**. The first av
 
 Use **Admin → Integrations → Bulk Configure → Environment Variables** to copy exact override names for this installation. The list omits secret values. The [deployment configuration](../install/configuration.md#per-integration-and-per-service-overrides) passes only known fields to the API. After adding or updating an integration, reapply the API environment to pick up new override names. For example, to select only the Photon Geocoding integration, put `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon` in `infra/docker/.env` and run `openmapx services start api`. To edit the order in the panel again, remove the line and reapply the API environment.
 
-A selected local service usually takes precedence over the integration endpoint, the platform URL and any public default, in that order. [Photon Geocoding](../guides/geocoders.md#choosing-between-photon-and-tachyon) can try two engines. With Tachyon alone, an explicit Photon URL can still receive a lookup.
+A selected local service usually takes precedence over an integration endpoint, then the platform URL and any public default. For Photon, [check which engine receives the request](../guides/geocoders.md#choosing-between-photon-and-tachyon) before replacing a URL.
 
 To use an external replacement, verify it first, stop and deselect the local service, check `openmapx services selected` for remaining dependencies and apply the change to `api`. Keep the old data until you verify the switch.
 
@@ -82,19 +82,49 @@ A stored credential can be hidden by a host override. Check its effective source
 
 ## Data-use policy
 
-In **Admin → Settings → Data use**, both categories default to **Exclude**. Keep both excluded for a commercial installation. For eligible non-commercial use, choose **Allow** under **Non-commercial sources**. Under **Unclear or undocumented terms**, choose **Allow** only after reviewing the intended operation and confirming it is permitted. Neither choice grants rights to forward, cache or redistribute data.
+### Approve a provider
 
-For place enrichment, choose a provider in the Reviews or Photos order and approve its source separately. An empty order disables those lookups. The image proxy accepts short-lived references from supported providers. Approve each camera source before using its still images. Signed Panoramax photos can follow up to two HTTPS redirects through the supported IGN, OVH and MapComplete hosts. Other federated storage, unverified media and Google Photos previews are unavailable. Booking sites receive a link when the visitor opens it. An approved Wikidata lookup can use the hotel’s entity ID to find an exact booking link. An empty result never sends the name to Trip.com.
+1. Open **Admin → Integrations**, select the provider and check **Data Sources**. Review what the recipient receives, your plan, request limits, storage rights and attribution. Save the provider settings and credentials first.
+2. Open **Admin → Settings → Data use → Approved source IDs**. Check the saved account, mode and destination. Select only the sources you intend to use and save.
+3. Reload the map, try a request and check the result's credits. If the provider stays unavailable, check **Local queries only**, the categories below and [integration health](#integration-health).
 
-Review **Integrations → Data Sources** and select individual entries under **Approved source IDs**. Save each integration's configuration first. Review the saved mode and the data sent under **Settings → Data use → Approved source IDs**, then select the recipient. Recheck the list after changing a key, profile, integration version or recipient. Approval covers the current configuration. If it changes, the old approval no longer works. For an environment override, expand **Review codes for environment overrides** and copy the codes for the selected services into `DATA_USE_APPROVED_SOURCES`, separated by commas. Plain source IDs cannot authorize requests. Keep the same application secret across API replicas. Configuration exports exclude these approvals. An unapproved restricted source remains excluded even when both categories are set to **Allow**. Bright Sky and OpenWeatherMap require individual approval. The forecast stops on a failed request. MET Norway and the free Open-Meteo services remain unavailable pending support for their cache and quota requirements. Conditional hosted services require their own agreement or source approval. Review each plan, its limits and required attribution before saving. Keep the approved list specific to the current provider configuration. Remove an ID before changing agreements or credentials. `DATA_USE_ALLOW_NON_COMMERCIAL`, `DATA_USE_ALLOW_GREY_AREA` and `DATA_USE_APPROVED_SOURCES` override stored settings.
+Remove an approval before changing credentials or agreements. Review the source again after changing a key, profile, integration version or recipient. Approvals depend on the saved configuration and stay out of configuration exports.
 
-**Local queries only** blocks third-party queries through the host transport and disables online map choices. Operator-controlled endpoints may run on another computer. Review imports, software updates, links and installed extensions separately. An extension can contact other sites from the browser or forward requests through its own service. Even if hosted queries are off, check the direct and mixed connections listed on `/privacy` against actual browser requests. Check declared proxies against requests leaving the extension’s own service. For strict network isolation enforce an outbound firewall as well. A server-side provider may receive search text, coordinates, times or route endpoints. Browser tile requests expose the visitor’s IP address. An import can turn Local queries on. Turning it off requires a review on the destination. Save other edits separately. When turning this restriction off, check the list of potential sources and confirm it before saving. The list includes eligible data sources from enabled integrations even when a separate key or consent is still needed.
+**Non-commercial sources** and **Unclear or undocumented terms** both default to **Exclude**. Keep them excluded on commercial installations. Choose **Allow** only when your use qualifies and you have confirmed the terms permit it. Restricted sources still need individual approval. No setting grants rights to forward, cache or redistribute data.
 
-For **Remote extension operations**, check which server actually receives queries. A static approval covers the declared source. For an extension with a changing catalogue, such as [OpenConditions](./community-extensions.md#example-openconditions), `/privacy` names the extension when its query permission and catalogue are current. Name the server operator, processing location and data sent in the [public service details](./data-subject-requests.md#initial-setup). Catalogue discovery and health checks alone do not enable user queries.
+<details>
+<summary>Manage approvals in the deployment file</summary>
 
-After saving, reload open clients and check real results. If the API cannot read policy settings, restricted providers are unavailable. Check `data-use-policy` warnings. The credits on `/terms` include sources excluded from outbound queries. The recipient groups on `/privacy` use the current approvals and configuration. They omit local credits, fixed downloads independent of a user request and link-only destinations. A proxy can still send a query or coordinates. Review [additional operator disclosures](./data-subject-requests.md#initial-setup) separately. Already downloaded data and old offline clients cannot be recalled remotely.
+Under **Approved source IDs**, expand **Review codes for environment overrides**. Copy the codes for the selected services into `DATA_USE_APPROVED_SOURCES`, separated by commas. Plain source IDs cannot authorize requests. Keep the same application secret across API replicas. Replace codes after a configuration change.
 
-For [OpenConditions](./community-extensions.md#example-openconditions), permission to display a feed does not grant permission to use it for routing. Denied display hides the feed. A denial of derived use or retention excludes it from routing. Unclear rights and non-commercial use follow the corresponding policy settings.
+`DATA_USE_ALLOW_NON_COMMERCIAL`, `DATA_USE_ALLOW_GREY_AREA` and `DATA_USE_APPROVED_SOURCES` override stored settings. [Apply the host settings](../install/configuration.md#settings-and-their-variables) to the API.
+
+</details>
+
+### Keep queries local
+
+**Local queries only** blocks third-party queries through the host and disables online maps. Operator-controlled endpoints may run elsewhere. Check imports, updates, external links and extensions separately. Browser code or an extension's own service can still contact other sites. For strict isolation enforce an outbound firewall.
+
+An import can turn this restriction on. To turn it off, save other changes first. Review the possible recipients on the destination instance and confirm the change separately. The confirmation shows recipients eligible to resume. **Approved source IDs** can also list sources that still need credentials or approval.
+
+### Check who receives data
+
+Compare `/privacy` with browser traffic and requests leaving the server, including extension proxies. Browser tiles expose the visitor's IP address. Server requests can include searches, coordinates, times or route endpoints. Previously downloaded data and old offline clients cannot be recalled remotely.
+
+The recipient groups on `/privacy` reflect current approvals and configuration. They omit local credits, downloads independent of a user request and link-only destinations. Credits on `/terms` also include excluded sources. If policy settings cannot be read, restricted providers are unavailable. Check `data-use-policy` warnings.
+
+For [remote extension operations](./community-extensions.md#approve-a-fixed-data-source), verify the actual destination. A fixed approval covers the declared source. For [OpenConditions](../guides/openconditions.md#read-public-data-from-another-server), `/privacy` names the extension when its query permission and catalogue are current. Add the operator, processing location and data sent to the [public service details](./data-subject-requests.md#initial-setup).
+
+<details>
+<summary>Provider-specific limits for forecasts, photos, reviews and bookings</summary>
+
+Bright Sky and OpenWeatherMap require individual approval. A failed request stops the forecast. MET Norway and the free Open-Meteo services are unavailable because of cache and quota requirements.
+
+Select a provider in the Reviews or Photos order and approve its source separately. An empty order disables those lookups. Approve each camera source for still images. The image proxy accepts short-lived references from supported providers. Signed Panoramax photos can follow up to two HTTPS redirects through supported IGN, OVH and MapComplete hosts. Other federated storage, unverified media and Google Photos previews are unavailable.
+
+Opening a booking link takes the visitor to the booking site. An approved Wikidata lookup can use the hotel's entity ID to find an exact booking link. An empty result never sends the name to Trip.com.
+
+</details>
 
 ### AI-assisted search disclosure
 
@@ -136,6 +166,6 @@ Use **Admin → System → Configuration transfer** to copy settings between ins
 2. On the destination, install missing extensions and resolve required credentials. Import the JSON file (up to 1 MiB), review the preview. It expires after ten minutes or when the underlying configuration changes.
 3. Apply the reviewed changes. If **Activity** reports a partial result, check the saved values and reload the affected integrations. Imported authentication settings remain drafts until you apply the sign-in policy.
 
-For integration credentials, select the effective vault entries to export, confirm a fresh administrator sign-in and use a passphrase of 12–1024 UTF-8 bytes. Protect the encrypted `openmapx-vault-transfer.json.enc` file (up to 1 MiB). If the download fails, authorize another export. Transfer the passphrase separately.
+For integration credentials, select the effective vault entries to export, confirm a fresh administrator sign-in and use a passphrase between 12 and 1,024 UTF-8 bytes. Protect the encrypted `openmapx-vault-transfer.json.enc` file (up to 1 MiB). If the download fails, authorize another export. Transfer the passphrase separately.
 
 Sign in again on import, decrypt and review the selected fields before applying. Only selected credentials are overwritten. Changing choices requires another confirmation. The encrypted preview expires after ten minutes. Move [service credentials](../install/managing-services.md) and [transit feed keys](../install/preparing-data.md#transit-schedule-sources) separately on the host.

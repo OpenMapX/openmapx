@@ -1,5 +1,6 @@
 import { itemAt, type LngLat, type Route } from "@openmapx/core";
 import type { MapInsets } from "@/lib/mapObstructions";
+import { DESTINATION_PIN, ORIGIN_SIZE, STOP_SIZE } from "../waypointGeometry";
 
 interface Point {
   x: number;
@@ -43,6 +44,8 @@ interface Viewport {
   width: number;
   height: number;
   insets: MapInsets;
+  /** Keep empty form slots so the last stop is only a pin when it is the destination. */
+  waypoints?: readonly (LngLat | null)[];
 }
 
 function interpolate(a: LngLat, b: LngLat, t: number): LngLat {
@@ -183,6 +186,16 @@ export function routePillAnchors(
   project: (coordinate: LngLat) => Point,
   viewport: Viewport,
 ): RoutePillAnchor[] {
+  const markers = viewport.waypoints?.flatMap((coords, index, slots) => {
+    if (!coords) return [];
+    const { x, y } = project(coords);
+    if (index > 0 && index === slots.length - 1) {
+      // The tip of the pin is on the route. Its whole body is above it.
+      return [{ x, y: y - DESTINATION_PIN.height / 2, ...DESTINATION_PIN }];
+    }
+    const size = index === 0 ? ORIGIN_SIZE : STOP_SIZE;
+    return [{ x, y, width: size, height: size }];
+  });
   const prepared: PreparedRoute[] = [];
   for (const route of routes) {
     const halfWidth = Math.max(32, route.width / 2);
@@ -240,14 +253,26 @@ export function routePillAnchors(
       }
       const t = part.start + ((target - traversed) / part.length) * (part.end - part.start);
       const coordinate = interpolate(part.segment.from, part.segment.to, t);
-      candidates.push({ coordinate, point: project(coordinate), progress });
+      const point = project(coordinate);
+      // The pill is 32px tall. Keep a small gap for focus and pixel rounding.
+      if (
+        markers?.some(
+          (marker) =>
+            Math.abs(marker.x - point.x) < halfWidth + marker.width / 2 + 4 &&
+            Math.abs(marker.y - point.y) < 16 + marker.height / 2 + 4,
+        )
+      )
+        continue;
+      candidates.push({ coordinate, point, progress });
     }
     prepared.push({ index: route.routeIndex, segments, candidates, width: route.width });
   }
 
   const accepted: Array<{ route: PreparedRoute; candidate: Candidate }> = [];
   const active = prepared.find((route) => route.index === activeRouteIndex);
-  if (active) {
+  // An unlabelled active line must not look like it owns an alternative's delta.
+  const occupiedRoutes = active ? [active] : [];
+  if (active?.candidates.length) {
     const middle = active.candidates.reduce((best, candidate) =>
       Math.abs(candidate.progress - 0.5) < Math.abs(best.progress - 0.5) ? candidate : best,
     );
@@ -266,7 +291,7 @@ export function routePillAnchors(
       )
         continue;
       const separation = Math.min(
-        ...accepted.map((entry) => distanceToRoute(candidate.point, entry.route)),
+        ...occupiedRoutes.map((other) => distanceToRoute(candidate.point, other)),
       );
       if (separation < 32) continue;
       const score = separation - 0.01 * Math.abs(candidate.progress - 0.5);
@@ -275,7 +300,10 @@ export function routePillAnchors(
         bestScore = score;
       }
     }
-    if (best) accepted.push({ route, candidate: best });
+    if (best) {
+      accepted.push({ route, candidate: best });
+      occupiedRoutes.push(route);
+    }
   }
   return accepted.map(({ route, candidate }) => ({
     routeIndex: route.index,

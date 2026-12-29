@@ -5,6 +5,92 @@ import { routePillAnchors } from "./routePillAnchors";
 
 const viewport = { width: 1280, height: 800, insets: { left: 0, right: 0, top: 0, bottom: 0 } };
 
+describe("route pills near waypoints", () => {
+  const project = ([x, y]: LngLat) => ({ x, y });
+  it("moves the active duration clear of the intermediate stop and skips a blocked alternative", () => {
+    const anchors = routePillAnchors(
+      [
+        {
+          routeIndex: 0,
+          width: 100,
+          geometry: [
+            [100, 200],
+            [500, 200],
+          ],
+        },
+        {
+          routeIndex: 1,
+          width: 80,
+          geometry: [
+            [280, 300],
+            [320, 300],
+          ],
+        },
+      ],
+      0,
+      project,
+      {
+        ...viewport,
+        waypoints: [
+          [100, 200],
+          [300, 200],
+          [300, 300],
+          [500, 200],
+        ],
+      },
+    );
+    expect(anchors.map((a) => a.routeIndex)).toEqual([0]);
+    expect(Math.abs(nth(anchors, 0).coordinate[0] - 300)).toBeGreaterThan(62);
+  });
+
+  it("keeps an alternative label off the selected line even when a stop hides its duration", () => {
+    const anchors = routePillAnchors(
+      [
+        {
+          routeIndex: 0,
+          width: 100,
+          geometry: [
+            [270, 200],
+            [340, 200],
+          ],
+        },
+        {
+          routeIndex: 1,
+          width: 64,
+          geometry: [
+            [350, 200],
+            [360, 200],
+          ],
+        },
+      ],
+      0,
+      project,
+      { ...viewport, waypoints: [null, [300, 200], null] },
+    );
+    expect(anchors).toEqual([]);
+  });
+
+  it("omits a duration when the only visible segment is behind the bottom-anchored pin", () => {
+    expect(
+      routePillAnchors(
+        [
+          {
+            routeIndex: 0,
+            width: 64,
+            geometry: [
+              [300, 160],
+              [300, 185],
+            ],
+          },
+        ],
+        0,
+        project,
+        { ...viewport, waypoints: [null, [300, 200]] },
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("dense route-pill geometry", () => {
   it("projects each vertex once and avoids full-route distance scans for each candidate", () => {
     const routes = [0, 1, 2].map((routeIndex) => ({

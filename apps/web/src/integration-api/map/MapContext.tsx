@@ -9,6 +9,7 @@ import {
   type InnerPadding,
   issueCameraRequest,
   type MapBounds,
+  type MarkerClearance,
   toInsets,
 } from "@/lib/cameraFraming";
 import { getCameraPaddingTarget } from "@/lib/cameraPadding";
@@ -16,11 +17,14 @@ import { prefersReducedMotion } from "@/lib/reducedMotion";
 
 export type { FitBoundsOptions, PublicMapContextValue };
 
+type HostFitBoundsOptions = FitBoundsOptions & { markerClearance?: MarkerClearance };
+
 /**
  * The map context, with the lifecycle notifications only the host's map
  * canvas sends. Installed code gets `PublicMapContextValue`, without them.
  */
 export interface MapContextValue extends PublicMapContextValue {
+  fitBounds: (bounds: MapBounds, padding?: InnerPadding, options?: HostFitBoundsOptions) => void;
   notifyMapReady: () => void;
   notifyStyleReload: () => void;
 }
@@ -76,12 +80,13 @@ export function MapProvider({ children }: { children: React.ReactNode }) {
   );
 
   const fitBounds = useCallback(
-    (bounds: MapBounds, padding?: InnerPadding, options?: FitBoundsOptions) =>
+    (bounds: MapBounds, padding?: InnerPadding, options?: HostFitBoundsOptions) =>
       moveCamera((map, instant) =>
         issueCameraRequest(map, {
           kind: "fitBounds",
           bounds,
           inner: toInsets(padding, DEFAULT_INNER_PADDING),
+          markerClearance: options?.markerClearance,
           maxZoom: options?.maxZoom,
           bearing: options?.bearing,
           pitch: options?.pitch,

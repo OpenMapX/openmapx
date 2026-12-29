@@ -9,8 +9,12 @@ vi.mock("@/lib/reducedMotion", () => ({ prefersReducedMotion: () => reduced.curr
 
 import { type MapContextValue, MapProvider, useMap } from "./MapContext";
 
-function setup(ready = true): { fake: FakeMap; ctx: () => MapContextValue } {
-  const fake = createFakeMap({ zoom: 10, containerWidth: 1200, containerHeight: 800 });
+function setup(
+  ready = true,
+  width = 1200,
+  height = 800,
+): { fake: FakeMap; ctx: () => MapContextValue } {
+  const fake = createFakeMap({ zoom: 10, containerWidth: width, containerHeight: height });
   let value: MapContextValue | null = null;
   function Probe() {
     value = useMap();
@@ -39,6 +43,8 @@ describe("MapContext camera wrappers", () => {
   });
   afterEach(() => {
     publishMapObstruction("test-rail", "left", null);
+    publishMapObstruction("test-card", "top", null);
+    publishMapObstruction("test-sheet", "bottom", null);
     vi.restoreAllMocks();
   });
 
@@ -81,6 +87,24 @@ describe("MapContext camera wrappers", () => {
       method: "flyTo",
       options: { center: [1, 1], duration: 1000, padding: { left: 400 } },
     });
+  });
+
+  it("leaves room for pins when camera padding is clamped between the card and sheet", () => {
+    const { fake, ctx } = setup(true, 320, 568);
+    publishMapObstruction("test-card", "top", 182);
+    publishMapObstruction("test-sheet", "bottom", 260);
+    act(() =>
+      ctx().fitBounds(
+        [
+          [0, 0],
+          [1, 1],
+        ],
+        80,
+        { markerClearance: { top: 38, bottom: 18 } },
+      ),
+    );
+    const padding = fake.state.cameraForBoundsCalls.at(-1)?.options?.padding;
+    expect(padding).toMatchObject({ top: 220, bottom: 278 });
   });
 
   it("accepts object inner padding", () => {

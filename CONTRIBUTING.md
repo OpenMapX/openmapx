@@ -36,6 +36,24 @@ Maintainers check the following before scheduling implementation.
 
 An open issue can remain in the backlog while these details are incomplete. Keep `needs-triage` until the initial review is complete; removing it does not by itself mean the issue is ready for implementation. Resolve or assign blocking decisions before starting the work. Large efforts should be split into linked tasks with independently verifiable outcomes.
 
+## Project governance
+
+OpenMapX is founder-led. Florian Rachmann is the project steward and makes the final decisions on project direction, licensing and releases. The goal is to keep a fully functional, self-hostable open-source edition available alongside any commercial offerings. The [CLA](CLA.md#open-source-commitment) sets out the steward’s specific obligations to contributors.
+
+Propose major architectural or licensing changes in [Discussions](https://github.com/OpenMapX/openmapx/discussions) or a public issue before starting work. Describe who would be affected and what alternatives you considered. Maintainers invite feedback and record the decision and its reasons in the public thread. Report [security issues](SECURITY.md) privately.
+
+If you’d like to maintain a component you regularly work on, start a discussion with examples of your contributions and the responsibilities you want to take on. If the steward invites you to maintain it, agree on those responsibilities together and record them publicly.
+
+Maintaining a component doesn’t make you the project steward. Before a voluntary handover, the outgoing steward will explain the change in the repository, name the successor and give the effective date. The successor must accept the CLA obligations in writing.
+
+### Interoperability and independent projects
+
+For a change to the [extension contracts](packages/extension-contracts) that affects existing extensions or independent tools, start or join an [Ideas discussion](https://github.com/OpenMapX/openmapx/discussions/categories/ideas) before writing code. Describe the problem, who needs the change and which alternatives you considered. Show an example manifest and explain what happens when the host upgrades first and when the extension upgrades first.
+
+Invite extension authors, independent tool developers and operators to try the example and identify migration problems. Maintainers explain the decision in the same discussion and link the PR. Follow the [compatibility policy](docs/docs/developer/extension-compatibility.md) and update the affected schemas and tests together. Clarifications and small fixes that preserve compatibility can go straight to a PR.
+
+For an independent implementation, see the [reuse terms for schemas and tests](LICENSING.md#reusing-the-extension-contracts). We welcome independently maintained libraries under compatible licenses. Link to the upstream project and its terms when proposing a dependency. Contribute upstream under its own rules. If several projects depend on a shared specification, anyone can propose joint governance in Discussions, including who would review changes and decide compatibility questions.
+
 ## Development setup
 
 Follow [Development setup](docs/docs/developer/development-setup.md) for the pinned Node and pnpm versions, environment files, local database, and API/web processes. The [self-hosting guide](docs/docs/install/getting-started.md) covers running the managed Docker deployment through the `openmapx` launcher, without a checkout; it is a separate workflow.
@@ -66,7 +84,7 @@ Use a disposable Linux host, checkout and Docker daemon with at least 8 GiB for 
 
 ### Browser journeys
 
-For map layers, styles, search, directions, the app shell and installed browser code, install Google Chrome and run the web journeys with ports 3001 and 4311–4313 free.
+For map layers, styles, search, directions, the app shell and installed browser code, install Google Chrome and run the web journeys with ports 3001, 4311, 4312 and 4313 free.
 
 ```bash
 pnpm --filter @openmapx/web build
@@ -161,7 +179,7 @@ Conventions:
 - `pnpm lint` also reads `biome.project.json`, which adds the rules that make Biome read the whole repository first: import cycles and floating promises. Leave such rules out of `biome.json`, so that `pnpm exec biome check --write <files>` answers at once while you edit.
 - Biome cannot parse Markdown or YAML, so Prettier owns exactly those two extensions and nothing else (`.prettierrc.json`, `.prettierignore`). One tool per file type, so the two never format the same file. Generated documents are excluded, because their generators compare the committed bytes.
 - TypeScript everywhere. Avoid `any`; prefer `unknown` plus a narrowing type guard at the boundary.
-- Avoid em and en dashes in application text, comments and documentation. Use a short sentence, a comma or parentheses. Keep ordinary hyphens, compact ranges, missing-value markers and exact names or notices from a source. Follow [the UI examples](docs/docs/developer/ui-guide.md#several-facts-together) for labels. Run `pnpm check-code-hygiene` to check tracked files. It also runs in `pnpm check:policy`.
+- Avoid em and en dashes in application text, comments and documentation. Use a short sentence, a comma or parentheses. Keep ordinary hyphens and exact names or notices from a source. The UI can use compact ranges and missing-value markers. In documentation, write ranges with “to” and use words for missing values. Never separate facts with a middle dot. Follow [the UI examples](docs/docs/developer/ui-guide.md#several-facts-together) for labels. Run `pnpm check-code-hygiene` to check tracked files. It also runs in `pnpm check:policy`.
 - Don't add divider comments (`// ----` or `// ====`).
 - Add a comment only when the _why_ is non-obvious. Let well-named identifiers explain _what_ the code does.
 
@@ -241,17 +259,30 @@ Branches do not have to be updated after every merge to `main`. Choose **Merge w
 
 OpenMapX uses a two-license split: the product is AGPL-3.0-or-later and the reusable libraries are Apache-2.0. See [LICENSING.md](LICENSING.md) for the full breakdown.
 
-Read the [individual Contributor License Agreement v2](CLA.md) before signing. You keep ownership of your work. The project steward can license it under other terms, including proprietary ones. Recipients get no separate copyright license from the CLA’s Section 2.
+Read the [individual Contributor License Agreement v3](CLA.md) before signing. You keep ownership and your moral rights. You can discuss an idea, share a draft or review a PR without signing. Tell us when a draft is ready for inclusion.
 
-When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/openmapx/blob/fdd5aa538e2e10c2bdbd8bfe8f4fbbd62feba741/agreements/v2.md). If you agree and have permission to contribute, post the following sentence as a comment on the PR, on its own.
+The steward can offer proprietary licenses for your work. Under [Section 2](CLA.md#open-source-commitment), the steward must publish the source of the parts they use by the first merge, distribution, license grant or use in a service offered to others. That includes a patch used in a hosted service even if the PR never merges. Other changes can stay private where the applicable licenses allow.
+
+### Signing once
+
+When CLA Assistant asks, open the [archived terms](https://github.com/OpenMapX/openmapx/blob/e1a1d7a218d15dac8ad9bd14ceda5230350df218/agreements/v3.md). If you agree and have permission to contribute, post the following sentence as a comment on the PR, on its own.
 
 ```text
-I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).
+I have read and agree to the OpenMapX CLA v3 (5e86451923a3).
 ```
 
-Your comment and signature record are public. Sign once per repository and version. This covers your contributions in open PRs and later submissions under the same version. A v1 signature stays with v1. If your PR is still open when v2 takes effect, read and sign v2 before merge. If the check stays red, comment `recheck` or ask the maintainer for help.
+Your comment and signature record are public. Opening a PR alone doesn’t sign the CLA. You sign once per repository and version. Your signature covers the changes you’ve submitted for inclusion in your open PRs, subject to the rule for reopened PRs below. Each time you choose to submit another change, including a later commit, you accept the terms for that change. You don’t have to contribute again.
 
-List co-authors and identify third-party material, its source, license and attribution. If your employer holds rights, obtain permission first. Contact the maintainer before submitting work that needs a corporate agreement.
+If you signed an earlier version, sign v3 before your open PRs merge, even if the old check is green. If the check stays red, comment `recheck` or ask a maintainer for help.
+
+Once you sign v3 publicly, earlier versions stop applying between you and the steward to anything you submit or discuss afterwards. The steward agrees to stop relying on earlier moral-rights waivers, including for pending and previously accepted work. From then on, the steward’s promises about publishing your source, keeping it available and passing on responsibility for the project also cover your previously accepted work. You grant no new rights over that work. Earlier signatures stay with their original agreements.
+
+### Whose work is in the PR?
+
+- List co-authors and identify third-party material, its source, license, attribution and restrictions. Obtain any employer permission first. Contact the maintainer before submitting work that needs a corporate agreement.
+- Before applying a review suggestion, ask the reviewer to submit the change themselves. They can also link to the exact suggestion in a PR comment and explicitly submit it under v3. Check that they’ve signed. If the bot misses a reviewer or co-author, ask them to make a commit under their own account or open a separate PR.
+- If someone reopens a PR that closed without merging, each contributor must confirm in a comment which changes they’re resubmitting under v3. You can also submit the work in a new PR. If you’ve signed v3, you don’t need to sign again.
+- For a confidential security fix, follow [SECURITY.md](SECURITY.md). Even for an emailed patch, record your acceptance privately with the steward before use. Identify the fix, the archived agreement and the public revision you started from. Agree on any disclosure delay in writing.
 
 ## Reporting security issues
 

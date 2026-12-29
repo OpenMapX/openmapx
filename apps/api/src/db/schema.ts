@@ -123,6 +123,7 @@ export {
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
 } from "./privacy-schema";
+export { remoteBindingSecret } from "./remote-binding-secret-schema";
 // A restore's replay marker, kept until its erasures are replayed
 export { restoreReplayPending } from "./restore-replay-schema";
 // Saved places tables

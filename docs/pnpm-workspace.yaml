@@ -68,6 +68,9 @@ overrides:
   "http-cache-semantics": "^4.3.0"
   "katex": "^0.19.0"
   "postcss-selector-parser": "^7.1.8" # GHSA-67xj-gfww-g738
+  # css-select, cheerio-select and SVGO still request css-what 6. The fixes for
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff start at 8.1.
+  "css-what@6": "^8.1.0"
   "source-map-js": "^1.2.2"
   "tinypool": "^2.2.0"
   # Docusaurus 3.10.2 still depends on webpack-dev-server 5, whose compatible

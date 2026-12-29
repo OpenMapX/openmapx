@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { isPublicUrl } from "@openmapx/core/http/validate-url";
 import { z } from "zod";
 import type { RequestFacts } from "../utils/integration-http-transport";
@@ -32,8 +33,39 @@ const installation = {
     .max(64),
 };
 const operations = z.array(operation).min(1).max(32);
+// Use one spelling per address. No loopback, mapped IPv4, zone identifiers
+// or cloud metadata endpoints. Check DNS answers again at connection time.
+const privateAddress = z
+  .string()
+  .max(45)
+  .refine((value) => {
+    if (isIP(value) === 4) return /^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(value);
+    return (
+      isIP(value) === 6 &&
+      /^f[cd]/.test(value) &&
+      !value.includes("%") &&
+      new URL("https://[" + value + "]").hostname === "[" + value + "]" &&
+      value !== "fd00:ec2::254"
+    );
+  });
 const declaration = z
   .union([
+    z
+      .strictObject({
+        ...installation,
+        schemaVersion: z.literal(2),
+        setting: field,
+        operations,
+        auth: z.literal("proxy-bearer"),
+        network: z.enum(["private", "public"]),
+        privateAddresses: z.array(privateAddress).max(8),
+      })
+      .refine(
+        (value) =>
+          value.operations.some((op) => op.purpose === "discover") &&
+          (value.network === "private") === value.privateAddresses.length > 0 &&
+          new Set(value.privateAddresses).size === value.privateAddresses.length,
+      ),
     z
       .strictObject({ ...installation, setting: field, operations })
       .refine((value) => value.operations.some((op) => op.purpose === "discover")),
@@ -59,6 +91,20 @@ export const remoteBindingsSchema = z
   .array(declaration)
   .max(16)
   .refine((rows) => new Set(rows.map((row) => row.integrationId)).size === rows.length);
+export function declarationDigest(spec: z.infer<typeof declaration>) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        ...spec,
+        operations: spec.operations.map((op) => ({
+          ...op,
+          query: Object.entries(op.query).sort(),
+        })),
+      }),
+    )
+    .digest("hex");
+}
+
 export interface RemoteOwner {
   extensionId: string | null;
   integrationId: string;
@@ -90,20 +136,34 @@ export function resolveRemoteBinding(
   )
     return null;
   const value = "origin" in spec ? spec.origin : config[spec.setting];
+  const isPrivate = spec.schemaVersion === 2 && spec.network === "private";
   if (
     typeof value !== "string" ||
     value.length > 1024 ||
     !/^https:\/\/[a-z\d.-]+(?::\d+)?(?:\/[a-zA-Z0-9_.-]+)*\/?$/i.test(value) ||
     value.split("/").some((part) => part === "." || part === "..") ||
-    !isPublicUrl(value)
+    (!isPrivate && !isPublicUrl(value))
   )
     return null;
-  const url = new URL(value);
+  const url = URL.parse(value);
+  if (!url) return null;
+  if (spec.schemaVersion === 2 && (url.port === "0" || reservedProviderDestination(url)))
+    return null;
+  if (
+    isPrivate &&
+    isIP(url.hostname) &&
+    (!value.startsWith("https://" + url.hostname) ||
+      spec.privateAddresses.length !== 1 ||
+      spec.privateAddresses[0] !== url.hostname)
+  )
+    return null;
   if (
     ("origin" in spec && reservedProviderDestination(url)) ||
     !url.hostname.includes(".") ||
     url.hostname.endsWith(".") ||
-    /\.(?:localhost|local|internal)$/.test(url.hostname)
+    (isPrivate
+      ? /\.localhost$/.test(url.hostname)
+      : /\.(?:localhost|local|internal)$/.test(url.hostname))
   )
     return null;
   const base = url.href.replace(/\/$/, "");
@@ -126,7 +186,23 @@ export function resolveRemoteBinding(
       ]),
     )
     .digest("hex");
-  return { spec, base, identity, sourceId: "sourceId" in spec ? spec.sourceId : undefined };
+  return {
+    spec,
+    base,
+    identity,
+    bindingKey: identity,
+    generation: undefined as string | undefined,
+    sourceId: "sourceId" in spec ? spec.sourceId : undefined,
+  };
+}
+
+/** The vault key identifies the installation and endpoint. Approvals and
+ * discovered sources also depend on a particular write to that vault row. */
+export function activateBinding(binding: RemoteBinding, generation: string): RemoteBinding {
+  const identity = createHash("sha256")
+    .update(JSON.stringify([binding.bindingKey, generation]))
+    .digest("hex");
+  return { ...binding, generation, identity };
 }
 
 function matches(path: string, pattern: string) {
