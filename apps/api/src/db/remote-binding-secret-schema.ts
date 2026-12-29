@@ -7,6 +7,8 @@ export const remoteBindingSecret = pgTable("remote_binding_secret", {
   extensionId: text("extension_id")
     .notNull()
     .references(() => installedExtension.id, { onDelete: "cascade" }),
+  integrationId: text("integration_id").notNull(),
+  setting: text("setting").notNull(),
   declaration: text("declaration").notNull(),
   generation: uuid("generation").notNull(),
   ciphertext: text("ciphertext").notNull(),

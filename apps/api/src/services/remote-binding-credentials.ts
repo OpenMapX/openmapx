@@ -62,6 +62,16 @@ export async function changeCredential(
   database = db,
 ) {
   return database.transaction(async (tx) => {
+    // Removal remains possible even if an endpoint or installation has
+    // disappeared from the live registry. Match the exact vault generation.
+    if (token === undefined) {
+      if (!expected) return false;
+      const removed = await tx
+        .delete(secrets)
+        .where(and(eq(secrets.bindingKey, key), eq(secrets.generation, expected)))
+        .returning({ key: secrets.bindingKey });
+      return removed.length === 1;
+    }
     const [setting] = await tx
       .select()
       .from(systemSetting)
@@ -75,20 +85,21 @@ export async function changeCredential(
     const [current] = await tx
       .select({ generation: secrets.generation })
       .from(secrets)
-      .where(eq(secrets.bindingKey, key));
+      .where(eq(secrets.bindingKey, key))
+      .for("update");
     if ((current?.generation ?? null) !== expected) return false;
     const declaration = declarationDigest(binding.spec);
     await tx.delete(secrets).where(eq(secrets.declaration, declaration));
-    if (token !== undefined) {
-      const generation = randomUUID();
-      await tx.insert(secrets).values({
-        bindingKey: key,
-        extensionId: binding.spec.extensionId,
-        declaration,
-        generation,
-        ...encrypt(token, secretAad.remoteBinding(key, generation)),
-      });
-    }
+    const generation = randomUUID();
+    await tx.insert(secrets).values({
+      bindingKey: key,
+      extensionId: binding.spec.extensionId,
+      integrationId: binding.spec.integrationId,
+      setting: binding.spec.setting,
+      declaration,
+      generation,
+      ...encrypt(token, secretAad.remoteBinding(key, generation)),
+    });
     return true;
   });
 }

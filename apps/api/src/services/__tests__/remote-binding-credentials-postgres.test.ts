@@ -40,6 +40,8 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
       vi.stubEnv("OPENMAPX_SECRETS_KEY", randomBytes(32).toString("base64url"));
       await sql`insert into installed_extension(id,name,last_operation_id,installed_version,manifest) values ('pack','test','one','1.0.0','{}')`;
+      await sql`insert into extension_setting(extension_id,key,value,targets)
+        values ('pack','endpoint','https://10.1.1.1','[{"component":"integration:reports","key":"base"}]')`;
       await save([spec]);
       expect(await write(null, "first-secret")).toBe(true);
       const status = (await credentialStates([binding], db)).get(key);
@@ -62,6 +64,23 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(broken?.unreadable).toBe(true);
       expect(await write(broken?.generation ?? null)).toBe(true);
       expect(await write(null, "last-secret")).toBe(true);
+      const old = (await credentialStates([binding], db)).get(key);
+      if (!old) throw Error("missing credential");
+      await sql`update extension_setting set value='https://10.1.1.2' where extension_id='pack'`;
+      await sql`update extension_setting set value='https://10.1.1.1' where extension_id='pack'`;
+      await expect(readForDispatch(key, old.generation, db)).rejects.toThrow();
+      expect(await write(null, "direct-secret")).toBe(true);
+      const direct = (await credentialStates([binding], db)).get(key);
+      if (!direct) throw Error("missing credential");
+      expect(await changeCredential(key, direct.generation, undefined, () => [], db)).toBe(true);
+      await sql`delete from extension_setting where extension_id='pack'`;
+      await sql`insert into integration_config(integration_id,config) values ('reports','{"base":"https://10.1.1.1"}')`;
+      expect(await write(null, "configured-secret")).toBe(true);
+      await sql`update integration_config set config=config || '{"enabled":true}' where integration_id='reports'`;
+      expect((await credentialStates([binding], db)).size).toBe(1);
+      await sql`update integration_config set config='{}' where integration_id='reports'`;
+      expect((await credentialStates([binding], db)).size).toBe(0);
+      expect(await write(null, "final-secret")).toBe(true);
       await save([]);
       await save([spec]);
       expect((await credentialStates([binding], db)).size).toBe(0);

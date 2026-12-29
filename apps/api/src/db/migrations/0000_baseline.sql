@@ -879,6 +879,8 @@ CREATE TABLE "platform_update_check" (
 CREATE TABLE "remote_binding_secret" (
 	"binding_key" text PRIMARY KEY NOT NULL,
 	"extension_id" text NOT NULL,
+	"integration_id" text NOT NULL,
+	"setting" text NOT NULL,
 	"declaration" text NOT NULL,
 	"generation" uuid NOT NULL,
 	"ciphertext" text NOT NULL,

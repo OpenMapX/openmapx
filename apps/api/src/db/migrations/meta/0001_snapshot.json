@@ -1,6 +1,6 @@
 {
-  "id": "ed0f14f5-8330-4811-b8d2-b2f9f3332313",
-  "prevId": "e8d3c9f9-d90c-427a-af2f-a09fc5fb7d9e",
+  "id": "de3513b0-b01c-4c14-9488-4288b99577b8",
+  "prevId": "8780195f-6d50-4381-bac5-4a45831e66d5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7410,6 +7410,18 @@
         },
         "extension_id": {
           "name": "extension_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "integration_id": {
+          "name": "integration_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "setting": {
+          "name": "setting",
           "type": "text",
           "primaryKey": false,
           "notNull": true
