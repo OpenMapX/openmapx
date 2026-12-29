@@ -23,7 +23,7 @@ import { ClickableRow } from "@/components/ui/ClickableRow";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
-import { useNow } from "@/lib/useNow";
+import { useDeadlineRefresh } from "../shared/useDeadlineRefresh";
 import { SEVERITY_CONFIG } from "../transit/AlertCard";
 
 const SHOWN_FIRST = 2;
@@ -52,6 +52,19 @@ function alertsToShow(alerts: readonly PlaceWeatherAlert[], now: number): PlaceW
     );
 }
 
+/** Refresh local date labels periodically, but never wait past a change to an alert. */
+function nextRefresh(alerts: readonly PlaceWeatherAlert[], now: number, staleAt: number) {
+  if (!alerts.length) return null;
+  let next = Math.min(now + TICK_MS, staleAt);
+  for (const alert of alerts) {
+    const start = Date.parse(startOf(alert));
+    if (start > now && start < next) next = start;
+    const end = alert.expires && Date.parse(alert.expires);
+    if (end && end < next) next = end;
+  }
+  return next;
+}
+
 /**
  * The official weather and civil-protection alerts for a place. Without one
  * it shows nothing: no source, a failed read and no alert look the same, so
@@ -65,12 +78,11 @@ export function PlaceWeatherAlerts({ lat, lng }: { lat: number; lng: number }) {
   // Unavailable on a server without a source of alerts; asking it would only fail.
   const available = capabilities?.services["overlay-weather-alerts"]?.available ?? false;
   const { data, dataUpdatedAt } = useWeatherAlertsAt(lat, lng, locale, available);
-  const now = useNow(TICK_MS);
   const [showAll, setShowAll] = useState(false);
-
-  // Alerts that would be too old before the next tick go now.
-  if (!data || now + TICK_MS - dataUpdatedAt > ALERT_DISPLAY_MAX_AGE_MS) return null;
-  const alerts = alertsToShow(data, now);
+  const now = Date.now();
+  const staleAt = dataUpdatedAt + ALERT_DISPLAY_MAX_AGE_MS;
+  const alerts = data && now < staleAt ? alertsToShow(data, now) : [];
+  useDeadlineRefresh(nextRefresh(alerts, now, staleAt));
   if (alerts.length === 0) return null;
   const shown = showAll ? alerts : alerts.slice(0, SHOWN_FIRST);
   const notices = [...new Set(shown.flatMap((alert) => alert.notices))];
