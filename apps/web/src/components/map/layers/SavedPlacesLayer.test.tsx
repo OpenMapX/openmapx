@@ -338,6 +338,22 @@ it("offers the shared accessible hover pin and pointer cursor", () => {
   expect(fake.map.getCanvasContainer().style.cursor).toBe("");
 });
 
+it("keeps the pin while the pointer moves above a saved point across the date line", () => {
+  places = [{ ...originalPlaces[0], lng: -179.75 }];
+  fake = createFakeMap({ zoom: 16, project: ([lng]) => ({ x: lng, y: 30 }) });
+  mapRef.current = fake.map;
+  render(<SavedPlacesLayer />);
+  paintMarker();
+  const lngLat = { lng: 180.25, lat: 50 };
+  act(() => fake.emit("mousemove", { point: { x: 180.25, y: 30 }, lngLat }));
+  expect(pin.mock.calls.at(-1)?.[1]).toBe("Saved point");
+  fake.setRenderedFeatures("saved-places-layer", []);
+  act(() => fake.emit("mousemove", { point: { x: 180.25, y: 10 }, lngLat }));
+  expect(pin.mock.calls.at(-1)?.[1]).toBe("Saved point");
+  act(() => fake.emit("mousemove", { point: { x: 225, y: 10 }, lngLat }));
+  expect(pin.mock.calls.at(-1)?.[0]).toBeNull();
+});
+
 it("keeps the hover pin on its place while the pointer is on the pin over a neighbour", () => {
   places = [
     ...originalPlaces,

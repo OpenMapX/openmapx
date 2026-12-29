@@ -1,5 +1,10 @@
 import type { BBox } from "@openmapx/core";
 
+/** Longitude in the copy of the map nearest the reference point. */
+export function longitudeNear(lng: number, reference: number): number {
+  return lng + 360 * Math.round((reference - lng) / 360);
+}
+
 /** Frame a set of places regardless of their order or which side of the date line they are on. */
 export function placeListBounds(places: readonly { lat: number; lng: number }[]): BBox | null {
   if (!places.length) return null;

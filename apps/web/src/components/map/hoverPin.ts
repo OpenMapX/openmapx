@@ -1,4 +1,5 @@
 import type { Map as MaplibreMap, MapMouseEvent } from "maplibre-gl";
+import { longitudeNear } from "@/lib/placeListBounds";
 
 /**
  * Whether the pointer is on the hover pin's DOM element. The pin is drawn
@@ -21,7 +22,9 @@ export function withinHoverPinBox(
   pin: [number, number] | null,
 ): boolean {
   if (!event || !pin) return false;
-  const point = map.project(pin);
+  // A DOM marker follows the visible world copy, while project() uses the
+  // supplied longitude literally.
+  const point = map.project([longitudeNear(pin[0], event.lngLat?.lng ?? pin[0]), pin[1]]);
   return (
     Math.abs(event.point.x - point.x) <= 16 &&
     event.point.y >= point.y - 36 &&

@@ -26,7 +26,7 @@ import { renderedMapAttributionTracker } from "@/integration-api/overlay/rendere
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { measureCameraViewport } from "@/lib/cameraPadding";
 import { baseMapVectorCredits } from "@/lib/map";
-import { placeListBounds } from "@/lib/placeListBounds";
+import { longitudeNear, placeListBounds } from "@/lib/placeListBounds";
 import { lineOnMap, routeOnMap } from "@/lib/routeOnMap";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { useSharedMapSync } from "./useSharedMapSync";
@@ -167,11 +167,6 @@ function addLayers(map: maplibregl.Map, dark: boolean): void {
     source: POINTS_SOURCE,
     layout: { "icon-image": POINT_SPACE, "icon-allow-overlap": true, "icon-padding": 0 },
   });
-}
-
-/** Longitude in the copy of the map nearest the reference point. */
-function longitudeNear(lng: number, reference: number): number {
-  return lng + 360 * Math.round((reference - lng) / 360);
 }
 
 function fitToContent(
