@@ -18,13 +18,13 @@ openmapx check
 openmapx system diagnostics --offline
 ```
 
-Check failed services and free space in the [health report](../administration/monitoring.md#health-page-and-the-report). If an update stopped, [inspect it before restarting services](../install/upgrading.md). If an extension prevents startup, use [safe mode](../administration/safe-mode.md). For a lost host, [rebuild from a backup](../administration/backup-and-restore.md#rebuild-on-a-new-host).
+Check failed services and free space in the [health report](../administration/monitoring.md#health-page-and-the-report). If an update stopped, [inspect it before restarting services](../install/upgrading.md). If an extension prevents startup, use [safe mode](../administration/safe-mode.md). For a lost host, [rebuild from a backup](../administration/rebuild-instance.md).
 
 ### First installation failed
 
 Keep the existing `.env`, secrets, state and volumes. Check `openmapx compose release --status`. On a fresh host with no pinned release, correct the reported input or registry error and repeat the [release selection](../install/getting-started.md). If a known port conflict prevented startup, resolve the conflict and retry the failed start in place.
 
-Data Manager waits for the API to migrate the database. Check both service logs before retrying. After a timeout, run `openmapx control status` and [check any operation with an unknown outcome](../install/upgrading.md#operations-whose-outcome-is-unknown).
+Data Manager waits for the API to migrate the database. Check `openmapx services logs api --tail 100` and `openmapx services logs data-manager --tail 100` for missing secrets or database errors before retrying. After a timeout, run `openmapx control status` and [check any operation with an unknown outcome](../install/upgrading.md#operations-whose-outcome-is-unknown).
 
 ## Search returns no results
 

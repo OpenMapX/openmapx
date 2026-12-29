@@ -247,7 +247,7 @@ For `backup verify <name> --restore-test`, exit 0 means the database loaded. Exi
 
 `backup replay-erasures` completes a restore with a pending erasure marker. It stops the API and Data Manager and leaves them stopped. Follow [erasure replay recovery](../administration/backup-and-restore.md#if-erasure-replay-stops) before restarting either service.
 
-`backup restore-instance <name>` rebuilds on a fresh host using the backup's release. Use `--resume` for the same interrupted restore, `--local-release` for a compatible locally built checkout and `--release-repository` for an independently verified custom registry. Inspect the final checks even when the restore completes. See [Rebuild on a new host](../administration/backup-and-restore.md#rebuild-on-a-new-host).
+`backup restore-instance <name>` rebuilds on a fresh host using the backup's release. Use `--resume` for the same interrupted restore, `--local-release` for a compatible locally built checkout and `--release-repository` for an independently verified custom registry. Inspect the final checks even when the restore completes. See [Rebuild on a new host](../administration/rebuild-instance.md).
 
 ## `cache`
 
@@ -295,7 +295,24 @@ Use an existing private directory owned by the non-root deployment account. Choo
 
 `init` creates `state`, `data`, `secrets`, `backups`, `overrides` and `catalog-pins` under `infra/docker/`. It restricts `state` and `secrets` to mode `0700` and creates `.env` with mode `0600`. It sets `OPENMAPX_HOST_DIR`, `UID`, and `GID` from the directory. It refuses to overwrite an existing `.env`. [Configure the secrets](../install/getting-started.md#2-configure-the-instance) before rendering.
 
-For a [fresh-host recovery](../administration/backup-and-restore.md#rebuild-on-a-new-host), `init . --no-env` creates only the directories.
+Use `--guided` at a terminal to [choose providers](../install/configuration.md#initial-provider-choices). For a script, pass the choices directly. The following example previews a map with online tiles and no search, routing or monthly landmark download.
+
+```bash
+openmapx init . --map openfreemap --search later --routing later --no-notable-places --dry-run
+```
+
+Remove `--dry-run` to create the instance. Provider setup requires a fresh directory without `infra/docker`. A plain `init .` skips provider setup.
+
+For a country index and local routing, replace `ad` and `europe/andorra` with your country and region. **Both commands read catalogue metadata from GitHub Container Registry.** Check the download size and peak space for updates before allowing the transfer.
+
+```bash
+openmapx init . --map openfreemap --search ad --routing local --region europe/andorra --dry-run
+openmapx init . --map openfreemap --search ad --routing local --region europe/andorra --download-tachyon
+```
+
+Only `--download-tachyon` authorizes the scripted index transfer. Build the [routing graph](../guides/routing-engines.md#valhalla) after startup. If setup wrote `.env` before the download failed, [resume the transfer](../install/configuration.md#resume-an-interrupted-index-download).
+
+For a [fresh-host recovery](../administration/rebuild-instance.md), `init . --no-env` creates only the directories.
 
 ## `transitous`
 
