@@ -1,3 +1,4 @@
+import { MAX_SAVED_FILE_BYTES } from "@openmapx/core/saved-lists";
 import { Unzip, UnzipInflate } from "fflate";
 import { decodeImportedText } from "../decodeImportedText";
 import { parseCsv, startsTakeoutList } from "./csv";
@@ -12,7 +13,6 @@ import {
   type ParseOptions,
 } from "./types";
 
-const MAX_BYTES = 200 * 1024 * 1024;
 const MAX_ENTRIES = 10_000;
 const READ_SLICE_BYTES = 256 * 1024;
 const SKIP_CHUNK_BYTES = 32 * 1024;
@@ -146,7 +146,7 @@ async function archive(file: File, options: ParseOptions): Promise<ParsedImport>
       if (final) activeInflate = false;
       if (relevant === false) return;
       total += chunk.byteLength;
-      if (total > MAX_BYTES) {
+      if (total > MAX_SAVED_FILE_BYTES) {
         activeInflate = false;
         failure = new ImportFileError("tooLarge");
         entry.terminate();
@@ -214,7 +214,7 @@ export async function parseImportFiles(
   for (const [i, file] of files.entries()) {
     options.signal?.throwIfAborted();
     try {
-      if (file.size > MAX_BYTES) throw new ImportFileError("tooLarge");
+      if (file.size > MAX_SAVED_FILE_BYTES) throw new ImportFileError("tooLarge");
       if (/\.(zip|kmz)$/i.test(file.name)) {
         const parsed = await archive(file, options);
         result.lists.push(...parsed.lists);

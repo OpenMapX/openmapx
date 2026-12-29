@@ -48,7 +48,7 @@ Files are read in your browser. To locate missing or approximate points, OpenMap
 - **Approximate** locations are unverified estimates. Include them only if that uncertainty is acceptable.
 - **Not found** places are skipped. Expand the count to see their names.
 
-Each file and its expanded contents may be up to 200 MiB with at most 10,000 archive entries. The app submits up to 2,000 places per batch. A batch that would exceed an account limit fails as a whole. Large imports can pause and resume automatically. Closing the import or switching accounts cancels pending work. Check the summary before trying again because accepted batches stay saved.
+Each file and its expanded contents may be up to 200 MiB with at most 10,000 archive entries. The app sends up to 2,000 places or 8 MiB per batch, whichever comes first. A batch that would exceed an account limit fails as a whole. Large imports can pause and resume automatically. Closing the import or switching accounts cancels pending work. Check the summary before trying again because accepted batches stay saved.
 
 ## Exporting a list
 

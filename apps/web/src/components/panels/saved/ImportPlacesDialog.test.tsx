@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   parse: vi.fn(),
   resolve: vi.fn(),
   mutate: vi.fn(),
+  finish: vi.fn(),
   select: vi.fn(),
   credits: vi.fn(),
 }));
@@ -24,7 +25,10 @@ vi.mock("@openmapx/core", async (original) => ({
       { id: "trip", name: "Trip" },
     ],
   }),
-  useImportPlaces: () => ({ mutateAsync: state.mutate }),
+  useImportPlaces: () => ({
+    runBatches: (run: (send: typeof state.mutate) => Promise<void>) =>
+      run(state.mutate).finally(state.finish),
+  }),
   useSavedPlacesStore: (selector: (store: unknown) => unknown) =>
     selector({ selectList: state.select }),
 }));
@@ -206,6 +210,7 @@ describe("import dialog", () => {
     await screen.findByDisplayValue("Trip");
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(state.finish).toHaveBeenCalledTimes(1));
     expect((nth(state.mutate.mock.calls, 0)[0] as ImportPlacesInput).places).toHaveLength(2000);
     expect(nth(state.mutate.mock.calls, 1)[0]).toMatchObject({
       target: { listId: "created" },
@@ -330,6 +335,7 @@ describe("import dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByText(/Imported 2000/);
     expect(screen.getByText(/could not be imported/)).toBeInTheDocument();
+    expect(state.finish).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(state.select).toHaveBeenCalledWith("created");
   });
@@ -399,6 +405,7 @@ it("stops throttled retries and subsequent lists on teardown", async () => {
     expect(signal.aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(6000);
     expect(state.mutate).toHaveBeenCalledTimes(1);
+    expect(state.finish).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();
   }
