@@ -1,4 +1,4 @@
-import { haversineDistance, type LandmarkCandidate } from "@openmapx/core";
+import { haversineDistance, itemAt, type LandmarkCandidate } from "@openmapx/core";
 import { type ContributingRecord, parseWgs84Point } from "@openmapx/integration-framework";
 import { hashKey, round } from "./closure-exclusions.js";
 import type { LandmarkPoint } from "./landmarks-query.js";
@@ -101,30 +101,185 @@ function classify(
   return null;
 }
 
-function positionOf(
-  element: OverpassLandmarkElement,
-): { lat: number; lon: number; outline?: [number, number][] } | null {
+const GRID_CELL_DEG = 0.005;
+const GRID_OFFSET = 65_536;
+const GRID_STRIDE = 131_072;
+const MAX_INDEXED_ITEM_CELLS = 64;
+const MAX_QUERY_CELLS = 256;
+const POINT_LAT_PAD_DEG = POINT_MATCH_METERS / 110_000 + 1e-4;
+
+function packGridCell(cx: number, cy: number): number {
+  return (cx + GRID_OFFSET) * GRID_STRIDE + (cy + GRID_OFFSET);
+}
+
+interface PreparedLandmarkItem {
+  readonly kind: Pick<LandmarkCandidate, "category" | "brand" | "religion">;
+  readonly lat: number;
+  readonly lon: number;
+  readonly outline?: readonly [number, number][];
+  readonly minLng: number;
+  readonly minLat: number;
+  readonly maxLng: number;
+  readonly maxLat: number;
+  readonly inSafeBounds: boolean;
+}
+
+interface PreparedLandmarkElements {
+  readonly items: readonly PreparedLandmarkItem[];
+  readonly grid: Map<number, number[]>;
+  readonly overflow: readonly number[];
+  readonly seen: Int32Array;
+  stamp: number;
+}
+
+function positionOf(element: OverpassLandmarkElement): {
+  lat: number;
+  lon: number;
+  outline?: [number, number][];
+  minLng: number;
+  minLat: number;
+  maxLng: number;
+  maxLat: number;
+} | null {
   if (element.type === "node" && element.lat !== undefined && element.lon !== undefined) {
-    return { lat: element.lat, lon: element.lon };
+    return {
+      lat: element.lat,
+      lon: element.lon,
+      minLng: element.lon,
+      minLat: element.lat,
+      maxLng: element.lon,
+      maxLat: element.lat,
+    };
   }
   if (element.type === "way" && element.geometry) {
-    const vertices = element.geometry.filter(
-      (vertex) => Number.isFinite(vertex?.lat) && Number.isFinite(vertex?.lon),
-    );
-    if (vertices.length === 0) return null;
-    const lats = vertices.map((vertex) => vertex.lat);
-    const lons = vertices.map((vertex) => vertex.lon);
+    const geom = element.geometry;
+    let validCount = 0;
+    let minLat = Number.POSITIVE_INFINITY;
+    let maxLat = Number.NEGATIVE_INFINITY;
+    let minLng = Number.POSITIVE_INFINITY;
+    let maxLng = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < geom.length; i++) {
+      const vertex = geom[i];
+      if (!vertex || !Number.isFinite(vertex.lat) || !Number.isFinite(vertex.lon)) continue;
+      validCount++;
+      if (vertex.lat < minLat) minLat = vertex.lat;
+      if (vertex.lat > maxLat) maxLat = vertex.lat;
+      if (vertex.lon < minLng) minLng = vertex.lon;
+      if (vertex.lon > maxLng) maxLng = vertex.lon;
+    }
+    if (validCount === 0) return null;
     // The centre of the way's bounding box, as Overpass reports it.
-    const lat = (Math.min(...lats) + Math.max(...lats)) / 2;
-    const lon = (Math.min(...lons) + Math.max(...lons)) / 2;
-    const outline =
-      vertices.length <= MAX_OUTLINE_VERTICES
-        ? vertices.map(({ lat: y, lon: x }) => [x, y] as [number, number])
-        : undefined;
-    return { lat: round(lat, 7), lon: round(lon, 7), ...(outline && { outline }) };
+    const lat = round((minLat + maxLat) / 2, 7);
+    const lon = round((minLng + maxLng) / 2, 7);
+    if (validCount <= MAX_OUTLINE_VERTICES) {
+      const outline: [number, number][] = new Array(validCount);
+      let outIdx = 0;
+      for (let i = 0; i < geom.length; i++) {
+        const vertex = geom[i];
+        if (!vertex || !Number.isFinite(vertex.lat) || !Number.isFinite(vertex.lon)) continue;
+        outline[outIdx++] = [vertex.lon, vertex.lat];
+      }
+      return {
+        lat,
+        lon,
+        outline,
+        minLng: Math.min(minLng, lon),
+        minLat: Math.min(minLat, lat),
+        maxLng: Math.max(maxLng, lon),
+        maxLat: Math.max(maxLat, lat),
+      };
+    }
+    return {
+      lat,
+      lon,
+      minLng: lon,
+      minLat: lat,
+      maxLng: lon,
+      maxLat: lat,
+    };
   }
-  if (element.center) return { lat: element.center.lat, lon: element.center.lon };
+  if (element.center) {
+    const lat = element.center.lat;
+    const lon = element.center.lon;
+    return { lat, lon, minLng: lon, minLat: lat, maxLng: lon, maxLat: lat };
+  }
   return null;
+}
+
+function prepareLandmarkElements(elements: OverpassLandmarkElement[]): PreparedLandmarkElements {
+  const items: PreparedLandmarkItem[] = [];
+  const grid = new Map<number, number[]>();
+  const overflow: number[] = [];
+
+  for (let i = 0; i < elements.length; i++) {
+    const element = elements[i];
+    if (!element) continue;
+    const kind = element.tags ? classify(element.tags) : null;
+    if (!kind) continue;
+    const position = positionOf(element);
+    if (!position) continue;
+
+    const { lat, lon, outline, minLng, minLat, maxLng, maxLat } = position;
+    const inSafeBounds =
+      Number.isFinite(minLng) &&
+      Number.isFinite(maxLng) &&
+      Number.isFinite(minLat) &&
+      Number.isFinite(maxLat) &&
+      Math.abs(minLat) <= 85 &&
+      Math.abs(maxLat) <= 85 &&
+      Math.abs(minLng) <= 179.9 &&
+      Math.abs(maxLng) <= 179.9;
+
+    const itemIdx = items.length;
+    items.push({
+      kind,
+      lat,
+      lon,
+      ...(outline ? { outline } : {}),
+      minLng,
+      minLat,
+      maxLng,
+      maxLat,
+      inSafeBounds,
+    });
+
+    if (!inSafeBounds) {
+      overflow.push(itemIdx);
+      continue;
+    }
+    const x0 = Math.floor(minLng / GRID_CELL_DEG);
+    const x1 = Math.floor(maxLng / GRID_CELL_DEG);
+    const y0 = Math.floor(minLat / GRID_CELL_DEG);
+    const y1 = Math.floor(maxLat / GRID_CELL_DEG);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_INDEXED_ITEM_CELLS) {
+      overflow.push(itemIdx);
+      continue;
+    }
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const key = packGridCell(x, y);
+        const bucket = grid.get(key);
+        if (bucket) bucket.push(itemIdx);
+        else grid.set(key, [itemIdx]);
+      }
+    }
+  }
+
+  return {
+    items,
+    grid,
+    overflow,
+    seen: new Int32Array(items.length),
+    stamp: 0,
+  };
+}
+
+/** Reuse the index only while processing one unchanged Overpass response. */
+export function createLandmarkMapper(
+  elements: OverpassLandmarkElement[],
+): (point: LandmarkPoint) => LandmarkCandidate[] {
+  const prepared = prepareLandmarkElements(elements);
+  return (point) => mapPreparedLandmark(prepared, point);
 }
 
 /** The allowlisted candidates of the shared answer that lie near `point`. */
@@ -132,20 +287,110 @@ export function mapLandmarkElements(
   elements: OverpassLandmarkElement[],
   point: LandmarkPoint,
 ): LandmarkCandidate[] {
+  return mapPreparedLandmark(prepareLandmarkElements(elements), point);
+}
+
+function mapPreparedLandmark(
+  prepared: PreparedLandmarkElements,
+  point: LandmarkPoint,
+): LandmarkCandidate[] {
+  if (prepared.items.length === 0) return [];
+
   const centre: [number, number] = [point.lon, point.lat];
   const candidates: LandmarkCandidate[] = [];
-  for (const element of elements) {
-    const kind = element.tags ? classify(element.tags) : null;
-    if (!kind) continue;
-    const position = positionOf(element);
-    if (!position) continue;
-    const vertices: [number, number][] = [
-      [position.lon, position.lat],
-      ...(position.outline ?? []),
-    ];
-    const near = vertices.some((vertex) => haversineDistance(centre, vertex) <= POINT_MATCH_METERS);
+
+  const pointSafe =
+    Number.isFinite(point.lat) &&
+    Number.isFinite(point.lon) &&
+    Math.abs(point.lat) <= 85 &&
+    Math.abs(point.lon) <= 179.9;
+  const maxAbsLat = Math.abs(point.lat) + POINT_LAT_PAD_DEG;
+  let canUseGrid = pointSafe && maxAbsLat < 89;
+  const qMinLat = point.lat - POINT_LAT_PAD_DEG;
+  const qMaxLat = point.lat + POINT_LAT_PAD_DEG;
+  const lngPad = canUseGrid
+    ? POINT_MATCH_METERS / (110_000 * Math.cos((maxAbsLat * Math.PI) / 180)) + 1e-4
+    : 0;
+  const qMinLng = point.lon - lngPad;
+  const qMaxLng = point.lon + lngPad;
+  if (canUseGrid && (qMinLng <= -179.9 || qMaxLng >= 179.9)) {
+    canUseGrid = false;
+  }
+
+  let candidateIndices: number[] | null = null;
+  if (canUseGrid) {
+    const x0 = Math.floor(qMinLng / GRID_CELL_DEG);
+    const x1 = Math.floor(qMaxLng / GRID_CELL_DEG);
+    const y0 = Math.floor(qMinLat / GRID_CELL_DEG);
+    const y1 = Math.floor(qMaxLat / GRID_CELL_DEG);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_QUERY_CELLS) {
+      canUseGrid = false;
+    } else {
+      let stamp = prepared.stamp + 1;
+      if (stamp >= 0x7fff_ffff) {
+        prepared.seen.fill(0);
+        stamp = 1;
+      }
+      prepared.stamp = stamp;
+      const seen = prepared.seen;
+      const collected: number[] = [];
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          const bucket = prepared.grid.get(packGridCell(x, y));
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const idx = itemAt(bucket, k);
+            if (seen[idx] !== stamp) {
+              seen[idx] = stamp;
+              collected.push(idx);
+            }
+          }
+        }
+      }
+      for (let k = 0; k < prepared.overflow.length; k++) {
+        const idx = itemAt(prepared.overflow, k);
+        if (seen[idx] !== stamp) {
+          seen[idx] = stamp;
+          collected.push(idx);
+        }
+      }
+      if (collected.length > 1) collected.sort((a, b) => a - b);
+      candidateIndices = collected;
+    }
+  }
+
+  const count = candidateIndices ? candidateIndices.length : prepared.items.length;
+  for (let c = 0; c < count; c++) {
+    const idx = candidateIndices ? itemAt(candidateIndices, c) : c;
+    const item = itemAt(prepared.items, idx);
+    if (
+      canUseGrid &&
+      item.inSafeBounds &&
+      (item.maxLat < qMinLat ||
+        item.minLat > qMaxLat ||
+        item.maxLng < qMinLng ||
+        item.minLng > qMaxLng)
+    ) {
+      continue;
+    }
+    let near = haversineDistance(centre, [item.lon, item.lat]) <= POINT_MATCH_METERS;
+    if (!near && item.outline) {
+      for (let j = 0; j < item.outline.length; j++) {
+        if (haversineDistance(centre, itemAt(item.outline, j)) <= POINT_MATCH_METERS) {
+          near = true;
+          break;
+        }
+      }
+    }
     if (!near) continue;
-    candidates.push({ ...kind, ...position });
+    candidates.push({
+      ...item.kind,
+      lat: item.lat,
+      lon: item.lon,
+      ...(item.outline
+        ? { outline: item.outline.map(([x, y]) => [x, y] as [number, number]) }
+        : {}),
+    });
   }
   return candidates;
 }

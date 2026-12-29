@@ -1,4 +1,12 @@
-import type { LngLat, Route, RoutingOptions } from "@openmapx/core";
+import {
+  angularDifference,
+  bearingBetween,
+  haversineDistance,
+  itemAt,
+  type LngLat,
+  type Route,
+  type RoutingOptions,
+} from "@openmapx/core";
 import type { IntegrationContext } from "@openmapx/integration-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dataManagerTokenFile } from "./__tests__/support/data-manager-token.js";
@@ -416,5 +424,216 @@ describe("routesBox", () => {
       expect.closeTo(51.23, 9),
     ]);
     expect(routesBox([route([])])).toBeNull();
+  });
+});
+
+// Unmodified origin/main reference implementation for differential parity tests.
+function closuresOnRoutesReference(
+  routes: readonly Pick<Route, "geometry">[],
+  closures: readonly ReturnType<typeof northbound>[],
+) {
+  const CELL_DEG = 0.005;
+  const ON_ROUTE_DISTANCE_M = 12;
+  const ON_ROUTE_HEADING_DEG = 45;
+
+  const segmentIndex = (geometry: readonly LngLat[]): Map<string, number[]> => {
+    const cells = new Map<string, number[]>();
+    for (let i = 0; i + 1 < geometry.length; i++) {
+      const a = itemAt(geometry, i, "route vertex");
+      const b = itemAt(geometry, i + 1, "route vertex");
+      const x0 = Math.floor(Math.min(a[0], b[0]) / CELL_DEG);
+      const x1 = Math.floor(Math.max(a[0], b[0]) / CELL_DEG);
+      const y0 = Math.floor(Math.min(a[1], b[1]) / CELL_DEG);
+      const y1 = Math.floor(Math.max(a[1], b[1]) / CELL_DEG);
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          const key = `${x}:${y}`;
+          const list = cells.get(key);
+          if (list) list.push(i);
+          else cells.set(key, [i]);
+        }
+      }
+    }
+    return cells;
+  };
+  const distanceToSegment = (p: LngLat, a: LngLat, b: LngLat): number => {
+    const k = Math.cos((p[1] * Math.PI) / 180);
+    const dx = (b[0] - a[0]) * k;
+    const dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy;
+    const t =
+      len2 === 0
+        ? 0
+        : Math.max(0, Math.min(1, ((p[0] - a[0]) * k * dx + (p[1] - a[1]) * dy) / len2));
+    return haversineDistance(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  };
+  const travels = (
+    geometry: readonly LngLat[],
+    cells: Map<string, number[]>,
+    sample: { lon: number; lat: number; heading: number },
+  ): boolean => {
+    const p: LngLat = [sample.lon, sample.lat];
+    const cx = Math.floor(sample.lon / CELL_DEG);
+    const cy = Math.floor(sample.lat / CELL_DEG);
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let y = cy - 1; y <= cy + 1; y++) {
+        for (const i of cells.get(`${x}:${y}`) ?? []) {
+          const a = itemAt(geometry, i, "route vertex");
+          const b = itemAt(geometry, i + 1, "route vertex");
+          if (a[0] === b[0] && a[1] === b[1]) continue;
+          if (distanceToSegment(p, a, b) > ON_ROUTE_DISTANCE_M) continue;
+          if (angularDifference(bearingBetween(a, b), sample.heading) <= ON_ROUTE_HEADING_DEG) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  const hits = new Map<string, ReturnType<typeof northbound>["samples"]>();
+  if (closures.length === 0) return hits;
+  for (const r of routes) {
+    const cells = segmentIndex(r.geometry);
+    for (const closure of closures) {
+      const passed = closure.samples.filter((s) => travels(r.geometry, cells, s));
+      if (passed.length === 0) continue;
+      const known = hits.get(closure.id) ?? [];
+      for (const s of passed) if (!known.includes(s)) known.push(s);
+      hits.set(closure.id, known);
+    }
+  }
+  return hits;
+}
+
+describe("closuresOnRoutes differential parity", () => {
+  it("matches reference on multi-route, boundary, long-segment, duplicate-vertex, polar, and antimeridian cases", () => {
+    const longRoute = route([
+      [6.8, 51.0],
+      [6.8, 51.0], // Duplicate zero-length vertex.
+      ...Array.from(
+        { length: 500 },
+        (_, i) => [6.8 + i * 0.001, 51.0 + i * 0.0012 + Math.sin(i / 15) * 0.004] as LngLat,
+      ),
+      [7.7, 51.8], // Long segment spanning > 64 cells (overflow).
+    ]);
+    const polarRoute = route([
+      [10.0, 87.5],
+      [10.01, 87.5],
+      [10.02, 87.5],
+    ]);
+    const antimeridianRoute = route([
+      [179.995, 10.0],
+      [179.998, 10.0],
+    ]);
+    const degenerateRoutes = [route([]), route([[6.8, 51.0]])];
+
+    const closures = [
+      northbound("far-away", 49.0, 5),
+      {
+        id: "on-long-route-mixed",
+        source: "de",
+        localAccess: false,
+        validUntil: "2026-09-11T12:10:00.000Z",
+        samples: [
+          // Right on a segment mid-route with matching and opposite headings.
+          {
+            lon: itemAt(longRoute.geometry, 100)[0],
+            lat: itemAt(longRoute.geometry, 100)[1],
+            heading: bearingBetween(
+              itemAt(longRoute.geometry, 100),
+              itemAt(longRoute.geometry, 101),
+            ),
+          },
+          {
+            lon: itemAt(longRoute.geometry, 100)[0],
+            lat: itemAt(longRoute.geometry, 100)[1] + 11.5 / 111_195,
+            heading: bearingBetween(
+              itemAt(longRoute.geometry, 100),
+              itemAt(longRoute.geometry, 101),
+            ),
+          },
+          {
+            lon: itemAt(longRoute.geometry, 100)[0],
+            lat: itemAt(longRoute.geometry, 100)[1] + 12.5 / 111_195,
+            heading: bearingBetween(
+              itemAt(longRoute.geometry, 100),
+              itemAt(longRoute.geometry, 101),
+            ),
+          },
+          // Midpoint of the long overflow segment.
+          {
+            lon: (itemAt(longRoute.geometry, longRoute.geometry.length - 2)[0] + 7.7) / 2,
+            lat: (itemAt(longRoute.geometry, longRoute.geometry.length - 2)[1] + 51.8) / 2,
+            heading: bearingBetween(
+              itemAt(longRoute.geometry, longRoute.geometry.length - 2),
+              [7.7, 51.8],
+            ),
+          },
+          // Non-finite sample.
+          { lon: Number.NaN, lat: 51.0, heading: 0 },
+        ],
+      },
+      {
+        id: "polar-and-dateline",
+        source: "no",
+        localAccess: false,
+        validUntil: "2026-09-11T12:10:00.000Z",
+        samples: [
+          { lon: 10.005, lat: 87.5, heading: 90 },
+          { lon: 10.005, lat: 87.5, heading: 270 },
+          { lon: 179.9965, lat: 10.0, heading: 90 },
+          { lon: -179.999, lat: 10.0, heading: 90 },
+        ],
+      },
+    ];
+
+    const routes = [longRoute, longRoute, polarRoute, antimeridianRoute, ...degenerateRoutes];
+    const expected = closuresOnRoutesReference(routes, closures);
+    const actual = closuresOnRoutes(routes, closures);
+    expect([...actual.entries()]).toEqual([...expected.entries()]);
+  });
+
+  it("matches reference on heavy 3 x 5,000-vertex routes with 400 closures x 10 samples", () => {
+    const routes = Array.from({ length: 3 }, (_, rIdx) =>
+      route(
+        Array.from(
+          { length: 5000 },
+          (_, i) =>
+            [6.0 + rIdx * 0.05 + i * 0.0004, 49.0 + i * 0.0005 + Math.sin(i / 50) * 0.01] as LngLat,
+        ),
+      ),
+    );
+    const closures = Array.from({ length: 400 }, (_, cIdx) => {
+      const onRoute = cIdx % 10 === 0;
+      const targetRoute = itemAt(routes, cIdx % routes.length);
+      const baseIdx = 100 + ((cIdx * 37) % 4800);
+      const a = itemAt(targetRoute.geometry, baseIdx);
+      const b = itemAt(targetRoute.geometry, baseIdx + 1);
+      const heading = bearingBetween(a, b);
+      return {
+        id: `c-${cIdx}`,
+        source: "de",
+        localAccess: false,
+        validUntil: "2026-09-11T12:10:00.000Z",
+        samples: Array.from({ length: 10 }, (_, sIdx) =>
+          onRoute
+            ? {
+                lon: a[0] + (b[0] - a[0]) * (sIdx / 9),
+                lat: a[1] + (b[1] - a[1]) * (sIdx / 9) + (sIdx % 3) * (5 / 111_195),
+                heading: sIdx % 4 === 0 ? (heading + 180) % 360 : heading,
+              }
+            : {
+                lon: 10.5 + (cIdx % 25) * 0.1 + sIdx * 0.001,
+                lat: 47.0 + Math.floor(cIdx / 25) * 0.1,
+                heading: (cIdx * 17) % 360,
+              },
+        ),
+      };
+    });
+
+    const expected = closuresOnRoutesReference(routes, closures);
+    const actual = closuresOnRoutes(routes, closures);
+    expect([...actual.entries()]).toEqual([...expected.entries()]);
   });
 });

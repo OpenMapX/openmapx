@@ -3,7 +3,6 @@ import {
   bearingBetween,
   type DirectedExclusion,
   haversineDistance,
-  itemAt,
   type LngLat,
   type RoadConditionRouteImpact,
   type Route,
@@ -158,25 +157,141 @@ export function routesBox(routes: readonly Path[], margin = BOX_MARGIN_DEG): Box
 
 /** Route segments bucketed by a coarse grid, so each sample tests only the segments near it. */
 const CELL_DEG = 0.005;
-function segmentIndex(geometry: readonly LngLat[]): Map<string, number[]> {
-  const cells = new Map<string, number[]>();
-  for (let i = 0; i + 1 < geometry.length; i++) {
-    const a = itemAt(geometry, i, "route vertex");
-    const b = itemAt(geometry, i + 1, "route vertex");
-    const x0 = Math.floor(Math.min(a[0], b[0]) / CELL_DEG);
-    const x1 = Math.floor(Math.max(a[0], b[0]) / CELL_DEG);
-    const y0 = Math.floor(Math.min(a[1], b[1]) / CELL_DEG);
-    const y1 = Math.floor(Math.max(a[1], b[1]) / CELL_DEG);
+const CELL_OFFSET = 65_536;
+const CELL_STRIDE = 131_072;
+const MAX_INDEXED_SEGMENT_CELLS = 64;
+const ON_ROUTE_LAT_PAD_DEG = ON_ROUTE_DISTANCE_M / 110_000 + 1e-4;
+
+function packCell(x: number, y: number): number {
+  return (x + CELL_OFFSET) * CELL_STRIDE + (y + CELL_OFFSET);
+}
+
+interface OverflowSegment {
+  readonly index: number;
+  readonly x0: number;
+  readonly x1: number;
+  readonly y0: number;
+  readonly y1: number;
+}
+
+interface RouteSegmentIndex {
+  readonly cells: Map<number, number[]>;
+  readonly overflow: readonly OverflowSegment[];
+  readonly seen: Int32Array;
+  stamp: number;
+  readonly canUseBBox: boolean;
+  readonly minLng: number;
+  readonly minLat: number;
+  readonly maxLng: number;
+  readonly maxLat: number;
+  readonly lngPad: number;
+}
+
+function segmentIndex(geometry: readonly LngLat[]): RouteSegmentIndex {
+  const cells = new Map<number, number[]>();
+  const overflow: OverflowSegment[] = [];
+  const segCount = Math.max(0, geometry.length - 1);
+  let minLng = Number.POSITIVE_INFINITY;
+  let minLat = Number.POSITIVE_INFINITY;
+  let maxLng = Number.NEGATIVE_INFINITY;
+  let maxLat = Number.NEGATIVE_INFINITY;
+  let allSafe = segCount > 0;
+  let lastKey = -1;
+  let lastBucket: number[] | undefined;
+
+  let prev = geometry[0];
+  for (let i = 0; i < segCount; i++) {
+    const a = prev;
+    const b = geometry[i + 1];
+    prev = b;
+    if (!a || !b) continue;
+    const ax = a[0];
+    const ay = a[1];
+    const bx = b[0];
+    const by = b[1];
+    if (
+      !Number.isFinite(ax) ||
+      !Number.isFinite(ay) ||
+      !Number.isFinite(bx) ||
+      !Number.isFinite(by)
+    ) {
+      allSafe = false;
+      continue;
+    }
+    const sMinLng = Math.min(ax, bx);
+    const sMaxLng = Math.max(ax, bx);
+    const sMinLat = Math.min(ay, by);
+    const sMaxLat = Math.max(ay, by);
+    if (sMinLng < minLng) minLng = sMinLng;
+    if (sMaxLng > maxLng) maxLng = sMaxLng;
+    if (sMinLat < minLat) minLat = sMinLat;
+    if (sMaxLat > maxLat) maxLat = sMaxLat;
+
+    const segSafe =
+      Math.abs(sMinLat) <= 85 &&
+      Math.abs(sMaxLat) <= 85 &&
+      Math.abs(sMinLng) <= 179.9 &&
+      Math.abs(sMaxLng) <= 179.9;
+    if (!segSafe) allSafe = false;
+
+    if (ax === bx && ay === by) continue;
+
+    const x0 = Math.floor(sMinLng / CELL_DEG);
+    const x1 = Math.floor(sMaxLng / CELL_DEG);
+    const y0 = Math.floor(sMinLat / CELL_DEG);
+    const y1 = Math.floor(sMaxLat / CELL_DEG);
+    if (!segSafe || (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_INDEXED_SEGMENT_CELLS) {
+      overflow.push({ index: i, x0, x1, y0, y1 });
+      continue;
+    }
+    if (x0 === x1 && y0 === y1) {
+      const key = packCell(x0, y0);
+      if (key === lastKey && lastBucket) {
+        lastBucket.push(i);
+      } else {
+        let list = cells.get(key);
+        if (list) list.push(i);
+        else {
+          list = [i];
+          cells.set(key, list);
+        }
+        lastKey = key;
+        lastBucket = list;
+      }
+      continue;
+    }
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
-        const key = `${x}:${y}`;
+        const key = packCell(x, y);
         const list = cells.get(key);
         if (list) list.push(i);
         else cells.set(key, [i]);
       }
     }
   }
-  return cells;
+
+  let canUseBBox = false;
+  let lngPad = 0;
+  if (allSafe) {
+    const maxAbsLat = Math.max(Math.abs(minLat), Math.abs(maxLat)) + ON_ROUTE_LAT_PAD_DEG;
+    if (maxAbsLat < 89) {
+      lngPad = ON_ROUTE_DISTANCE_M / (110_000 * Math.cos((maxAbsLat * Math.PI) / 180)) + 1e-4;
+      canUseBBox = true;
+    }
+  }
+
+  return {
+    cells,
+    overflow,
+    seen: new Int32Array(segCount),
+    stamp: 0,
+    canUseBBox,
+    minLng,
+    minLat,
+    maxLng,
+    maxLat,
+    lngPad,
+  };
 }
 
 /** Distance in metres from `p` to the segment from `a` to `b`, on a local flat projection. */
@@ -190,28 +305,136 @@ function distanceToSegment(p: LngLat, a: LngLat, b: LngLat): number {
   return haversineDistance(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
 }
 
-/** Whether a route of `geometry`, indexed by `cells`, passes `sample` in the direction it closes. */
-function travels(
+function testSegment(
   geometry: readonly LngLat[],
-  cells: Map<string, number[]>,
-  sample: Sample,
+  i: number,
+  sampleLon: number,
+  sampleLat: number,
+  sampleHeading: number,
+  useLngPad: boolean,
+  sampleLngPad: number,
+  p: LngLat,
 ): boolean {
-  const p: LngLat = [sample.lon, sample.lat];
-  const cx = Math.floor(sample.lon / CELL_DEG);
-  const cy = Math.floor(sample.lat / CELL_DEG);
-  for (let x = cx - 1; x <= cx + 1; x++) {
-    for (let y = cy - 1; y <= cy + 1; y++) {
-      for (const i of cells.get(`${x}:${y}`) ?? []) {
-        // The index holds only segments that start below the last vertex.
-        const a = itemAt(geometry, i, "route vertex");
-        const b = itemAt(geometry, i + 1, "route vertex");
-        if (a[0] === b[0] && a[1] === b[1]) continue;
-        if (distanceToSegment(p, a, b) > ON_ROUTE_DISTANCE_M) continue;
-        if (angularDifference(bearingBetween(a, b), sample.heading) <= ON_ROUTE_HEADING_DEG)
-          return true;
+  // The index holds only segments that start below the last vertex.
+  const a = geometry[i];
+  const b = geometry[i + 1];
+  if (!a || !b) return false;
+  const ax = a[0];
+  const ay = a[1];
+  const bx = b[0];
+  const by = b[1];
+  if (ax === bx && ay === by) return false;
+  const sMinLat = Math.min(ay, by);
+  const sMaxLat = Math.max(ay, by);
+  if (sampleLat < sMinLat - ON_ROUTE_LAT_PAD_DEG || sampleLat > sMaxLat + ON_ROUTE_LAT_PAD_DEG) {
+    return false;
+  }
+  if (useLngPad) {
+    const sMinLng = Math.min(ax, bx);
+    const sMaxLng = Math.max(ax, bx);
+    if (sampleLon < sMinLng - sampleLngPad || sampleLon > sMaxLng + sampleLngPad) {
+      return false;
+    }
+  }
+  if (distanceToSegment(p, a, b) > ON_ROUTE_DISTANCE_M) return false;
+  return angularDifference(bearingBetween(a, b), sampleHeading) <= ON_ROUTE_HEADING_DEG;
+}
+
+/** Whether a route of `geometry`, indexed by `index`, passes `sample` in the direction it closes. */
+function travels(geometry: readonly LngLat[], index: RouteSegmentIndex, sample: Sample): boolean {
+  if (geometry.length < 2) return false;
+  const sampleLon = sample.lon;
+  const sampleLat = sample.lat;
+  if (!Number.isFinite(sampleLon) || !Number.isFinite(sampleLat)) return false;
+
+  if (index.canUseBBox) {
+    if (
+      sampleLat < index.minLat - ON_ROUTE_LAT_PAD_DEG ||
+      sampleLat > index.maxLat + ON_ROUTE_LAT_PAD_DEG ||
+      sampleLon < index.minLng - index.lngPad ||
+      sampleLon > index.maxLng + index.lngPad
+    ) {
+      return false;
+    }
+  }
+
+  let stamp = index.stamp + 1;
+  if (stamp >= 0x7fff_ffff) {
+    index.seen.fill(0);
+    stamp = 1;
+  }
+  index.stamp = stamp;
+  const seen = index.seen;
+
+  let useLngPad = index.canUseBBox;
+  let sampleLngPad = index.lngPad;
+  if (!useLngPad) {
+    const sampleAbsLat = Math.abs(sampleLat) + ON_ROUTE_LAT_PAD_DEG;
+    if (sampleAbsLat < 89) {
+      useLngPad = true;
+      sampleLngPad =
+        ON_ROUTE_DISTANCE_M / (110_000 * Math.cos((sampleAbsLat * Math.PI) / 180)) + 1e-4;
+    }
+  }
+  let p: LngLat | undefined;
+
+  const cx = Math.floor(sampleLon / CELL_DEG);
+  const cy = Math.floor(sampleLat / CELL_DEG);
+  if (Math.abs(cx) <= 40_000 && Math.abs(cy) <= 20_000) {
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let y = cy - 1; y <= cy + 1; y++) {
+        const bucket = index.cells.get(packCell(x, y));
+        if (!bucket) continue;
+        p ??= [sampleLon, sampleLat];
+        for (let k = 0; k < bucket.length; k++) {
+          const i = bucket[k];
+          if (i === undefined || seen[i] === stamp) continue;
+          seen[i] = stamp;
+          if (
+            testSegment(
+              geometry,
+              i,
+              sampleLon,
+              sampleLat,
+              sample.heading,
+              useLngPad,
+              sampleLngPad,
+              p,
+            )
+          ) {
+            return true;
+          }
+        }
       }
     }
   }
+
+  if (index.overflow.length > 0) {
+    for (let k = 0; k < index.overflow.length; k++) {
+      const seg = index.overflow[k];
+      if (!seg || seg.x1 < cx - 1 || seg.x0 > cx + 1 || seg.y1 < cy - 1 || seg.y0 > cy + 1) {
+        continue;
+      }
+      if (seen[seg.index] === stamp) continue;
+      seen[seg.index] = stamp;
+      p ??= [sampleLon, sampleLat];
+      if (
+        testSegment(
+          geometry,
+          seg.index,
+          sampleLon,
+          sampleLat,
+          sample.heading,
+          useLngPad,
+          sampleLngPad,
+          p,
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+
   return false;
 }
 
@@ -226,13 +449,18 @@ export function closuresOnRoutes(
   const hits = new Map<string, Sample[]>();
   if (closures.length === 0) return hits;
   for (const route of routes) {
-    const cells = segmentIndex(route.geometry);
+    if (route.geometry.length < 2) continue;
+    const index = segmentIndex(route.geometry);
     for (const closure of closures) {
-      const passed = closure.samples.filter((s) => travels(route.geometry, cells, s));
-      if (passed.length === 0) continue;
-      const known = hits.get(closure.id) ?? [];
-      for (const s of passed) if (!known.includes(s)) known.push(s);
-      hits.set(closure.id, known);
+      let known = hits.get(closure.id);
+      for (const s of closure.samples) {
+        if (!travels(route.geometry, index, s)) continue;
+        if (!known) {
+          known = [];
+          hits.set(closure.id, known);
+        }
+        if (!known.includes(s)) known.push(s);
+      }
     }
   }
   return hits;

@@ -129,19 +129,154 @@ function laneTags(tags: Record<string, string>): OsmLaneTags {
   };
 }
 
-/** Metres from `node` to the nearest point on the polyline, in a local planar frame. */
-function distanceToPolyline(node: LngLat, polyline: LngLat[]): number {
-  const metresPerDegLng = 111_320 * Math.cos((node[1] * Math.PI) / 180);
-  const toLocal = ([lng, lat]: LngLat): [number, number] => [
-    (lng - node[0]) * metresPerDegLng,
-    (lat - node[1]) * 111_320,
-  ];
+const GRID_CELL_DEG = 0.005;
+const GRID_OFFSET = 65_536;
+const GRID_STRIDE = 131_072;
+const MAX_INDEXED_WAY_CELLS = 64;
+const MAX_QUERY_CELLS = 256;
+const TRACE_LAT_PAD_DEG = TRACE_MATCH_METERS / 110_000 + 1e-4;
+
+function packGridCell(cx: number, cy: number): number {
+  return (cx + GRID_OFFSET) * GRID_STRIDE + (cy + GRID_OFFSET);
+}
+
+interface PreparedJunctionWay {
+  readonly element: OverpassWayElement;
+  readonly geometry: readonly { lat: number; lon: number }[];
+  readonly tagged: boolean;
+  readonly minLng: number;
+  readonly minLat: number;
+  readonly maxLng: number;
+  readonly maxLat: number;
+  readonly inSafeBounds: boolean;
+}
+
+interface PreparedJunctionElements {
+  readonly ways: readonly PreparedJunctionWay[];
+  readonly grid: Map<number, number[]>;
+  readonly overflow: readonly number[];
+  readonly seen: Int32Array;
+  stamp: number;
+}
+
+function prepareJunctionElements(elements: OverpassWayElement[]): PreparedJunctionElements {
+  const ways: PreparedJunctionWay[] = [];
+  const grid = new Map<number, number[]>();
+  const overflow: number[] = [];
+
+  for (let i = 0; i < elements.length; i++) {
+    const element = elements[i];
+    if (element?.type !== "way" || !element.geometry || element.geometry.length < 2) {
+      continue;
+    }
+    const rawGeometry = element.geometry;
+    let hasNull = false;
+    let minLng = Number.POSITIVE_INFINITY;
+    let minLat = Number.POSITIVE_INFINITY;
+    let maxLng = Number.NEGATIVE_INFINITY;
+    let maxLat = Number.NEGATIVE_INFINITY;
+    let inSafeBounds = true;
+
+    for (let j = 0; j < rawGeometry.length; j++) {
+      const node = rawGeometry[j];
+      if (node === null || node === undefined) {
+        hasNull = true;
+        break;
+      }
+      const lon = node.lon;
+      const lat = node.lat;
+      if (
+        !Number.isFinite(lon) ||
+        !Number.isFinite(lat) ||
+        Math.abs(lat) > 85 ||
+        Math.abs(lon) > 179.9
+      ) {
+        inSafeBounds = false;
+      }
+      if (lon < minLng) minLng = lon;
+      if (lon > maxLng) maxLng = lon;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+    if (hasNull) continue;
+
+    const tags = element.tags;
+    let tagged = false;
+    if (tags) {
+      for (const key of Object.keys(tags)) {
+        if (LANE_TAG.test(key)) {
+          tagged = true;
+          break;
+        }
+      }
+    }
+
+    const wayIdx = ways.length;
+    ways.push({
+      element,
+      geometry: rawGeometry as readonly { lat: number; lon: number }[],
+      tagged,
+      minLng,
+      minLat,
+      maxLng,
+      maxLat,
+      inSafeBounds,
+    });
+
+    if (!inSafeBounds) {
+      overflow.push(wayIdx);
+      continue;
+    }
+    const x0 = Math.floor(minLng / GRID_CELL_DEG);
+    const x1 = Math.floor(maxLng / GRID_CELL_DEG);
+    const y0 = Math.floor(minLat / GRID_CELL_DEG);
+    const y1 = Math.floor(maxLat / GRID_CELL_DEG);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_INDEXED_WAY_CELLS) {
+      overflow.push(wayIdx);
+      continue;
+    }
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const key = packGridCell(x, y);
+        const bucket = grid.get(key);
+        if (bucket) bucket.push(wayIdx);
+        else grid.set(key, [wayIdx]);
+      }
+    }
+  }
+
+  return {
+    ways,
+    grid,
+    overflow,
+    seen: new Int32Array(ways.length),
+    stamp: 0,
+  };
+}
+
+/** Reuse the index only while processing one unchanged Overpass response. */
+export function createJunctionMapper(
+  elements: OverpassWayElement[],
+): (point: JunctionLookupPoint) => Omit<JunctionLookupResult, "index"> {
+  const prepared = prepareJunctionElements(elements);
+  return (point) => mapPreparedJunction(prepared, point);
+}
+
+/** Metres from `(nodeLng, nodeLat)` to the nearest point on the polyline, in a local planar frame. */
+function distanceToPolylineScalar(
+  nodeLng: number,
+  nodeLat: number,
+  polyline: readonly LngLat[],
+): number {
+  const metresPerDegLng = 111_320 * Math.cos((nodeLat * Math.PI) / 180);
   let best = Number.POSITIVE_INFINITY;
-  for (const [i, b] of polyline.entries()) {
-    const a = polyline[i - 1];
-    if (!a) continue;
-    const [ax, ay] = toLocal(a);
-    const [bx, by] = toLocal(b);
+  for (let i = 1; i < polyline.length; i++) {
+    const a = itemAt(polyline, i - 1);
+    const b = itemAt(polyline, i);
+    const ax = (a[0] - nodeLng) * metresPerDegLng;
+    const ay = (a[1] - nodeLat) * 111_320;
+    const bx = (b[0] - nodeLng) * metresPerDegLng;
+    const by = (b[1] - nodeLat) * 111_320;
     const dx = bx - ax;
     const dy = by - ay;
     const lengthSq = dx * dx + dy * dy;
@@ -152,26 +287,21 @@ function distanceToPolyline(node: LngLat, polyline: LngLat[]): number {
   return best;
 }
 
-/** Map one Overpass way to a `JunctionWay`, or null when it has no usable geometry. */
-function mapWay(element: OverpassWayElement, point: JunctionLookupPoint): JunctionWay | null {
-  if (
-    !element.geometry ||
-    element.geometry.length < 2 ||
-    !element.geometry.every((node) => node !== null)
-  )
-    return null;
+/** Map one prepared Overpass way and its travel-order nodes to a `JunctionWay` and point distance. */
+function mapWayFromNodes(
+  element: OverpassWayElement,
+  nodes: LngLat[],
+  centre: LngLat,
+): { way: JunctionWay; pointDistance: number } {
   const tags = element.tags ?? {};
-  // Everything below runs in travel order; oneway=-1 ways are drawn against it.
-  const nodes = element.geometry.map((node) => [node.lon, node.lat] as LngLat);
-  if (tags.oneway === "-1") nodes.reverse();
-  const centre: LngLat = [point.lng, point.lat];
 
   // The bearing is read at the node nearest the decision point, from the
   // segment leaving it (or arriving at it, at the way's end): a ramp curves
   // away within a few nodes, so its far end says nothing about the split.
   let nearest = 0;
   let nearestDistance = Number.POSITIVE_INFINITY;
-  for (const [i, node] of nodes.entries()) {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = itemAt(nodes, i);
     const distance = haversineDistance(node, centre);
     if (distance < nearestDistance) {
       nearest = i;
@@ -193,12 +323,35 @@ function mapWay(element: OverpassWayElement, point: JunctionLookupPoint): Juncti
     endDistance < END_ON_POINT_METERS ||
     angularDifference(bearingBetween(end, centre), endBearing) <= 90;
 
-  const localSegments = nodes.flatMap((node, i) => {
-    const next = nodes[i + 1];
-    return next && distanceToPolyline(centre, [node, next]) <= 500 ? [i, i + 1] : [];
-  });
-  const first = localSegments[0] ?? 0;
-  const last = localSegments.at(-1) ?? nodes.length - 1;
+  const centreLng = centre[0];
+  const centreLat = centre[1];
+  const metresPerDegLng = 111_320 * Math.cos((centreLat * Math.PI) / 180);
+  let first = -1;
+  let last = -1;
+  let pointDistance = Number.POSITIVE_INFINITY;
+  for (let i = 0; i + 1 < nodes.length; i++) {
+    const a = itemAt(nodes, i, wayNode);
+    const b = itemAt(nodes, i + 1, wayNode);
+    const ax = (a[0] - centreLng) * metresPerDegLng;
+    const ay = (a[1] - centreLat) * 111_320;
+    const bx = (b[0] - centreLng) * metresPerDegLng;
+    const by = (b[1] - centreLat) * 111_320;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSq = dx * dx + dy * dy;
+    const t = lengthSq === 0 ? 0 : Math.min(Math.max(-(ax * dx + ay * dy) / lengthSq, 0), 1);
+    const dist = Math.hypot(ax + t * dx, ay + t * dy);
+    pointDistance = Math.min(pointDistance, dist);
+    if (dist <= 500) {
+      if (first === -1) first = i;
+      last = i + 1;
+    }
+  }
+  if (first === -1) {
+    first = 0;
+    last = nodes.length - 1;
+  }
+
   const local = nodes.slice(first, last + 1);
   const geometry =
     local.length <= 128
@@ -207,15 +360,18 @@ function mapWay(element: OverpassWayElement, point: JunctionLookupPoint): Juncti
           itemAt(nodes, first + Math.round((i * (local.length - 1)) / 127), wayNode),
         );
   return {
-    wayId: element.id,
-    highway: tags.highway ?? "",
-    ...(tags.ref ? { ref: tags.ref } : {}),
-    ...(tags.name ? { name: tags.name } : {}),
-    bearing,
-    endDistanceMeters: leadsIn ? endDistance : -endDistance,
-    startDistanceMeters: haversineDistance(itemAt(nodes, 0, wayNode), centre),
-    tags: laneTags(tags),
-    geometry,
+    way: {
+      wayId: element.id,
+      highway: tags.highway ?? "",
+      ...(tags.ref ? { ref: tags.ref } : {}),
+      ...(tags.name ? { name: tags.name } : {}),
+      bearing,
+      endDistanceMeters: leadsIn ? endDistance : -endDistance,
+      startDistanceMeters: haversineDistance(itemAt(nodes, 0, wayNode), centre),
+      tags: laneTags(tags),
+      geometry,
+    },
+    pointDistance,
   };
 }
 
@@ -229,32 +385,155 @@ export function mapJunctionWays(
   elements: OverpassWayElement[],
   point: JunctionLookupPoint,
 ): Omit<JunctionLookupResult, "index"> {
-  const centre: LngLat = [point.lng, point.lat];
-  const matched = elements.flatMap((element) => {
+  return mapPreparedJunction(prepareJunctionElements(elements), point);
+}
+
+function mapPreparedJunction(
+  prepared: PreparedJunctionElements,
+  point: JunctionLookupPoint,
+): Omit<JunctionLookupResult, "index"> {
+  if (prepared.ways.length === 0 || point.trace.length < 2) {
+    return { approach: [], ramps: [], onMotorway: false };
+  }
+
+  let tMinLng = Number.POSITIVE_INFINITY;
+  let tMinLat = Number.POSITIVE_INFINITY;
+  let tMaxLng = Number.NEGATIVE_INFINITY;
+  let tMaxLat = Number.NEGATIVE_INFINITY;
+  let traceSafe = Number.isFinite(point.lat) && Number.isFinite(point.lng);
+  for (let i = 0; i < point.trace.length; i++) {
+    const v = itemAt(point.trace, i);
+    const lng = v[0];
+    const lat = v[1];
     if (
-      element.type !== "way" ||
-      !element.geometry ||
-      !element.geometry.every((node) => node !== null)
-    )
-      return [];
-    const nearTrace = element.geometry.some(
-      (node) => distanceToPolyline([node.lon, node.lat], point.trace) <= TRACE_MATCH_METERS,
-    );
-    if (!nearTrace) return [];
-    const way = mapWay(element, point);
-    if (!way) return [];
-    const tagged = Object.keys(element.tags ?? {}).some((key) => LANE_TAG.test(key));
-    const nodes = element.geometry.map((node) => [node.lon, node.lat] as LngLat);
-    if (element.tags?.oneway === "-1") nodes.reverse();
-    const nodeIds =
+      !Number.isFinite(lng) ||
+      !Number.isFinite(lat) ||
+      Math.abs(lat) > 85 ||
+      Math.abs(lng) > 179.9
+    ) {
+      traceSafe = false;
+    }
+    if (lng < tMinLng) tMinLng = lng;
+    if (lng > tMaxLng) tMaxLng = lng;
+    if (lat < tMinLat) tMinLat = lat;
+    if (lat > tMaxLat) tMaxLat = lat;
+  }
+
+  const maxAbsLat = Math.max(Math.abs(tMinLat), Math.abs(tMaxLat), Math.abs(point.lat));
+  const lngPad =
+    TRACE_LAT_PAD_DEG /
+    Math.max(Math.cos((Math.min(89, maxAbsLat + TRACE_LAT_PAD_DEG) * Math.PI) / 180), 0.01);
+  const qMinLat = tMinLat - TRACE_LAT_PAD_DEG;
+  const qMaxLat = tMaxLat + TRACE_LAT_PAD_DEG;
+  const qMinLng = tMinLng - lngPad;
+  const qMaxLng = tMaxLng + lngPad;
+
+  let canUseGrid =
+    traceSafe &&
+    maxAbsLat + TRACE_LAT_PAD_DEG < 89 &&
+    tMaxLng - tMinLng < 180 &&
+    qMinLng > -179.9 &&
+    qMaxLng < 179.9;
+
+  let candidateIndices: number[] | null = null;
+  if (canUseGrid) {
+    const x0 = Math.floor(qMinLng / GRID_CELL_DEG);
+    const x1 = Math.floor(qMaxLng / GRID_CELL_DEG);
+    const y0 = Math.floor(qMinLat / GRID_CELL_DEG);
+    const y1 = Math.floor(qMaxLat / GRID_CELL_DEG);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_QUERY_CELLS) {
+      canUseGrid = false;
+    } else {
+      let stamp = prepared.stamp + 1;
+      if (stamp >= 0x7fff_ffff) {
+        prepared.seen.fill(0);
+        stamp = 1;
+      }
+      prepared.stamp = stamp;
+      const seen = prepared.seen;
+      const collected: number[] = [];
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          const bucket = prepared.grid.get(packGridCell(x, y));
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const idx = itemAt(bucket, k);
+            if (seen[idx] !== stamp) {
+              seen[idx] = stamp;
+              collected.push(idx);
+            }
+          }
+        }
+      }
+      for (let k = 0; k < prepared.overflow.length; k++) {
+        const idx = itemAt(prepared.overflow, k);
+        if (seen[idx] !== stamp) {
+          seen[idx] = stamp;
+          collected.push(idx);
+        }
+      }
+      if (collected.length > 1) collected.sort((a, b) => a - b);
+      candidateIndices = collected;
+    }
+  }
+
+  const centre: LngLat = [point.lng, point.lat];
+  const matched: { way: JunctionWay; tagged: boolean; nodeIds: number[]; pointDistance: number }[] =
+    [];
+
+  const count = candidateIndices ? candidateIndices.length : prepared.ways.length;
+  for (let c = 0; c < count; c++) {
+    const idx = candidateIndices ? itemAt(candidateIndices, c) : c;
+    const entry = itemAt(prepared.ways, idx);
+    if (
+      canUseGrid &&
+      entry.inSafeBounds &&
+      (entry.maxLat < qMinLat ||
+        entry.minLat > qMaxLat ||
+        entry.maxLng < qMinLng ||
+        entry.minLng > qMaxLng)
+    ) {
+      continue;
+    }
+
+    const rawGeom = entry.geometry;
+    let nearTrace = false;
+    for (let j = 0; j < rawGeom.length; j++) {
+      const node = itemAt(rawGeom, j);
+      if (distanceToPolylineScalar(node.lon, node.lat, point.trace) <= TRACE_MATCH_METERS) {
+        nearTrace = true;
+        break;
+      }
+    }
+    if (!nearTrace) continue;
+
+    const element = entry.element;
+    const reverse = element.tags?.oneway === "-1";
+    const nodes: LngLat[] = new Array(rawGeom.length);
+    if (reverse) {
+      for (let j = 0; j < rawGeom.length; j++) {
+        const node = itemAt(rawGeom, rawGeom.length - 1 - j);
+        nodes[j] = [node.lon, node.lat];
+      }
+    } else {
+      for (let j = 0; j < rawGeom.length; j++) {
+        const node = itemAt(rawGeom, j);
+        nodes[j] = [node.lon, node.lat];
+      }
+    }
+
+    const { way, pointDistance } = mapWayFromNodes(element, nodes, centre);
+    let nodeIds: number[] = [];
+    if (
       Array.isArray(element.nodes) &&
       element.nodes.length === nodes.length &&
       element.nodes.every((id) => Number.isSafeInteger(id) && id > 0)
-        ? [...element.nodes]
-        : [];
-    if (element.tags?.oneway === "-1") nodeIds.reverse();
-    return [{ way, tagged, nodeIds, pointDistance: distanceToPolyline(centre, nodes) }];
-  });
+    ) {
+      nodeIds = [...element.nodes];
+      if (reverse) nodeIds.reverse();
+    }
+    matched.push({ way, tagged: entry.tagged, nodeIds, pointDistance });
+  }
   const carriageways = matched.filter(
     ({ way, pointDistance }) =>
       !way.highway.includes("_link") &&
