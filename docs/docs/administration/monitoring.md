@@ -226,6 +226,18 @@ The API exposes Prometheus text at `GET /api/internal/metrics`. **Restrict this 
 
 Data Manager can consume a `road-conditions-feed` such as [OpenConditions](../guides/openconditions.md). The live cycle runs every two minutes by default (`TRAFFIC_LIVE_CRON`). In `TRAFFIC_ROAD_CONDITIONS_MODE=shadow`, the default, it evaluates closures and speed caps without applying those changes to Valhalla. Live speeds are separate. Before considering `active`, check source permissions, attribution, capacity and recovery on an isolated deployment.
 
+### Which speed measurements reached the graph?
+
+Run `openmapx services logs data-manager --tail 100` and find `traffic-live: cycle complete`. If the [speed feed](../developer/service-manifest.md#road-conditions-feeds) supplies station numbers, look for `speedCoverage.bySource`. The same counts are in Data Manager's private `traffic/publication-evidence.json` under its data directory. Check `graph.lastPublishedAt`, `graph.lastAttemptOutcome` and `graph.expiresAt` before using a saved result.
+
+Compare `received` with the source's routing count for the same `asOf` and access scope. Each station counts once per source. A missing report means the count is unknown. If `unattributedRows` is positive, some rows lack usable station evidence and the counts can be low.
+
+- **Matched** means at least one directed edge matched. Check `unmatched` for missing ways, direction mismatches or links without a verified full edge. A station with different failures across its rows counts once under `multiple`.
+- **Resolved** means the traffic archive contained a writable record for a matched edge. A drop here can indicate a missing tile or an outdated edge map.
+- **Applied** counts stations whose measured speed determined at least one committed edge. Closures, lower caps and later writes can replace a speed. Valhalla treats speeds below 2 km/h as unknown in this feed.
+
+One station can account for several regular edges in `appliedEdges`. A graph write alone cannot tell you whether a particular trip used one of them.
+
 ### Why a closure is not applied
 
 Check `openmapx services logs data-manager --tail 100` for `traffic-live: conditions applied`. Compare the mode, written edges and applied conditions. A closure on the map can remain display-only.

@@ -75,6 +75,8 @@ export const FEED_READS_IN_FLIGHT = 2;
 export const SPEED_CSV_HEADER =
   "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape";
 
+export const SPEED_COVERAGE_HEADER = `${SPEED_CSV_HEADER},speed_sites`;
+
 let readsInFlight = 0;
 const waitingReads: Array<() => void> = [];
 
@@ -227,9 +229,9 @@ export const speedCsvSchema = z.string().refine(
   (text) => {
     const end = text.indexOf("\n");
     const header = (end === -1 ? text : text.slice(0, end)).trim();
-    return header === SPEED_CSV_HEADER;
+    return header === SPEED_CSV_HEADER || header === SPEED_COVERAGE_HEADER;
   },
-  { message: `expected "${SPEED_CSV_HEADER}"` },
+  { message: `expected "${SPEED_CSV_HEADER}" or "${SPEED_COVERAGE_HEADER}"` },
 );
 
 export interface ConditionsDocument {
@@ -316,12 +318,17 @@ interface FeedRead {
   timeoutMs: number;
 }
 
-export async function readSpeedCsv({ url, token, timeoutMs }: FeedRead): Promise<string> {
+export async function readSpeedCsv({
+  url,
+  token,
+  timeoutMs,
+  coverage,
+}: FeedRead & { coverage?: boolean }): Promise<string> {
   const { text } = await withFeedReadSlot(() =>
     readCapabilityDocument({
       capability: ROAD_CONDITIONS_CAPABILITY,
       endpoint: url,
-      path: "/segments/speed.csv",
+      path: coverage ? "/segments/speed.csv?coverage=1" : "/segments/speed.csv",
       label: "speed feed",
       token,
       maxBytes: SPEED_CSV_MAX_BYTES,

@@ -2,6 +2,7 @@ import { open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { scrubSecrets } from "../../utils/scrub-secrets.js";
+import type { SpeedCoverage } from "./speed-coverage.js";
 
 export type TrafficEvidenceOutcome = "succeeded" | "failed" | "skipped" | "unknown";
 
@@ -22,6 +23,8 @@ export interface TrafficEvidenceStream {
 }
 
 export interface TrafficEvidence {
+  /** Counts from the last successful graph write, subject to graph.expiresAt. */
+  speedCoverage?: SpeedCoverage;
   version: 1;
   flow: TrafficEvidenceStream;
   conditions: TrafficEvidenceStream;
@@ -241,6 +244,7 @@ export async function recordTrafficGraphSuccess(
     matched: number;
     written: number;
     outOfBounds: number;
+    speedCoverage?: SpeedCoverage;
     overridesUnresolved?: number;
     graphIdentity?: string | null;
     validUntil?: string;
@@ -249,6 +253,7 @@ export async function recordTrafficGraphSuccess(
 ): Promise<TrafficEvidence> {
   return updateTrafficEvidence(path, (current) => ({
     ...current,
+    speedCoverage: result.speedCoverage,
     graphIdentity:
       result.graphIdentity === undefined ? current.graphIdentity : result.graphIdentity,
     graph: {

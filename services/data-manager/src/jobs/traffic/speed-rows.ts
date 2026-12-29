@@ -1,10 +1,12 @@
 import { type BoundSpan, spanKey } from "./conditions-to-edges.js";
-import { SPEED_CSV_HEADER } from "./road-conditions-documents.js";
+import { SPEED_COVERAGE_HEADER, SPEED_CSV_HEADER } from "./road-conditions-documents.js";
+import { type SpeedContribution, SpeedCoverageTracker } from "./speed-coverage.js";
 
 interface SpeedRow {
   wayId: number;
   dir: "f" | "b";
   currentKph: number | null;
+  contribution?: SpeedContribution;
   partial?: { key: string; span: BoundSpan };
 }
 
@@ -80,11 +82,14 @@ function readKph(csv: string, start: number, end: number): number | null {
 export function parseSpeedCsv(
   csv: string,
   partialOnly = false,
-): { rows: SpeedRow[]; total: number } {
+): { rows: SpeedRow[]; total: number; coverage?: SpeedCoverageTracker } {
   const rows: SpeedRow[] = [];
   const firstBreak = csv.indexOf("\n");
-  if (firstBreak === -1) return { rows, total: 0 };
-  const validHeader = csv.slice(0, firstBreak).trim() === SPEED_CSV_HEADER;
+  const header = (firstBreak < 0 ? csv : csv.slice(0, firstBreak)).trim();
+  const annotated = header === SPEED_COVERAGE_HEADER;
+  const coverage = annotated && !partialOnly ? new SpeedCoverageTracker() : undefined;
+  if (firstBreak === -1) return { rows, total: 0, coverage };
+  const validHeader = annotated || header === SPEED_CSV_HEADER;
   let total = 0;
   let remaining = MAX_TOTAL_POINTS;
   // Bound every scan to the current line, including on malformed input.
@@ -99,6 +104,16 @@ export function parseSpeedCsv(
     total++;
     if (!validHeader) continue;
 
+    // Remove exactly one trailing column before validating the complete
+    // eight-field speed row. A truncated row must still fail closed.
+    let contribution: SpeedContribution | undefined;
+    if (annotated) {
+      let comma = end - 1;
+      while (comma >= lineStart && csv.charCodeAt(comma) !== 44) comma--;
+      if (comma < lineStart) continue;
+      contribution = coverage?.read(csv.slice(comma + 1, end));
+      end = comma;
+    }
     const wayEnd = nextComma(csv, lineStart, end);
     if (wayEnd === end) continue;
     const dirStart = wayEnd + 1;
@@ -115,7 +130,8 @@ export function parseSpeedCsv(
     if (losEnd === end) continue;
     // Whole-way rows from the publisher need no substring or coordinate arrays.
     if (end === losEnd + 5 && csv.startsWith(",0,1,", losEnd)) {
-      if (!partialOnly) rows.push({ wayId, dir, currentKph: readKph(csv, dirEnd + 1, speedEnd) });
+      if (!partialOnly)
+        rows.push({ wayId, dir, contribution, currentKph: readKph(csv, dirEnd + 1, speedEnd) });
       continue;
     }
     const fromEnd = nextComma(csv, losEnd + 1, end);
@@ -131,7 +147,7 @@ export function parseSpeedCsv(
     const currentKph = readKph(csv, dirEnd + 1, speedEnd);
     const shape = csv.slice(toEnd + 1, end).trimEnd();
     if (startFraction === 0 && endFraction === 1) {
-      if (!partialOnly && !shape) rows.push({ wayId, dir, currentKph });
+      if (!partialOnly && !shape) rows.push({ wayId, dir, contribution, currentKph });
       continue;
     }
     if (remaining < 2 || currentKph === null) continue;
@@ -139,7 +155,13 @@ export function parseSpeedCsv(
     if (!geometry || geometry.length > remaining) continue;
     remaining -= geometry.length;
     const span = { wayId, dir, startFraction, endFraction, geometry } satisfies BoundSpan;
-    rows.push({ wayId, dir, currentKph, partial: { key: spanKey("speed", span), span } });
+    rows.push({
+      wayId,
+      dir,
+      contribution,
+      currentKph,
+      partial: { key: spanKey("speed", span), span },
+    });
   }
-  return { rows, total };
+  return { rows, total, coverage };
 }
