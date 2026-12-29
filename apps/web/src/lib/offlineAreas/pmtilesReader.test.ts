@@ -516,6 +516,30 @@ describe("LocalPmtilesReader", () => {
     }
   });
 
+  it("reports the first leaf failure while a later leaf read stays pending", async () => {
+    const file = fixture({
+      rootEntries: [
+        { tileId: 0, offset: 0, length: 1, runLength: 0 },
+        { tileId: 1, offset: 1, length: 1, runLength: 0 },
+      ],
+      leafBytes: new Uint8Array(2),
+      counts: { addressedTiles: 2, tileEntries: 2, tileContents: 2 },
+    });
+    const reader = await LocalPmtilesReader.open(file);
+    const { leafOffset } = await reader.header();
+    const { read } = file;
+    const reads: number[] = [];
+    file.read = async (offset, length) => {
+      reads.push(offset);
+      if (offset === leafOffset) throw new Error("first leaf failed");
+      if (offset === leafOffset + 1) return new Promise<Uint8Array>(() => {});
+      return read(offset, length);
+    };
+
+    await expect(reader.validate()).rejects.toThrow("first leaf failed");
+    expect(reads).toEqual([leafOffset, leafOffset + 1]);
+  });
+
   it("validates multi-wave leaf directories and reports the earliest root-index error without dispatching later waves", async () => {
     const z = 6;
     const base = (4 ** z - 1) / 3;

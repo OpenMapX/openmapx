@@ -437,15 +437,18 @@ export class LocalPmtilesReader {
 
     for (let start = 0; start < leafRefs.length; start += LEAF_READ_CONCURRENCY) {
       const wave = leafRefs.slice(start, start + LEAF_READ_CONCURRENCY);
-      const settled = await Promise.allSettled(
-        wave.map(({ entry }) => this.leafDirectory(header, entry)),
-      );
-      for (let i = 0; i < wave.length; i++) {
-        const ref = wave[i];
-        const result = settled[i];
-        if (!ref || !result) continue;
-        if (result.status === "rejected") throw result.reason;
-        const leaf = result.value;
+      // Observe all failures immediately, then validate in root order.
+      const reads = wave.map(async (ref) => {
+        try {
+          return { ref, leaf: await this.leafDirectory(header, ref.entry) };
+        } catch (error) {
+          return { error };
+        }
+      });
+      for (const read of reads) {
+        const result = await read;
+        if ("error" in result) throw result.error;
+        const { ref, leaf } = result;
         if (leaf.some((candidate) => candidate.runLength === 0)) {
           throw new Error("PMTiles leaf directory contains a nested directory pointer");
         }
