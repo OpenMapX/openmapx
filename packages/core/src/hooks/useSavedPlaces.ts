@@ -264,13 +264,16 @@ export function useRemovePlace(options: MutationHookOptions = {}) {
   });
 }
 
-export function useUpdatePlace(options: MutationHookOptions = {}) {
+export function useUpdatePlace(id: string, options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
   return useMutation({
     ...options,
     ...personalWrite,
-    mutationFn: ({ id, ...data }: sdk.UpdateSavedPlaceInput & { id: string }) =>
+    // A second editor can open before the previous save reaches the server.
+    mutationKey: ["updateSavedPlace", owner, id],
+    scope: { id: `saved-place:${owner}:${id}` },
+    mutationFn: (data: sdk.UpdateSavedPlaceInput) =>
       sdk.updateSavedPlace(id, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: (_data, { listId }) => {
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });

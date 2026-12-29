@@ -69,7 +69,13 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
     };
     return { isPending, mutateAsync };
   },
-  useUpdatePlace: () => ({ mutate: state.updatePlace }),
+  useUpdatePlace: (id: string) => ({
+    mutate: (data: object, options: unknown) => state.updatePlace({ id, ...data }, options),
+    mutateAsync: (data: object) =>
+      new Promise<void>((onSuccess, onError) => {
+        state.updatePlace({ id, ...data }, { onSuccess, onError });
+      }),
+  }),
   useRemovePlace: () => ({ mutate: state.removePlace }),
   useShares: () => ({ data: [] }),
   useListGrants: () => ({ data: [] }),
@@ -434,15 +440,111 @@ describe("saved note editor ownership", () => {
     lng: 8,
     createdAt: "2026-10-23T00:00:00Z",
   });
-  const settle = (call: number) => {
-    const options = state.updatePlace.mock.calls[call]?.[1] as { onSuccess: () => void };
-    act(() => options.onSuccess());
+  const settle = async (call: number, outcome: "onSuccess" | "onError" = "onSuccess") => {
+    const options = nth(state.updatePlace.mock.calls, call)[1];
+    await act(async () => options[outcome]());
   };
   const draft = (value: string) => {
     fireEvent.change(screen.getByPlaceholderText("Note"), { target: { value } });
   };
 
-  it("keeps a different place's editor open when an earlier save succeeds", () => {
+  it.each(["blur", "Enter"])("leaves a refreshed note alone on an untouched %s", (action) => {
+    state.places = [notePlace("a", "Old")];
+    const view = renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    state.places = [notePlace("a", "Changed elsewhere")];
+    view.rerender(detail());
+    const input = screen.getByPlaceholderText("Note");
+    if (action === "blur") fireEvent.blur(input);
+    else fireEvent.keyDown(input, { key: "Enter" });
+    expect(state.updatePlace).not.toHaveBeenCalled();
+    expect(screen.getByText("Changed elsewhere")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+  });
+
+  it("lets a failed save retry without sending the same draft twice while pending", async () => {
+    state.places = [notePlace("a", "Old")];
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    draft("New");
+    const input = screen.getByPlaceholderText("Note");
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.blur(input);
+    expect(state.updatePlace).toHaveBeenCalledTimes(1);
+    await settle(0, "onError");
+    expect(input).toHaveValue("New");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(state.updatePlace).toHaveBeenCalledTimes(2);
+    await settle(1);
+    expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+  });
+
+  it("counts a trimmed repeat as the same pending save even after editing", async () => {
+    state.places = [notePlace("a", "Old")];
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    draft("New");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
+    draft("New ");
+    fireEvent.blur(screen.getByPlaceholderText("Note"));
+    expect(state.updatePlace).toHaveBeenCalledTimes(1);
+    await settle(0);
+    expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+  });
+
+  it("does not restore stale text when reverting after a rejected save", async () => {
+    state.places = [notePlace("a", "Old")];
+    const view = renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    draft("New");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
+    await settle(0, "onError");
+    state.places = [notePlace("a", "Changed elsewhere")];
+    view.rerender(detail());
+    draft("Old");
+    fireEvent.blur(screen.getByPlaceholderText("Note"));
+    expect(state.updatePlace).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Changed elsewhere")).toBeInTheDocument();
+  });
+
+  it("remembers a successful save when the following edit fails", async () => {
+    state.places = [notePlace("a", "Old")];
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    draft("New");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
+    draft("Another");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
+    await settle(0);
+    await settle(1, "onError");
+    draft("Old");
+    fireEvent.blur(screen.getByPlaceholderText("Note"));
+    expect(state.updatePlace.mock.calls.map(([place]) => place.note)).toEqual([
+      "New",
+      "Another",
+      "Old",
+    ]);
+  });
+
+  it("can restore the original note while a changed version is being saved", async () => {
+    state.places = [notePlace("a", "Original")];
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    draft("First change");
+    fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
+    draft("Original");
+    fireEvent.blur(screen.getByPlaceholderText("Note"));
+    expect(state.updatePlace.mock.calls.map(([place]) => place.note)).toEqual([
+      "First change",
+      "Original",
+    ]);
+    await settle(0);
+    expect(screen.getByPlaceholderText("Note")).toHaveValue("Original");
+    await settle(1);
+    expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
+  });
+
+  it("keeps a different place's editor open when an earlier save succeeds", async () => {
     state.places = [notePlace("a"), notePlace("b", "Existing")];
     renderDetail();
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
@@ -450,11 +552,11 @@ describe("saved note editor ownership", () => {
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
     draft("Unsaved B draft");
-    settle(0);
+    await settle(0);
     expect(screen.getByPlaceholderText("Note")).toHaveValue("Unsaved B draft");
   });
 
-  it("keeps a second place's editor opened from a blurred save", () => {
+  it("keeps a second place's editor opened from a blurred save", async () => {
     state.places = [notePlace("a"), notePlace("b")];
     renderDetail();
     fireEvent.click(nth(screen.getAllByRole("button", { name: "Add note" }), 0));
@@ -462,11 +564,11 @@ describe("saved note editor ownership", () => {
     fireEvent.blur(screen.getByPlaceholderText("Note"));
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     draft("Unsaved B draft");
-    settle(0);
+    await settle(0);
     expect(screen.getByPlaceholderText("Note")).toHaveValue("Unsaved B draft");
   });
 
-  it("keeps a reopened editor for the same place after cancelling a pending save", () => {
+  it("keeps a reopened editor for the same place after cancelling a pending save", async () => {
     state.places = [notePlace("a")];
     renderDetail();
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
@@ -475,23 +577,23 @@ describe("saved note editor ownership", () => {
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     draft("Same text");
-    settle(0);
+    await settle(0);
     expect(screen.getByPlaceholderText("Note")).toHaveValue("Same text");
   });
 
-  it("keeps text typed after a save was submitted and sends the earlier trimmed snapshot", () => {
+  it("keeps text typed after a save was submitted and sends the earlier trimmed snapshot", async () => {
     state.places = [notePlace("a")];
     renderDetail();
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     draft("  First  ");
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
     draft("First and more");
-    settle(0);
+    await settle(0);
     expect(screen.getByPlaceholderText("Note")).toHaveValue("First and more");
     expect(nth(state.updatePlace.mock.calls, 0)[0]).toEqual({ id: "a", note: "First" });
   });
 
-  it("lets only the matching save close its editor and ignores a late duplicate completion", () => {
+  it("lets only the matching save close its editor and ignores a late duplicate completion", async () => {
     state.places = [notePlace("a"), notePlace("b")];
     renderDetail();
     fireEvent.click(nth(screen.getAllByRole("button", { name: "Add note" }), 0));
@@ -500,24 +602,25 @@ describe("saved note editor ownership", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     draft("Saved B");
     fireEvent.blur(screen.getByPlaceholderText("Note"));
-    settle(0);
+    await settle(0);
     expect(screen.getByPlaceholderText("Note")).toHaveValue("Saved B");
-    settle(1);
+    await settle(1);
     expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
 
     fireEvent.click(nth(screen.getAllByRole("button", { name: "Add note" }), 0));
     draft("Again");
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
     fireEvent.blur(screen.getByPlaceholderText("Note"));
-    settle(2);
+    await settle(2);
     expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
     fireEvent.click(nth(screen.getAllByRole("button", { name: "Add note" }), 0));
     draft("Reopened");
-    settle(3);
+    expect(state.updatePlace).toHaveBeenCalledTimes(3);
+    await settle(2);
     expect(screen.getByPlaceholderText("Note")).toHaveValue("Reopened");
   });
 
-  it("closes the submitted editor on success and sends null for blank notes", () => {
+  it("closes the submitted editor on success and sends null for blank notes", async () => {
     state.places = [notePlace("a", "Old")];
     const open = vi.spyOn(savedPlaceActions, "openSavedPlace");
     open.mockClear();
@@ -526,7 +629,7 @@ describe("saved note editor ownership", () => {
     draft("   ");
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
     expect(nth(state.updatePlace.mock.calls, 0)[0]).toEqual({ id: "a", note: null });
-    settle(0);
+    await settle(0);
     expect(screen.queryByPlaceholderText("Note")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit note" }));

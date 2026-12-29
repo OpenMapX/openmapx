@@ -37,7 +37,7 @@ export function MovePlaceDialog({
   const resolveListName = useSavedListName();
   const listsQuery = useSavedLists();
   const createList = useCreateList(CALLER_SHOWS_ERRORS);
-  const updatePlace = useUpdatePlace(CALLER_SHOWS_ERRORS);
+  const updatePlace = useUpdatePlace(place.id, CALLER_SHOWS_ERRORS);
   // A new list moves the place as soon as it exists, so nothing else may be chosen until then.
   const isPending = createList.isPending || updatePlace.isPending;
   const [writeError, setWriteError] = useState<SavedWriteError | null>(null);
@@ -45,7 +45,7 @@ export function MovePlaceDialog({
   const moveTo = (listId: string, name: string) => {
     setWriteError(null);
     updatePlace.mutate(
-      { id: place.id, listId },
+      { listId },
       {
         onSuccess: () => {
           onClose();

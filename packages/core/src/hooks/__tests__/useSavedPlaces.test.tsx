@@ -262,6 +262,48 @@ describe("saved query acquisition", () => {
       client.clear();
     }
   });
+
+  it("serializes saves of the same place across editors while letting other places save", async () => {
+    const notes: string[] = [];
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    respond(async (_url, init) => {
+      const { note } = JSON.parse(String(init.body));
+      notes.push(note);
+      if (note === "First") await pending;
+      return { ok: true };
+    });
+    const client = createTestQueryClient();
+    const wrapper = createQueryWrapper(client);
+    const editor = renderHook(() => useUpdatePlace(place.id), { wrapper });
+    try {
+      const first = editor.result.current.mutateAsync({ note: "First" });
+      await waitFor(() => expect(notes).toEqual(["First"]));
+      editor.unmount();
+      const { result, unmount } = renderHook(
+        () => ({
+          reopened: useUpdatePlace(place.id),
+          other: useUpdatePlace("0193e4a0-0000-7000-8000-000000000102"),
+        }),
+        { wrapper },
+      );
+      await act(async () => {
+        const last = result.current.reopened.mutateAsync({ note: "Last" });
+        await result.current.other.mutateAsync({ note: "Other place" });
+        expect(notes).toEqual(["First", "Other place"]);
+        release();
+        await Promise.all([first, last]);
+      });
+      expect(notes).toEqual(["First", "Other place", "Last"]);
+      unmount();
+    } finally {
+      release();
+      client.clear();
+    }
+  });
+
   it("refreshes the lists and the saved state of places only when a place is moved", async () => {
     respond(() => ({ ok: true }));
     const client = createTestQueryClient();
@@ -274,16 +316,16 @@ describe("saved query acquisition", () => {
     ];
     for (const key of keys) client.setQueryData(key, []);
     const outdated = () => keys.map((key) => client.getQueryState(key)?.isInvalidated);
-    const { result, unmount } = renderHook(() => useUpdatePlace(), {
+    const { result, unmount } = renderHook(() => useUpdatePlace(place.id), {
       wrapper: createQueryWrapper(client),
     });
     try {
       await act(async () => {
-        await result.current.mutateAsync({ id: place.id, note: "By the window" });
+        await result.current.mutateAsync({ note: "By the window" });
       });
       expect(outdated()).toEqual([true, false, false]);
       await act(async () => {
-        await result.current.mutateAsync({ id: place.id, listId: list().id });
+        await result.current.mutateAsync({ listId: list().id });
       });
       expect(outdated()).toEqual([true, true, true]);
     } finally {

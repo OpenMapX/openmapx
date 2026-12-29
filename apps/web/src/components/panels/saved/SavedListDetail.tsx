@@ -24,7 +24,6 @@ import {
   useSavedLists,
   useSavedPlacesStore,
   useUpdateList,
-  useUpdatePlace,
 } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type React from "react";
@@ -99,8 +98,6 @@ export function SavedListDetail() {
 
   const updateListMutation = useUpdateList();
   const renameListMutation = useUpdateList(CALLER_SHOWS_ERRORS);
-
-  const { mutate: updatePlace } = useUpdatePlace();
 
   const list = listsQuery.data?.find((l) => l.id === selectedListId);
 
@@ -177,24 +174,12 @@ export function SavedListDetail() {
     [flyTo],
   );
 
-  const handleNoteSave = useCallback(
-    (placeId: string, note: string | null, onSuccess: () => void) => {
-      updatePlace({ id: placeId, note }, { onSuccess });
-    },
-    [updatePlace],
-  );
-
   const activeListId = selectedListId ?? "";
   const renderFooter = useCallback(
     (place: SavedPlace) => (
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <SavedPlaceNote
-            listId={activeListId}
-            place={place}
-            coordinator={noteEditCoordinator}
-            onSave={handleNoteSave}
-          />
+          <SavedPlaceNote listId={activeListId} place={place} coordinator={noteEditCoordinator} />
         </Box>
         <IconButton
           size="small"
@@ -205,7 +190,7 @@ export function SavedListDetail() {
         </IconButton>
       </Box>
     ),
-    [activeListId, noteEditCoordinator, handleNoteSave, t],
+    [activeListId, noteEditCoordinator, t],
   );
 
   if (!list) {
