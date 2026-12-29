@@ -16,6 +16,29 @@ import {
   retireAmbientGenerations,
 } from "./feature-storage.js";
 
+/** Deep-freezes a freshly loaded Overture sources catalogue so per-row ingestion can reuse its validated snapshot. */
+export function freezeOvertureCatalogue<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  const seen = new Set<object>();
+  const stack: object[] = [value as object];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || seen.has(current)) continue;
+    seen.add(current);
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        if (item !== null && typeof item === "object") stack.push(item);
+      }
+    } else {
+      for (const child of Object.values(current)) {
+        if (child !== null && typeof child === "object") stack.push(child);
+      }
+    }
+    Object.freeze(current);
+  }
+  return value;
+}
+
 export function fresh(value: Date | string | null): string {
   const date = value === null ? NaN : new Date(value).getTime();
   if (

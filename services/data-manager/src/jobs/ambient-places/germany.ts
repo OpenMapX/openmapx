@@ -22,6 +22,7 @@ import type { LockRetry } from "../publish-schema-swap.js";
 import { assertAmbientDiskCapacity } from "./capacity.js";
 import {
   activateAmbientGeneration,
+  freezeOvertureCatalogue,
   fresh,
   insertAmbientFeatures,
   insertAmbientGeneration,
@@ -127,7 +128,7 @@ export async function buildGermanyPlaces(
       );
       if (releases.mismatch)
         throw new Error("Overture conflation release does not match published places");
-      overtureSourcesCatalogue = state.sources_catalogue;
+      overtureSourcesCatalogue = freezeOvertureCatalogue(state.sources_catalogue);
       manifest.sources.overture = {
         region: state.region,
         release: state.release,
@@ -237,7 +238,9 @@ export async function buildGermanyPlaces(
         const enriched = { ...row, sources_catalogue: overtureSourcesCatalogue };
         const p = ambientPlaceFromOverture(enriched);
         if (!p || !inside(p)) return [];
-        eligibleOverture(enriched);
+        assertSupportedOvertureContributors(
+          (row.sources ?? []).flatMap((s) => (s.dataset ? [s.dataset] : [])),
+        );
         overtureSource.count++;
         // Existing OSM rows own policy and position, even if excluded/outside.
         if (row.indexed_osm_id !== null) return [];
