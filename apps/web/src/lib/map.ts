@@ -133,8 +133,9 @@ export async function loadOpenMapXStyle(
     packageId: string;
     manifest: OfflineMapPackageManifest;
   }[],
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(openMapXStyleUrl(variant));
+  const res = await fetch(openMapXStyleUrl(variant), { signal });
   if (!res.ok) {
     throw new Error(`Failed to load OpenMapX style "${variant}": HTTP ${res.status}`);
   }

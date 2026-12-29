@@ -60,7 +60,11 @@ async function openPackageAssetCache(
   return await caches.open(cacheName(manifest));
 }
 
-async function fetchPinned(url: string, manifest: OfflineMapPackageManifest): Promise<Response> {
+async function fetchPinned(
+  url: string,
+  manifest: OfflineMapPackageManifest,
+  signal?: AbortSignal,
+): Promise<Response> {
   const cache = await openPackageAssetCache(manifest);
   // Store package assets under their manifest path rather than the current API
   // origin. The runtime API host is environment configuration and may change;
@@ -71,24 +75,26 @@ async function fetchPinned(url: string, manifest: OfflineMapPackageManifest): Pr
   );
   const cacheKey = `${parsed.pathname}${parsed.search}`;
   const cached = await cache?.match(cacheKey);
+  signal?.throwIfAborted();
   if (cached) return cached.clone();
-  const response = await fetch(url, { cache: "no-store" });
+  const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok)
     throw new Error(`offline package asset unavailable: ${url} (${response.status})`);
   await cache?.put(cacheKey, response.clone());
   return response;
 }
 
-async function fetchConfiguredAsset(url: string): Promise<void> {
-  const response = await fetch(url);
+async function fetchConfiguredAsset(url: string, signal?: AbortSignal): Promise<void> {
+  const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`online style asset unavailable: ${url} (${response.status})`);
 }
 
-async function fetchOptionalConfiguredAsset(url: string): Promise<void> {
+async function fetchOptionalConfiguredAsset(url: string, signal?: AbortSignal): Promise<void> {
   try {
-    await fetchConfiguredAsset(url);
+    await fetchConfiguredAsset(url, signal);
   } catch {
-    // High-density sprite assets are optional.
+    // Only the high-density sprite is optional. A pause still stops the transfer.
+    signal?.throwIfAborted();
   }
 }
 
@@ -197,15 +203,16 @@ function rangesForStack(catalog: Record<string, string[]>, stack: string): strin
   return first.filter((range) => rest.every((candidate) => candidate.includes(range)));
 }
 
-async function fetchPinnedGlyphs(
-  urls: string[],
-  manifest: OfflineMapPackageManifest,
+async function fetchGlyphBatches<T>(
+  items: T[],
+  fetchAsset: (item: T) => Promise<unknown>,
+  signal?: AbortSignal,
 ): Promise<void> {
-  for (let offset = 0; offset < urls.length; offset += GLYPH_FETCH_CONCURRENCY) {
-    await Promise.all(
-      urls.slice(offset, offset + GLYPH_FETCH_CONCURRENCY).map((url) => fetchPinned(url, manifest)),
-    );
+  for (let offset = 0; offset < items.length; offset += GLYPH_FETCH_CONCURRENCY) {
+    signal?.throwIfAborted();
+    await Promise.all(items.slice(offset, offset + GLYPH_FETCH_CONCURRENCY).map(fetchAsset));
   }
+  signal?.throwIfAborted();
 }
 
 function spriteAssetUrl(sprite: string, suffix: ".json" | ".png" | "@2x.json" | "@2x.png"): string {
@@ -214,10 +221,10 @@ function spriteAssetUrl(sprite: string, suffix: ".json" | ".png" | "@2x.json" | 
   return `${sprite.slice(0, queryIndex)}${suffix}${sprite.slice(queryIndex)}`;
 }
 
-async function validateOnlineStyleAssets(styles: {
-  light: StyleJson;
-  dark: StyleJson;
-}): Promise<void> {
+async function validateOnlineStyleAssets(
+  styles: { light: StyleJson; dark: StyleJson },
+  signal?: AbortSignal,
+): Promise<void> {
   const fetched = new Set<string>();
   for (const [variant, style] of Object.entries(styles)) {
     if (!style.sources?.openmaptiles) {
@@ -233,13 +240,13 @@ async function validateOnlineStyleAssets(styles: {
     const required = [spriteAssetUrl(style.sprite, ".json"), spriteAssetUrl(style.sprite, ".png")];
     for (const url of required) {
       if (fetched.has(url)) continue;
-      await fetchConfiguredAsset(url);
+      await fetchConfiguredAsset(url, signal);
       fetched.add(url);
     }
     for (const suffix of ["@2x.json", "@2x.png"] as const) {
       const url = spriteAssetUrl(style.sprite, suffix);
       if (fetched.has(url)) continue;
-      await fetchOptionalConfiguredAsset(url);
+      await fetchOptionalConfiguredAsset(url, signal);
       fetched.add(url);
     }
   }
@@ -249,44 +256,36 @@ async function fetchPinnedNativeAsset(
   url: string,
   version: string,
   assetKey: string,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const existing = await readNativeGlyphAsset(version, assetKey);
+  signal?.throwIfAborted();
   if (existing !== undefined) return existing;
-  const response = await fetch(url, { cache: "no-store" });
+  const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok) {
     throw new Error(`offline package asset unavailable: ${url} (${response.status})`);
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
+  signal?.throwIfAborted();
   await writeNativeGlyphAsset(version, assetKey, bytes);
   return bytes;
-}
-
-async function fetchPinnedNativeAssets(
-  items: Array<{ url: string; assetKey: string }>,
-  version: string,
-): Promise<void> {
-  for (let offset = 0; offset < items.length; offset += GLYPH_FETCH_CONCURRENCY) {
-    await Promise.all(
-      items
-        .slice(offset, offset + GLYPH_FETCH_CONCURRENCY)
-        .map((item) => fetchPinnedNativeAsset(item.url, version, item.assetKey)),
-    );
-  }
 }
 
 async function validateOfflineStyleAssetsNative(
   manifest: OfflineMapPackageManifest,
   typedStyles: { light: StyleJson; dark: StyleJson },
   apiBaseUrl: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   const version = manifest.glyphs.version;
   const completeKey = nativeGlyphAssetKey("complete");
-  await validateOnlineStyleAssets(typedStyles);
+  await validateOnlineStyleAssets(typedStyles, signal);
 
   const catalogBytes = await fetchPinnedNativeAsset(
     glyphCatalogUrl(manifest, apiBaseUrl),
     version,
     nativeGlyphAssetKey("catalog"),
+    signal,
   );
   const catalog = validateGlyphCatalog(JSON.parse(new TextDecoder().decode(catalogBytes)));
   const stacks = [...new Set(Object.values(typedStyles).flatMap(fontStacks))];
@@ -315,7 +314,11 @@ async function validateOfflineStyleAssetsNative(
       });
     }
   }
-  await fetchPinnedNativeAssets([...items.values()], version);
+  await fetchGlyphBatches(
+    [...items.values()],
+    ({ url, assetKey }) => fetchPinnedNativeAsset(url, version, assetKey, signal),
+    signal,
+  );
   const marker = new TextEncoder().encode(JSON.stringify({ glyphsVersion: version }));
   await writeNativeGlyphAsset(version, completeKey, marker);
 }
@@ -323,24 +326,31 @@ async function validateOfflineStyleAssetsNative(
 export async function validateOfflineStyleAssets(
   manifest: OfflineMapPackageManifest,
   styles: { light: Record<string, unknown>; dark: Record<string, unknown> },
-  options: { apiBaseUrl?: string } = {},
+  options: { apiBaseUrl?: string; signal?: AbortSignal } = {},
 ): Promise<void> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const apiBaseUrl = options.apiBaseUrl ?? "";
   const typedStyles = {
     light: styles.light as StyleJson,
     dark: styles.dark as StyleJson,
   };
   if (isInstalledShell()) {
-    await validateOfflineStyleAssetsNative(manifest, typedStyles, apiBaseUrl);
+    await validateOfflineStyleAssetsNative(manifest, typedStyles, apiBaseUrl, signal);
     return;
   }
   const cache = await openPackageAssetCache(manifest);
   if (!cache) {
     throw new Error("Cache Storage is required to keep offline map glyphs");
   }
-  await cache.delete(glyphCompletionUrl(manifest));
-  await validateOnlineStyleAssets(typedStyles);
-  const catalogResponse = await fetchPinned(glyphCatalogUrl(manifest, apiBaseUrl), manifest);
+  // Other areas use this version's completion marker. Keep it in place while
+  // validating another area, which can fail even with all shared fonts intact.
+  await validateOnlineStyleAssets(typedStyles, signal);
+  const catalogResponse = await fetchPinned(
+    glyphCatalogUrl(manifest, apiBaseUrl),
+    manifest,
+    signal,
+  );
   const catalog = validateGlyphCatalog(await catalogResponse.json());
   const stacks = [...new Set(Object.values(typedStyles).flatMap(fontStacks))];
   const urls = new Set<string>();
@@ -358,7 +368,7 @@ export async function validateOfflineStyleAssets(
       urls.add(withVersion(fontFaceUrl, manifest.glyphs.version));
     }
   }
-  await fetchPinnedGlyphs([...urls], manifest);
+  await fetchGlyphBatches([...urls], (url) => fetchPinned(url, manifest, signal), signal);
   await cache.put(
     glyphCompletionUrl(manifest),
     new Response(JSON.stringify({ glyphsVersion: manifest.glyphs.version }), {

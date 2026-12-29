@@ -3596,6 +3596,7 @@
     "offlineProviderUnavailable": "Offline-Pakete sind für diesen Kartenanbieter derzeit nicht verfügbar.",
     "offlinePreparing": "Offline-Paket wird vorbereitet …",
     "offlineVerifying": "Heruntergeladene Karte wird überprüft …",
+    "offlineVerificationPaused": "Überprüfung der Karte pausiert",
     "offlineSignInToDownload": "Melde dich an, um ein neues Gebiet herunterzuladen. Bereits heruntergeladene Gebiete bleiben auf diesem Gerät.",
     "offlineAreaPartial": "Dieser Server kann nur einen Teil des sichtbaren Bereichs bereitstellen. Nur dieser Teil wird heruntergeladen.",
     "offlineAreaNotCovered": "Die Karte dieses Servers deckt den sichtbaren Bereich nicht ab. Verschiebe die Karte an einen Ort, den sie abdeckt.",

@@ -3596,6 +3596,7 @@
     "offlineProviderUnavailable": "Offline packages are currently unavailable for this map provider.",
     "offlinePreparing": "Preparing the offline package…",
     "offlineVerifying": "Verifying the downloaded map…",
+    "offlineVerificationPaused": "Map verification paused",
     "offlineSignInToDownload": "Sign in to download a new area. Areas you already downloaded stay on this device.",
     "offlineAreaPartial": "This server can provide only a part of the area on the screen. Only that part is downloaded.",
     "offlineAreaNotCovered": "This server's map does not cover the area on the screen. Move the map to a place that it covers.",
