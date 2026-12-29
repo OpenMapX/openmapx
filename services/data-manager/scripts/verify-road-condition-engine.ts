@@ -33,7 +33,7 @@ assert.deepEqual(
 const deps = {
   tarPath: join(directory, "traffic.tar"),
   statePath: join(directory, "probe-state.json"),
-  csv: "way_id,dir,current_kph,free_flow_kph,los\n",
+  csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n",
   waysToEdges: ways,
 };
 const route = async (
@@ -160,7 +160,7 @@ await expireLiveTraffic({
 });
 await writeLiveTraffic({
   ...deps,
-  csv: "way_id,dir,current_kph,free_flow_kph,los\n10,f,20,30,free_flow\n",
+  csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n10,f,20,30,free_flow,0,1,\n",
 });
 const measured = await waitForRoute((r) => r.time > baseline.time + 15);
 const measuredCap = new Map(
@@ -171,7 +171,7 @@ const measuredCap = new Map(
 );
 const measuredResult = await writeLiveTraffic({
   ...deps,
-  csv: "way_id,dir,current_kph,free_flow_kph,los\n10,f,20,30,free_flow\n",
+  csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n10,f,20,30,free_flow,0,1,\n",
   overrides: measuredCap,
 });
 assert.ok(measuredResult.cappedEdges > 0);

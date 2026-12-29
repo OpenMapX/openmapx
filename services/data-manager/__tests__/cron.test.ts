@@ -220,7 +220,7 @@ describe("setupCron", () => {
           trafficLiveCronExpression: everySecond,
           fetchLiveTrafficCsv: async () => {
             await work();
-            return "way_id,dir,current_kph,free_flow_kph,los\n";
+            return "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n";
           },
         }),
       },
@@ -1213,7 +1213,9 @@ describe("setupCron", () => {
     it("fetches the CSV, loads waysToEdges, writes live traffic, and logs the match rate", async () => {
       const fetchLiveTrafficCsv = vi
         .fn()
-        .mockResolvedValue("way_id,dir,current_kph,free_flow_kph,los\n123,f,50,60,moderate");
+        .mockResolvedValue(
+          "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n123,f,50,60,moderate,0,1,",
+        );
       const waysToEdges = new Map([[123, [{ forward: true, level: 0, tile: 1, index: 0 }]]]);
       const loadWaysToEdges = vi.fn().mockResolvedValue(waysToEdges);
       const writeLiveTraffic = vi.fn().mockResolvedValue({
@@ -1248,7 +1250,7 @@ describe("setupCron", () => {
       expect(writeLiveTraffic).toHaveBeenCalledWith(
         expect.objectContaining({
           tarPath: "/data/osm/traffic.tar",
-          csv: "way_id,dir,current_kph,free_flow_kph,los\n123,f,50,60,moderate",
+          csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n123,f,50,60,moderate,0,1,",
           waysToEdges,
           statePath: join(dataDir, "traffic", "live-state.json"),
           evidencePath: join(dataDir, "traffic", "publication-evidence.json"),
@@ -1274,7 +1276,8 @@ describe("setupCron", () => {
         baseOptions({
           roadConditionsFeedUrl: "http://road-conditions-feed:4100",
           trafficLiveCronExpression: "disabled",
-          fetchLiveTrafficCsv: async () => "way_id,dir,current_kph,free_flow_kph,los\n",
+          fetchLiveTrafficCsv: async () =>
+            "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n",
           fetchConditionsJson: async () => '{"schema_version":2,"complete":true,"conditions":[]}',
           loadWaysToEdges: async () => new Map(),
           writeLiveTraffic: vi.fn().mockResolvedValue({

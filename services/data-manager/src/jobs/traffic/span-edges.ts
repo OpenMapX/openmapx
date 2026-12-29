@@ -7,6 +7,7 @@ import {
   conditionCanRoute,
   spanKey,
 } from "./conditions-to-edges.js";
+import { parseSpeedCsv } from "./speed-rows.js";
 import { decodeGraphId, type WayEdge } from "./ways-to-edges.js";
 
 export interface SpanEdgesDeps {
@@ -37,7 +38,7 @@ const DEFAULT_CONCURRENCY = 4;
  * operator knob: it protects an invariant (the live-speed write happens every
  * cycle), and untraced partial spans remain unapplied.
  */
-const SPAN_TRACE_BUDGET_MS = 30_000;
+export const SPAN_TRACE_BUDGET_MS = 30_000;
 
 const TRACE_FILTER = [
   "edge.id",
@@ -47,9 +48,28 @@ const TRACE_FILTER = [
   "matched.edge_index",
 ];
 
+const SPEED_FILTER = [
+  ...TRACE_FILTER,
+  "matched.distance_along_edge",
+  "matched.distance_from_trace_point",
+  "matched.begin_route_discontinuity",
+  "matched.end_route_discontinuity",
+];
 interface TraceResponse {
-  edges?: Array<{ id?: number | string; way_id?: number }>;
-  matched_points?: Array<{ type?: string; edge_index?: number }>;
+  edges?: Array<{
+    id?: number | string;
+    way_id?: number;
+    source_percent_along?: number;
+    target_percent_along?: number;
+  }>;
+  matched_points?: Array<{
+    type?: string;
+    edge_index?: number;
+    distance_along_edge?: number;
+    distance_from_trace_point?: number;
+    begin_route_discontinuity?: boolean;
+    end_route_discontinuity?: boolean;
+  }>;
 }
 
 export interface ResolveSpanEdgesResult {
@@ -82,6 +102,7 @@ export interface ResolveSpanEdgesResult {
 export async function traceSpanEdges(
   span: BoundSpan,
   deps: SpanEdgesDeps,
+  kind: "condition" | "speed" = "condition",
 ): Promise<WayEdge[] | null | undefined> {
   if (!span.geometry || span.geometry.length < 2) return null;
   const wayEdges = deps.waysToEdges.get(span.wayId);
@@ -95,7 +116,7 @@ export async function traceSpanEdges(
     costing: "auto",
     shape_match: "map_snap",
     trace_options: { search_radius: 30, gps_accuracy: 5 },
-    filters: { attributes: TRACE_FILTER, action: "include" },
+    filters: { attributes: kind === "speed" ? SPEED_FILTER : TRACE_FILTER, action: "include" },
   };
   const url = `${deps.valhallaUrl.replace(/\/+$/, "")}/trace_attributes`;
 
@@ -128,10 +149,40 @@ export async function traceSpanEdges(
   )
     return null;
 
+  // A trace proves which edges a line touches. A speed record covers the
+  // *entire* edge, so also require continuous, ordered endpoint evidence.
+  const edges = data.edges ?? [];
+  if (kind === "speed") {
+    let prior = -1,
+      previousAlong = 0;
+    for (const point of points) {
+      const index = point.edge_index,
+        along = point.distance_along_edge,
+        distance = point.distance_from_trace_point;
+      if (
+        index === undefined ||
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= edges.length ||
+        index < prior ||
+        typeof along !== "number" ||
+        !(along >= 0 && along <= 1) ||
+        (index === prior && along < previousAlong) ||
+        typeof distance !== "number" ||
+        !(distance >= 0 && distance <= 5) ||
+        point.begin_route_discontinuity ||
+        point.end_route_discontinuity
+      )
+        return null;
+      prior = index;
+      previousAlong = along;
+    }
+    if (points[0]?.edge_index !== 0 || prior !== edges.length - 1) return null;
+  }
   const forward = span.dir === "f";
   const accepted: WayEdge[] = [];
   const seen = new Set<string>();
-  for (const edge of data.edges ?? []) {
+  for (const [index, edge] of edges.entries()) {
     if (edge.id == null || Number(edge.way_id) !== span.wayId) return null;
     let decoded: { level: number; tile: number; index: number };
     try {
@@ -148,8 +199,19 @@ export async function traceSpanEdges(
     );
     if (!match) return null;
     const key = `${decoded.level}:${decoded.tile}:${decoded.index}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      if (kind === "speed") return null;
+      continue;
+    }
     seen.add(key);
+    if (
+      kind === "speed" &&
+      ((index === 0 && points[0]?.distance_along_edge !== 0) ||
+        (index === edges.length - 1 && points.at(-1)?.distance_along_edge !== 1) ||
+        (edge.source_percent_along !== undefined && edge.source_percent_along !== 0) ||
+        (edge.target_percent_along !== undefined && edge.target_percent_along !== 1))
+    )
+      continue;
     accepted.push(match);
   }
   return accepted.length > 0 ? accepted : null;
@@ -172,11 +234,7 @@ export async function resolveSpanEdges(
   deps: SpanEdgesDeps,
   trace: typeof traceSpanEdges = traceSpanEdges,
 ): Promise<ResolveSpanEdgesResult> {
-  const resolved = new Map<string, WayEdge[]>();
-  const todo: Array<{ key: string; span: BoundSpan }> = [];
-  const queued = new Set<string>();
-  let cacheHits = 0;
-
+  const spans = new Map<string, BoundSpan>();
   for (const condition of conditions) {
     // Mirrors the consumer's skip rules so no request is spent on a span whose
     // condition never reaches the override map.
@@ -187,14 +245,46 @@ export async function resolveSpanEdges(
         condition.cacheGeneration ? `${condition.cacheGeneration}:${condition.id}` : condition.id,
         span,
       );
-      if (cache.has(key)) {
-        cacheHits++;
-        const hit = cache.get(key);
-        if (hit && hit.length > 0) resolved.set(key, hit);
-      } else if (!queued.has(key)) {
-        queued.add(key);
-        todo.push({ key, span });
-      }
+      spans.set(key, span);
+    }
+  }
+  return resolveTraces(spans, cache, deps, trace);
+}
+
+/** A separate, graph-scoped cache: incident matches may include partially
+ * covered edges and must never serve as proof for live speeds. */
+export async function resolveSpeedEdges(
+  csv: string,
+  cache: SpanEdgeCache,
+  deps: SpanEdgesDeps,
+  trace: typeof traceSpanEdges = traceSpanEdges,
+) {
+  const spans = new Map<string, BoundSpan>();
+  // A partial link always has at least two vertices. Avoid parsing whole-way feeds on the scheduler thread.
+  if (csv.includes(";"))
+    for (const row of parseSpeedCsv(csv, true).rows) {
+      if (row.partial && deps.waysToEdges.has(row.wayId))
+        spans.set(row.partial.key, row.partial.span);
+    }
+  for (const key of cache.keys()) if (!spans.has(key)) cache.delete(key);
+  return resolveTraces(spans, cache, deps, (span, options) => trace(span, options, "speed"));
+}
+
+async function resolveTraces(
+  spans: Map<string, BoundSpan>,
+  cache: SpanEdgeCache,
+  deps: SpanEdgesDeps,
+  trace: typeof traceSpanEdges,
+): Promise<ResolveSpanEdgesResult> {
+  const resolved = new Map<string, WayEdge[]>();
+  const todo: Array<{ key: string; span: BoundSpan }> = [];
+  let cacheHits = 0;
+  for (const [key, span] of spans) {
+    const hit = cache.get(key);
+    if (hit === undefined) todo.push({ key, span });
+    else {
+      cacheHits++;
+      if (hit?.length) resolved.set(key, hit);
     }
   }
 

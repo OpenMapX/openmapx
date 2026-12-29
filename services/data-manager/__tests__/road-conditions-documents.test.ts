@@ -504,7 +504,8 @@ describe("overlapping feed reads", () => {
   it(`keep at most ${FEED_READS_IN_FLIGHT} documents in flight at once`, async () => {
     let inFlight = 0;
     let most = 0;
-    const csv = "way_id,dir,current_kph,free_flow_kph,los\n1,f,50,100,heavy\n";
+    const csv =
+      "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n1,f,50,100,heavy,0,1,\n";
     await withServer(
       (_request, response) => {
         inFlight += 1;

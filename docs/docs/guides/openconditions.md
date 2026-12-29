@@ -43,6 +43,8 @@ Check that `openconditions-ingest` and `openconditions-contributions-api` start 
 
 Heavy ingestion and federation are optional. For traffic-flow tiles also configure [Martin](./map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
+A counter can report a speed without changing the route. Data Manager uses a [partial link](../developer/service-manifest.md#road-conditions-feeds) only on routing edges that lie entirely inside it and match its road and direction. A short queue can appear in traffic data without covering a complete routing edge.
+
 ## Read public data from another server
 
 Choose a trusted HTTPS API and review its terms. Keep the path prefix, such as `/api`, and omit credentials, query parameters and fragments. The extension keeps the local operator token private.

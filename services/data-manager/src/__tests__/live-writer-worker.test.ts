@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { expect, it } from "vitest";
+import { spanKey } from "../jobs/traffic/conditions-to-edges.js";
 import { createLiveTrafficWriter } from "../jobs/traffic/live-writer-client.js";
 import type {
   LiveWriterRequest,
@@ -141,11 +142,23 @@ it.skipIf(process.env.OPENMAPX_RUN_BUILT_WORKER_TESTS !== "1")(
       workerUrl: new URL("../../dist/live-writer-worker.mjs", import.meta.url),
     });
     try {
+      const measured = { forward: true, level: 2, tile: 0, index: 1 };
+      const key = spanKey("speed", {
+        wayId: 1,
+        dir: "f",
+        startFraction: 0.25,
+        endFraction: 0.75,
+        geometry: [
+          [5.1225, 52.12],
+          [5.1275, 52.12],
+        ],
+      });
       const result = await writer.write({
         tarPath,
         statePath: join(dir, "state.json"),
-        csv: "way_id,dir,current_kph,free_flow_kph,los\n1,f,30,50,queuing\n",
-        waysToEdges: new Map([[1, [{ forward: true, level: 2, tile: 0, index: 1 }]]]),
+        csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n1,f,30,50,queuing,0.25,0.75,5.1225 52.12;5.1275 52.12\n",
+        waysToEdges: new Map([[1, [measured, { ...measured, index: 2 }]]]),
+        speedEdges: new Map([[key, [measured]]]),
       });
       expect(result.written).toBe(1);
       expect(Number(readFileSync(tarPath).readBigUInt64LE(1536 + 32 + 8) & 0x7fn)).toBe(15);
@@ -184,7 +197,7 @@ it("fails closed when a direct reuseGraphDataKey request does not match worker c
     const baseDeps = {
       tarPath,
       statePath,
-      csv: "way_id,dir,current_kph,free_flow_kph,los\n1,f,30,50,queuing\n",
+      csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n1,f,30,50,queuing,0,1,\n",
     };
     const ways = new Map([[1, [{ forward: true, level: 2, tile: 0, index: 1 }]]]);
 

@@ -5,9 +5,8 @@ import { readCapabilityDocument } from "../../capability-read.js";
 export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
 
 /**
- * Size limits per document. The speed CSV is ~40 bytes per covered way
- * direction, so 32 MiB is several hundred thousand rows, well past every
- * country's spine. A predicted profile carries 168 hourly speeds, about 1 KiB
+ * Size limits per document. Partial speed rows also carry the clipped path.
+ * Limit expanded coordinates in the row parser as well as bytes here. A predicted profile carries 168 hourly speeds, about 1 KiB
  * of JSON; the multi-country feed serves roughly 13,000 profiles (about 13 MiB),
  * so 64 MiB leaves room for the feed to grow fourfold.
  *
@@ -73,7 +72,8 @@ export const CONDITION_STRING_MAX_LENGTH = 1_024;
  */
 export const FEED_READS_IN_FLIGHT = 2;
 
-export const SPEED_CSV_HEADER = "way_id,dir,current_kph,free_flow_kph,los";
+export const SPEED_CSV_HEADER =
+  "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape";
 
 let readsInFlight = 0;
 const waitingReads: Array<() => void> = [];
@@ -226,9 +226,10 @@ function safeUnescape(raw: string): string | null {
 export const speedCsvSchema = z.string().refine(
   (text) => {
     const end = text.indexOf("\n");
-    return (end === -1 ? text : text.slice(0, end)).replace(/\r$/, "").trim() === SPEED_CSV_HEADER;
+    const header = (end === -1 ? text : text.slice(0, end)).trim();
+    return header === SPEED_CSV_HEADER;
   },
-  { message: `the first line is not "${SPEED_CSV_HEADER}"` },
+  { message: `expected "${SPEED_CSV_HEADER}"` },
 );
 
 export interface ConditionsDocument {

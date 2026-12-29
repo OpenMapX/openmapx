@@ -49,12 +49,21 @@ describe("readCapabilityDocument", () => {
       (request, response) => {
         seen.push({ url: request.url, authorization: request.headers.authorization });
         response.writeHead(200, { "content-type": "text/csv" });
-        response.end("way_id,dir,current_kph,free_flow_kph,los\n11,f,50,100,heavy\n");
+        response.end(
+          "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n11,f,50,100,heavy,0,1,\n",
+        );
       },
       (base) => read(base, { schema: speedCsvSchema }),
     );
     expect(result.text).toContain("11,f,50");
     expect(seen).toEqual([{ url: "/segments/speed.csv", authorization: "Bearer feed-token" }]);
+  });
+
+  it("requires the speed interval and shape columns", () => {
+    expect(
+      speedCsvSchema.safeParse("way_id,dir,current_kph,free_flow_kph,los\n700,f,10,80,queuing")
+        .success,
+    ).toBe(false);
   });
 
   it("sends no Authorization header without a token", async () => {
@@ -154,7 +163,7 @@ describe("readCapabilityDocument", () => {
     await withServer(
       (request, response) => {
         reached.push(request.headers.authorization);
-        response.end("way_id,dir,current_kph,free_flow_kph,los\n");
+        response.end("way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n");
       },
       (target) =>
         withServer(

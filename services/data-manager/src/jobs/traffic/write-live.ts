@@ -15,12 +15,14 @@ import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { type EdgeOverride, edgeKey } from "./conditions-to-edges.js";
 import { recordTrafficGraphSuccess, trafficEvidencePath } from "./evidence.js";
 import { readTrafficGraphGeneration } from "./graph-generation.js";
+import { SPEED_CSV_HEADER } from "./road-conditions-documents.js";
 import {
   mayLieUnderShortcut,
   type ShortcutEdges,
   type ShortcutPart,
   shortcutLiveValue,
 } from "./shortcut-edges.js";
+import { parseSpeedCsv } from "./speed-rows.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "./traffic-speed.js";
 import type { WayEdge } from "./ways-to-edges.js";
 
@@ -194,8 +196,10 @@ export interface WriteLiveTrafficDeps {
   engineBootId?: string;
   /** Epoch captured before trace resolution; rechecked under the writer lock. */
   expectedGraphGeneration?: string;
-  /** Raw `way_id,dir,current_kph,free_flow_kph,los` CSV body (header + rows). */
+  /** Speed CSV with directed bounds and clipped shapes. */
   csv: string;
+  /** Only completely covered directed edges, keyed by the measured geometry. */
+  speedEdges?: Map<string, WayEdge[]>;
   waysToEdges: Map<number, WayEdge[]>;
   /**
    * Per-directed-edge closures and speed caps from bound road conditions,
@@ -241,7 +245,7 @@ export interface WriteLiveTrafficResult {
    * counts once. Shortcut records are counted in `shortcutEdges`.
    */
   written: number;
-  /** Number of CSV rows whose way_id was found in `waysToEdges`. */
+  /** Rows matching at least one directed edge, including trace coverage for partial links. */
   matched: number;
   /** Total CSV data rows (every non-blank line after the header, malformed included). */
   total: number;
@@ -289,12 +293,6 @@ export interface WriteLiveTrafficResult {
    * and for one that may lie under a shortcut while the shortcuts are unknown.
    */
   appliedObservationIds: string[];
-}
-
-interface CsvRow {
-  wayId: number;
-  dir: "f" | "b";
-  currentKph: number | null;
 }
 
 /** One index.bin entry: where a tile's data lives and how many records it has. */
@@ -622,118 +620,6 @@ function parseIndexBin(fd: number): Map<number, TileEntry> {
   return map;
 }
 
-function parseNonNegativeAsciiInt(str: string, start: number, end: number): number {
-  const len = end - start;
-  if (len === 0 || len > 15) return -1;
-  let value = 0;
-  for (let i = start; i < end; i++) {
-    const code = str.charCodeAt(i);
-    if (code < 48 || code > 57) return -1;
-    value = value * 10 + (code - 48);
-  }
-  return value;
-}
-
-function isAsciiTrimWhitespace(code: number): boolean {
-  return code === 32 || (code >= 9 && code <= 13);
-}
-
-function nextComma(csv: string, start: number, lineEnd: number): number {
-  for (let i = start; i < lineEnd; i++) {
-    if (csv.charCodeAt(i) === 44) return i;
-  }
-  return lineEnd;
-}
-
-function isBlankLine(csv: string, start: number, end: number): boolean {
-  if (start >= end) return true;
-  const first = csv.charCodeAt(start);
-  if (first < 127 && !isAsciiTrimWhitespace(first)) return false;
-  for (let i = start; i < end; i++) {
-    const code = csv.charCodeAt(i);
-    if (code >= 127) {
-      return csv.slice(start, end).trim() === "";
-    }
-    if (!isAsciiTrimWhitespace(code)) return false;
-  }
-  return true;
-}
-
-/**
- * `way_id,dir,current_kph,free_flow_kph,los`: header line, then rows.
- *
- * @internal
- */
-export function parseCsv(csv: string): { rows: CsvRow[]; total: number } {
-  const rows: CsvRow[] = [];
-  let total = 0;
-  const firstNewline = csv.indexOf("\n");
-  if (firstNewline === -1) return { rows, total };
-
-  const len = csv.length;
-  let lineStart = firstNewline + 1;
-  while (lineStart < len) {
-    let nextNewline = csv.indexOf("\n", lineStart);
-    let lineEnd: number;
-    if (nextNewline === -1) {
-      lineEnd = len;
-      nextNewline = len;
-    } else {
-      lineEnd = nextNewline;
-    }
-    if (lineEnd > lineStart && csv.charCodeAt(lineEnd - 1) === 13) lineEnd--;
-
-    if (!isBlankLine(csv, lineStart, lineEnd)) {
-      // Every non-blank data line counts toward the match-rate denominator,
-      // even malformed ones: a rising malformed-row count is itself signal.
-      total++;
-      const c1 = nextComma(csv, lineStart, lineEnd);
-      if (c1 < lineEnd) {
-        const c2 = nextComma(csv, c1 + 1, lineEnd);
-        const dirStart = c1 + 1;
-        const dirEnd = c2;
-        let dir: "f" | "b" | null = null;
-        if (dirEnd - dirStart === 1) {
-          const ch = csv.charCodeAt(dirStart);
-          if (ch === 102) dir = "f";
-          else if (ch === 98) dir = "b";
-        } else {
-          const trimmedDir = csv.slice(dirStart, dirEnd).trim();
-          if (trimmedDir === "f" || trimmedDir === "b") dir = trimmedDir;
-        }
-
-        if (dir !== null) {
-          let wayId = parseNonNegativeAsciiInt(csv, lineStart, c1);
-          if (wayId === -1) {
-            wayId = Number(csv.slice(lineStart, c1));
-          }
-          if (Number.isFinite(wayId)) {
-            let currentKph: number | null = null;
-            if (c2 < lineEnd) {
-              const kphStart = c2 + 1;
-              const kphEnd = nextComma(csv, kphStart, lineEnd);
-              const fastKph = parseNonNegativeAsciiInt(csv, kphStart, kphEnd);
-              if (fastKph !== -1) {
-                currentKph = fastKph;
-              } else if (kphEnd > kphStart) {
-                const kphRaw = csv.slice(kphStart, kphEnd).trim();
-                if (kphRaw) {
-                  const parsed = Number(kphRaw);
-                  currentKph = Number.isFinite(parsed) ? parsed : null;
-                }
-              }
-            }
-            rows.push({ wayId, dir, currentKph });
-          }
-        }
-      }
-    }
-
-    lineStart = nextNewline + 1;
-  }
-  return { rows, total };
-}
-
 async function loadPreviousIdentities(statePath: string): Promise<EdgeIdentity[] | null> {
   try {
     const raw = await readFile(statePath, "utf8");
@@ -818,7 +704,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
   if (existsSync(join(dirname(deps.tarPath), ".traffic-maintenance.json")))
     throw new Error("Traffic graph maintenance is in progress");
   const statePath = deps.statePath || defaultStatePath();
-  const { rows, total } = parseCsv(deps.csv);
+  const { rows, total } = parseSpeedCsv(deps.csv);
 
   const fd = openSync(deps.tarPath, "r+");
   try {
@@ -892,12 +778,24 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     for (const row of rows) {
       const edges = deps.waysToEdges.get(row.wayId);
       if (!edges || edges.length === 0) continue;
-      matched++;
-
       const forward = row.dir === "f";
+      let covered: EdgeSet | undefined;
+      if (row.partial) {
+        const proof = deps.speedEdges?.get(row.partial.key);
+        if (!proof?.length) continue;
+        covered = new EdgeSet();
+        for (const edge of proof) {
+          if (edge.forward === forward) covered.add(edge);
+        }
+      }
+
+      // Intersect the trace with this way on the active graph. Count a row
+      // once even when it covers several directed edges.
+      let matchedRow = false;
       for (let i = 0; i < edges.length; i++) {
         const edge = edges[i] as WayEdge;
-        if (edge.forward !== forward) continue;
+        if (edge.forward !== forward || (covered && !covered.has(edge))) continue;
+        matchedRow = true;
         const offset = resolveIdentityOffset(idxMap, edge, noteOutOfBounds);
         if (offset === null) continue;
         planned.set(offset.identity, {
@@ -909,6 +807,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
           contributorIds: [],
         });
       }
+      if (matchedRow) matched++;
     }
 
     for (const override of deps.overrides?.values() ?? []) {
@@ -1359,7 +1258,7 @@ export async function expireLiveTraffic(deps: {
     }
     await writeLiveTrafficLocked({
       ...deps,
-      csv: "way_id,dir,current_kph,free_flow_kph,los\n",
+      csv: SPEED_CSV_HEADER,
       waysToEdges: new Map(),
     });
     return true;

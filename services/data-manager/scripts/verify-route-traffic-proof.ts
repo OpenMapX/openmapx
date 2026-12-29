@@ -96,7 +96,7 @@ const overrides: Overrides = new Map(
 const deps = {
   tarPath: join(directory, "traffic.tar"),
   statePath: join(directory, "watchdog-state/live-state.json"),
-  csv: "way_id,dir,current_kph,free_flow_kph,los\n",
+  csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n",
   waysToEdges: ways,
 };
 // The proof talks to a loopback proxy, so a plain fetch stands in for the host's client.
@@ -281,7 +281,7 @@ try {
   const capWriteId = randomUUID();
   const capResult = await writeLiveTraffic({
     ...deps,
-    csv: "way_id,dir,current_kph,free_flow_kph,los\n10,f,60,60,1\n",
+    csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n10,f,60,60,1,0,1,\n",
     overrides: capOverrides,
     validUntil,
     writeId: capWriteId,
