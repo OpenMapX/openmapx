@@ -1,6 +1,6 @@
 import type { Place } from "@openmapx/core";
-import type { Departure } from "@openmapx/mobility-core/transit";
-import { fireEvent, render, screen } from "@testing-library/react";
+import type { Departure, ServiceAlert } from "@openmapx/mobility-core/transit";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TransitBoardingDepartures } from "@/components/navigation/TransitBoardingDepartures";
 import { nth } from "@/test";
@@ -12,6 +12,7 @@ import { StopBoardView } from "./StopBoardView";
 const board = { tab: "departures", onTab: () => {}, onBack: () => {} } as const;
 
 const state = vi.hoisted(() => ({
+  alerts: [] as ServiceAlert[],
   routesAvailable: true,
   routesLoading: false,
   query: {
@@ -45,11 +46,15 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
     isLoading: state.routesLoading,
   }),
   useLinkedTransitFacilities: () => ({ data: [] }),
-  useLinkedTransitAlerts: () => ({ data: [] }),
+  useLinkedTransitAlerts: () => ({ data: state.alerts }),
   useArrivals: () => ({ data: [], isLoading: false }),
-  useStopAlerts: () => ({ data: [] }),
+  useStopAlerts: () => ({ data: state.alerts }),
 }));
-vi.mock("@/components/ui/AttributionStrip", () => ({ AttributionStrip: () => null }));
+vi.mock("@/components/ui/AttributionStrip", () => ({
+  AttributionStrip: ({ attributions }: { attributions: { name: string }[] }) => (
+    <span>{attributions.map((item) => item.name).join(" · ")}</span>
+  ),
+}));
 const departure: Departure = {
   tripId: "ms:trip-a",
   route: { id: "ms:route-a", shortName: "RE1", longName: "", mode: "rail" },
@@ -67,6 +72,7 @@ const departure: Departure = {
   },
 };
 beforeEach(() => {
+  state.alerts = [];
   state.routesAvailable = true;
   state.routesLoading = false;
   state.query = {
@@ -152,6 +158,64 @@ const place = {
   name: "Parent station",
   coordinates: [13.37, 52.52],
 } as Place;
+
+it.each(["stop", "place preview", "linked board"])(
+  "%s keeps alert text and line warnings within the next day as the board stays open",
+  (view) => {
+    vi.useFakeTimers({ now: Date.parse("2026-10-07T08:00:00Z") });
+    try {
+      const closure: ServiceAlert = {
+        id: "closure",
+        title: "Platform closed",
+        severity: "severe",
+        providers: ["ms"],
+        affectedRouteIds: [departure.route.id],
+        affectedStopIds: [],
+        activePeriods: [{ end: "2026-10-07T08:00:30Z" }],
+      };
+      state.alerts = [
+        { ...closure, contributors: [{ sourceId: "station", name: "Station works" }] },
+        {
+          ...closure,
+          id: "works",
+          title: "Later works",
+          affectedRouteIds: [],
+          activePeriods: [{ end: "2026-10-06T08:00:00Z" }, { start: "2026-10-08T08:00:30Z" }],
+        },
+        { ...closure, id: "lift", title: "Lift out", severity: "info", activePeriods: [] },
+      ];
+      render(
+        view === "stop" ? (
+          <StopBoardView {...board} stopId="ms:stop" title="Station" onDepartureClick={() => {}} />
+        ) : view === "place preview" ? (
+          <PlaceTransitSection place={place} onOpenDepartures={() => {}} />
+        ) : (
+          <PlaceDeparturesView {...board} place={place} onDepartureClick={() => {}} />
+        ),
+      );
+      expect(screen.getByLabelText("transit.activeServiceAlert")).toBeInTheDocument();
+      expect(screen.getByText("Station works")).toBeInTheDocument();
+      if (view !== "linked board") {
+        expect(screen.getByText("Platform closed")).toBeInTheDocument();
+        expect(screen.queryByText("Later works")).toBeNull();
+      }
+
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(screen.queryByLabelText("transit.activeServiceAlert")).toBeNull();
+      expect(screen.queryByText("Station works")).toBeNull();
+      if (view !== "linked board") {
+        expect(screen.queryByText("Platform closed")).toBeNull();
+        expect(screen.getByText("Later works")).toBeInTheDocument();
+        expect(screen.getByText("Lift out")).toBeInTheDocument();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 it.each(["linked board", "place preview", "boarding board"])(
   "%s retains cached service identity through failure and recovery",
   (view) => {

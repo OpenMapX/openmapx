@@ -2694,7 +2694,7 @@
     "showLess": "Show less",
     "moreAlerts": "{count} more alert{count, plural, one {} other {s}}",
     "showMoreAlerts": "+{count} more alert{count, plural, one {} other {s}}",
-    "activeServiceAlert": "Active service alert for this route",
+    "activeServiceAlert": "Service alert for this route",
     "rowStop": "Stop",
     "alertInfo": "Info",
     "alertWarning": "Warning",

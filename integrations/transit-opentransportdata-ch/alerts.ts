@@ -207,18 +207,10 @@ function mapSiriSituation(
     pickSiriText(runtime, situation.descriptions),
     ...situation.consequences.map((consequence) => consequence.advice),
   ]);
-  const activePeriods = uniqueStrings([
-    ...situation.validityPeriods.map((period) => period.startTime),
-    ...situation.publicationWindows.map((period) => period.startTime),
-  ]).map((start) => {
-    const validity =
-      situation.validityPeriods.find((period) => period.startTime === start) ??
-      situation.publicationWindows.find((period) => period.startTime === start);
-    return {
-      end: validity?.endTime,
-      start,
-    };
-  });
+  // An operator can publish planned works long before they affect service.
+  const periods = situation.validityPeriods.length
+    ? situation.validityPeriods
+    : situation.publicationWindows;
   const title = pickSiriText(runtime, situation.summaries) || descriptions[0] || "Service alert";
   return {
     contributors: swissContributors(
@@ -226,8 +218,8 @@ function mapSiriSituation(
       "siri-sx",
       ...(rawStopRefs.length ? ["master-data"] : []),
     ),
-    activePeriods: activePeriods.length
-      ? activePeriods
+    activePeriods: periods.length
+      ? periods.map(({ startTime, endTime }) => ({ start: startTime, end: endTime }))
       : [{ start: situation.creationTime || new Date().toISOString() }],
     affectedRouteIds: rawRouteRefs.map((ref) => providerId(ref)),
     affectedStopIds: mapAffectedSwissStopIds(rawStopRefs, datasets),

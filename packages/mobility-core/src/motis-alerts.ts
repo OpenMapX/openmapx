@@ -143,17 +143,3 @@ export function mapMotisAlert(alert: Alert, opts: MapMotisAlertOptions = {}): Se
     activePeriods: periods,
   };
 }
-
-/** Whether an alert applies at some time between two instants: feeds list planned works for months ahead. */
-export function appliesBetween(
-  { activePeriods }: Pick<ServiceAlert, "activePeriods">,
-  from: number,
-  to: number,
-): boolean {
-  return (
-    activePeriods.length === 0 ||
-    activePeriods.some(
-      ({ start, end }) => (!start || Date.parse(start) <= to) && (!end || Date.parse(end) > from),
-    )
-  );
-}

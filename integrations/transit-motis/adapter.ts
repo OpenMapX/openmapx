@@ -37,7 +37,7 @@ import {
 } from "@openmapx/core";
 import { latLngOrNull } from "@openmapx/core/coordinates";
 import { type LineName, splitLineName } from "@openmapx/mobility-core/line-name";
-import { appliesBetween, mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
+import { mapMotisAlert } from "@openmapx/mobility-core/motis-alerts";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
 import { motisPlatform, motisTrack } from "@openmapx/mobility-core/motis-platform";
 import { motisMode } from "@openmapx/mobility-core/motis-radar";
@@ -59,6 +59,7 @@ import type {
   VehicleJourney,
   VehicleJourneyStop,
 } from "@openmapx/mobility-core/transit";
+import { appliesBetween, inStopAlertWindow } from "@openmapx/mobility-core/transit-alerts";
 import { type AlternativeContext, alternativeReplacement } from "./alternative-itinerary.js";
 import { delfiTripIdentity } from "./delfi-platforms.js";
 import { motisLegMode, uniqueModes } from "./mode-map.js";
@@ -730,9 +731,6 @@ function alertSource(instance: MotisInstance) {
   };
 }
 
-/** A stop shows the alerts of the day ahead. */
-const STOP_ALERT_HORIZON_MS = 24 * 60 * 60_000;
-
 /**
  * The alerts of the next departures at a stop. MOTIS lists none for the stop
  * itself, but repeats each at all the departures it concerns. They name no
@@ -774,7 +772,7 @@ export async function getStopAlerts(
         ...alertSource(instance),
         affectedStopIds: place.stopId ? [`${instance.prefix}${place.stopId}`] : [],
       });
-      if (!appliesBetween(alert, now, now + STOP_ALERT_HORIZON_MS)) continue;
+      if (!inStopAlertWindow(alert, now)) continue;
       const known = byId.get(alert.id);
       if (!known) {
         byId.set(alert.id, alert);

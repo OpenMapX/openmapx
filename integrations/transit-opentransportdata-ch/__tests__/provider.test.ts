@@ -2,6 +2,7 @@ import { captureTransitLegStops, refreshTransitCaptures } from "@openmapx/core/n
 import { nth } from "@openmapx/integration-framework/testing";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorsForField } from "@openmapx/mobility-core/contributors";
+import { inStopAlertWindow } from "@openmapx/mobility-core/transit-alerts";
 import { encodeGtfsRtFeed } from "@openmapx/mobility-formats";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -416,6 +417,12 @@ const SIRI_SX_XML = `<?xml version="1.0" encoding="UTF-8"?>
           <SituationNumber>sx-1</SituationNumber>
           <Summary><en>Track closure</en></Summary>
           <Description><en>Use platform 9 instead.</en></Description>
+          <PublicationWindows>
+            <PublicationWindow>
+              <StartTime>2025-01-03T14:00:00Z</StartTime>
+              <EndTime>2025-02-04T18:00:00Z</EndTime>
+            </PublicationWindow>
+          </PublicationWindows>
           <ValidityPeriods>
             <ValidityPeriod>
               <StartTime>2025-02-03T14:00:00Z</StartTime>
@@ -446,6 +453,19 @@ const SIRI_SX_XML = `<?xml version="1.0" encoding="UTF-8"?>
               <AffectedStopPoint>
                 <StopPointRef>8507000</StopPointRef>
               </AffectedStopPoint>
+            </StopPoints>
+          </Affects>
+        </PtSituationElement>
+        <PtSituationElement>
+          <SituationNumber>sx-2</SituationNumber>
+          <Summary><en>Lift unavailable</en></Summary>
+          <PublicationWindow>
+            <StartTime>2025-01-03T14:00:00Z</StartTime>
+            <EndTime>2025-01-04T18:00:00Z</EndTime>
+          </PublicationWindow>
+          <Affects>
+            <StopPoints>
+              <AffectedStopPoint><StopPointRef>8507000</StopPointRef></AffectedStopPoint>
             </StopPoints>
           </Affects>
         </PtSituationElement>
@@ -1092,6 +1112,19 @@ describe("transit-opentransportdata-ch provider", () => {
       return defaultImpl(input, init);
     });
   }
+
+  it("prefers SIRI validity over publication on the stop board", async () => {
+    const provider = await loadProvider();
+    const alerts = await provider.getStopAlerts("otdch:8507000");
+    const visible = (time: string) =>
+      alerts.filter((a) => inStopAlertWindow(a, Date.parse(time))).map((a) => a.title);
+
+    expect(visible("2025-01-03T15:00:00Z")).toContain("Lift unavailable");
+    expect(visible("2025-01-03T15:00:00Z")).not.toContain("Track closure");
+    expect(visible("2025-02-02T14:00:00Z")).toContain("Track closure");
+    expect(visible("2025-02-02T14:00:00Z")).not.toContain("Lift unavailable");
+    expect(visible("2025-02-03T18:00:00Z")).not.toContain("Track closure");
+  });
 
   it("keeps GTFS-SA stop alerts when the SIRI-SX feeds fail", async () => {
     const provider = await loadProvider();

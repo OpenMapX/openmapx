@@ -2694,7 +2694,7 @@
     "showLess": "Weniger anzeigen",
     "moreAlerts": "{count} weitere Meldung{count, plural, one {} other {en}}",
     "showMoreAlerts": "+{count} weitere Meldung{count, plural, one {} other {en}}",
-    "activeServiceAlert": "Aktive Störungsmeldung für diese Linie",
+    "activeServiceAlert": "Störungsmeldung für diese Linie",
     "rowStop": "Haltestelle",
     "alertInfo": "Info",
     "alertWarning": "Warnung",

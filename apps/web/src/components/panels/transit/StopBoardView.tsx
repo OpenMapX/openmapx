@@ -7,16 +7,15 @@ import { useArrivals, useDepartures, useStopAlerts } from "@openmapx/core";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { Departure, MergedDeparture } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import type { TransitClockLocation } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
-import { boardAlertSeverities } from "./AlertCard";
 import { AlertsBanner } from "./AlertsBanner";
 import { DepartureRow } from "./DepartureRow";
 import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
 import { TransitQueryNotice } from "./TransitDataStatus";
 import { useArrivalRows } from "./useArrivalRows";
+import { useBoardAlerts } from "./useBoardAlerts";
 
 interface StopBoardViewProps {
   stopId: string;
@@ -55,17 +54,15 @@ export function StopBoardView({
   const arrivalsQuery = useArrivals(stopId);
   const { isLoading: arrivalsLoading } = arrivalsQuery;
   const arrivals = useArrivalRows(arrivalsQuery.data);
-  const alertsQuery = useStopAlerts(stopId);
-  const { data: alerts } = alertsQuery;
-
-  const alertSeverities = useMemo(() => boardAlertSeverities(alerts), [alerts]);
+  const { data: stopAlerts } = useStopAlerts(stopId);
+  const { alerts, alertSeverities } = useBoardAlerts(stopAlerts, now);
 
   const activeQuery = tab === "departures" ? departuresQuery : arrivalsQuery;
   const uncertain = activeQuery.isError || activeQuery.freshness?.isPartial;
   const items = tab === "departures" ? departures : arrivals;
   const isLoading = tab === "departures" ? departuresLoading : arrivalsLoading;
   const hasArrivals = Boolean(arrivals?.length);
-  const mergedAttributions = contributorsForRecords([...(items ?? []), ...(alerts ?? [])]);
+  const mergedAttributions = contributorsForRecords([...(items ?? []), ...alerts]);
 
   return (
     <Box>
@@ -77,7 +74,7 @@ export function StopBoardView({
         hasArrivals={hasArrivals}
         onBack={onBack}
       />
-      {alerts && alerts.length > 0 && (
+      {alerts.length > 0 && (
         <Box sx={{ px: 1.5, pt: 1, pb: 0.5 }}>
           <AlertsBanner alerts={alerts} />
         </Box>

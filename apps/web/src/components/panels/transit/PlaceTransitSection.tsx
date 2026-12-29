@@ -21,18 +21,17 @@ import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { MergedDeparture, MergedRoute, TransportMode } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import type { KeyboardEvent } from "react";
-import { useMemo } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND, RADIUS } from "@/integration-api/runtime/theme";
 import { useNow } from "@/lib/useNow";
 import { PanelSectionTitle } from "../shared/PanelSectionTitle";
-import { boardAlertSeverities } from "./AlertCard";
 import { AlertsBanner } from "./AlertsBanner";
 import { DepartureRow } from "./DepartureRow";
 import { FacilitiesSection } from "./FacilitiesSection";
 import { RouteBadge } from "./RouteBadge";
 import { TransitQueryNotice } from "./TransitDataStatus";
 import { transportMode } from "./transportMode";
+import { useBoardAlerts } from "./useBoardAlerts";
 
 const MAX_BADGES_PER_MODE = 8;
 
@@ -64,8 +63,8 @@ export function PlaceTransitSection({
   const now = useNow(30_000);
   const routesQuery = useLinkedTransitRoutes(place);
   const { data: routes, isLoading } = routesQuery;
-  const alertsQuery = useLinkedTransitAlerts(place);
-  const { data: alerts } = alertsQuery;
+  const { data: stopAlerts } = useLinkedTransitAlerts(place);
+  const { alerts, alertSeverities } = useBoardAlerts(stopAlerts, now);
   const departuresQuery = useLinkedTransitDepartures(place);
   const { data: departures, isLoading: depsLoading } = departuresQuery;
   const facilitiesQuery = useLinkedTransitFacilities(place);
@@ -73,12 +72,10 @@ export function PlaceTransitSection({
   // Hidden route counts are displayed data; the timetable preview shows only five rows.
   const mergedAttributions = contributorsForRecords([
     ...(routes ?? []),
-    ...(alerts ?? []),
+    ...alerts,
     ...(departures ?? []).slice(0, 5),
     ...(facilities ?? []),
   ]);
-
-  const alertSeverities = useMemo(() => boardAlertSeverities(alerts), [alerts]);
 
   // Show skeleton while loading only if we haven't confirmed there are no routes
   const hasDepartures = Boolean(departures?.length);
@@ -106,7 +103,7 @@ export function PlaceTransitSection({
     <Box sx={{ px: 2, py: 1 }}>
       <Divider sx={{ mb: 1.5 }} />
       <PanelSectionTitle icon={<DirectionsTransitIcon />}>{t("transit")}</PanelSectionTitle>
-      {alerts && alerts.length > 0 && (
+      {alerts.length > 0 && (
         <Box sx={{ mb: 1.25 }}>
           <AlertsBanner alerts={alerts} />
         </Box>
