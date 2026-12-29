@@ -41,11 +41,13 @@ function statusText(status: Status, t: (key: string) => string): string {
 export function OfflinePackageStatus({ record, progress }: Props) {
   const t = useTranslations("settings");
   const locale = useLocale();
-  const status = progress?.status ?? record?.status ?? "queued";
+  const stage = progress?.status ?? record?.status ?? "queued";
   const received = progress?.bytesReceived ?? record?.bytesReceived ?? 0;
   const total =
     progress?.bytesTotal ?? record?.bytesTotal ?? record?.manifest.archive.byteLength ?? 0;
-  const verificationPaused = status === "paused" && total > 0 && received === total;
+  const complete = total > 0 && received === total;
+  const status = stage === "downloading" && complete ? "verifying" : stage;
+  const verificationPaused = status === "paused" && complete;
   const determinate =
     total > 0 &&
     status !== "preparing" &&

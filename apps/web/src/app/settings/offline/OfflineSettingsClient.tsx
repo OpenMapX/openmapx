@@ -774,12 +774,7 @@ function DownloadAreaDialog({
     const packageId = progress?.packageId;
     setProgress((current) => ({
       packageId: current?.packageId ?? "pending",
-      status:
-        current?.packageId === "pending"
-          ? "preparing"
-          : current && current.bytesTotal > 0 && current.bytesReceived === current.bytesTotal
-            ? "verifying"
-            : "downloading",
+      status: current?.packageId === "pending" ? "preparing" : "downloading",
       bytesReceived: current?.bytesReceived ?? 0,
       bytesTotal: current?.bytesTotal ?? 0,
       speedBytesPerSecond: 0,
