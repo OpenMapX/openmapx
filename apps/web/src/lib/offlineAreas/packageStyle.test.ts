@@ -226,6 +226,24 @@ describe("offline package styles", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps the first area's fonts available when a second area fails its sprite check", async () => {
+    const cache = memoryCache();
+    vi.stubGlobal("caches", { open: async () => cache });
+    const fetchAsset = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes("/catalog.json")
+        ? Response.json({ Metropolis: ["0-255"] })
+        : new Response("ok"),
+    );
+    vi.stubGlobal("fetch", fetchAsset);
+    await validateOfflineStyleAssets(manifest, styles());
+    expect(await hasOfflineGlyphAssets(manifest)).toBe(true);
+
+    const second = { ...manifest, packageId: `omp2-${"c".repeat(64)}` };
+    fetchAsset.mockRejectedValueOnce(new Error("offline"));
+    await expect(validateOfflineStyleAssets(second, styles())).rejects.toThrow("offline");
+    expect(await hasOfflineGlyphAssets(manifest)).toBe(true);
+  });
+
   it("fails before readiness when a required package font is unavailable", async () => {
     const cache = memoryCache();
     vi.stubGlobal("caches", { open: async () => cache });
@@ -247,5 +265,6 @@ describe("offline package styles", () => {
       error = reason;
     }
     expect(String((error as Error).message)).toContain("unavailable");
+    expect(await hasOfflineGlyphAssets(manifest)).toBe(false);
   });
 });

@@ -338,7 +338,8 @@ export async function validateOfflineStyleAssets(
   if (!cache) {
     throw new Error("Cache Storage is required to keep offline map glyphs");
   }
-  await cache.delete(glyphCompletionUrl(manifest));
+  // Other areas use this version's completion marker. Keep it in place while
+  // validating another area, which can fail even with all shared fonts intact.
   await validateOnlineStyleAssets(typedStyles);
   const catalogResponse = await fetchPinned(glyphCatalogUrl(manifest, apiBaseUrl), manifest);
   const catalog = validateGlyphCatalog(await catalogResponse.json());
