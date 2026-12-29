@@ -352,6 +352,8 @@ const inventory = [
   ["getAdminPlatformConfiguration", "GET", "/platform/configuration"],
   ["getAdminSettings", "GET", "/settings"],
   ["updateAdminSettings", "PATCH", "/settings"],
+  ["putAdminRemoteCredential", "PUT", "/settings/remote-bindings/{bindingKey}/credential"],
+  ["deleteAdminRemoteCredential", "DELETE", "/settings/remote-bindings/{bindingKey}/credential"],
   ["sendAdminTestEmail", "POST", "/settings/test-email"],
   ["listAdminLogs", "GET", "/logs"],
   ["listAdminAuditLog", "GET", "/audit"],
@@ -382,12 +384,12 @@ const inventory = [
   ["getAdminSharedMobility", "GET", "/shared-mobility"],
 ] as const;
 
-it("collects exactly 35 actual service producers with complete statuses, media, headers and auth", () => {
+it("documents exactly the approved service admin operations with their statuses, media, headers and auth", () => {
   const document = JSON.parse(generated);
   const tagged = Object.values(document.paths)
     .flatMap((item) => Object.values(item as object))
     .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
-  expect(tagged).toHaveLength(35);
+  expect(tagged).toHaveLength(inventory.length);
   expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
   for (const [id, method, path] of inventory) {
     const contract = serviceAdminOperations[id];
