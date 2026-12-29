@@ -8,7 +8,7 @@ import { TrafficInfo } from "@/integration-api/components/TrafficInfo";
 import { type RoutingEngineLabels, routeTrafficStatus } from "@/lib/route-traffic-status";
 import { useRouteTrafficPresentation } from "@/lib/useRouteTrafficPresentation";
 import { useRoutingEngineCatalog } from "@/lib/useRoutingEngines";
-import { useDeadlineRefresh } from "./useDeadlineRefresh";
+import { useDeadlineRefresh } from "../shared/useDeadlineRefresh";
 
 export function RouteTrafficStatus({
   route,

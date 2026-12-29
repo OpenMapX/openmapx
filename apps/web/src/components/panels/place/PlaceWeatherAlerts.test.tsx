@@ -1,7 +1,7 @@
 import { ALERT_DISPLAY_MAX_AGE_MS, type PlaceWeatherAlert } from "@openmapx/core";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createQueryWrapper, render, screen } from "@/test";
+import { act, createQueryWrapper, createTestQueryClient, render, screen } from "@/test";
 import { PlaceWeatherAlerts } from "./PlaceWeatherAlerts";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
@@ -135,6 +135,26 @@ describe("PlaceWeatherAlerts", () => {
     expect(await screen.findAllByText(NOTICE)).toHaveLength(1);
   });
 
+  it("updates the wording at onset and removes a warning and its notice at expiry between ticks", async () => {
+    show([
+      alert({
+        onset: "2026-12-25T10:00:05Z",
+        expires: "2026-12-25T10:00:12Z",
+        notices: [NOTICE],
+      }),
+      alert({ id: "b", headline: "WARNUNG 2", severity: "Minor" }),
+    ]);
+    await screen.findByText(NOTICE);
+    expect(titles()[0]).toContain("From ");
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(titles()[0]).toContain("Until ");
+    await act(() => vi.advanceTimersByTimeAsync(7_000));
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(titles()).toHaveLength(1);
+    expect(titles()[0]).toContain("WARNUNG 2");
+    expect(asked).toHaveLength(1);
+  });
+
   it("takes an alert away once it is over", async () => {
     show([alert({ expires: "2026-12-25T10:01:00Z" }), alert({ id: "b", headline: "WARNUNG 2" })]);
     await screen.findByText("WARNUNG 2");
@@ -142,6 +162,22 @@ describe("PlaceWeatherAlerts", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(90_000));
     expect(titles()).toHaveLength(1);
+  });
+
+  it("keeps a cached warning until its original deadline while a refresh fails", async () => {
+    const client = createTestQueryClient();
+    client.setQueryData(["weather-alerts", "at", 35.68, 139.69, "en"], [alert()], {
+      updatedAt: NOW - ALERT_DISPLAY_MAX_AGE_MS + 12_000,
+    });
+    answer = () => new Response(null, { status: 503 });
+    render(<PlaceWeatherAlerts lat={35.68} lng={139.69} />, {
+      wrapper: createQueryWrapper(client),
+    });
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(asked).toHaveLength(1);
+    expect(screen.getByText("Amtliche WARNUNG vor DAUERREGEN")).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(7_000));
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("never shows alerts longer than allowed after the last load", async () => {
