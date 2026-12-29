@@ -243,10 +243,11 @@ export function normalizeAndClipMobilityGeometry(
     const polygon = parseAndClipPolygon(geometry.coordinates, bbox);
     return polygon ? { type: "Polygon", coordinates: polygon } : null;
   }
-  if (!Array.isArray(geometry.coordinates)) return null;
+  const coordinates = geometry.coordinates;
+  if (!Array.isArray(coordinates)) return null;
   const clipped: Polygon[] = [];
-  for (let i = 0; i < geometry.coordinates.length; i += 1) {
-    const polygon = parseAndClipPolygon(geometry.coordinates[i], bbox);
+  for (let i = 0; i < coordinates.length; i += 1) {
+    const polygon = parseAndClipPolygon(coordinates[i], bbox);
     if (polygon) clipped.push(polygon);
   }
   return clipped.length > 0 ? { type: "MultiPolygon", coordinates: clipped } : null;

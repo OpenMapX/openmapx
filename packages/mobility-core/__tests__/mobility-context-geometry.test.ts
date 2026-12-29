@@ -26,6 +26,27 @@ describe("mobility context geometry", () => {
     expect(reads).toBe(1);
   });
 
+  it("iterates the MultiPolygon coordinates that passed the array check", () => {
+    const ring = [
+      [1, 1],
+      [2, 1],
+      [1, 2],
+      [1, 1],
+    ];
+    let reads = 0;
+    const geometry = normalizeAndClipMobilityGeometry(
+      {
+        type: "MultiPolygon",
+        get coordinates() {
+          return ++reads === 1 ? [[ring]] : [];
+        },
+      },
+      bbox,
+    );
+    expect(geometry).toEqual({ type: "MultiPolygon", coordinates: [[ring]] });
+    expect(reads).toBe(1);
+  });
+
   it.each(["west", "east", "south", "north"])("rejects a non-finite %s bound", (edge) => {
     const polygon = {
       type: "Polygon" as const,
