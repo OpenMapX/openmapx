@@ -83,7 +83,9 @@ function dropSavedCaches(queryClient: QueryClient): Promise<void> {
 export function SavedPlacesMirror(): null {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
-  const enabled = useOfflineSavedPlacesEnabled();
+  // A tab can retain a signed-out session until it regains focus. Clean up
+  // on sign-out, but don't repeat it when another tab enables its own copy.
+  const enabled = useOfflineSavedPlacesEnabled() && owner !== null;
   const markMirrorAvailable = useMarkMirrorAvailable();
   const prevOwnerRef = useRef<string | null | false | undefined>(undefined);
 

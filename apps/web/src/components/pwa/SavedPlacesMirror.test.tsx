@@ -481,6 +481,34 @@ describe("saved-data ownership across sessions", () => {
     await flush();
   }
 
+  it("does not revoke a new writer when a signed-out tab observes the preference change", async () => {
+    vi.useFakeTimers();
+    setOfflineSavedPlacesEnabled(false);
+    auth.current = signedOut();
+    const stale = new QueryClient();
+    const oldTab = render(tree(stale));
+    await flush();
+    auth.current = signedInU1();
+    const writer = new QueryClient();
+    const newTab = render(tree(writer));
+    await flush();
+    storage.remove.mockClear();
+    act(() => setOfflineSavedPlacesEnabled(true));
+    await flush();
+    expect(storage.remove).not.toHaveBeenCalled();
+    writer.setQueryData(["labeledPlaces", "u1"], [{ id: "latest" }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.set).toHaveBeenCalledWith(
+      SAVED_PLACES_MIRROR_KEY,
+      expect.objectContaining({ labels: [{ id: "latest" }] }),
+      expect.any(Function),
+    );
+    newTab.unmount();
+    oldTab.unmount();
+    writer.clear();
+    stale.clear();
+  });
+
   it("keeps another tab syncing through a failed lookup, sign-in and same-user reauthentication", async () => {
     vi.useFakeTimers();
     storage.get.mockResolvedValue(u1Mirror());
