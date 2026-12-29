@@ -1,6 +1,6 @@
 import type { LngLat } from "@openmapx/core";
 
-function worldOffset(lng: number, reference: number): number {
+export function worldOffset(lng: number, reference: number): number {
   return Math.abs(reference - lng) <= 180 ? 0 : 360 * Math.round((reference - lng) / 360);
 }
 
