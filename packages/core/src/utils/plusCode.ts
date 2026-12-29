@@ -4,31 +4,34 @@ import type { LngLat } from "../types/geometry";
 // Spec: https://github.com/google/open-location-code/blob/main/docs/specification.md
 
 const ALPHABET = "23456789CFGHJMPQRVWX";
-// Degree resolution for each of the 5 character pairs
-const PAIR_RESOLUTIONS = [20.0, 1.0, 0.05, 0.0025, 0.000125] as const;
+const CELLS_PER_DEGREE = 8_000;
+const FULL_CODE = new RegExp(`^[${ALPHABET}]{8}\\+[${ALPHABET}]{2,}$`);
+const SHORT_CODE = `(?:[${ALPHABET}]{2}){2,3}\\+[${ALPHABET}]{2,}`;
+const SHORT_WITH_CITY = new RegExp(`^(${SHORT_CODE})[,\\s]+(.+)$`, "i");
+const SHORT_ONLY = new RegExp(`^${SHORT_CODE}$`);
 
-// Valid Plus Code characters pattern (for regex character classes)
-const PC_CHARS = "23456789CFGHJMPQRVWX";
+function cellIndex(degrees: number): number {
+  // Compare in degrees so rounding in the multiplication cannot move an
+  // exact boundary into the preceding cell.
+  const nearest = Math.round(degrees * CELLS_PER_DEGREE);
+  return nearest / CELLS_PER_DEGREE > degrees ? nearest - 1 : nearest;
+}
 
 /**
  * Computes an Open Location Code (Plus Code) from a [longitude, latitude] pair.
  * Returns a standard 10-character full code, e.g. "8FVC9G8F+6X".
  */
 export function computePlusCode([lng, lat]: LngLat): string {
-  // Clip to valid ranges
-  lat = Math.max(-90, Math.min(90, lat));
-  lng = Math.max(-180, Math.min(180, lng));
-
-  let latVal = lat + 90;
-  let lngVal = lng + 180;
+  const pole = 90 * CELLS_PER_DEGREE;
+  const world = 360 * CELLS_PER_DEGREE;
+  let row = Math.max(0, Math.min(2 * pole - 1, cellIndex(lat) + pole));
+  let column = (((cellIndex(lng) + world / 2) % world) + world) % world;
 
   let code = "";
-  for (const res of PAIR_RESOLUTIONS) {
-    const latDigit = Math.floor(latVal / res) % 20;
-    const lngDigit = Math.floor(lngVal / res) % 20;
-    latVal -= latDigit * res;
-    lngVal -= lngDigit * res;
-    code += ALPHABET.charAt(latDigit) + ALPHABET.charAt(lngDigit);
+  for (let i = 0; i < 5; i++) {
+    code = ALPHABET.charAt(row % 20) + ALPHABET.charAt(column % 20) + code;
+    row = Math.floor(row / 20);
+    column = Math.floor(column / 20);
   }
   return `${code.slice(0, 8)}+${code.slice(8)}`;
 }
@@ -45,34 +48,31 @@ export function plusCodeUrl(code: string): string {
   return `https://plus.codes/${code}`;
 }
 
-/**
- * Decodes a full 10-character Plus Code to [longitude, latitude].
- * Returns null if the code is invalid or not a full code.
- */
+/** Centre of a full Plus Code with at least ten digits, or null for an invalid location. */
 export function decodePlusCode(code: string): LngLat | null {
   const normalized = code.replace(/\s/g, "").toUpperCase();
-  const plusIdx = normalized.indexOf("+");
-  if (plusIdx < 0) return null;
+  if (!FULL_CODE.test(normalized)) return null;
 
-  const prefix = normalized.slice(0, plusIdx);
-  const suffix = normalized.slice(plusIdx + 1);
-  // Full code: exactly 8 prefix chars + at least 2 suffix chars
-  if (prefix.length !== 8 || suffix.length < 2) return null;
-
-  const digits = prefix + suffix.slice(0, 2);
-  for (const ch of digits) {
-    if (!ALPHABET.includes(ch)) return null;
+  const digits = normalized.replace("+", "");
+  let row = 0;
+  let column = 0;
+  for (let i = 0; i < 10; i += 2) {
+    row = row * 20 + ALPHABET.indexOf(digits.charAt(i));
+    column = column * 20 + ALPHABET.indexOf(digits.charAt(i + 1));
   }
+  if (row >= 180 * CELLS_PER_DEGREE || column >= 360 * CELLS_PER_DEGREE) return null;
 
-  let latLow = 0;
-  let lngLow = 0;
-  for (const [i, res] of PAIR_RESOLUTIONS.entries()) {
-    latLow += ALPHABET.indexOf(digits.charAt(i * 2)) * res;
-    lngLow += ALPHABET.indexOf(digits.charAt(i * 2 + 1)) * res;
+  // Up to five more digits each divide the cell into five rows and four columns.
+  let rows = CELLS_PER_DEGREE;
+  let columns = CELLS_PER_DEGREE;
+  for (const ch of digits.slice(10, 15)) {
+    const index = ALPHABET.indexOf(ch);
+    row = row * 5 + Math.floor(index / 4);
+    column = column * 4 + (index % 4);
+    rows *= 5;
+    columns *= 4;
   }
-
-  const res = PAIR_RESOLUTIONS[4];
-  return [lngLow - 180 + res / 2, latLow - 90 + res / 2];
+  return [(column + 0.5) / columns - 180, (row + 0.5) / rows - 90];
 }
 
 /** Wraps a longitude into [-180, 180). */
@@ -128,8 +128,7 @@ function recoverShortPlusCode(shortCode: string, refLat: number, refLng: number)
  */
 export function detectShortPlusCodeCity(input: string): { code: string; city: string } | null {
   const trimmed = input.trim();
-  const [, code, city] =
-    trimmed.match(new RegExp(`^([${PC_CHARS}]{4,6}\\+[${PC_CHARS}]{2,})[,\\s]+(.+)$`, "i")) ?? [];
+  const [, code, city] = trimmed.match(SHORT_WITH_CITY) ?? [];
   if (code === undefined || city === undefined) return null;
   return { code: code.toUpperCase(), city: city.trim() };
 }
@@ -154,24 +153,11 @@ export function parsePlusCodeInput(
   input: string,
   refLngLat?: LngLat,
 ): { lngLat: LngLat; label: string } | null {
-  const trimmed = input.trim();
-  if (!trimmed.includes("+")) return null;
-
-  const upper = trimmed.toUpperCase();
-
-  // Full code: exactly 8 valid chars + '+' + 2+ valid chars, nothing after
-  const fullCode = upper.match(new RegExp(`^([${PC_CHARS}]{8}\\+[${PC_CHARS}]{2,})$`))?.[1];
-  if (fullCode !== undefined) {
-    const lngLat = decodePlusCode(fullCode);
-    if (lngLat) return { lngLat, label: fullCode };
-  }
-
-  // Short code without city: 4–6 valid chars + '+' + 2+ valid chars, nothing after
-  const shortCode = upper.match(new RegExp(`^([${PC_CHARS}]{4,6}\\+[${PC_CHARS}]{2,})$`))?.[1];
-  if (shortCode !== undefined && refLngLat) {
-    const lngLat = decodeShortPlusCode(shortCode, refLngLat);
-    if (lngLat) return { lngLat, label: shortCode };
-  }
-
-  return null;
+  const label = input.trim().toUpperCase();
+  if (!label.includes("+")) return null;
+  const lngLat =
+    refLngLat && SHORT_ONLY.test(label)
+      ? decodeShortPlusCode(label, refLngLat)
+      : FULL_CODE.test(label) && decodePlusCode(label);
+  return lngLat ? { lngLat, label } : null;
 }
