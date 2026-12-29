@@ -462,4 +462,34 @@ describe("localizedDuration cached Intl.NumberFormat parity", () => {
       }
     }
   });
+
+  it("clears cached formatters when Intl.NumberFormat is replaced and restored", () => {
+    const originalNumberFormat = Intl.NumberFormat;
+    const baseline = localizedDuration(30, "en");
+    let customCtorCalls = 0;
+
+    class StubNumberFormat {
+      private readonly unit: string;
+
+      constructor(_locale?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        customCtorCalls += 1;
+        this.unit = options?.unit ?? "unknown";
+      }
+
+      format(value: number): string {
+        return `stub:${value}:${this.unit}`;
+      }
+    }
+
+    try {
+      Intl.NumberFormat = StubNumberFormat as unknown as typeof Intl.NumberFormat;
+      expect(localizedDuration(30, "en")).toBe("stub:30:second");
+      expect(localizedDuration(45, "en")).toBe("stub:45:second");
+      expect(customCtorCalls).toBe(1);
+    } finally {
+      Intl.NumberFormat = originalNumberFormat;
+    }
+
+    expect(localizedDuration(30, "en")).toBe(baseline);
+  });
 });

@@ -66,15 +66,21 @@ const EV_STOPS_LAYER_ID = "ev-stops-layer";
 
 const MAX_DURATION_FORMAT_CACHE = 64;
 const durationFormatCache = new Map<string, Intl.NumberFormat>();
+let cachedNumberFormatCtor: typeof Intl.NumberFormat = Intl.NumberFormat;
 
 function getDurationUnitFormat(
   locale: string,
   unit: "second" | "minute" | "hour",
 ): Intl.NumberFormat {
+  const NumberFormatCtor = Intl.NumberFormat;
+  if (cachedNumberFormatCtor !== NumberFormatCtor) {
+    durationFormatCache.clear();
+    cachedNumberFormatCtor = NumberFormatCtor;
+  }
   const key = `${locale}|${unit}`;
   const existing = durationFormatCache.get(key);
   if (existing) return existing;
-  const formatter = new Intl.NumberFormat(locale, {
+  const formatter = new NumberFormatCtor(locale, {
     style: "unit",
     unit,
     unitDisplay: "short",
