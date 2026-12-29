@@ -212,27 +212,23 @@ describe("offline package API client", () => {
   it("uses the configured API origin and explicit credentials only for authenticated package methods", async () => {
     const fetchMock = vi.fn(async (...args: unknown[]) => {
       const url = String(args[0]);
-      return Response.json(
-        url.endsWith("/capability") ? available : url.endsWith("/manifest") ? manifest : preparing,
-      );
+      return Response.json(url.endsWith("/capability") ? available : preparing);
     });
     vi.stubGlobal("fetch", fetchMock);
     const api = createOfflinePackageApi("https://api.example.test/");
     await api.capability();
     await api.prepare(request);
     await api.getJob("job-a");
-    await api.getManifest(packageId);
     await api.openArchive(packageId);
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "https://api.example.test/api/offline/packages/capability",
       "https://api.example.test/api/offline/packages/prepare",
       "https://api.example.test/api/offline/packages/jobs/job-a",
-      `https://api.example.test/api/offline/packages/${packageId}/manifest`,
       `https://api.example.test/api/offline/packages/${packageId}/archive`,
     ]);
     expect(
       fetchMock.mock.calls.map((call) => (call[1] as RequestInit | undefined)?.credentials),
-    ).toEqual([undefined, "include", "include", undefined, undefined]);
+    ).toEqual([undefined, "include", "include", undefined]);
   });
 
   it.each([401, 403])(

@@ -702,6 +702,8 @@ function DownloadAreaDialog({ api, capability, initialRecord, onClose }: Downloa
     abortRef.current = controller;
     try {
       const result = await operation(controller.signal);
+      // The completed map belongs to the device even if its dialog has gone away.
+      if (result.status === "ready") void prepareOfflineNames();
       if (abortRef.current !== controller) return;
       if (result.status === "paused") {
         setProgress({
@@ -714,7 +716,6 @@ function DownloadAreaDialog({ api, capability, initialRecord, onClose }: Downloa
         return;
       }
       if (result.status !== "ready") throw new Error("offline package is not ready");
-      void prepareOfflineNames();
       haptics.success();
       onClose();
     } catch (reason) {

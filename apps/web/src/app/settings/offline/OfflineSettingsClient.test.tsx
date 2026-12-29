@@ -13,7 +13,6 @@ const mocks = (
     capability: vi.fn(),
     prepare: vi.fn(),
     getJob: vi.fn(),
-    getManifest: vi.fn(),
     openArchive: vi.fn(),
   };
   const storage = {
@@ -397,6 +396,7 @@ describe("OfflineSettingsClient download dialog", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Download a new area" }));
     await act(async () => download.resolve({ id: "fixture", manifest, status: "ready" }));
+    expect(mocks.prepareOfflineNames).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Start download" })).toBeVisible();
   });
 
