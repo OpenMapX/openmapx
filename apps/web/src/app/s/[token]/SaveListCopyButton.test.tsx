@@ -87,7 +87,8 @@ beforeEach(() => {
 
 it("saves the places with their identities and credits, then opens the new list", async () => {
   press("Lisbon");
-  const [input, callbacks] = nth(state.save.mock.calls, 0);
+  const [{ signal, ...input }, callbacks] = nth(state.save.mock.calls, 0);
+  expect(signal.aborted).toBe(false);
   expect(savedImportSchema.parse(input)).toEqual({
     target: { name: "Lisbon" },
     places: [
@@ -172,6 +173,7 @@ it("copies a large list in bounded requests and retries a failed remainder in th
 it("finishes a partial copy without starting more batches after unmount", async () => {
   const { view } = startLargeCopy();
   view.unmount();
+  expect(nth(state.save.mock.calls, 0)[0].signal.aborted).toBe(true);
   await act(async () => nth(state.save.mock.calls, 0)[1].onSuccess({ listId }));
   expect(state.finish).toHaveBeenCalledTimes(1);
   expect(state.save).toHaveBeenCalledTimes(1);

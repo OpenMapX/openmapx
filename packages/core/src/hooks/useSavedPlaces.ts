@@ -175,7 +175,14 @@ export function useCreateList(options: MutationHookOptions = {}) {
 type ImportRequest = ImportPlacesInput & { signal?: AbortSignal };
 type ImportTargets = Set<string | undefined>;
 
-export function useImportPlaces(options: MutationHookOptions = {}) {
+const IMPORT_THROTTLE_RETRIES = 10;
+
+export function useImportPlaces({
+  waitForRetry,
+  ...options
+}: MutationHookOptions & {
+  waitForRetry?: (seconds: number, signal?: AbortSignal) => Promise<void>;
+} = {}) {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
   const refresh = (targets: ImportTargets) => {
@@ -194,10 +201,29 @@ export function useImportPlaces(options: MutationHookOptions = {}) {
   const mutation = useMutation({
     ...options,
     ...personalWrite,
-    mutationFn: ({ signal, target, places }: ImportRequest & { batch?: ImportTargets }) =>
-      sdk
-        .importSavedPlaces({ target, places }, { ...expectedOwner(owner), signal })
-        .then(sdk.unwrapSavedResponse),
+    mutationFn: async ({ signal, target, places }: ImportRequest & { batch?: ImportTargets }) => {
+      // Keep throttled batches pending so the user cannot start a second copy
+      // or see a failure notice during the server's requested wait.
+      for (let attempt = 0; ; attempt++) {
+        signal?.throwIfAborted();
+        try {
+          const result = await sdk.importSavedPlaces(
+            { target, places },
+            { ...expectedOwner(owner), signal },
+          );
+          return sdk.unwrapSavedResponse(result);
+        } catch (error) {
+          if (
+            !waitForRetry ||
+            !isApiClientError(error) ||
+            error.status !== 429 ||
+            attempt >= IMPORT_THROTTLE_RETRIES
+          )
+            throw error;
+          await waitForRetry(Math.max(1, error.retryAfterSeconds ?? 5), signal);
+        }
+      }
+    },
     onSettled: (result, error, { batch, target }) => {
       if (isApiClientError(error) && error.status >= 400 && error.status < 500) return;
       // A lost response can leave a newly created list with no known ID.

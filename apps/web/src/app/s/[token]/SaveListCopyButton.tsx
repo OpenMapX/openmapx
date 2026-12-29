@@ -15,6 +15,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { AuthDialog } from "@/components/auth/AuthDialog";
 import { useSavedListName } from "@/components/panels/saved/useSavedListName";
 import { nextImportChunk } from "@/lib/savedPlacesImport/nextImportChunk";
+import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { useOpenSavedList } from "./useOpenSavedList";
 
 /** Saves the shared places as a new list of the reader's own and opens it. */
@@ -24,31 +25,28 @@ export function SaveListCopyButton({ share, token }: { share: PublicListShare; t
   const { data: session, isPending } = useSession();
   // A new account gets its built-in lists with this first read, unless it already has a list.
   const lists = useSavedLists();
-  const importPlaces = useImportPlaces();
+  const importPlaces = useImportPlaces({ waitForRetry });
   const openList = useOpenSavedList();
   const [signingIn, setSigningIn] = useState(false);
 
   const [remaining, setRemaining] = useState<ImportPlacesInput | null>(null);
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const copy = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => copy.current?.abort(), []);
 
   async function saveBatches({ target, places }: ImportPlacesInput) {
+    copy.current = new AbortController();
+    const { signal } = copy.current;
     let offset = 0;
     const copied = await importPlaces.runBatches(async (send) => {
-      while (offset < places.length && mounted.current) {
+      while (offset < places.length && !signal.aborted) {
         const chunk = nextImportChunk(target, places, offset);
         try {
-          const { listId } = await send({ target, places: chunk });
+          const { listId } = await send({ target, places: chunk, signal });
           target = { listId };
           offset += chunk.length;
         } catch (error) {
           // Resume in the same list unless it has since been deleted.
-          if (mounted.current && "listId" in target) {
+          if (!signal.aborted && "listId" in target) {
             setRemaining(
               isApiClientError(error) && error.status === 404
                 ? null
@@ -60,10 +58,10 @@ export function SaveListCopyButton({ share, token }: { share: PublicListShare; t
       }
       return "listId" in target ? target.listId : undefined;
     });
-    if (!copied || !mounted.current) return;
+    if (!copied || signal.aborted) return;
     // The app takes a list missing here for one that somebody else shares.
     await lists.refetch({ cancelRefetch: false });
-    if (mounted.current) openList(copied);
+    if (!signal.aborted) openList(copied);
   }
 
   const saveCopy = () =>

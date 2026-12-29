@@ -159,6 +159,56 @@ describe("saved query acquisition", () => {
       client.clear();
     }
   });
+  it.each(["resume", "abort", "limit"])(
+    "keeps a throttled batch pending until it can %s",
+    async (outcome) => {
+      const input = { target: { name: "Trip" }, places: [{ name: "Cafe", lat: 52, lng: 13 }] };
+      const controller = new AbortController();
+      let attempts = 0;
+      const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+        attempts++;
+        expect(JSON.parse(String(init.body))).toEqual(input);
+        if (outcome === "limit" || attempts === 1)
+          return Response.json(
+            { error: "Too many requests" },
+            { status: 429, headers: { "Retry-After": "6" } },
+          );
+        return Response.json({
+          listId: list().id,
+          name: "Trip",
+          imported: 1,
+          skippedDuplicates: 0,
+        });
+      });
+      vi.stubGlobal("fetch", fetch);
+      const waitForRetry = vi.fn(async (seconds: number, signal?: AbortSignal) => {
+        expect(seconds).toBe(6);
+        expect(signal).toBe(controller.signal);
+        if (outcome === "abort") controller.abort();
+      });
+      const client = createTestQueryClient();
+      const { result, unmount } = renderHook(() => useImportPlaces({ waitForRetry }), {
+        wrapper: createQueryWrapper(client),
+      });
+      try {
+        await act(async () => {
+          const run = result.current.runBatches((send) =>
+            send({ ...input, signal: controller.signal }),
+          );
+          if (outcome === "resume") await expect(run).resolves.toMatchObject({ listId: list().id });
+          else if (outcome === "abort")
+            await expect(run).rejects.toMatchObject({ name: "AbortError" });
+          else await expect(run).rejects.toMatchObject({ status: 429 });
+        });
+        expect(waitForRetry).toHaveBeenCalledTimes(outcome === "limit" ? 10 : 1);
+        expect(fetch).toHaveBeenCalledTimes(outcome === "limit" ? 11 : outcome === "abort" ? 1 : 2);
+      } finally {
+        unmount();
+        client.clear();
+      }
+    },
+  );
+
   it.each(["complete", "failed", "aborted"])(
     "refreshes a batched import only once when %s",
     async (outcome) => {
