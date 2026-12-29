@@ -256,7 +256,7 @@ Check these destinations separately when restricting outgoing requests.
 `OVERTURE_ENABLED=true` refreshes regional Places for `OPENMAPX_REGION`. Without a region, the schedule stays off. After you change the region and [apply it](#deployment-settings), the next scheduled refresh replaces the imported places. Run `openmapx data overture-sync` to replace them sooner.
 `OVERTURE_SYNC_CRON` defaults to Tuesday at 06:00 UTC. If another data job is running then, the refresh waits up to an hour for it to finish. `OVERTURE_CONFLATION_RETRY_CRON` retries unfinished matching every 15 minutes. A valid import can remain active while links to OpenStreetMap are incomplete. Check [import and matching status](./preparing-data.md#search-index-and-overture-places) before enabling `poi-overture` for search and `knowledge-overture` for place details.
 
-`OVERTURE_RELEASE_RETENTION` keeps 1–12 snapshots (default 2) after validation and link publication. Retaining local copies can preserve data that the upstream has withdrawn. Plan for staging space and `OVERTURE_DISK_RESERVE_BYTES` (default 5 GiB) in addition to the active snapshot. For global builds use the [publication resource guide](../developer/ambient-places-publication.md#resource-sizing-and-configuration).
+`OVERTURE_RELEASE_RETENTION` keeps 1 to 12 snapshots (default 2) after validation and link publication. Retaining local copies can preserve data that the upstream has withdrawn. Plan for staging space and `OVERTURE_DISK_RESERVE_BYTES` (default 5 GiB) in addition to the active snapshot. For global builds use the [publication resource guide](../developer/ambient-places-publication.md#resource-sizing-and-configuration).
 
 ### Notable places for search
 
@@ -270,7 +270,7 @@ This Wikidata index helps search distinguish a landmark from a nearby street wit
 
 Configure `search-nlp` under **Integrations**. The default order is local Ollama, then keyword parsing. For Ollama enable `local-ai` and allow memory for the model. `LOCAL_AI_MEMORY` defaults to `8g`, `OLLAMA_KEEP_ALIVE` to `30m` and `OLLAMA_MAX_LOADED_MODELS` to `1`. A cloud model needs an entry in the ordered JSON array `INTEGRATION_SEARCH_NLP_PROVIDERS`, its credential and permission under the [search privacy policy](../features/search.md#natural-language-search).
 
-`INTEGRATION_SEARCH_NLP_PRIVACY_MODE` accepts `strict` for local processing only, `consent` (default) to let signed-in users opt in and `open` to let signed-out visitors opt in too. `INTEGRATION_SEARCH_NLP_ROUND_COORDS_DECIMALS` sets map center precision for local models (0–5 decimal places, default 2). Cloud prompts use the same setting up to a maximum of two decimal places. Review the [provider fields](../developer/natural-language-search.md) before sending queries off-host.
+`INTEGRATION_SEARCH_NLP_PRIVACY_MODE` accepts `strict` for local processing only, `consent` (default) to let signed-in users opt in and `open` to let signed-out visitors opt in too. `INTEGRATION_SEARCH_NLP_ROUND_COORDS_DECIMALS` sets map center precision for local models (0 to 5 decimal places, default 2). Cloud prompts use the same setting up to a maximum of two decimal places. Review the [provider fields](../developer/natural-language-search.md) before sending queries off-host.
 
 ## Data-use policy
 

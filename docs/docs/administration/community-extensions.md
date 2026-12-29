@@ -38,7 +38,7 @@ Verification relies on the catalogue maintainers reviewing the exact source, bun
 
 ### Evaluate service access {/* #service-security-rating */}
 
-The service rating (1–8) describes declared access. Read the factors even for a high score. It cannot evaluate executable code. An integration that runs inside the API or page gets no container rating.
+The service rating describes declared access on a scale from 1 to 8. Read the factors even for a high score. It cannot evaluate executable code. An integration that runs inside the API or page gets no container rating.
 
 - Check all host ports, including IPv6 addresses. Treat host networking, privileged execution, host directories, devices, GPUs, extra Linux capabilities and logging drivers as sensitive. Host networking can also make a service appear to come from a trusted proxy.
 - Review database roles, schemas and network peers. Services with `reachable-by-platform` share a network with the API, data-manager and other granted services. A `platform-service` grant can put several extensions on the same network. Require authentication between them.
