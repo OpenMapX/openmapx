@@ -183,22 +183,33 @@ export function TransitRouteLayer() {
     ),
   );
 
-  const lastFit = useRef<string | null>(null);
+  const hasShape = Boolean(route?.geometry);
+  const lastFit = useRef<{
+    routeId: string;
+    placeId: string | undefined;
+    hasShape: boolean;
+  } | null>(null);
   useEffect(() => {
     if (!mapReady || !activeRouteId) {
       lastFit.current = null;
       return;
     }
     if (!geometry) return;
+    // Refetches may pick a different departure's stops. Keep the user's view
+    // unless the first route shape has arrived to replace the stop sequence.
+    const previous = lastFit.current;
+    if (
+      previous?.routeId === activeRouteId &&
+      previous.placeId === selectedPlaceId &&
+      (previous.hasShape || !hasShape)
+    )
+      return;
     const lineCoords =
       geometry.type === "MultiLineString" ? geometry.coordinates.flat() : geometry.coordinates;
     if (lineCoords.length < 2) return;
     const bounds = positionBounds(lineCoords);
     if (!bounds) return;
-    // A refresh can replace the geometry while the user is exploring the same line.
-    const key = JSON.stringify([activeRouteId, selectedPlaceId, bounds]);
-    if (lastFit.current === key) return;
-    lastFit.current = key;
+    lastFit.current = { routeId: activeRouteId, placeId: selectedPlaceId, hasShape };
     fitBounds(
       [
         [bounds.west, bounds.south],
@@ -206,7 +217,7 @@ export function TransitRouteLayer() {
       ],
       60,
     );
-  }, [mapReady, activeRouteId, geometry, selectedPlaceId, fitBounds]);
+  }, [mapReady, activeRouteId, geometry, selectedPlaceId, hasShape, fitBounds]);
 
   return null;
 }

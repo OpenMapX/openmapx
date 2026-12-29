@@ -188,7 +188,34 @@ describe("core transit map acquisition receipts", () => {
     }
   });
 
-  it("keeps the camera on refresh and refits for new bounds, selections and reopened lines", () => {
+  it("keeps the view for changing departures and fits the first route shape", () => {
+    const route = state.route;
+    try {
+      state.route = {
+        ...route,
+        geometry: undefined as typeof route.geometry | undefined,
+      } as typeof state.route;
+      state.stops = [
+        { id: "first", name: "First", lat: 50, lng: 179, contributors: [state.a] },
+        { id: "last", name: "Last", lat: 51, lng: -179, contributors: [state.a] },
+      ];
+      const { rerender } = render(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenLastCalledWith([first, localLast], 60);
+      state.stops = [
+        ...state.stops,
+        { id: "extra", name: "Extra", lat: 52, lng: -178, contributors: [state.a] },
+      ];
+      rerender(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(1);
+      state.route = route;
+      rerender(<TransitRouteLayer />);
+      expect(state.fitBounds).toHaveBeenCalledTimes(2);
+    } finally {
+      state.route = route;
+    }
+  });
+
+  it("keeps the camera on refresh and refits for new selections and reopened lines", () => {
     const route = state.route;
     try {
       const { rerender } = render(<TransitRouteLayer />);
@@ -205,19 +232,18 @@ describe("core transit map acquisition receipts", () => {
 
       state.route = { ...route, geometry: { ...route.geometry, coordinates: [first, last] } };
       rerender(<TransitRouteLayer />);
-      expect(state.fitBounds).toHaveBeenCalledTimes(2);
-      expect(state.fitBounds).toHaveBeenLastCalledWith([first, localLast], 60);
+      expect(state.fitBounds).toHaveBeenCalledTimes(1);
       state.selection.selectedPlace = { id: "another-stop" };
       rerender(<TransitRouteLayer />);
-      expect(state.fitBounds).toHaveBeenCalledTimes(3);
+      expect(state.fitBounds).toHaveBeenCalledTimes(2);
       state.selection.activeRouteId = "another-route";
       rerender(<TransitRouteLayer />);
-      expect(state.fitBounds).toHaveBeenCalledTimes(4);
+      expect(state.fitBounds).toHaveBeenCalledTimes(3);
       state.selection.activeRouteId = null;
       rerender(<TransitRouteLayer />);
       state.selection.activeRouteId = "another-route";
       rerender(<TransitRouteLayer />);
-      expect(state.fitBounds).toHaveBeenCalledTimes(5);
+      expect(state.fitBounds).toHaveBeenCalledTimes(4);
     } finally {
       state.route = route;
     }
