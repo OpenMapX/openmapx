@@ -57,7 +57,8 @@ export interface OfflinePackageStorageEstimate {
 export interface OfflinePackageStorage {
   list(): Promise<OfflinePackageEntry[]>;
   get(packageId: string): Promise<OfflinePackageRecord | undefined>;
-  put(record: OfflinePackageRecord): Promise<void>;
+  /** Supply the observed updatedAt when reconciling a record after an asynchronous check. */
+  put(record: OfflinePackageRecord, reconcileFrom?: number): Promise<void>;
   delete(packageId: string, unavailable?: ArchiveUnavailable): Promise<void>;
   openPartial(packageId: string): Promise<OfflineArchiveFile>;
   finalize(packageId: string): Promise<void>;

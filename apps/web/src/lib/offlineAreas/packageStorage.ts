@@ -351,6 +351,10 @@ class OpfsArchiveFile implements OfflineArchiveFile {
   }
 }
 
+function stillReady(record: OfflinePackageRecord | undefined, updatedAt: number) {
+  return record?.status === "ready" && record.updatedAt === updatedAt;
+}
+
 export class MemoryOfflinePackageStorage implements OfflinePackageStorage {
   private readonly records = new Map<string, OfflinePackageRecord>();
   private readonly partial = new Map<string, Uint8Array>();
@@ -367,8 +371,10 @@ export class MemoryOfflinePackageStorage implements OfflinePackageStorage {
     return record ? structuredClone(record) : undefined;
   }
 
-  async put(record: OfflinePackageRecord): Promise<void> {
+  async put(record: OfflinePackageRecord, reconcileFrom?: number): Promise<void> {
     validateOfflineMapPackageManifest(record.manifest);
+    if (reconcileFrom !== undefined && !stillReady(this.records.get(record.id), reconcileFrom))
+      return;
     this.records.set(record.id, structuredClone(record));
   }
 
@@ -423,7 +429,7 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
       store.getAll(),
     );
     const reconciled = await Promise.all(
-      records.map(async (value): Promise<OfflinePackageEntry> => {
+      records.map(async (value): Promise<OfflinePackageEntry | undefined> => {
         const record = decodeBrowserRecord(value);
         if (!record)
           return {
@@ -457,11 +463,12 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
             message: "The downloaded map archive is missing and must be downloaded again.",
           },
         };
-        await this.put(next);
-        return next;
+        return this.write(next, record.updatedAt);
       }),
     );
-    return reconciled.sort((a, b) => b.updatedAt - a.updatedAt);
+    return reconciled
+      .filter((entry) => entry !== undefined)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   private async stored(packageId: string) {
@@ -486,17 +493,28 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
     return value.byteStore === "opfs";
   }
 
-  async put(record: OfflinePackageRecord): Promise<void> {
+  async put(record: OfflinePackageRecord, reconcileFrom?: number): Promise<void> {
+    await this.write(record, reconcileFrom);
+  }
+
+  private async write(record: OfflinePackageRecord, reconcileFrom?: number) {
     assertPackageId(record.id);
     archivePackageRecordSchema.parse(record);
     // Inspect and replace in one transaction so another tab cannot race an upgrade.
     let unsupported = false;
+    let result: OfflinePackageRecord | undefined = record;
     await idbRequest(PACKAGE_STORE, "readwrite", (store) => {
       const request = store.get(record.id);
       request.addEventListener("success", () => {
         const existing: BrowserPackageRecord | undefined = request.result;
-        if (existing && !decodeBrowserRecord(existing)) {
+        const current = existing && decodeBrowserRecord(existing);
+        if (existing && !current) {
           unsupported = true;
+          return;
+        }
+        // A file or font check can finish after another tab removes or replaces this area.
+        if (reconcileFrom !== undefined && !stillReady(current, reconcileFrom)) {
+          result = current;
           return;
         }
         store.put({
@@ -508,6 +526,7 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
       return request;
     });
     if (unsupported) throw new Error("Unsupported offline package record");
+    return result;
   }
 
   async delete(packageId: string): Promise<void> {
