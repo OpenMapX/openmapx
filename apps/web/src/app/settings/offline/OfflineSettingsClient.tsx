@@ -762,20 +762,23 @@ function DownloadAreaDialog({ api, capability, initialRecord, onClose }: Downloa
     if (!submitted || busy) return;
     await runTransfer(async (signal) => {
       // The archive can be paused before the first progress event, even before storage opens.
-      const manifest = manifestRef.current;
-      if (!manifest) return await prepareAndDownload(submitted, signal);
-      setProgress({
-        packageId: manifest.packageId,
-        status: "downloading",
-        bytesReceived: progress?.bytesReceived ?? 0,
-        bytesTotal: progress?.bytesTotal ?? 0,
-        speedBytesPerSecond: 0,
-      });
       try {
+        const manifest = manifestRef.current;
+        if (!manifest) return await prepareAndDownload(submitted, signal);
+        setProgress({
+          packageId: manifest.packageId,
+          status: "downloading",
+          bytesReceived: progress?.bytesReceived ?? 0,
+          bytesTotal: progress?.bytesTotal ?? 0,
+          speedBytesPerSecond: 0,
+        });
         return await downloadManifest(manifest, submitted.name, signal);
       } catch (reason) {
-        // The server makes room by deleting archives nobody asked for in a while.
-        if (!(reason instanceof OfflinePackageApiError && reason.status === 404)) throw reason;
+        // Even a manifest received during a pause can have expired by Resume.
+        // Retry only a missing archive, never a failed preparation or job.
+        const manifest = manifestRef.current;
+        if (!manifest || !(reason instanceof OfflinePackageApiError && reason.status === 404))
+          throw reason;
         signal.throwIfAborted();
         replacedIdRef.current = manifest.packageId;
         manifestRef.current = undefined;

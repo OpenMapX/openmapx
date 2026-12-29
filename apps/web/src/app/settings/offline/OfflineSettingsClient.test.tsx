@@ -354,6 +354,30 @@ describe("OfflineSettingsClient download dialog", () => {
     expect(mocks.api.prepare).toHaveBeenCalledOnce();
   });
 
+  it("replaces an archive that expired while the initial submission was paused", async () => {
+    const user = userEvent.setup();
+    const response = Promise.withResolvers<unknown>();
+    const manifest = { packageId: "replacement" };
+    mocks.api.prepare
+      .mockReturnValueOnce(response.promise)
+      .mockResolvedValueOnce({ status: "ready-to-download", manifest });
+    mocks.downloadOfflinePackage
+      .mockRejectedValueOnce(new OfflinePackageApiError("HTTP_404", 404, "gone"))
+      .mockResolvedValueOnce({ id: "replacement", manifest, status: "ready" });
+    renderSettings();
+
+    await startArea(user);
+    await waitFor(() => expect(mocks.api.prepare).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    const resume = await screen.findByRole("button", { name: "Resume" });
+    response.resolve({ status: "ready-to-download", manifest: { packageId: "expired" } });
+    await user.click(resume);
+
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledTimes(2));
+    expect(mocks.api.prepare).toHaveBeenCalledTimes(2);
+    expect(mocks.downloadOfflinePackage.mock.calls[1]?.[2]).toEqual(manifest);
+  });
+
   it("shows a submission failure received while paused before spending quota again", async () => {
     const user = userEvent.setup();
     const response = Promise.withResolvers<unknown>();
