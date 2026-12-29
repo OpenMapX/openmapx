@@ -62,6 +62,8 @@ export interface OfflinePackageStorage {
   openPartial(packageId: string): Promise<OfflineArchiveFile>;
   finalize(packageId: string): Promise<void>;
   openReady(packageId: string): Promise<OfflineArchiveFile>;
+  /** Remove one browser archive file without deleting the area or the other file. */
+  discardArchiveFile?(packageId: string, stage: "ready" | "partial"): Promise<void>;
   estimate(): Promise<OfflinePackageStorageEstimate>;
 }
 

@@ -1,7 +1,10 @@
+import { Blob } from "node:buffer";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { OfflineMapPackageManifest, OfflinePackageCompatibility } from "@openmapx/core";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createPlatformOpfs } from "../../test/platformOpfs";
 import { NativeCommandError } from "../mobile/bridgeClient";
 import type { OfflinePackageApi } from "./packageApi";
 import { createOfflinePackageApi, OfflinePackageApiError } from "./packageApi";
@@ -13,7 +16,11 @@ import {
 } from "./packageDownload";
 import type { OfflinePackageResolver } from "./packageResolver";
 import { createOfflinePackageResolver } from "./packageResolver";
-import { MemoryOfflinePackageStorage } from "./packageStorage";
+import {
+  IndexedDbOfflinePackageStorage,
+  MemoryOfflinePackageStorage,
+  resetOfflinePackageStorageForTests,
+} from "./packageStorage";
 import type { OfflinePackageStorage } from "./types";
 
 vi.mock("./pmtilesReader", () => ({
@@ -25,6 +32,7 @@ const originalDateNow = Date.now;
 
 afterEach(() => {
   Date.now = originalDateNow;
+  resetOfflinePackageStorageForTests();
   vi.unstubAllGlobals();
 });
 
@@ -72,16 +80,17 @@ function response(bytes: Uint8Array, status = 200, headers: Record<string, strin
   return new Response(body.buffer, { status, headers });
 }
 
-async function storeReadyRecord(
+async function storeCompleteRecord(
   storage: OfflinePackageStorage,
   current: OfflineMapPackageManifest,
+  status: "verifying" | "ready" = "ready",
 ): Promise<void> {
   const byteLength = current.archive.byteLength;
   await storage.put({
     id: packageId,
     name: "Fixture",
     manifest: current,
-    status: "ready",
+    status,
     bytesReceived: byteLength,
     bytesTotal: byteLength,
     verifiedPrefixBytes: byteLength,
@@ -759,12 +768,202 @@ describe("downloadOfflinePackage", () => {
     expect(hasActiveOfflinePackageDownload()).toBe(false);
   });
 
+  it.each(["verifying", "error"])(
+    "reuses a finalized file when the ready write was interrupted at %s",
+    async (status) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const storage = new MemoryOfflinePackageStorage();
+      const put = storage.put.bind(storage);
+      storage.put = async (record) => {
+        if (record.status === "ready" || (record.status === "error" && status === "verifying"))
+          throw new DOMException("Cannot save the record", "QuotaExceededError");
+        await put(record);
+      };
+      const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+      await failure(() => downloadOfflinePackage(api, storage, current, { name: "Home" }));
+      expect((await storage.get(packageId))?.status).toBe(status);
+      storage.put = put;
+
+      const retry = apiFor(response(bytes, 503));
+      const validateStyles = vi.fn(async () => {});
+      const result = await downloadOfflinePackage(retry, storage, current, { validateStyles });
+      expect(retry.openArchive).not.toHaveBeenCalled();
+      expect(validateStyles).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({
+        status: "ready",
+        name: "Home",
+        bytesReceived: bytes.byteLength,
+        downloadedAt: expect.any(Number),
+      });
+    },
+  );
+
+  it.each(["blob", "opfs-copy", "opfs-move"])(
+    "cleans up the original partial after verifying an interrupted %s finalization",
+    async (backend) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const opfs = createPlatformOpfs(backend === "opfs-move");
+      vi.stubGlobal("navigator", { storage: backend === "blob" ? {} : opfs.storage });
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      vi.stubGlobal("Blob", Blob);
+      resetOfflinePackageStorageForTests();
+      const storage = new IndexedDbOfflinePackageStorage();
+      await storeCompleteRecord(storage, current, "verifying");
+      const partial = await storage.openPartial(packageId);
+      await partial.append(bytes);
+      await partial.close();
+
+      if (backend === "opfs-move") {
+        await storage.finalize(packageId);
+      } else {
+        // Interrupt finalize after the copy commits, before the partial disappears.
+        const remove =
+          backend === "blob"
+            ? vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementationOnce(() => {
+                throw new Error("interrupted");
+              })
+            : vi
+                .spyOn(await opfs.storage.getDirectory(), "removeEntry")
+                .mockRejectedValueOnce(new Error("interrupted"));
+        try {
+          await expect(storage.finalize(packageId)).rejects.toThrow("interrupted");
+        } finally {
+          remove.mockRestore();
+        }
+      }
+
+      resetOfflinePackageStorageForTests();
+      const retry = new IndexedDbOfflinePackageStorage();
+      const api = apiFor(response(bytes, 503));
+      const controller = new AbortController();
+      await expect(
+        downloadOfflinePackage(api, retry, current, {
+          signal: controller.signal,
+          onProgress: ({ status }) => {
+            if (status === "verifying") controller.abort();
+          },
+        }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      if (backend !== "opfs-move")
+        expect(await (await retry.openPartial(packageId)).size()).toBe(bytes.length);
+      expect((await downloadOfflinePackage(api, retry, current)).status).toBe("ready");
+      expect(Array.from(await (await retry.openReady(packageId)).read(0, bytes.length))).toEqual(
+        Array.from(bytes),
+      );
+      expect(await (await retry.openPartial(packageId)).size()).toBe(0);
+      expect(api.openArchive).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the recovered archive through a pause and an unavailable style", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const storage = new MemoryOfflinePackageStorage();
+    await storeCompleteRecord(storage, current, "verifying");
+    const partial = await storage.openPartial(packageId);
+    await partial.append(bytes);
+    await partial.close();
+    await storage.finalize(packageId);
+    const controller = new AbortController();
+    const ready = await storage.openReady(packageId);
+    vi.spyOn(ready, "read").mockImplementationOnce(async () => {
+      controller.abort();
+      return bytes;
+    });
+    vi.spyOn(storage, "openReady").mockResolvedValueOnce(ready);
+    const retry = apiFor(response(bytes, 503));
+    await expect(
+      downloadOfflinePackage(retry, storage, current, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect((await storage.get(packageId))?.status).toBe("verifying");
+    await expect(
+      downloadOfflinePackage(retry, storage, current, {
+        validateStyles: async () => {
+          throw new Error("Missing font");
+        },
+      }),
+    ).rejects.toMatchObject({ code: "OFFLINE_ASSETS_UNAVAILABLE" });
+    const result = await downloadOfflinePackage(retry, storage, current);
+    expect(result).toMatchObject({ status: "ready", downloadedAt: expect.any(Number) });
+    expect(retry.openArchive).not.toHaveBeenCalled();
+  });
+
+  it("keeps the complete partial if verification stopped before the rename", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const storage = new MemoryOfflinePackageStorage();
+    await storeCompleteRecord(storage, current, "verifying");
+    const partial = await storage.openPartial(packageId);
+    await partial.append(bytes);
+    await partial.close();
+    const retry = apiFor(response(bytes, 503));
+    expect((await downloadOfflinePackage(retry, storage, current)).status).toBe("ready");
+    expect(retry.openArchive).not.toHaveBeenCalled();
+  });
+
+  it.each(["wrong size", "wrong digest"])(
+    "recovers the good partial without fetching when the finalized OPFS copy has the %s",
+    async (damage) => {
+      const bytes = new TextEncoder().encode("abcdef");
+      const current = manifest(bytes);
+      const opfs = createPlatformOpfs(false);
+      vi.stubGlobal("navigator", { storage: opfs.storage });
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      resetOfflinePackageStorageForTests();
+      const storage = new IndexedDbOfflinePackageStorage();
+      await storeCompleteRecord(storage, current, "verifying");
+      const name = `${packageId}.pmtiles`;
+      opfs.files.set(
+        name,
+        damage === "wrong size" ? bytes.slice(0, 3) : new Uint8Array(bytes.length),
+      );
+      opfs.files.set(`${name}.part`, bytes);
+      const api = apiFor(response(bytes, 503));
+      vi.spyOn(storage, "estimate").mockImplementation(async () => {
+        expect(opfs.files.has(name)).toBe(false);
+        return { available: 0 };
+      });
+
+      expect((await downloadOfflinePackage(api, storage, current)).status).toBe("ready");
+      expect(Array.from(opfs.files.get(name) ?? [])).toEqual(Array.from(bytes));
+      expect(opfs.files.has(`${name}.part`)).toBe(false);
+      expect(api.openArchive).not.toHaveBeenCalled();
+    },
+  );
+
+  it("checks the contents before trusting a file found after interrupted verification", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    vi.stubGlobal("navigator", { storage: {} });
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.stubGlobal("Blob", Blob);
+    resetOfflinePackageStorageForTests();
+    const storage = new IndexedDbOfflinePackageStorage();
+    await storeCompleteRecord(storage, current, "verifying");
+    const partial = await storage.openPartial(packageId);
+    await partial.append(new TextEncoder().encode("abcXYZ"));
+    await partial.close();
+    await storage.finalize(packageId);
+    // Only the space occupied by the damaged file is available for a retry.
+    vi.spyOn(storage, "estimate").mockImplementation(async () => ({
+      available: await storage.openReady(packageId).then(
+        () => 0,
+        () => bytes.length,
+      ),
+    }));
+    const retry = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    expect((await downloadOfflinePackage(retry, storage, current)).status).toBe("ready");
+    expect(retry.openArchive).toHaveBeenCalledOnce();
+  });
+
   it("keeps a ready archive when the replacement is paused during the storage lookup", async () => {
     const controller = new AbortController();
     const bytes = new TextEncoder().encode("abcdef");
     const previous = manifest(bytes, "a".repeat(64));
     const storage = new MemoryOfflinePackageStorage();
-    await storeReadyRecord(storage, previous);
+    await storeCompleteRecord(storage, previous);
     const get = storage.get.bind(storage);
     vi.spyOn(storage, "get").mockImplementationOnce(async (id) => {
       controller.abort();
@@ -786,7 +985,7 @@ describe("downloadOfflinePackage", () => {
     const stale = manifest(bytes, "a".repeat(64));
     const current = manifest(bytes);
     const storage = new MemoryOfflinePackageStorage();
-    await storeReadyRecord(storage, stale);
+    await storeCompleteRecord(storage, stale);
     const resolver = await resolverFor(storage);
     expect(resolver.packageForCoordinate([0.5, 0.5])?.id).toBe(packageId);
     const changes = trackPackageChanges(resolver);
@@ -801,10 +1000,51 @@ describe("downloadOfflinePackage", () => {
     expect(resolver.compatiblePackageIds()).toEqual([]);
   });
 
+  it("downloads a replacement when the ready archive has the wrong length", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const storage = new MemoryOfflinePackageStorage();
+    await storeCompleteRecord(storage, current);
+    const file = await storage.openPartial(packageId);
+    await file.append(new Uint8Array([...bytes, 0]));
+    await file.close();
+    await storage.finalize(packageId);
+
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    await downloadOfflinePackage(api, storage, current);
+    expect(api.openArchive).toHaveBeenCalledOnce();
+    const ready = await storage.openReady(packageId);
+    expect(await ready.size()).toBe(bytes.length);
+    expect(Array.from(await ready.read(0, bytes.length))).toEqual(Array.from(bytes));
+    await ready.close();
+  });
+
+  it("leaves an archive in place if paused during the length check", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const controller = new AbortController();
+    const storage = new MemoryOfflinePackageStorage();
+    await storeCompleteRecord(storage, current);
+    const file = await storage.openPartial(packageId);
+    vi.spyOn(file, "size").mockImplementation(async () => {
+      controller.abort();
+      return bytes.length - 1;
+    });
+    vi.spyOn(storage, "openReady").mockResolvedValue(file);
+    const remove = vi.spyOn(storage, "delete");
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+
+    await expect(
+      downloadOfflinePackage(api, storage, current, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(remove).not.toHaveBeenCalled();
+    expect(api.openArchive).not.toHaveBeenCalled();
+  });
+
   it("does not replace a ready archive when storage is inaccessible", async () => {
     const current = manifest(new TextEncoder().encode("abcdef"));
     const storage = new MemoryOfflinePackageStorage();
-    await storeReadyRecord(storage, current);
+    await storeCompleteRecord(storage, current);
     vi.spyOn(storage, "openReady").mockRejectedValue(new Error("access denied"));
     const api = apiFor(response(new Uint8Array(), 503));
     await expect(downloadOfflinePackage(api, storage, current)).rejects.toThrow("access denied");
@@ -816,7 +1056,7 @@ describe("downloadOfflinePackage", () => {
     const current = manifest(bytes);
     const storage = new MemoryOfflinePackageStorage();
     // A record left behind after the browser evicted the finalized archive.
-    await storeReadyRecord(storage, current);
+    await storeCompleteRecord(storage, current);
     const resolver = await resolverFor(storage);
     expect(resolver.packageForCoordinate([0.5, 0.5])?.id).toBe(packageId);
     const changes = trackPackageChanges(resolver);

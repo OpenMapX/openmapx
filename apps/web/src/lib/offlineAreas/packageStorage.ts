@@ -2,7 +2,11 @@ import { INDEXED_DB_DATABASES, validateOfflineMapPackageManifest } from "@openma
 import { archivePackageRecordSchema } from "@openmapx/core/navigation";
 import { sharedDatabase } from "../idbConnection";
 import { isInstalledShell } from "../mobile/mobileShellEnvironment";
-import { NativeOfflinePackageStorage } from "./nativeArchiveStorage";
+import {
+  ARCHIVE_CORRUPT_MESSAGE,
+  ARCHIVE_MISSING_MESSAGE,
+  NativeOfflinePackageStorage,
+} from "./nativeArchiveStorage";
 import type {
   BrowserPackageRecord,
   OfflineArchiveFile,
@@ -517,9 +521,11 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
             bytesReceived: 0,
           };
         if (record.status !== "ready") return record;
+        let readySize: number;
         let partialSize: number;
         try {
-          if (await this.archiveSize(value, "ready")) return record;
+          readySize = await this.archiveSize(value, "ready");
+          if (readySize === record.manifest.archive.byteLength) return record;
           partialSize = await this.archiveSize(value, "partial");
         } catch {
           // A permission change or temporary I/O failure is not evidence of eviction.
@@ -535,10 +541,9 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
           bytesReceived: partialSize,
           verifiedPrefixBytes: Math.min(record.verifiedPrefixBytes, partialSize),
           updatedAt: Date.now(),
-          lastError: {
-            code: "ARCHIVE_MISSING",
-            message: "The downloaded map archive is missing and must be downloaded again.",
-          },
+          lastError: readySize
+            ? { code: "ARCHIVE_CORRUPT", message: ARCHIVE_CORRUPT_MESSAGE }
+            : { code: "ARCHIVE_MISSING", message: ARCHIVE_MISSING_MESSAGE },
         };
         await this.put(next);
         return next;
@@ -621,6 +626,20 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
       ]);
     }
     await idbRequest(PACKAGE_STORE, "readwrite", (store) => store.delete(packageId));
+  }
+
+  async discardArchiveFile(packageId: string, stage: "ready" | "partial"): Promise<void> {
+    assertPackageId(packageId);
+    if (await this.usesOpfs(packageId)) {
+      const directory = await this.getOpfsDirectory();
+      try {
+        await directory.removeEntry(`${packageId}.pmtiles${stage === "partial" ? ".part" : ""}`);
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+      }
+    } else {
+      await deleteArchiveBlob(this.archiveKey(packageId, stage));
+    }
   }
 
   async openPartial(packageId: string): Promise<OfflineArchiveFile> {
