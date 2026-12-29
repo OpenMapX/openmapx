@@ -7,6 +7,25 @@ import {
 const bbox = { west: 0, south: 0, east: 10, north: 10 };
 
 describe("mobility context geometry", () => {
+  it("clips using only the coordinates observed during validation", () => {
+    let reads = 0;
+    const point = [2, 1];
+    Object.defineProperty(point, 0, { get: () => (++reads === 1 ? 2 : 20) });
+    const geometry = normalizeAndClipMobilityGeometry(
+      { type: "Polygon", coordinates: [[[1, 1], point, [1, 2], [1, 1]]] },
+      bbox,
+    );
+    expect(geometry?.coordinates).toEqual([
+      [
+        [1, 1],
+        [2, 1],
+        [1, 2],
+        [1, 1],
+      ],
+    ]);
+    expect(reads).toBe(1);
+  });
+
   it.each(["west", "east", "south", "north"])("rejects a non-finite %s bound", (edge) => {
     const polygon = {
       type: "Polygon" as const,

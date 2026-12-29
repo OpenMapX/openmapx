@@ -394,7 +394,11 @@ async function persistObservedRoutes(
 
   // Use the writer captured before upstream acquisition to preserve the epoch fence.
   await runBounded(writes, SWISS_BOARD_CONCURRENCY, async (entry) => {
-    if (!observationIsCurrent(runtime)) return;
+    if (
+      !observationIsCurrent(runtime) ||
+      runtime.state.observedRoutes.get(entry.route.id) !== entry
+    )
+      return;
     await runtime.writer
       ?.set(
         observationCacheKey(runtime, entry.route.id),

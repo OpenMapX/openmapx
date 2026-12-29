@@ -20,7 +20,7 @@ type Polygon = Position[][];
 type Boundary = "west" | "east" | "south" | "north";
 
 interface RawRingInfo {
-  raw: unknown[];
+  points: Position[];
   minX: number;
   minY: number;
   maxX: number;
@@ -53,6 +53,7 @@ function closeNormalizedOpenRing(normalized: Position[]): Position[] | null {
 
 function inspectRawRing(value: unknown): RawRingInfo | null {
   if (!Array.isArray(value) || value.length === 0) return null;
+  const points: Position[] = [];
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -70,12 +71,17 @@ function inspectRawRing(value: unknown): RawRingInfo | null {
     ) {
       return null;
     }
+    const previous = points[points.length - 1];
+    if (!previous || previous[0] !== x || previous[1] !== y) points.push([x, y]);
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  return { raw: value, minX, minY, maxX, maxY };
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (points.length > 1 && first && last && samePoint(first, last)) points.pop();
+  return { points, minX, minY, maxX, maxY };
 }
 
 function isBboxDisjoint(info: RawRingInfo, bbox: BoundingBox): boolean {
@@ -85,38 +91,6 @@ function isBboxDisjoint(info: RawRingInfo, bbox: BoundingBox): boolean {
     info.maxY < bbox.south ||
     info.minY > bbox.north
   );
-}
-
-function materializeDedupedOpenRing(raw: unknown[]): Position[] {
-  let len = raw.length;
-  if (len > 1) {
-    const first = raw[0] as [number, number];
-    const last = raw[len - 1] as [number, number];
-    if (first[0] === last[0] && first[1] === last[1]) {
-      len -= 1;
-    }
-  }
-  const result: Position[] = [];
-  let prevX = NaN;
-  let prevY = NaN;
-  for (let i = 0; i < len; i += 1) {
-    const pt = raw[i] as [number, number];
-    const x = pt[0];
-    const y = pt[1];
-    if (result.length === 0 || x !== prevX || y !== prevY) {
-      result.push([x, y]);
-      prevX = x;
-      prevY = y;
-    }
-  }
-  if (result.length > 1) {
-    const first = result[0];
-    const last = result[result.length - 1];
-    if (first && last && samePoint(first, last)) {
-      result.pop();
-    }
-  }
-  return result;
 }
 
 function inside(point: Position, bbox: BoundingBox, boundary: Boundary): boolean {
@@ -182,7 +156,7 @@ function clipBoundary(ring: Position[], bbox: BoundingBox, boundary: Boundary): 
 }
 
 function clipRingInfo(info: RawRingInfo, bbox: BoundingBox): Position[] | null {
-  let clipped = materializeDedupedOpenRing(info.raw);
+  let clipped = info.points;
   if (clipped.length === 0) return null;
   if (
     info.minX >= bbox.west &&

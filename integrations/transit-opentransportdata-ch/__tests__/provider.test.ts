@@ -2081,48 +2081,110 @@ describe("Swiss stop board coalescing, bounded concurrency, and observed-route e
     expect(await provider.getRoute("otdch:A")).toMatchObject({ shortName: "A" });
   });
 
-  it("serializes occupancy archive downloads for distinct operators while cache is unavailable", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-02-03T14:40:00Z"));
+  it("skips a queued route write superseded by a concurrent board", async () => {
     const shared = memoryCache();
-    shared.invalidate(false);
-    const xml = buildMultiEventStopXml(
-      ["SBB", "BLS"].map((operator) => ({
-        journeyRef: operator,
-        lineRef: operator,
-        shortName: operator,
-        operator,
-        destination: "Thun",
-        scheduledAt: "2025-02-03T14:47:00Z",
-      })),
-    );
+    const events = Array.from({ length: 9 }, (_, i) => ({
+      journeyRef: `j-${i}`,
+      lineRef: `line-${i}`,
+      shortName: `R${i}`,
+      destination: "Thun",
+      scheduledAt: "2025-02-03T14:47:00Z",
+    }));
     const original = fetchMock.getMockImplementation();
-    let active = 0;
-    let peak = 0;
-    let downloads = 0;
+    let board = events;
     fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      if (String(input) === OJP_ENDPOINT) return new Response(buildMultiEventStopXml(board));
       if (!original) throw new Error("missing fixture");
-      if (String(input) === OJP_ENDPOINT) return new Response(xml);
-      if (String(input) === GO_REALTIME_URL) {
-        return new Response(
-          `${GO_REALTIME_CSV}\nch:1:sboid:100002;BLS;BLS;85:12:00;realtime;;;true;`,
-        );
-      }
-      if (String(input) !== OCCUPANCY_FORECAST_JSON_PERMALINK) return original(input, init);
-      downloads++;
-      peak = Math.max(peak, ++active);
-      await new Promise((resolve) => setImmediate(resolve));
-      active--;
       return original(input, init);
     });
+    const hold = Promise.withResolvers<void>();
+    const set = shared.cache.set.bind(shared.cache);
+    let blocked = 0;
+    vi.spyOn(shared.cache, "set").mockImplementation(async (key, value, ttl) => {
+      if (key.includes(":observed:") && !key.endsWith(":line-8")) {
+        blocked++;
+        await hold.promise;
+      }
+      await set(key, value, ttl);
+    });
     const provider = await loadProvider({}, { cache: shared });
-    const departures = await provider.getDepartures("otdch:8507000", 30);
-    expect(departures.map((entry) => entry.serviceInfo?.operatorOrganisationNumber)).toEqual([
-      "11",
-      "12",
-    ]);
-    expect(downloads).toBe(2);
-    expect(peak).toBe(1);
+    const first = provider.getRoutesForStop("otdch:8507000");
+    try {
+      await vi.waitFor(() => expect(blocked).toBe(8));
+      board = events.slice(8);
+      await provider.getRoutesForStop("otdch:8507100");
+    } finally {
+      hold.resolve();
+      await first;
+    }
+    const route = [...shared.store.entries()].find(([key]) => key.endsWith(":line-8"));
+    expect(route?.[1].value).toMatchObject({
+      hintStopIds: expect.arrayContaining(["otdch:8507000", "otdch:8507100"]),
+    });
   });
+
+  it.each(["before", "during"])(
+    "serializes operator archive downloads when cache fails %s board processing",
+    async (timing) => {
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-02-03T14:40:00Z"));
+      const shared = memoryCache();
+      if (timing === "before") shared.invalidate(false);
+      const xml = buildMultiEventStopXml(
+        ["SBB", "BLS"].map((operator) => ({
+          journeyRef: operator,
+          lineRef: operator,
+          shortName: operator,
+          operator,
+          destination: "Thun",
+          scheduledAt: "2025-02-03T14:47:00Z",
+        })),
+      );
+      const original = fetchMock.getMockImplementation();
+      let active = 0;
+      let peak = 0;
+      let downloads = 0;
+      fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+        if (!original) throw new Error("missing fixture");
+        if (String(input) === OJP_ENDPOINT) return new Response(xml);
+        if (String(input) === GO_REALTIME_URL) {
+          return new Response(
+            `${GO_REALTIME_CSV}\nch:1:sboid:100002;BLS;BLS;85:12:00;realtime;;;true;`,
+          );
+        }
+        if (String(input) !== OCCUPANCY_FORECAST_JSON_PERMALINK) return original(input, init);
+        downloads++;
+        peak = Math.max(peak, ++active);
+        await new Promise((resolve) => setImmediate(resolve));
+        active--;
+        return original(input, init);
+      });
+      let invalidated = false;
+      const provider = await loadProvider(
+        {},
+        {
+          cache: shared,
+          isSourceAllowed: async (id) => {
+            if (
+              timing === "during" &&
+              !invalidated &&
+              id === "opentransportdata-ch-occupancy-forecast"
+            ) {
+              shared.invalidate(false);
+              invalidated = true;
+            }
+            return true;
+          },
+        },
+      );
+      const departures = await provider.getDepartures("otdch:8507000", 30);
+      expect(departures.map((entry) => entry.serviceInfo?.operatorOrganisationNumber)).toEqual([
+        "11",
+        "12",
+      ]);
+      expect(downloads).toBe(2);
+      expect(peak).toBe(1);
+    },
+  );
 
   it("coalesces duplicate routes per board into one shared write, skips past-cutoff occupancy, and preserves OJP order", async () => {
     const baseNow = Date.parse("2025-02-03T14:40:00Z");
