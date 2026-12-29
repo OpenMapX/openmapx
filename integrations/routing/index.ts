@@ -668,7 +668,13 @@ export function setup(ctx: HostIntegrationContext): void {
         localAccessLines,
       } = await planDirectionsRequest(ctx, request);
 
-      let candidates = getOptimizeProviders(travelMode, { requireTimeAware });
+      let candidates = getOptimizeProviders(travelMode, {
+        anchor: baseRoutingOptions.departAt
+          ? "tripDepartAt"
+          : baseRoutingOptions.arriveBy
+            ? "tripArriveBy"
+            : undefined,
+      });
       if (request.provider) {
         candidates = candidates.filter((entry) => entry.integrationId === request.provider);
       }

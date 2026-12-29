@@ -82,7 +82,7 @@ export function createRoutingOrchestrator(ctx: HostIntegrationContext) {
   /**
    * Optional filters applied on top of the mode match. `requireTimeAware`
    * restricts the chain to providers that honour `departAt`/`arriveBy`; the
-   * `/directions` and `/directions/optimize` handlers set it whenever the
+   * `/directions` handler sets it whenever the
    * caller pins a wall-clock so we don't silently return an untimed route
    * from a time-agnostic provider.
    */
@@ -121,13 +121,16 @@ export function createRoutingOrchestrator(ctx: HostIntegrationContext) {
 
   function getOptimizeProviders(
     mode: TravelMode,
-    filters: ProviderFilters = {},
+    filters: ProviderFilters & { anchor?: "tripDepartAt" | "tripArriveBy" } = {},
   ): ResolvedProvider[] {
-    const providers = collectProviders();
-    const matching = providers.filter(
-      (entry) => entry.provider.optimizeRoute && matches(entry.provider, mode, filters),
-    );
-    return matching;
+    return collectProviders().filter(({ provider }) => {
+      if (!provider.optimizeRoute || !matches(provider, mode, filters)) return false;
+      // Only the order is applied. Like the schedule planner, accept an
+      // explicitly approximate anchor. Do not infer support on unmarked engines.
+      if (!filters.anchor) return true;
+      const level = provider.temporal?.[filters.anchor];
+      return level === undefined ? provider.supportsTimeAware === true : level !== "unsupported";
+    });
   }
 
   function getOptimizeProvider(

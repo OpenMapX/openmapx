@@ -31,6 +31,7 @@ const OFFERED_KINDS = ["geocoding", "poi-search", "routing", "transit"];
  */
 function routingCapability(
   providers: readonly unknown[] | undefined,
+  included: boolean,
 ): Partial<CapabilitiesResponse["services"][string]> {
   const engines = (providers ?? []) as RoutingProvider[];
   if (engines.length === 0) return {};
@@ -39,6 +40,13 @@ function routingCapability(
     trafficProof: engines.some((engine) => engine.supportsTrafficProof === true),
     timeAware: engines.some((engine) => engine.supportsTimeAware === true),
     exclusions: engines.some((engine) => engine.supportsExclusions === true),
+    optimizationModes: [
+      ...new Set(
+        engines.flatMap((engine) =>
+          included && engine.optimizeRoute ? engine.supportedModes : [],
+        ),
+      ),
+    ],
   };
 }
 
@@ -59,7 +67,13 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
       const services: CapabilitiesResponse["services"] = {};
 
       let search: CapabilitiesResponse["features"]["search"];
-      for (const integration of getAllIntegrations()) {
+      const integrations = getAllIntegrations();
+      // The routing orchestrator excludes unlisted engines for an explicit order.
+      const routing = integrations.find((integration) => integration.id === "routing");
+      const order = Array.isArray(routing?.config?.providerOrder)
+        ? getProviderOrder("routing")
+        : undefined;
+      for (const integration of integrations) {
         const meta = toIntegrationMeta(integration);
         if (
           integration.id === "geocoding-photon" &&
@@ -95,7 +109,10 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
             (healthy || hasUnprobedChecks(integration) || !!account),
           domains: meta.domains,
           ...(provides.length > 0 && { provides }),
-          ...routingCapability(integration.providers.get("routing")),
+          ...routingCapability(
+            integration.providers.get("routing"),
+            !order || order.includes(integration.id),
+          ),
         };
       }
 

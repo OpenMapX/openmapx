@@ -1,4 +1,9 @@
-import { type DirectionsResult, useDirectionsStore, useSidebarStore } from "@openmapx/core";
+import {
+  type DirectionsResult,
+  useDirectionsStore,
+  useSettingsStore,
+  useSidebarStore,
+} from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -51,6 +56,7 @@ beforeEach(() => {
         return new Promise<Response>((resolve) => {
           optimizeRequests.push({ url, reply: { resolve } });
         });
+      case "/api/integrations/routing/directions/schedule":
       case "/api/integrations/routing/directions":
         return Response.json(emptyRoute());
       case "/api/integrations/transit/planning-capabilities":
@@ -68,6 +74,8 @@ beforeEach(() => {
   act(() => {
     useDirectionsStore.getState().close();
     useDirectionsStore.getState().setMode("driving");
+    useDirectionsStore.setState({ avoidHighways: false, avoidTolls: false, avoidFerries: false });
+    useSettingsStore.setState({ avoidIncidents: true });
     useSidebarStore.setState({ activeSidebarId: null });
     useDirectionsStore.getState().setWaypoint(0, BERLIN, "Berlin");
     useDirectionsStore.getState().setWaypoint(1, MUNICH, "Munich");
@@ -98,6 +106,146 @@ async function answer(request: { reply: Deferred }, response: Response) {
   );
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
+
+describe("Optimize with trip options", () => {
+  beforeEach(() => {
+    useDirectionsStore.getState().insertWaypoint(2, DRESDEN, "Dresden");
+  });
+
+  it.each(["routing-bike", null])(
+    "hides optimization with no capable engine (pin %s)",
+    (provider) => {
+      const trip = useDirectionsStore.getState();
+      trip.setMode("cycling");
+      trip.setRoutingProvider(provider);
+      queryClient.setQueryData(["capabilities"], {
+        services: {
+          "routing-bike": { available: true, modes: ["cycling"], optimizationModes: [] },
+        },
+        features: { osmContributions: false },
+      });
+      render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
+      expect(screen.queryByRole("button", { name: /directions.optimizeStopOrder/ })).toBeNull();
+      expect(useDirectionsStore.getState().routingProvider).toBe(provider);
+    },
+  );
+
+  it.each([{ optimizationModes: ["cycling"] }, { optimizationModes: undefined }])(
+    "keeps optimization available for a capable or older engine ($optimizationModes)",
+    ({ optimizationModes }) => {
+      useDirectionsStore.getState().setMode("cycling");
+      queryClient.setQueryData(["capabilities"], {
+        services: {
+          "routing-bike": { available: true, modes: ["cycling"], optimizationModes: [] },
+          "routing-other": { available: true, modes: ["cycling"], optimizationModes },
+        },
+        features: { osmContributions: false },
+      });
+      render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
+      expect(screen.getByRole("button", { name: /directions.optimizeStopOrder/ })).toBeEnabled();
+    },
+  );
+
+  it.each([
+    { mode: "driving", timeMode: "depart", key: "departAt" },
+    { mode: "motorcycle", timeMode: "arrive", key: "arriveBy" },
+  ] as const)(
+    "sends the $mode trip's $key and routing preferences",
+    async ({ mode, timeMode, key }) => {
+      const trip = useDirectionsStore.getState();
+      trip.setMode(mode);
+      trip.setTimeMode(timeMode);
+      trip.setTripTime(new Date(2027, 2, 4, 17, 15));
+      trip.setRoutingProvider("routing-valhalla");
+      const { url } = await startOptimize();
+      expect(url.searchParams.get(key)).toBe("2027-03-04T17:15");
+      expect(url.searchParams.has(key === "departAt" ? "arriveBy" : "departAt")).toBe(false);
+      expect(url.searchParams.get("avoidClosures")).toBe("1");
+      expect(url.searchParams.get("provider")).toBe("routing-valhalla");
+    },
+  );
+
+  it("keeps the chosen engine when the best order is the existing one", async () => {
+    const trip = useDirectionsStore.getState();
+    trip.setRoutingProvider("routing-valhalla");
+    const request = await startOptimize();
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 1, 2, 3] }));
+    expect((await screen.findByRole("alert")).textContent).toBe("directions.routeOptimized");
+    expect(useDirectionsStore.getState().routingProvider).toBe("routing-valhalla");
+  });
+
+  it("respects the clock on a walk with a scheduled visit and ignores an earlier answer", async () => {
+    const trip = useDirectionsStore.getState();
+    trip.setMode("walking");
+    trip.setWaypointSchedule(1, { dwellSeconds: 600 });
+    trip.setTimeMode("depart");
+    trip.setTripTime(new Date(2027, 2, 4, 17, 15));
+    const request = await startOptimize();
+    expect(request.url.searchParams.get("departAt")).toBe("2027-03-04T17:15");
+    act(() => trip.setTripTime(new Date(2027, 2, 4, 19, 45)));
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 2, 1, 3] }));
+    expect(labels()).toEqual(["Berlin", "Leipzig", "Dresden", "Munich"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps cycling preferences without a previous drive's clock, highways or tolls", async () => {
+    useSettingsStore.setState({ avoidIncidents: false });
+    useDirectionsStore.setState({
+      mode: "cycling",
+      bikeProfile: "gravel",
+      timeMode: "arrive",
+      tripTime: new Date(2027, 2, 4, 17, 15),
+      avoidHighways: true,
+      avoidTolls: true,
+      avoidFerries: true,
+    });
+    const { url } = await startOptimize();
+    expect(url.searchParams.get("bikeProfile")).toBe("gravel");
+    expect(url.searchParams.get("avoidHighways")).toBe("false");
+    expect(url.searchParams.get("avoidTolls")).toBe("false");
+    expect(url.searchParams.get("avoidFerries")).toBe("true");
+    for (const key of ["departAt", "arriveBy", "avoidClosures"]) {
+      expect(url.searchParams.has(key)).toBe(false);
+    }
+  });
+
+  it.each([
+    {
+      edit: "the trip clock",
+      change: () => useDirectionsStore.getState().setTripTime(new Date(2027, 2, 4, 19, 45)),
+    },
+    {
+      edit: "closure avoidance",
+      change: () => useSettingsStore.setState({ avoidIncidents: false }),
+    },
+    {
+      edit: "the selected engine",
+      change: () => useDirectionsStore.getState().setRoutingProvider("routing-valhalla"),
+    },
+    {
+      edit: "an entrance at the same place",
+      change: () =>
+        useDirectionsStore.getState().setWaypoint(1, LEIPZIG, "Leipzig", {
+          placeId: "osm:way/1",
+          routingEntrance: [12.372, 51.342],
+        }),
+    },
+  ])("ignores an earlier order after changing $edit", async ({ change }) => {
+    const trip = useDirectionsStore.getState();
+    trip.setTimeMode("depart");
+    trip.setTripTime(new Date(2027, 2, 4, 17, 15));
+    trip.setWaypoint(1, LEIPZIG, "Leipzig", {
+      placeId: "osm:way/1",
+      routingEntrance: [12.371, 51.341],
+    });
+    const request = await startOptimize();
+    expect(request.url.searchParams.get("waypoints")?.split(";")[1]).toBe("12.371,51.341");
+    act(change);
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 2, 1, 3] }));
+    expect(labels()).toEqual(["Berlin", "Leipzig", "Dresden", "Munich"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
 
 describe("Optimize through the real mutation", () => {
   beforeEach(() => {

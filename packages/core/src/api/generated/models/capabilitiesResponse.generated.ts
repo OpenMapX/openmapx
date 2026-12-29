@@ -15,6 +15,7 @@ export const CapabilitiesResponse = zod.strictObject({
       trafficProof: zod.boolean().optional(),
       timeAware: zod.boolean().optional(),
       exclusions: zod.boolean().optional(),
+      optimizationModes: zod.array(zod.string()).optional(),
     }),
   ),
   features: zod.strictObject({

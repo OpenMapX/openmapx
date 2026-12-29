@@ -26,6 +26,8 @@ export const serviceCapabilitySchema = z.strictObject({
   trafficProof: z.boolean().optional(),
   timeAware: z.boolean().optional(),
   exclusions: z.boolean().optional(),
+  /** Modes with a stop-order optimizer. Older servers omit this field. */
+  optimizationModes: z.array(z.string()).optional(),
 });
 export const capabilitiesResponseSchema = z.strictObject({
   services: z.record(z.string(), serviceCapabilitySchema),

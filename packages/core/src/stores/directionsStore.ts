@@ -665,6 +665,8 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         return waypoint ? [waypoint] : [];
       });
       if (reordered.length !== order.length) return false;
+      // The same trip keeps its chosen routing engine.
+      if (reordered.every((wp, index) => wp === wps[index])) return true;
       update({ waypoints: deriveTypes(reordered), activeRouteIndex: 0 });
       return true;
     },

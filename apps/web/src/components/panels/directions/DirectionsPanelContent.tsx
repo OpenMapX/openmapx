@@ -72,7 +72,7 @@ export function DirectionsPanelContent() {
   const [showOptions, setShowOptions] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
   // Lives here rather than in its row, which unmounts while a details view is open.
-  const optimizeStops = useOptimizeStops(ground.routeWaypoints, setSnackbar);
+  const optimizeStops = useOptimizeStops(setSnackbar);
 
   const [openedSelection, setOpenedSelection] = useState<typeof transit.selectionToOpen>(null);
   if (openedSelection !== transit.selectionToOpen) {
@@ -200,13 +200,15 @@ export function DirectionsPanelContent() {
       {inSheet ? <PhoneWaypointCard>{waypointList}</PhoneWaypointCard> : waypointList}
       <Box sx={{ position: "relative" }}>
         <Divider />
-        <OptimizeStopsRow
-          waypoints={waypoints}
-          mode={mode}
-          allWaypointsFilled={ground.allWaypointsFilled}
-          pending={optimizeStops.isPending}
-          onOptimize={optimizeStops.optimize}
-        />
+        {optimizeStops.allowed && (
+          <OptimizeStopsRow
+            waypoints={waypoints}
+            mode={mode}
+            allWaypointsFilled={ground.allWaypointsFilled}
+            pending={optimizeStops.isPending}
+            onOptimize={optimizeStops.optimize}
+          />
+        )}
         {/* Flight and ride modes render their own forms below, so this row is hidden. */}
         {!hidesRouteControls && !timeInModeRow && (
           <Box sx={{ display: "flex", alignItems: "center", px: 2, py: 1 }}>{timeChip}</Box>
