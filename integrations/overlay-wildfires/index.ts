@@ -23,6 +23,7 @@ import {
 import type {
   EffisProperties,
   FireDensityCollection,
+  FireDensityFeature,
   FireFeature,
   FireFeatureCollection,
   FirmsDayRange,
@@ -69,17 +70,138 @@ function badRequest(reply: RouteReply, message: string) {
   return reply.status(400).send({ error: message });
 }
 
+type Contributor = ReturnType<typeof snapshotContributors>[number];
+type ContributorSnapshotter = (contributors: readonly Contributor[]) => Contributor[];
+
+interface SnapshotTrieNode {
+  result?: readonly Contributor[];
+  children?: Map<unknown, SnapshotTrieNode>;
+}
+
+/**
+ * Per-response contributor snapshotter. Memoizes `snapshotContributors` within
+ * one batch by receipt identity and array reference, returning a detached
+ * shallow copy of frozen receipts for each feature.
+ */
+function createBatchContributorSnapshotter(): ContributorSnapshotter {
+  const bySingle = new Map<unknown, readonly Contributor[]>();
+  const byRef = new Map<readonly Contributor[], readonly Contributor[]>();
+  const trieRoot: SnapshotTrieNode = {};
+
+  return (contributors) => {
+    const len = contributors.length;
+    if (len === 0) return [];
+    if (len === 1) {
+      const single = contributors[0];
+      let snapped = bySingle.get(single);
+      if (snapped === undefined) {
+        snapped = snapshotContributors(contributors);
+        bySingle.set(single, snapped);
+      }
+      return snapped.slice();
+    }
+    let snapped = byRef.get(contributors);
+    if (snapped === undefined) {
+      let node = trieRoot;
+      for (const entry of contributors) {
+        let children = node.children;
+        if (!children) {
+          children = new Map();
+          node.children = children;
+        }
+        let next = children.get(entry);
+        if (!next) {
+          next = {};
+          children.set(entry, next);
+        }
+        node = next;
+      }
+      if (node.result === undefined) {
+        node.result = snapshotContributors(contributors);
+      }
+      snapped = node.result;
+      byRef.set(contributors, snapped);
+    }
+    return snapped.slice();
+  };
+}
+
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function parse2Digits(s: string, offset: number): number {
+  const a = s.charCodeAt(offset) - 48;
+  const b = s.charCodeAt(offset + 1) - 48;
+  if (a < 0 || a > 9 || b < 0 || b > 9) return -1;
+  return a * 10 + b;
+}
+
+function parse4Digits(s: string, offset: number): number {
+  const hi = parse2Digits(s, offset);
+  const lo = parse2Digits(s, offset + 2);
+  if (hi < 0 || lo < 0) return -1;
+  return hi * 100 + lo;
+}
+
+function is3Digits(s: string, offset: number): boolean {
+  const a = s.charCodeAt(offset) - 48;
+  const b = s.charCodeAt(offset + 1) - 48;
+  const c = s.charCodeAt(offset + 2) - 48;
+  return a >= 0 && a <= 9 && b >= 0 && b <= 9 && c >= 0 && c <= 9;
+}
+
+function isValidUtcDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  const maxDay =
+    month === 2 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+      ? 29
+      : (DAYS_IN_MONTH[month] ?? 0);
+  return day <= maxDay;
+}
+
+/** True when `value` is a strictly valid `YYYY-MM-DDTHH:MM:SS(.sss)?Z` UTC timestamp. */
+function isStandardUtcIso(value: string): boolean {
+  const len = value.length;
+  if (len !== 24 && len !== 20) return false;
+  if (
+    value.charCodeAt(4) !== 45 ||
+    value.charCodeAt(7) !== 45 ||
+    value.charCodeAt(10) !== 84 ||
+    value.charCodeAt(13) !== 58 ||
+    value.charCodeAt(16) !== 58
+  ) {
+    return false;
+  }
+  if (len === 20) {
+    if (value.charCodeAt(19) !== 90) return false;
+  } else if (value.charCodeAt(19) !== 46 || value.charCodeAt(23) !== 90 || !is3Digits(value, 20)) {
+    return false;
+  }
+  const year = parse4Digits(value, 0);
+  const month = parse2Digits(value, 5);
+  const day = parse2Digits(value, 8);
+  const hour = parse2Digits(value, 11);
+  const minute = parse2Digits(value, 14);
+  const second = parse2Digits(value, 17);
+  return (
+    year >= 0 &&
+    isValidUtcDate(year, month, day) &&
+    hour >= 0 &&
+    hour <= 23 &&
+    minute >= 0 &&
+    minute <= 59 &&
+    second >= 0 &&
+    second <= 59
+  );
+}
+
 /** A UTC instant in the canonical form the web validators accept; undefined when unreadable. */
 function canonicalInstant(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
+  if (isStandardUtcIso(value)) {
+    return value.length === 24 ? value : `${value.slice(0, 19)}.000Z`;
+  }
   const ms = Date.parse(value);
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
-}
-
-function sortedSources(items: readonly { sources: readonly string[] }[]): string[] {
-  const ids = new Set<string>();
-  for (const item of items) for (const id of item.sources) ids.add(id);
-  return [...ids].sort();
 }
 
 function bboxOf(view: NormalizedViewport): BBox {
@@ -118,30 +240,44 @@ type AgelessFireFeature = Omit<FireFeature, "properties"> & {
 };
 
 /** The detection as a hotspot feature; null when its time is unreadable. */
-function pixelToFeature(pixel: FirePixel): AgelessFireFeature | null {
-  const observed = canonicalInstant(pixel.observedAt);
-  if (observed === undefined) return null;
+function pixelToFeature(
+  pixel: FirePixel,
+  snapshot: ContributorSnapshotter,
+): AgelessFireFeature | null {
+  let acqDate: string;
+  let acqTime: string;
+  const rawObserved = pixel.observedAt;
+  if (isStandardUtcIso(rawObserved)) {
+    acqDate = rawObserved.slice(0, 10);
+    acqTime = `${rawObserved.slice(11, 13)}${rawObserved.slice(14, 16)}`;
+  } else {
+    const observed = canonicalInstant(rawObserved);
+    if (observed === undefined) return null;
+    acqDate = observed.slice(0, 10);
+    acqTime = `${observed.slice(11, 13)}${observed.slice(14, 16)}`;
+  }
   const [longitude, latitude] = pixel.point;
+  const properties: AgelessFireFeature["properties"] = {
+    latitude,
+    longitude,
+    brightness: pixel.brightnessK ?? null,
+    frp: pixel.frpMW,
+    confidence: confidenceLabel(pixel),
+    satellite: pixel.satellite ?? null,
+    acqDate,
+    acqTime,
+    dayNight: pixel.dayNight === "day" ? "D" : pixel.dayNight === "night" ? "N" : null,
+    instrument: pixel.instrument,
+    sources: pixel.sources.slice(),
+  };
+  if (pixel.contributors !== undefined) {
+    properties.contributors = snapshot(pixel.contributors);
+  }
   return {
     type: "Feature",
     id: pixel.id,
     geometry: { type: "Point", coordinates: [longitude, latitude] },
-    properties: {
-      latitude,
-      longitude,
-      brightness: pixel.brightnessK ?? null,
-      frp: pixel.frpMW,
-      confidence: confidenceLabel(pixel),
-      satellite: pixel.satellite ?? null,
-      acqDate: observed.slice(0, 10),
-      acqTime: `${observed.slice(11, 13)}${observed.slice(14, 16)}`,
-      dayNight: pixel.dayNight === "day" ? "D" : pixel.dayNight === "night" ? "N" : null,
-      instrument: pixel.instrument,
-      sources: [...pixel.sources],
-      ...(pixel.contributors === undefined
-        ? {}
-        : { contributors: snapshotContributors(pixel.contributors) }),
-    },
+    properties,
   };
 }
 
@@ -153,22 +289,82 @@ interface HotspotRead {
 }
 
 /** The acquisition instant of a hotspot, in epoch milliseconds. */
-function acquiredAt({ acqDate, acqTime }: AgelessFireFeature["properties"]): number {
+function acquiredAtMs(acqDate: string, acqTime: string): number {
+  if (
+    acqDate.length === 10 &&
+    acqTime.length === 4 &&
+    acqDate.charCodeAt(4) === 45 &&
+    acqDate.charCodeAt(7) === 45
+  ) {
+    const year = parse4Digits(acqDate, 0);
+    const month = parse2Digits(acqDate, 5);
+    const day = parse2Digits(acqDate, 8);
+    const hour = parse2Digits(acqTime, 0);
+    const minute = parse2Digits(acqTime, 2);
+    if (
+      year >= 100 &&
+      isValidUtcDate(year, month, day) &&
+      hour >= 0 &&
+      hour <= 23 &&
+      minute >= 0 &&
+      minute <= 59
+    ) {
+      return Date.UTC(year, month - 1, day, hour, minute, 0);
+    }
+  }
   return Date.parse(`${acqDate}T${acqTime.slice(0, 2)}:${acqTime.slice(2)}:00Z`);
+}
+
+const hotspotReadTimes = new WeakMap<
+  HotspotRead,
+  { featuresRef: AgelessFireFeature[]; length: number; acquiredAtMs: Float64Array }
+>();
+
+function getHotspotAcquiredAtMs(read: HotspotRead): Float64Array {
+  const features = read.features;
+  const len = features.length;
+  const cached = hotspotReadTimes.get(read);
+  if (cached && cached.featuresRef === features && cached.length === len) {
+    return cached.acquiredAtMs;
+  }
+  const times = new Float64Array(len);
+  for (let i = 0; i < len; i++) {
+    const feature = features[i];
+    if (feature) {
+      times[i] = acquiredAtMs(feature.properties.acqDate, feature.properties.acqTime);
+    }
+  }
+  hotspotReadTimes.set(read, { featuresRef: features, length: len, acquiredAtMs: times });
+  return times;
 }
 
 function withAge(read: HotspotRead): FireFeatureCollection {
   const now = Date.now();
+  const sourceFeatures = read.features;
+  const len = sourceFeatures.length;
+  const times = getHotspotAcquiredAtMs(read);
+  const features = new Array<FireFeature>(len);
+  for (let i = 0; i < len; i++) {
+    const feature = sourceFeatures[i];
+    const acquired = times[i];
+    if (!feature || acquired === undefined) continue;
+    features[i] = {
+      type: feature.type,
+      id: feature.id,
+      geometry: feature.geometry,
+      properties: { ...feature.properties, ageMs: now - acquired },
+    };
+  }
   return {
     type: "FeatureCollection",
-    features: read.features.map((feature) => ({
-      ...feature,
-      properties: { ...feature.properties, ageMs: now - acquiredAt(feature.properties) },
-    })),
+    features,
   };
 }
 
-function nifcFeature(hazard: NaturalHazard): GeoJSON.Feature | null {
+function nifcFeature(
+  hazard: NaturalHazard,
+  snapshot: ContributorSnapshotter,
+): GeoJSON.Feature | null {
   if (hazard.geometry.type !== "Polygon" && hazard.geometry.type !== "MultiPolygon") return null;
   const id = `nifc:${hazard.id}`;
   const properties: NifcProperties = {
@@ -193,15 +389,16 @@ function nifcFeature(hazard: NaturalHazard): GeoJSON.Feature | null {
     geometry: hazard.geometry,
     properties: {
       ...properties,
-      sources: [...hazard.sources],
-      ...(hazard.contributors === undefined
-        ? {}
-        : { contributors: snapshotContributors(hazard.contributors) }),
+      sources: hazard.sources.slice(),
+      ...(hazard.contributors === undefined ? {} : { contributors: snapshot(hazard.contributors) }),
     },
   };
 }
 
-function effisFeature(hazard: NaturalHazard): GeoJSON.Feature | null {
+function effisFeature(
+  hazard: NaturalHazard,
+  snapshot: ContributorSnapshotter,
+): GeoJSON.Feature | null {
   if (hazard.geometry.type !== "Polygon" && hazard.geometry.type !== "MultiPolygon") return null;
   const id = `effis:${hazard.id}`;
   const properties: EffisProperties = {
@@ -223,15 +420,16 @@ function effisFeature(hazard: NaturalHazard): GeoJSON.Feature | null {
     geometry: hazard.geometry,
     properties: {
       ...properties,
-      sources: [...hazard.sources],
-      ...(hazard.contributors === undefined
-        ? {}
-        : { contributors: snapshotContributors(hazard.contributors) }),
+      sources: hazard.sources.slice(),
+      ...(hazard.contributors === undefined ? {} : { contributors: snapshot(hazard.contributors) }),
     },
   };
 }
 
-function smokeFeature(hazard: NaturalHazard): GeoJSON.Feature | null {
+function smokeFeature(
+  hazard: NaturalHazard,
+  snapshot: ContributorSnapshotter,
+): GeoJSON.Feature | null {
   if (hazard.geometry.type !== "Polygon" && hazard.geometry.type !== "MultiPolygon") return null;
   if (!hazard.density) return null;
   const id = `noaa-hms:${hazard.id}`;
@@ -252,10 +450,8 @@ function smokeFeature(hazard: NaturalHazard): GeoJSON.Feature | null {
     geometry: hazard.geometry,
     properties: {
       ...properties,
-      sources: [...hazard.sources],
-      ...(hazard.contributors === undefined
-        ? {}
-        : { contributors: snapshotContributors(hazard.contributors) }),
+      sources: hazard.sources.slice(),
+      ...(hazard.contributors === undefined ? {} : { contributors: snapshot(hazard.contributors) }),
     },
   };
 }
@@ -266,7 +462,7 @@ interface LayerRoute {
   viewport: boolean;
   subtypes?: string[];
   types: NaturalHazard["type"][];
-  toFeature(hazard: NaturalHazard): GeoJSON.Feature | null;
+  toFeature(hazard: NaturalHazard, snapshot: ContributorSnapshotter): GeoJSON.Feature | null;
 }
 
 const NIFC_ROUTE: LayerRoute = {
@@ -368,15 +564,25 @@ export function setup(ctx: HostIntegrationContext): void {
         // The credits name the sources of the detections served, not of those left out.
         // Some providers leave out low-confidence detections themselves; another hazards
         // provider whose upstream cannot may still return them, so they are dropped here.
-        const served = pixels.flatMap((pixel) => {
-          const kept =
-            pixel.instrument === instrument && (lowConfidence || !isLowConfidence(pixel));
-          const feature = kept ? pixelToFeature(pixel) : null;
-          return feature ? [{ feature, sources: pixel.sources }] : [];
-        });
+        const snapshot = createBatchContributorSnapshotter();
+        const features: AgelessFireFeature[] = [];
+        const sourceIds = new Set<string>();
+        let lastSourcesRef: readonly string[] | undefined;
+        for (const pixel of pixels) {
+          if (pixel.instrument !== instrument || (!lowConfidence && isLowConfidence(pixel))) {
+            continue;
+          }
+          const feature = pixelToFeature(pixel, snapshot);
+          if (!feature) continue;
+          features.push(feature);
+          if (pixel.sources !== lastSourcesRef) {
+            lastSourcesRef = pixel.sources;
+            for (const id of pixel.sources) sourceIds.add(id);
+          }
+        }
         return {
-          features: served.map((s) => s.feature),
-          sources: sortedSources(served),
+          features,
+          sources: [...sourceIds].sort(),
           fetchedAt: new Date().toISOString(),
           ...(partial ? { partial } : {}),
         };
@@ -415,22 +621,37 @@ export function setup(ctx: HostIntegrationContext): void {
         if (partial === "unavailable" && cells.length === 0) {
           throw new Error("every hazards provider failed");
         }
-        const collection: FireDensityCollection = {
-          type: "FeatureCollection",
-          features: cells.map((cell) => ({
+        const snapshot = createBatchContributorSnapshotter();
+        const features = new Array<FireDensityFeature>(cells.length);
+        let i = 0;
+        for (const cell of cells) {
+          const contributors = cell.contributors ? snapshot(cell.contributors) : [];
+          const properties: FireDensityFeature["properties"] =
+            cell.lineageComplete === undefined
+              ? {
+                  count: cell.count,
+                  frpSum: cell.frpSumMW,
+                  frpMax: cell.frpMaxMW,
+                  sources: cell.sources ? cell.sources.slice() : [],
+                  contributors,
+                }
+              : {
+                  count: cell.count,
+                  lineageComplete: cell.lineageComplete,
+                  frpSum: cell.frpSumMW,
+                  frpMax: cell.frpMaxMW,
+                  sources: cell.sources ? cell.sources.slice() : [],
+                  contributors,
+                };
+          features[i++] = {
             type: "Feature",
             geometry: { type: "Point", coordinates: cell.point },
-            properties: {
-              count: cell.count,
-              ...(cell.lineageComplete === undefined
-                ? {}
-                : { lineageComplete: cell.lineageComplete }),
-              frpSum: cell.frpSumMW,
-              frpMax: cell.frpMaxMW,
-              sources: [...(cell.sources ?? [])],
-              contributors: snapshotContributors(cell.contributors ?? []),
-            },
-          })),
+            properties,
+          };
+        }
+        const collection: FireDensityCollection = {
+          type: "FeatureCollection",
+          features,
           sources: [...sources].sort(),
         };
         return { collection, fetchedAt: new Date().toISOString(), ...(partial ? { partial } : {}) };
@@ -483,18 +704,23 @@ export function setup(ctx: HostIntegrationContext): void {
             if (partial === "unavailable" && found.length === 0) {
               throw new Error("every hazards provider failed");
             }
-            const kept = found.flatMap((hazard) => {
-              const feature = route.toFeature(hazard);
-              return feature ? [{ feature, sources: hazard.sources }] : [];
-            });
+            const snapshot = createBatchContributorSnapshotter();
+            const features: GeoJSON.Feature[] = [];
+            const sourceIds = new Set<string>();
+            for (const hazard of found) {
+              const feature = route.toFeature(hazard, snapshot);
+              if (!feature) continue;
+              features.push(feature);
+              for (const id of hazard.sources) sourceIds.add(id);
+            }
             return {
               type: "FeatureCollection",
-              features: kept.map((k) => k.feature),
+              features,
               source: route.layer,
               truncated: partial === "area",
               stale: partial === "unavailable",
               fetchedAt: new Date().toISOString(),
-              sources: sortedSources(kept),
+              sources: [...sourceIds].sort(),
             };
           },
         );

@@ -1,6 +1,5 @@
 import {
   haversineDistance,
-  indexAt,
   itemAt,
   type LngLat,
   numberAt,
@@ -23,6 +22,13 @@ function metric(value: unknown): number {
   if (!Number.isFinite(n) || n < 0) throw new Error("Invalid BRouter metric");
   return n;
 }
+/**
+ * Conservative latitude margin (degrees) covering the 1,000 m waypoint snap
+ * radius on Earth's sphere (R = 6,371,000 m; 1,000 m is ~0.008993 degrees).
+ */
+const WAYPOINT_LAT_BOUND_DEG = 0.0095;
+const DEG_TO_RAD = Math.PI / 180;
+
 /** Minimum-distance ordered waypoint assignment. Endpoints are fixed, so loops
  * and repeat visits cannot be mistaken for an earlier destination occurrence. */
 function waypointIndices(geometry: LngLat[], waypoints: LngLat[]): number[] {
@@ -33,21 +39,36 @@ function waypointIndices(geometry: LngLat[], waypoints: LngLat[]): number[] {
   costs[0] = 0;
   const predecessors: Int32Array[] = [];
   for (let w = 1; w < waypoints.length - 1; w++) {
+    const wp = waypoints[w];
+    if (!wp) throw new Error("Invalid BRouter waypoints");
+    const wpLng = wp[0];
+    const wpLat = wp[1];
+    const absWpLat = Math.abs(wpLat);
+    const useLngBound = absWpLat <= 85 && Math.abs(wpLng) <= 180;
+    const lngBound = useLngBound
+      ? WAYPOINT_LAT_BOUND_DEG / Math.cos((absWpLat + WAYPOINT_LAT_BOUND_DEG) * DEG_TO_RAD)
+      : 0;
     const next = new Float64Array(n).fill(Infinity),
       prev = new Int32Array(n).fill(-1);
     let best = Infinity,
       bestIndex = -1;
     for (let i = 1; i < n - 1; i++) {
-      const cost = numberAt(costs, i - 1);
+      const cost = costs[i - 1] ?? Infinity;
       if (cost < best) {
         best = cost;
         bestIndex = i - 1;
       }
-      const distance = haversineDistance(
-        itemAt(geometry, i, "route point"),
-        itemAt(waypoints, w, "waypoint"),
-      );
-      if (distance <= 1000 && Number.isFinite(best)) {
+      if (!Number.isFinite(best)) continue;
+      const pt = geometry[i];
+      if (!pt) continue;
+      if (Math.abs(pt[1] - wpLat) > WAYPOINT_LAT_BOUND_DEG) continue;
+      if (useLngBound) {
+        let dLng = Math.abs(pt[0] - wpLng);
+        if (dLng > 180) dLng = 360 - dLng;
+        if (dLng > lngBound) continue;
+      }
+      const distance = haversineDistance(pt, wp);
+      if (distance <= 1000) {
         next[i] = best + distance;
         prev[i] = bestIndex;
       }
@@ -59,7 +80,7 @@ function waypointIndices(geometry: LngLat[], waypoints: LngLat[]): number[] {
   if (predecessors.length) {
     let best = Infinity;
     for (let i = 1; i < n - 1; i++) {
-      const cost = numberAt(costs, i);
+      const cost = costs[i] ?? Infinity;
       if (cost < best) {
         best = cost;
         last = i;
@@ -67,12 +88,16 @@ function waypointIndices(geometry: LngLat[], waypoints: LngLat[]): number[] {
     }
     if (!Number.isFinite(best)) throw new Error("BRouter waypoint is not on the route");
   }
-  const indices = [n - 1];
-  for (const prev of [...predecessors].reverse()) {
-    indices.unshift(last);
-    last = indexAt(prev, last);
+  const indices = new Array<number>(waypoints.length);
+  indices[0] = 0;
+  indices[waypoints.length - 1] = n - 1;
+  for (let w = predecessors.length - 1; w >= 0; w--) {
+    indices[w + 1] = last;
+    const prevRow = predecessors[w];
+    const prevIndex = prevRow?.[last];
+    if (prevIndex === undefined) throw new Error("BRouter waypoint is not on the route");
+    last = prevIndex;
   }
-  indices.unshift(0);
   return indices;
 }
 
@@ -137,13 +162,16 @@ export function mapBrouterRoute(
     throw new Error("Invalid BRouter times");
   const timeEnd = numberAt(times, times.length - 1);
   if (duration > 0 && timeEnd <= 0) throw new Error("Missing BRouter travel times");
-  const cumulative = [0];
+  const geomLen = geometry.length;
+  const cumulative = new Float64Array(geomLen);
   let total = 0;
-  for (const [i, point] of geometry.entries()) {
-    const previous = geometry[i - 1];
-    if (!previous) continue;
-    total += haversineDistance(previous, point);
-    cumulative.push(total);
+  let prevPoint = geometry[0];
+  for (let i = 1; i < geomLen; i++) {
+    const point = geometry[i];
+    if (!prevPoint || !point) continue;
+    total += haversineDistance(prevPoint, point);
+    cumulative[i] = total;
+    prevPoint = point;
   }
   if (total <= 0) throw new Error("Empty BRouter route");
   const indices = waypointIndices(geometry, waypoints);
@@ -153,6 +181,7 @@ export function mapBrouterRoute(
     number,
     { key: string; type: string; modifier?: string; exit?: number; drivingSide?: "left" | "right" }
   >();
+  const commandIndices: number[] = [];
   let previous = -1;
   for (const h of hints) {
     const cmd = Array.isArray(h) ? COMMANDS[h[1]] : undefined;
@@ -168,6 +197,7 @@ export function mapBrouterRoute(
     previous = h[0];
     if (cmd.type === "roundabout" && (!Number.isInteger(h[2]) || h[2] === 0))
       throw new Error("Invalid BRouter roundabout exit");
+    commandIndices.push(h[0]);
     commands.set(h[0], {
       ...cmd,
       ...(cmd.type === "roundabout"
@@ -179,9 +209,24 @@ export function mapBrouterRoute(
     });
   }
   const t = createTranslator(options.lang, "directions.bikeManeuvers");
-  const legs = indices.slice(0, -1).map((start, legIndex) => {
-    const end = indexAt(indices, legIndex + 1);
-    const starts = [start, ...[...commands.keys()].filter((i) => i > start && i < end)];
+  const legCount = indices.length - 1;
+  const legs = new Array<Route["legs"][number]>(legCount);
+  let cmdCursor = 0;
+  const cmdCount = commandIndices.length;
+  for (let legIndex = 0; legIndex < legCount; legIndex++) {
+    const start = indices[legIndex];
+    const end = indices[legIndex + 1];
+    if (start === undefined || end === undefined) continue;
+    while (cmdCursor < cmdCount && (commandIndices[cmdCursor] ?? end) <= start) {
+      cmdCursor++;
+    }
+    const starts: number[] = [start];
+    while (cmdCursor < cmdCount) {
+      const cmdIdx = commandIndices[cmdCursor];
+      if (cmdIdx === undefined || cmdIdx >= end) break;
+      starts.push(cmdIdx);
+      cmdCursor++;
+    }
     const steps: RouteStep[] = starts.map((index, i) => {
       const next = starts[i + 1] ?? end;
       const cmd =
@@ -190,7 +235,7 @@ export function mapBrouterRoute(
           : (commands.get(index) ?? { key: "continue", type: "continue" });
       return {
         instruction: t(cmd.key, { exit: cmd.exit ?? 0 }),
-        distance: ((numberAt(cumulative, next) - numberAt(cumulative, index)) / total) * distance,
+        distance: (((cumulative[next] ?? 0) - (cumulative[index] ?? 0)) / total) * distance,
         duration: timeEnd === 0 ? 0 : ((times[next] - times[index]) / timeEnd) * duration,
         coordinates: geometry.slice(index, next + 1),
         maneuver: { type: cmd.type, ...(cmd.modifier ? { modifier: cmd.modifier } : {}) },
@@ -199,7 +244,7 @@ export function mapBrouterRoute(
       };
     });
     // A zero-length arrival cue does not interrupt guidance at intermediate stops.
-    if (legIndex === indices.length - 2)
+    if (legIndex === legCount - 1)
       steps.push({
         instruction: t("arrive"),
         distance: 0,
@@ -207,13 +252,13 @@ export function mapBrouterRoute(
         coordinates: [itemAt(geometry, end, "route point")],
         maneuver: { type: "arrive" },
       });
-    return {
-      distance: ((numberAt(cumulative, end) - numberAt(cumulative, start)) / total) * distance,
+    legs[legIndex] = {
+      distance: (((cumulative[end] ?? 0) - (cumulative[start] ?? 0)) / total) * distance,
       duration: timeEnd === 0 ? 0 : ((times[end] - times[start]) / timeEnd) * duration,
       geometry: geometry.slice(start, end + 1),
       steps,
     };
-  });
+  }
   const result: Route = {
     distance,
     duration,
@@ -229,9 +274,9 @@ export function mapBrouterRoute(
     let segment = 1;
     result.elevation = Array.from({ length: count + 1 }, (_, i) => {
       const target = (i / count) * total;
-      while (segment < cumulative.length - 1 && numberAt(cumulative, segment) < target) segment++;
-      const from = numberAt(cumulative, segment - 1);
-      const span = numberAt(cumulative, segment) - from;
+      while (segment < cumulative.length - 1 && (cumulative[segment] ?? 0) < target) segment++;
+      const from = cumulative[segment - 1] ?? 0;
+      const span = (cumulative[segment] ?? 0) - from;
       const ratio = span > 0 ? (target - from) / span : 0;
       return coords[segment - 1][2] + ratio * (coords[segment][2] - coords[segment - 1][2]);
     });

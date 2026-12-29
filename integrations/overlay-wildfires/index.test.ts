@@ -710,3 +710,165 @@ it("preserves known partial cell receipts and lineage diagnostics without expand
     sources: ["child-a", "historic-unknown"],
   });
 });
+
+describe("batch optimization parity and high-volume coverage", () => {
+  it("serves 150,000 density cells with HTTP 200 and detached contributor arrays", async () => {
+    const receipt = { sourceId: "nasa-firms-viirs-fires", name: "NASA FIRMS VIIRS" };
+    const sharedContributors = [receipt];
+    const sharedSources = ["nasa-firms-viirs-fires"];
+    const count = 150_000;
+    const cells = new Array(count);
+    for (let i = 0; i < count; i++) {
+      cells[i] = {
+        point: [-120 + (i % 500) * 0.01, 35 + Math.floor(i / 500) * 0.01] as [number, number],
+        count: (i % 5) + 1,
+        frpSumMW: 15,
+        frpMaxMW: 9,
+        sources: sharedSources,
+        contributors: sharedContributors,
+      };
+    }
+    const sent = await call(
+      "/wildfires/density",
+      [provider({ getFireDensity: async () => ({ cells, sources: sharedSources }) })],
+      { west: "-125", south: "30", east: "-110", north: "45", zoom: "4" },
+    );
+    expect(sent.status).toBe(200);
+    const body = sent.body as Body;
+    expect(body.features).toHaveLength(count);
+    expect(body.features[0]?.properties.contributors).toEqual([receipt]);
+    expect(body.features[0]?.properties.contributors).not.toBe(
+      body.features[1]?.properties.contributors,
+    );
+  });
+
+  it("matches reference timestamp parsing across standard, offset, fractional, leap-day and warm cached reads", async () => {
+    const receipt = { sourceId: "nasa-firms-viirs-fires", name: "NASA FIRMS VIIRS" };
+    const store = new Map<string, unknown>();
+    let serializeReads = false;
+    const cache = {
+      ...createMockIntegrationContext().cache,
+      withCache: async <T>(key: string, _ttl: number, fn: (signal: AbortSignal) => Promise<T>) => {
+        if (store.has(key)) {
+          const hit = store.get(key) as T;
+          return serializeReads ? (JSON.parse(JSON.stringify(hit)) as T) : hit;
+        }
+        const value = await fn(new AbortController().signal);
+        store.set(key, value);
+        return value;
+      },
+    };
+    const getFirePixels = vi.fn<HazardsProvider["getFirePixels"]>(async () => ({
+      pixels: [
+        pixel({
+          id: "utc-ms",
+          observedAt: "2026-10-09T09:30:15.123Z",
+          contributors: [receipt],
+        }),
+        pixel({
+          id: "utc-sec",
+          observedAt: "2026-10-09T09:30:00Z",
+          contributors: [receipt],
+        }),
+        pixel({
+          id: "offset",
+          observedAt: "2026-10-09T11:45:00+02:00",
+          contributors: [receipt],
+        }),
+        pixel({
+          id: "leap-day",
+          observedAt: "2024-02-29T23:59:59Z",
+          contributors: [receipt],
+        }),
+        pixel({
+          id: "rollover-date",
+          observedAt: "2026-02-31T01:02:00.000Z",
+          contributors: [receipt],
+        }),
+        pixel({
+          id: "invalid",
+          observedAt: "not-a-timestamp",
+          contributors: [receipt],
+        }),
+      ],
+    }));
+
+    const providers = [provider({ getFirePixels })];
+    const query = { ...VIEW, zoom: "8" };
+
+    // Cold cache miss
+    const cold = await call("/wildfires", providers, query, cache);
+    expect(cold.status).toBe(200);
+    expect(getFirePixels).toHaveBeenCalledTimes(1);
+    const coldBody = cold.body as Body;
+    expect(
+      coldBody.features.map((f) => [f.id, f.properties.acqDate, f.properties.acqTime]),
+    ).toEqual([
+      ["utc-ms", "2026-10-09", "0930"],
+      ["utc-sec", "2026-10-09", "0930"],
+      ["offset", "2026-10-09", "0945"],
+      ["leap-day", "2024-02-29", "2359"],
+      ["rollover-date", "2026-03-03", "0102"],
+    ]);
+    expect(coldBody.features[0]?.properties.contributors).not.toBe(
+      coldBody.features[1]?.properties.contributors,
+    );
+
+    // Warm in-memory cache hit 60 seconds later
+    vi.setSystemTime(new Date(Date.parse(NOW) + 60_000));
+    const warmMem = await call("/wildfires", providers, query, cache);
+    expect(getFirePixels).toHaveBeenCalledTimes(1);
+    const warmMemBody = warmMem.body as Body;
+    for (let i = 0; i < coldBody.features.length; i++) {
+      expect(warmMemBody.features[i]?.properties.ageMs).toBe(
+        (coldBody.features[i]?.properties.ageMs as number) + 60_000,
+      );
+    }
+
+    // Warm Redis-deserialized hit 120 seconds after initial time
+    serializeReads = true;
+    vi.setSystemTime(new Date(Date.parse(NOW) + 120_000));
+    const warmRedis = await call("/wildfires", providers, query, cache);
+    expect(getFirePixels).toHaveBeenCalledTimes(1);
+    const warmRedisBody = warmRedis.body as Body;
+    for (let i = 0; i < coldBody.features.length; i++) {
+      expect(warmRedisBody.features[i]?.properties.ageMs).toBe(
+        (coldBody.features[i]?.properties.ageMs as number) + 120_000,
+      );
+    }
+  });
+
+  it("snapshots layer contributors cleanly across nifc, effis and smoke features", async () => {
+    const rA = { sourceId: "us-nifc-fires", name: "NIFC" };
+    const rB = { sourceId: "extra-source", name: "Extra" };
+    const sent = await call(
+      "/perimeters/nifc",
+      [
+        provider({
+          getNaturalHazards: async () => ({
+            hazards: [
+              hazard({ id: "h1", sources: ["us-nifc-fires"], contributors: [rA, rB] }),
+              hazard({ id: "h2", sources: ["us-nifc-fires"], contributors: [rA, rB] }),
+              hazard({
+                id: "dropped-point",
+                geometry: { type: "Point", coordinates: [-120.4, 38.1] },
+                sources: ["dropped-source"],
+                contributors: [rA],
+              }),
+            ],
+          }),
+        }),
+      ],
+      { ...VIEW, zoom: "8" },
+    );
+    expect(sent.status).toBe(200);
+    const body = sent.body as Body;
+    expect(body.sources).toEqual(["us-nifc-fires"]);
+    expect(body.features).toHaveLength(2);
+    expect(body.features[0]?.properties.contributors).toEqual([rA, rB]);
+    expect(body.features[1]?.properties.contributors).toEqual([rA, rB]);
+    expect(body.features[0]?.properties.contributors).not.toBe(
+      body.features[1]?.properties.contributors,
+    );
+  });
+});

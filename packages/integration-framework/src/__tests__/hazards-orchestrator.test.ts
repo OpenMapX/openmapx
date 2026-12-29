@@ -267,3 +267,184 @@ test("filters exact native density suppliers per cell without dropping A-only ce
   expect(answer.cells[0]?.contributors).toEqual([a]);
   expect(answer.sources).toEqual(["child-a"]);
 });
+
+describe("batch contributor resolution and density parity", () => {
+  test("resolves undefined contributors via attributionIndex without caching across calls", async () => {
+    let version = 1;
+    const ctx = createMockIntegrationContext();
+    const host = {
+      ...ctx,
+      attributionIndex: {
+        getById: (id: string) =>
+          id === "known-a"
+            ? { sourceId: "known-a", name: `Known A v${version}` }
+            : id === "known-b"
+              ? { sourceId: "known-b", name: `Known B v${version}` }
+              : undefined,
+      },
+      getIntegrationsByDomain: (domain: string) =>
+        domain === "hazards"
+          ? [
+              {
+                id: "p",
+                providers: new Map([
+                  [
+                    "hazards",
+                    [
+                      provider({
+                        getAlerts: async () => ({
+                          alerts: [
+                            alert("a1", ["known-a"]),
+                            alert("a2", ["known-a"]),
+                            alert("a3", ["known-a", "known-b", "known-a", "unknown-c"]),
+                            alert("a4", ["unknown-only"]),
+                            alert("a5", []),
+                          ],
+                        }),
+                      }),
+                    ],
+                  ],
+                ]),
+              },
+            ]
+          : [],
+    };
+    const hazards = createHazardsOrchestrator(
+      host as unknown as Parameters<typeof createHazardsOrchestrator>[0],
+    );
+
+    const first = await hazards.alerts([0, 0, 1, 1]);
+    expect(first.alerts.map((a) => a.contributors?.map((c) => c.name))).toEqual([
+      ["Known A v1"],
+      ["Known A v1"],
+      ["Known A v1", "Known B v1"],
+      [],
+      [],
+    ]);
+    // Detached contributor arrays per item: mutating one must not affect siblings.
+    expect(first.alerts[0]?.contributors).not.toBe(first.alerts[1]?.contributors);
+    (first.alerts[0]?.contributors as unknown[] | undefined)?.push({
+      sourceId: "mutated",
+      name: "Mutated",
+    });
+    expect(first.alerts[1]?.contributors).toHaveLength(1);
+
+    version = 2;
+    const second = await hazards.alerts([0, 0, 1, 1]);
+    expect(second.alerts.map((a) => a.contributors?.map((c) => c.name))).toEqual([
+      ["Known A v2"],
+      ["Known A v2"],
+      ["Known A v2", "Known B v2"],
+      [],
+      [],
+    ]);
+  });
+
+  test("preserves exact parity for shared and distinct multi-receipt arrays and isolates mutations", async () => {
+    const r1 = { sourceId: "s1", name: "Source 1" };
+    const r2 = { sourceId: "s2", name: "Source 2" };
+    const sharedTwo = [r1, r2];
+    const hazards = orchestratorOver([
+      provider({
+        getFirePixels: async () => ({
+          pixels: [
+            {
+              id: "p1",
+              point: [0, 0],
+              observedAt: "2026-10-09T09:00:00Z",
+              frpMW: 10,
+              instrument: "viirs",
+              sources: ["s1"],
+              contributors: [r1],
+            },
+            {
+              id: "p2",
+              point: [0.1, 0.1],
+              observedAt: "2026-10-09T09:00:00Z",
+              frpMW: 10,
+              instrument: "viirs",
+              sources: ["s1"],
+              contributors: [r1],
+            },
+            {
+              id: "p3",
+              point: [0.2, 0.2],
+              observedAt: "2026-10-09T09:00:00Z",
+              frpMW: 10,
+              instrument: "viirs",
+              sources: ["s1", "s2"],
+              contributors: sharedTwo,
+            },
+            {
+              id: "p4",
+              point: [0.3, 0.3],
+              observedAt: "2026-10-09T09:00:00Z",
+              frpMW: 10,
+              instrument: "viirs",
+              sources: ["s1", "s2"],
+              contributors: [r1, r2],
+            },
+            {
+              id: "p5",
+              point: [0.4, 0.4],
+              observedAt: "2026-10-09T09:00:00Z",
+              frpMW: 10,
+              instrument: "viirs",
+              sources: ["s1"],
+              contributors: [],
+            },
+          ],
+        }),
+      }),
+    ]);
+
+    const res = await hazards.firePixels([0, 0, 1, 1], {
+      since: "2026-10-08T00:00:00Z",
+      instrument: "viirs",
+      limit: 100,
+    });
+    expect(res.pixels.map((p) => p.contributors)).toEqual([[r1], [r1], [r1, r2], [r1, r2], []]);
+    expect(res.pixels[2]?.contributors).not.toBe(res.pixels[3]?.contributors);
+    r1.name = "Changed Later";
+    sharedTwo.push({ sourceId: "s3", name: "Injected" });
+    expect(res.pixels[0]?.contributors?.[0]?.name).toBe("Source 1");
+    expect(res.pixels[2]?.contributors).toHaveLength(2);
+  });
+
+  test("handles 150,000 density cells without leaking internal policy keys", async () => {
+    const receipt = { sourceId: "nasa-firms-viirs-fires", name: "NASA FIRMS" };
+    const sharedContributors = [receipt];
+    const sharedSources = ["nasa-firms-viirs-fires"];
+    const sharedNative = ["nasa-firms-viirs-n20"];
+    const count = 150_000;
+    const cells = new Array(count);
+    for (let i = 0; i < count; i++) {
+      cells[i] = {
+        point: [-120 + (i % 500) * 0.01, 35 + Math.floor(i / 500) * 0.01] as [number, number],
+        count: 2,
+        frpSumMW: 10,
+        frpMaxMW: 6,
+        sources: sharedSources,
+        nativeSources: sharedNative,
+        contributors: sharedContributors,
+      };
+    }
+    const hazards = orchestratorOver([
+      provider({
+        getFireDensity: async () => ({ cells, sources: sharedNative }),
+      }),
+    ]);
+    const res = await hazards.fireDensity([-125, 30, -110, 45], {
+      since: "2026-10-08T00:00:00Z",
+      instrument: "viirs",
+      cellDeg: 1,
+    });
+    expect(res.cells).toHaveLength(count);
+    expect(res.sources).toEqual(["nasa-firms-viirs-n20"]);
+    const first = res.cells[0] as unknown as Record<string, unknown>;
+    expect("policySources" in first).toBe(false);
+    expect("collectionSources" in first).toBe(false);
+    expect(res.cells[0]?.contributors).toEqual([receipt]);
+    expect(res.cells[0]?.contributors).not.toBe(res.cells[1]?.contributors);
+  });
+});
