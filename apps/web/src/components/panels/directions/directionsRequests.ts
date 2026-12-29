@@ -14,7 +14,9 @@ import { routeTarget } from "@/lib/directions/routeTarget";
 export type GroundRouteRequest = Omit<DirectionsQueryParams, "waypoints">;
 
 /** The coordinates of every placed stop, in order. */
-export function placedCoordinates(waypoints: readonly Waypoint[]): LngLat[] {
+export function placedCoordinates(
+  waypoints: readonly Pick<Waypoint, "coords" | "place">[],
+): LngLat[] {
   return waypoints.map(routeTarget).filter((coords) => coords !== null);
 }
 

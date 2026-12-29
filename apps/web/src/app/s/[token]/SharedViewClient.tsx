@@ -28,7 +28,10 @@ import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
-import { drivingWallClocks } from "@/components/panels/directions/directionsRequests";
+import {
+  drivingWallClocks,
+  placedCoordinates,
+} from "@/components/panels/directions/directionsRequests";
 import { useSavedListName } from "@/components/panels/saved/useSavedListName";
 import {
   type SharedMapPoint,
@@ -89,7 +92,7 @@ export function SharedViewClient({
     ...routeShare?.route,
     waypoints:
       routeShare && routeShare.route.mode !== "transit"
-        ? routeShare.route.waypoints.map((w) => [w.lng, w.lat] as LngLat)
+        ? placedCoordinates(decodeJourneyIntent(routeShare.route).waypoints)
         : [],
     ...(routeShare?.route.tripTime &&
       drivingWallClocks(
