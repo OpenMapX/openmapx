@@ -471,3 +471,37 @@ describe("contributor fast paths and caching invariants", () => {
     expect(consumed).toBe(2);
   });
 });
+
+describe("displayed contributor selection", () => {
+  it("uses the records and fields yielded by custom array iterators", () => {
+    const records = [{ contributors: [osmReceipt] }];
+    records[Symbol.iterator] = () => [{ contributors: [thirdReceipt] }].values();
+    expect(contributorsForRecords(records)).toEqual([thirdReceipt]);
+
+    const fields = ["hidden"];
+    fields[Symbol.iterator] = () => ["shown"].values();
+    expect(contributorsForFields({ hidden: [osmReceipt], shown: [thirdReceipt] }, fields)).toEqual([
+      thirdReceipt,
+    ]);
+  });
+
+  it("consumes displayed fields even when no field map was captured", () => {
+    const fields: string[] = [];
+    fields[Symbol.iterator] = () => {
+      throw new Error("cannot enumerate fields");
+    };
+    expect(() => contributorsForFields(undefined, fields)).toThrow("cannot enumerate fields");
+  });
+
+  it("projects the same descendant that established ownership", () => {
+    let reads = 0;
+    const entry = {
+      field: "child",
+      get record() {
+        return { contributors: [++reads === 1 ? thirdReceipt : osmReceipt] };
+      },
+    };
+    expect(contributorsForNestedRecordFields({}, [entry], ["name"])).toEqual([thirdReceipt]);
+    expect(reads).toBe(1);
+  });
+});

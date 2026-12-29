@@ -109,15 +109,11 @@ export function parseContributors(value: unknown): Attribution[] | undefined {
       receipts.push(raw);
       continue;
     }
-    if (
-      !raw ||
-      typeof raw !== "object" ||
-      typeof raw.sourceId !== "string" ||
-      !raw.sourceId ||
-      typeof raw.name !== "string" ||
-      !raw.name
-    )
-      return undefined;
+    if (!raw || typeof raw !== "object") return undefined;
+    const sourceId = raw.sourceId;
+    if (typeof sourceId !== "string" || !sourceId) return undefined;
+    const name = raw.name;
+    if (typeof name !== "string" || !name) return undefined;
     // Unsupported display aliases must not masquerade as a canonical receipt.
     if (
       Object.hasOwn(raw, "spdxLicense") ||
@@ -126,7 +122,7 @@ export function parseContributors(value: unknown): Attribution[] | undefined {
       Object.hasOwn(raw, "text")
     )
       return undefined;
-    const receipt: Attribution = { sourceId: raw.sourceId, name: raw.name };
+    const receipt: Attribution = { sourceId, name };
     for (const field of STRING_FIELDS) {
       if (raw[field] === undefined) continue;
       if (typeof raw[field] !== "string") return undefined;
@@ -310,22 +306,6 @@ export function snapshotContributors(
 export function contributorsForRecords(
   records: Iterable<ContributingRecord | null | undefined>,
 ): Attribution[] {
-  if (Array.isArray(records)) {
-    const len = records.length;
-    if (len === 0) return [];
-    if (len === 1) {
-      const contributors = records[0]?.contributors;
-      if (contributors === undefined) return [];
-      const resolved = parseContributors(contributors);
-      return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
-    }
-    const union = new ContributorUnion();
-    for (let i = 0; i < len; i++) {
-      const contributors = records[i]?.contributors;
-      if (contributors !== undefined) union.addGroup(contributors);
-    }
-    return union.finish();
-  }
   const union = new ContributorUnion();
   for (const record of records) {
     const contributors = record?.contributors;
@@ -528,37 +508,9 @@ export function contributorsForFields(
   fields: FieldContributors | undefined,
   displayedFields: Iterable<string>,
 ): Attribution[] {
-  if (fields === undefined) {
-    if (!Array.isArray(displayedFields)) {
-      for (const _ of displayedFields) {
-        // Consume arbitrary iterables so side effects and thrown exceptions propagate.
-      }
-    }
-    return [];
-  }
-  if (Array.isArray(displayedFields)) {
-    const len = displayedFields.length;
-    if (len === 0) return [];
-    if (len === 1) {
-      const field = displayedFields[0];
-      if (field === undefined) return [];
-      const receipts = fields[field];
-      if (receipts === undefined) return [];
-      const resolved = parseContributors(receipts);
-      return resolved === undefined || resolved.length === 0 ? [] : dedupeValidatedGroup(resolved);
-    }
-    const union = new ContributorUnion();
-    for (let i = 0; i < len; i++) {
-      const field = displayedFields[i];
-      if (field === undefined) continue;
-      const receipts = fields[field];
-      if (receipts !== undefined) union.addGroup(receipts);
-    }
-    return union.finish();
-  }
   const union = new ContributorUnion();
   for (const field of displayedFields) {
-    const receipts = fields[field];
+    const receipts = fields?.[field];
     if (receipts !== undefined) union.addGroup(receipts);
   }
   return union.finish();
@@ -624,8 +576,9 @@ export function contributorsForNestedRecordFields(
     const entry = descendants[i];
     if (entry === undefined) continue;
     prefix = prefix ? `${prefix}.${entry.field}` : entry.field;
-    if (entry.record.contributors !== undefined || entry.record.fieldContributors !== undefined) {
-      owner = entry.record;
+    const record = entry.record;
+    if (record.contributors !== undefined || record.fieldContributors !== undefined) {
+      owner = record;
       prefix = "";
     }
   }

@@ -504,3 +504,52 @@ describe("captureOvertureFieldContributors parity edge cases", () => {
     expect(captured.contributors).toEqual([receipt("overture"), receipt("meta-places")]);
   });
 });
+
+it("keeps the first invalid catalogue entry rejected for every matching field", async () => {
+  const { captureOvertureFieldContributors } = await import("../overtureSource");
+  const overture = { sourceId: "overture", name: "Overture" };
+  const meta = { sourceId: "meta-places", name: "Meta" };
+  const catalogue = [overture, meta];
+  let reads = 0;
+  Object.defineProperty(catalogue, 1, {
+    get: () => (++reads === 1 ? { ...meta, name: "" } : meta),
+  });
+  const result = captureOvertureFieldContributors(
+    {},
+    [{ property: "/names", dataset: "Meta" }],
+    catalogue,
+    { name: ["/names/primary"], alias: ["/names/common/de"], phone: ["/phones/0"] },
+  );
+  expect(result.fieldContributors).toEqual({ name: [], alias: [], phone: [overture] });
+  expect(result.contributors).toEqual([overture]);
+  expect(reads).toBe(1);
+});
+
+it("credits the pointers yielded by a custom array iterator", async () => {
+  const { overturePropertyContributors } = await import("../overtureSource");
+  const overture = { sourceId: "overture", name: "Overture" };
+  const meta = { sourceId: "meta-places", name: "Meta" };
+  const pointers = ["/phones"];
+  pointers[Symbol.iterator] = () => ["/names/primary"].values();
+  expect(
+    overturePropertyContributors(
+      [{ property: "/names", dataset: "Meta" }],
+      [overture, meta],
+      pointers,
+    ),
+  ).toEqual([overture, meta]);
+});
+
+it("does not re-read an invalid supplier name during catalogue validation", async () => {
+  const { captureOvertureFieldContributors } = await import("../overtureSource");
+  let reads = 0;
+  const entry = {
+    sourceId: "overture",
+    get name() {
+      return ++reads === 1 ? "" : "Overture";
+    },
+  };
+  const result = captureOvertureFieldContributors({}, [], [entry], { name: ["/names"] });
+  expect(result.fieldContributors.name).toEqual([]);
+  expect(reads).toBe(1);
+});

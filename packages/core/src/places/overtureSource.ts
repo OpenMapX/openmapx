@@ -180,9 +180,9 @@ function matchPointersForContributors(
   validDatasets: readonly (string | null | undefined)[],
   resolvedIds: (string | undefined)[],
   propertyPointers: Iterable<string>,
-  dedupedCatalogue: readonly Attribution[] | undefined,
-  rawCatalogue: readonly Attribution[],
-  rawValidatedCache?: (Attribution | null | undefined)[],
+  catalogue: readonly Attribution[],
+  alreadyDeduped: boolean,
+  invalidSourceIds?: ReadonlySet<string>,
 ): Attribution[] {
   const sourceCount = validProps.length;
   let supplied = false;
@@ -190,152 +190,71 @@ function matchPointersForContributors(
   let id2: string | undefined;
   let extraIds: Set<string> | undefined;
 
-  const isArray = Array.isArray(propertyPointers);
-  const ptrCount = isArray ? propertyPointers.length : 0;
-  if (isArray) {
-    if (ptrCount === 0) return [];
+  for (const pointer of propertyPointers) {
     supplied = true;
-  }
-
-  if (sourceCount > 0) {
-    if (isArray) {
-      for (let p = 0; p < ptrCount; p++) {
-        const pointer = propertyPointers[p] as string;
-        let specificity = -1;
-        let winnerIndex = -1;
-        let multipleWinners = false;
-        for (let i = 0; i < sourceCount; i++) {
-          const prop = validProps[i];
-          if (prop === undefined) continue;
-          const propLen = prop.length;
-          if (propLen < specificity) continue;
-          if (!matchesOvertureProperty(pointer, prop)) continue;
-          if (propLen > specificity) {
-            specificity = propLen;
-            winnerIndex = i;
-            multipleWinners = false;
-          } else {
-            multipleWinners = true;
-          }
-        }
-        if (specificity < 0) continue;
-        const startIdx = winnerIndex;
-        const endIdx = multipleWinners ? sourceCount : winnerIndex + 1;
-        for (let i = startIdx; i < endIdx; i++) {
-          if (multipleWinners) {
-            const prop = validProps[i];
-            if (
-              prop === undefined ||
-              prop.length !== specificity ||
-              !matchesOvertureProperty(pointer, prop)
-            ) {
-              continue;
-            }
-          }
-          const dataset = validDatasets[i];
-          if (!hasNonWhitespace(dataset)) continue;
-          let sourceId = resolvedIds[i];
-          if (sourceId === undefined) {
-            sourceId = overtureDatasetSourceId(dataset);
-            resolvedIds[i] = sourceId;
-          }
-          if (sourceId === "overture" || sourceId === id1 || sourceId === id2) continue;
-          if (extraIds !== undefined) {
-            extraIds.add(sourceId);
-          } else if (id1 === undefined) {
-            id1 = sourceId;
-          } else if (id2 === undefined) {
-            id2 = sourceId;
-          } else {
-            extraIds = new Set<string>(["overture", id1, id2, sourceId]);
-          }
-        }
-      }
-    } else {
-      for (const pointer of propertyPointers) {
-        supplied = true;
-        let specificity = -1;
-        let winnerIndex = -1;
-        let multipleWinners = false;
-        for (let i = 0; i < sourceCount; i++) {
-          const prop = validProps[i];
-          if (prop === undefined) continue;
-          const propLen = prop.length;
-          if (propLen < specificity) continue;
-          if (!matchesOvertureProperty(pointer, prop)) continue;
-          if (propLen > specificity) {
-            specificity = propLen;
-            winnerIndex = i;
-            multipleWinners = false;
-          } else {
-            multipleWinners = true;
-          }
-        }
-        if (specificity < 0) continue;
-        const startIdx = winnerIndex;
-        const endIdx = multipleWinners ? sourceCount : winnerIndex + 1;
-        for (let i = startIdx; i < endIdx; i++) {
-          if (multipleWinners) {
-            const prop = validProps[i];
-            if (
-              prop === undefined ||
-              prop.length !== specificity ||
-              !matchesOvertureProperty(pointer, prop)
-            ) {
-              continue;
-            }
-          }
-          const dataset = validDatasets[i];
-          if (!hasNonWhitespace(dataset)) continue;
-          let sourceId = resolvedIds[i];
-          if (sourceId === undefined) {
-            sourceId = overtureDatasetSourceId(dataset);
-            resolvedIds[i] = sourceId;
-          }
-          if (sourceId === "overture" || sourceId === id1 || sourceId === id2) continue;
-          if (extraIds !== undefined) {
-            extraIds.add(sourceId);
-          } else if (id1 === undefined) {
-            id1 = sourceId;
-          } else if (id2 === undefined) {
-            id2 = sourceId;
-          } else {
-            extraIds = new Set<string>(["overture", id1, id2, sourceId]);
-          }
-        }
+    if (sourceCount === 0) continue;
+    let specificity = -1;
+    let winnerIndex = -1;
+    let multipleWinners = false;
+    for (let i = 0; i < sourceCount; i++) {
+      const prop = validProps[i];
+      if (prop === undefined) continue;
+      const propLen = prop.length;
+      if (propLen < specificity) continue;
+      if (!matchesOvertureProperty(pointer, prop)) continue;
+      if (propLen > specificity) {
+        specificity = propLen;
+        winnerIndex = i;
+        multipleWinners = false;
+      } else {
+        multipleWinners = true;
       }
     }
-  } else if (!isArray) {
-    for (const _ of propertyPointers) {
-      supplied = true;
+    if (specificity < 0) continue;
+    const startIdx = winnerIndex;
+    const endIdx = multipleWinners ? sourceCount : winnerIndex + 1;
+    for (let i = startIdx; i < endIdx; i++) {
+      if (multipleWinners) {
+        const prop = validProps[i];
+        if (
+          prop === undefined ||
+          prop.length !== specificity ||
+          !matchesOvertureProperty(pointer, prop)
+        ) {
+          continue;
+        }
+      }
+      const dataset = validDatasets[i];
+      if (!hasNonWhitespace(dataset)) continue;
+      let sourceId = resolvedIds[i];
+      if (sourceId === undefined) {
+        sourceId = overtureDatasetSourceId(dataset);
+        resolvedIds[i] = sourceId;
+      }
+      if (sourceId === "overture" || sourceId === id1 || sourceId === id2) continue;
+      if (extraIds !== undefined) {
+        extraIds.add(sourceId);
+      } else if (id1 === undefined) {
+        id1 = sourceId;
+      } else if (id2 === undefined) {
+        id2 = sourceId;
+      } else {
+        extraIds = new Set<string>(["overture", id1, id2, sourceId]);
+      }
     }
   }
 
   if (!supplied) return [];
 
-  if (dedupedCatalogue !== undefined) {
-    const out: Attribution[] = [];
-    for (let i = 0; i < dedupedCatalogue.length; i++) {
-      const receipt = dedupedCatalogue[i];
-      if (receipt === undefined) continue;
-      const sid = receipt.sourceId;
-      if (typeof sid !== "string") continue;
-      if (
-        extraIds !== undefined
-          ? extraIds.has(sid)
-          : sid === "overture" ||
-            (id1 !== undefined && sid === id1) ||
-            (id2 !== undefined && sid === id2)
-      ) {
-        out.push(receipt);
-      }
+  if (invalidSourceIds) {
+    for (const id of invalidSourceIds) {
+      if (id === "overture" || id === id1 || id === id2 || extraIds?.has(id)) return [];
     }
-    return out;
   }
 
   const matched: Attribution[] = [];
-  for (let i = 0; i < rawCatalogue.length; i++) {
-    const receipt = rawCatalogue[i];
+  for (let i = 0; i < catalogue.length; i++) {
+    const receipt = catalogue[i];
     if (receipt === undefined) continue;
     const sid = receipt.sourceId;
     if (typeof sid !== "string") continue;
@@ -346,21 +265,10 @@ function matchPointersForContributors(
           (id1 !== undefined && sid === id1) ||
           (id2 !== undefined && sid === id2)
     ) {
-      if (rawValidatedCache !== undefined) {
-        let cached = rawValidatedCache[i];
-        if (cached === undefined) {
-          const parsed = parseContributors([receipt]);
-          cached = parsed?.[0] ?? null;
-          rawValidatedCache[i] = cached;
-        }
-        if (cached === null) return [];
-        matched.push(cached);
-      } else {
-        matched.push(receipt);
-      }
+      matched.push(receipt);
     }
   }
-  return snapshotContributors(matched);
+  return alreadyDeduped ? matched : snapshotContributors(matched);
 }
 
 /** Overture JSON Pointer inheritance: a dedicated property source overrides
@@ -389,8 +297,8 @@ export function overturePropertyContributors(
     validDatasets,
     new Array<string | undefined>(validProps.length).fill(undefined),
     propertyPointers,
-    undefined,
     catalogue,
+    false,
   );
 }
 
@@ -420,88 +328,32 @@ export function captureOvertureFieldContributors<T extends object>(
     }
   }
   const resolvedIds = new Array<string | undefined>(validProps.length).fill(undefined);
-  const parsedCatalogue = parseContributors(catalogue);
-  const dedupedCatalogue =
-    parsedCatalogue === undefined
-      ? undefined
-      : hasDuplicateSourceId(parsedCatalogue)
-        ? snapshotContributors(parsedCatalogue)
-        : parsedCatalogue;
-
-  if (dedupedCatalogue !== undefined) {
-    let topR0: Attribution | undefined;
-    let topR1: Attribution | undefined;
-    let topSeen: Set<Attribution> | undefined;
-    let topResult: Attribution[] | undefined;
-
-    for (let f = 0; f < fieldCount; f++) {
-      const field = fieldNames[f];
-      if (field === undefined) continue;
-      const pointers = fieldPointers[field];
-      if (pointers === undefined) continue;
-      const fieldReceipts = matchPointersForContributors(
-        validProps,
-        validDatasets,
-        resolvedIds,
-        pointers,
-        dedupedCatalogue,
-        catalogue,
-      );
-      if (field === "__proto__") {
-        Object.defineProperty(fieldContributors, field, {
-          value: fieldReceipts,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      } else {
-        fieldContributors[field] = fieldReceipts;
-      }
-
-      for (let i = 0; i < fieldReceipts.length; i++) {
-        const receipt = fieldReceipts[i];
-        if (receipt === undefined) continue;
-        if (topSeen !== undefined) {
-          if (!topSeen.has(receipt)) {
-            topSeen.add(receipt);
-            topResult?.push(receipt);
-          }
-          continue;
-        }
-        if (topR0 === undefined) {
-          topR0 = receipt;
-          continue;
-        }
-        if (receipt === topR0 || receipt === topR1) continue;
-        if (topR1 === undefined) {
-          topR1 = receipt;
-          continue;
-        }
-        topSeen = new Set<Attribution>([topR0, topR1, receipt]);
-        topResult = [topR0, topR1, receipt];
-      }
+  // Read each slot once. A rejected supplier invalidates only fields it supplied,
+  // even when a later read of the catalogue would return a different receipt.
+  const parsedCatalogue: Attribution[] = [];
+  let invalidSourceIds: Set<string> | undefined;
+  for (let i = 0; i < catalogue.length; i++) {
+    const entry = catalogue[i];
+    const parsed = parseContributors([entry])?.[0];
+    if (parsed) {
+      parsedCatalogue.push(parsed);
+      continue;
     }
-
-    const contributors =
-      topResult !== undefined
-        ? topResult
-        : topR0 === undefined
-          ? []
-          : topR1 === undefined
-            ? [topR0]
-            : [topR0, topR1];
-
-    return {
-      ...record,
-      fieldContributors,
-      contributors,
-    };
+    const sourceId = entry?.sourceId;
+    if (typeof sourceId === "string") {
+      invalidSourceIds ??= new Set();
+      invalidSourceIds.add(sourceId);
+    }
   }
+  const dedupedCatalogue = hasDuplicateSourceId(parsedCatalogue)
+    ? snapshotContributors(parsedCatalogue)
+    : parsedCatalogue;
 
-  const rawValidatedCache = new Array<Attribution | null | undefined>(catalogue.length).fill(
-    undefined,
-  );
-  const fieldGroups: Attribution[][] = [];
+  let topR0: Attribution | undefined;
+  let topR1: Attribution | undefined;
+  let topSeen: Set<Attribution> | undefined;
+  let topResult: Attribution[] | undefined;
+
   for (let f = 0; f < fieldCount; f++) {
     const field = fieldNames[f];
     if (field === undefined) continue;
@@ -512,9 +364,9 @@ export function captureOvertureFieldContributors<T extends object>(
       validDatasets,
       resolvedIds,
       pointers,
-      undefined,
-      catalogue,
-      rawValidatedCache,
+      dedupedCatalogue,
+      true,
+      invalidSourceIds,
     );
     if (field === "__proto__") {
       Object.defineProperty(fieldContributors, field, {
@@ -526,13 +378,44 @@ export function captureOvertureFieldContributors<T extends object>(
     } else {
       fieldContributors[field] = fieldReceipts;
     }
-    fieldGroups.push(fieldReceipts);
+
+    for (let i = 0; i < fieldReceipts.length; i++) {
+      const receipt = fieldReceipts[i];
+      if (receipt === undefined) continue;
+      if (topSeen !== undefined) {
+        if (!topSeen.has(receipt)) {
+          topSeen.add(receipt);
+          topResult?.push(receipt);
+        }
+        continue;
+      }
+      if (topR0 === undefined) {
+        topR0 = receipt;
+        continue;
+      }
+      if (receipt === topR0 || receipt === topR1) continue;
+      if (topR1 === undefined) {
+        topR1 = receipt;
+        continue;
+      }
+      topSeen = new Set<Attribution>([topR0, topR1, receipt]);
+      topResult = [topR0, topR1, receipt];
+    }
   }
+
+  const contributors =
+    topResult !== undefined
+      ? topResult
+      : topR0 === undefined
+        ? []
+        : topR1 === undefined
+          ? [topR0]
+          : [topR0, topR1];
 
   return {
     ...record,
     fieldContributors,
-    contributors: snapshotContributors(...fieldGroups),
+    contributors,
   };
 }
 
