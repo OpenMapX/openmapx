@@ -6,7 +6,6 @@ import { ARCHIVE_CORRUPT_MESSAGE, NativeOfflinePackageStorage } from "./nativeAr
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { withOfflinePackageLock } from "./packageLock";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
-import { IndexedDbOfflinePackageStorage } from "./packageStorage";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
 import type {
@@ -243,8 +242,7 @@ async function downloadOfflinePackageImpl(
       if (recoverFinalized) {
         throwIfPaused(options.signal);
         // A copy can commit before the original partial is removed.
-        if (storage instanceof IndexedDbOfflinePackageStorage)
-          await storage.discardPartial(manifest.packageId);
+        await storage.discardArchiveFile?.(manifest.packageId, "partial");
         record.downloadedAt ??= Date.now();
         throwIfPaused(options.signal);
       }

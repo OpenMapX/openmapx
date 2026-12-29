@@ -618,18 +618,6 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
     await deleteArchiveBlob(this.archiveKey(packageId, "partial"));
   }
 
-  async discardPartial(packageId: string): Promise<void> {
-    assertPackageId(packageId);
-    if (!(await this.usesOpfs(packageId)))
-      return deleteArchiveBlob(this.archiveKey(packageId, "partial"));
-    const directory = await this.getOpfsDirectory();
-    try {
-      await directory.removeEntry(`${packageId}.pmtiles.part`);
-    } catch (error) {
-      if (!isMissing(error)) throw error;
-    }
-  }
-
   async openReady(packageId: string): Promise<OfflineArchiveFile> {
     assertPackageId(packageId);
     if (await this.usesOpfs(packageId)) {
