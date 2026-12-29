@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { configureStorage, type StorageAdapter } from "../platform/storage";
+import type { EvDirectionsRequest } from "../types/routing";
+import { useDirectionsStore } from "./directionsStore";
 import { useSettingsStore } from "./settingsStore";
 
 function makeMemoryStorage(): StorageAdapter {
@@ -135,5 +137,107 @@ describe("useSettingsStore", () => {
     useSettingsStore.setState({ showLocalScript: true });
     useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().showLocalScript).toBe(false);
+  });
+});
+
+describe("route choices tied to saved settings", () => {
+  beforeEach(() => {
+    configureStorage(makeMemoryStorage());
+    useSettingsStore.getState().hydrate();
+    useDirectionsStore.getState().close();
+  });
+
+  it.each(["toggle", "hydrate"])(
+    "releases the selected alternative and engine on a closure change via %s",
+    (source) => {
+      const trip = useDirectionsStore.getState();
+      trip.setRoutingProvider("routing-acme");
+      trip.setActiveRouteIndex(2);
+      const settings = useSettingsStore.getState();
+      if (source === "toggle") settings.setAvoidIncidents(false);
+      else {
+        const storage = makeMemoryStorage();
+        storage.setString("openmapx:routing:avoid-incidents", "false");
+        configureStorage(storage);
+        settings.hydrate();
+      }
+      expect(useDirectionsStore.getState()).toMatchObject({
+        routingProvider: null,
+        activeRouteIndex: 0,
+      });
+    },
+  );
+
+  it("also releases an alternative on the default engine", () => {
+    useDirectionsStore.getState().setActiveRouteIndex(1);
+    useSettingsStore.getState().setAvoidIncidents(false);
+    expect(useDirectionsStore.getState().activeRouteIndex).toBe(0);
+  });
+
+  it("keeps the engine and alternative across a repeat setting, hydration and an alert preference", () => {
+    const trip = useDirectionsStore.getState();
+    trip.setRoutingProvider("routing-acme");
+    trip.setActiveRouteIndex(2);
+    const settings = useSettingsStore.getState();
+    settings.setAvoidIncidents(true);
+    settings.setIncidentAlerts(false);
+    settings.hydrate();
+    expect(useDirectionsStore.getState()).toMatchObject({
+      routingProvider: "routing-acme",
+      activeRouteIndex: 2,
+    });
+  });
+
+  const retry = {
+    waypoints: [
+      [13, 52],
+      [11, 48],
+    ],
+    vehicleId: "car",
+    socStartPct: 70,
+    socTargetPct: 80,
+    exclusiveNetworks: true,
+    preferredNetworks: ["Preferred"],
+    avoidClosures: true,
+  } satisfies EvDirectionsRequest;
+
+  it.each([
+    ["closures", () => useSettingsStore.getState().setAvoidIncidents(false)],
+    ["charge target", () => useSettingsStore.getState().setEvSocTargetPct(90)],
+    ["avoided networks", () => useSettingsStore.getState().setEvAvoidedNetworks(["Other"])],
+    ["cheaper stops", () => useSettingsStore.getState().setEvPreferCheaper(false)],
+  ] as const)("retires a network exception after changing %s", (_, change) => {
+    const trip = useDirectionsStore.getState();
+    trip.setEvNetworkRetry(retry);
+    change();
+    expect(useDirectionsStore.getState().evNetworkRetry).toBeNull();
+  });
+
+  function retryWithPreferredNetworks() {
+    const settings = useSettingsStore.getState();
+    settings.setEvVehicleId("car");
+    settings.setEvPreferredNetworks(["Preferred"]);
+    settings.setEvExclusiveNetworks(true);
+    useDirectionsStore.getState().setEvNetworkRetry(retry);
+    return settings;
+  }
+
+  it.each([
+    ["vehicle", () => useSettingsStore.getState().setEvVehicleId("car")],
+    ["networks", () => useSettingsStore.getState().setEvPreferredNetworks(["Preferred"])],
+    ["restriction", () => useSettingsStore.getState().setEvExclusiveNetworks(true)],
+  ] as const)("respects an explicit reassertion of the same %s", (_, reassert) => {
+    retryWithPreferredNetworks();
+    reassert();
+    expect(useDirectionsStore.getState().evNetworkRetry).toBeNull();
+  });
+
+  it("keeps a network exception for the same trip across hydration and price or display changes", () => {
+    const settings = retryWithPreferredNetworks();
+    settings.setEvHomePricePerKwh(0.35);
+    settings.setEvHomeCurrency("USD");
+    settings.setUnits("imperial");
+    settings.hydrate();
+    expect(useDirectionsStore.getState().evNetworkRetry).toBe(retry);
   });
 });

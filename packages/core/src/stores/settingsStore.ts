@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { shallow } from "zustand/shallow";
 import type { VoiceTiming } from "../navigation/groundSessionPolicy";
 import { getStorage } from "../platform/storage";
 import { STORAGE_KEYS } from "../platform/storageKeys";
@@ -279,6 +280,13 @@ interface SettingsState {
   hydrate: () => void;
 }
 
+// Explicitly choosing the car or the preferred network restriction again
+// cancels the one-trip exception, even if the stored preference is unchanged.
+function clearEvNetworkRetry() {
+  const trip = useDirectionsStore.getState();
+  if (trip.evNetworkRetry) trip.setEvNetworkRetry(null);
+}
+
 export const useSettingsStore = create<SettingsState>((set) => ({
   units: readUnits(),
   setUnits: (units) => {
@@ -325,7 +333,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   avoidIncidents: readAvoidIncidents(),
   setAvoidIncidents: (avoidIncidents) => {
     getStorage().setString(AVOID_INCIDENTS_STORAGE_KEY, String(avoidIncidents));
-    set({ avoidIncidents });
+    applyRouteSettings({ avoidIncidents });
   },
   fasterRoutes: readFasterRoutes(),
   setFasterRoutes: (fasterRoutes) => {
@@ -373,39 +381,34 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setEvVehicleId: (evVehicleId) => {
     getStorage().setString(EV_VEHICLE_ID_STORAGE_KEY, evVehicleId ?? "");
     set({ evVehicleId });
-    useDirectionsStore.getState().setEvNetworkRetry(null);
+    clearEvNetworkRetry();
   },
   evSocTargetPct: readEvSocTargetPct(),
   setEvSocTargetPct: (evSocTargetPct) => {
     getStorage().setString(EV_SOC_TARGET_PCT_STORAGE_KEY, String(evSocTargetPct));
-    set({ evSocTargetPct });
+    applyRouteSettings({ evSocTargetPct });
   },
   evPreferredNetworks: readStringArray(EV_PREFERRED_NETWORKS_STORAGE_KEY),
   setEvPreferredNetworks: (evPreferredNetworks) => {
     getStorage().setString(EV_PREFERRED_NETWORKS_STORAGE_KEY, JSON.stringify(evPreferredNetworks));
     set({ evPreferredNetworks });
-    // Editing the network list directly re-asserts the user's intent, so drop
-    // any lingering one-shot "route without the network restriction" override
-    // (otherwise it would silently keep the whitelist disabled).
-    useDirectionsStore.getState().setEvNetworkRetry(null);
+    clearEvNetworkRetry();
   },
   evAvoidedNetworks: readStringArray(EV_AVOIDED_NETWORKS_STORAGE_KEY),
   setEvAvoidedNetworks: (evAvoidedNetworks) => {
     getStorage().setString(EV_AVOIDED_NETWORKS_STORAGE_KEY, JSON.stringify(evAvoidedNetworks));
-    set({ evAvoidedNetworks });
+    applyRouteSettings({ evAvoidedNetworks });
   },
   evExclusiveNetworks: getStorage().getString(EV_EXCLUSIVE_NETWORKS_STORAGE_KEY) === "true",
   setEvExclusiveNetworks: (evExclusiveNetworks) => {
     getStorage().setString(EV_EXCLUSIVE_NETWORKS_STORAGE_KEY, String(evExclusiveNetworks));
     set({ evExclusiveNetworks });
-    // Toggling the whitelist directly re-asserts the user's intent, so drop
-    // any lingering one-shot "route without the network restriction" override.
-    useDirectionsStore.getState().setEvNetworkRetry(null);
+    clearEvNetworkRetry();
   },
   evPreferCheaper: readEvPreferCheaper(),
   setEvPreferCheaper: (evPreferCheaper) => {
     getStorage().setString(EV_PREFER_CHEAPER_STORAGE_KEY, String(evPreferCheaper));
-    set({ evPreferCheaper });
+    applyRouteSettings({ evPreferCheaper });
   },
   evHomePricePerKwh: readEvHomePricePerKwh(),
   setEvHomePricePerKwh: (evHomePricePerKwh) => {
@@ -422,7 +425,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const rememberMapView = readRememberMapView();
     if (!searchHistoryEnabled) removeStoredData(HISTORY_KEYS);
     if (!rememberMapView) removeStoredData([LAST_MAP_VIEW_STORAGE_KEY]);
-    set({
+    applyRouteSettings({
       units: readUnits(),
       timeFormat: readTimeFormat(),
       dateFormat: readDateFormat(),
@@ -451,3 +454,31 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     });
   },
 }));
+
+// These route inputs live outside the directions store. Account for both
+// edits and storage hydration without resetting choices on an unchanged read.
+function applyRouteSettings(patch: Partial<SettingsState>) {
+  const previous = useSettingsStore.getState();
+  useSettingsStore.setState(patch);
+  const next = useSettingsStore.getState();
+  const closuresChanged = next.avoidIncidents !== previous.avoidIncidents;
+  const trip = useDirectionsStore.getState();
+  if (closuresChanged && (trip.routingProvider !== null || trip.activeRouteIndex !== 0)) {
+    trip.setRoutingProvider(null);
+  }
+
+  // An old network exception must not come back if the driver changes a
+  // planning option and changes it back. Keep it for price and display edits.
+  if (
+    trip.evNetworkRetry &&
+    (closuresChanged ||
+      next.evVehicleId !== previous.evVehicleId ||
+      next.evSocTargetPct !== previous.evSocTargetPct ||
+      next.evExclusiveNetworks !== previous.evExclusiveNetworks ||
+      next.evPreferCheaper !== previous.evPreferCheaper ||
+      !shallow(next.evPreferredNetworks, previous.evPreferredNetworks) ||
+      !shallow(next.evAvoidedNetworks, previous.evAvoidedNetworks))
+  ) {
+    trip.setEvNetworkRetry(null);
+  }
+}
