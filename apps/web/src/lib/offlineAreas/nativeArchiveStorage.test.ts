@@ -107,13 +107,11 @@ function buildValidPmtiles(tilePayload = new Uint8Array([0x1a, 0x02, 0x0a, 0x00]
   return buffer;
 }
 
-function makeManifest(
-  archiveBytes: Uint8Array,
-  sha = sha256Hex(archiveBytes),
-): OfflineMapPackageManifest {
+function makeManifest(archiveBytes: Uint8Array, packageId = PACKAGE_ID): OfflineMapPackageManifest {
+  const sha = sha256Hex(archiveBytes);
   return {
     schemaVersion: 2,
-    packageId: PACKAGE_ID,
+    packageId,
     requestKey: "fixture",
     dataset: {
       id: "openmapx",
@@ -128,7 +126,7 @@ function makeManifest(
       maxZoom: 0,
     },
     archive: {
-      url: `/api/offline/packages/${PACKAGE_ID}/archive`,
+      url: `/api/offline/packages/${packageId}/archive`,
       contentType: "application/vnd.pmtiles",
       byteLength: archiveBytes.byteLength,
       sha256: sha,
@@ -197,6 +195,11 @@ function createFakeArchiveBridge() {
         }
         case "archive.put": {
           const record = p.record as OfflinePackageRecord;
+          if (
+            p.reconcileFrom !== undefined &&
+            records.get(record.id)?.updatedAt !== p.reconcileFrom
+          )
+            throw new NativeCommandError("invalid-data");
           records.set(record.id, structuredClone(record));
           return wrap("archive.ok", {});
         }
@@ -434,6 +437,77 @@ describe("NativeOfflinePackageStorage", () => {
       { packageId: PACKAGE_ID, unavailable: entry },
       expect.anything(),
     );
+  });
+
+  it.each(["missing", "truncated", "finalized"] as const)(
+    "keeps healthy areas when concurrent lists reconcile a %s archive",
+    async (state) => {
+      const { storage, fake, record } = await downloadedArea();
+      const id = `omp2-${"a".repeat(64)}`;
+      const bytes = buildValidPmtiles();
+      fake.records.set(id, {
+        ...record,
+        id,
+        manifest: makeManifest(bytes, id),
+        updatedAt: 1,
+        status: state === "finalized" ? "verifying" : "ready",
+      });
+      if (state !== "missing")
+        fake.ready.set(id, state === "finalized" ? bytes : bytes.slice(0, 1));
+      const requests = vi.spyOn(fake.client, "request");
+
+      const lists = await Promise.all([storage.list(), storage.list()]);
+      const current = fake.records.get(id);
+      expect(current?.status).toBe(state === "finalized" ? "ready" : "error");
+      for (const list of lists) {
+        expect(list).toHaveLength(2);
+        expect(list).toContainEqual(record);
+        expect(list).toContainEqual(current);
+      }
+      expect(requests.mock.calls.filter(([type]) => type === "archive.get")).toHaveLength(1);
+    },
+  );
+
+  it("drops a removed area and ignores stale font checks without recreating it", async () => {
+    const { storage, fake, record } = await downloadedArea();
+    fake.ready.delete(PACKAGE_ID);
+    const request = fake.client.request;
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") fake.records.delete(PACKAGE_ID);
+      return request(type, payload, options);
+    };
+    expect(await storage.list()).toEqual([]);
+    await storage.put({ ...record, status: "error" }, record.updatedAt);
+    expect(fake.records.has(PACKAGE_ID)).toBe(false);
+  });
+
+  it("returns a replacement instead of reporting damage found by a stale check", async () => {
+    const { storage, fake, record } = await downloadedArea();
+    fake.records.set(PACKAGE_ID, { ...record, status: "verifying", updatedAt: 1 });
+    fake.ready.set(PACKAGE_ID, new Uint8Array(record.bytesTotal));
+    const request = fake.client.request;
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") {
+        fake.ready.set(PACKAGE_ID, buildValidPmtiles());
+        fake.records.set(PACKAGE_ID, record);
+      }
+      return request(type, payload, options);
+    };
+    expect(await storage.get(PACKAGE_ID)).toEqual(record);
+    expect(fake.records.get(PACKAGE_ID)).toEqual(record);
+  });
+
+  it("propagates invalid-data when the checked record is unchanged or the write is unconditional", async () => {
+    const { storage, fake, record } = await downloadedArea();
+    fake.ready.delete(PACKAGE_ID);
+    const request = fake.client.request;
+    const refusal = new NativeCommandError("invalid-data");
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") throw refusal;
+      return request(type, payload, options);
+    };
+    await expect(storage.list()).rejects.toBe(refusal);
+    await expect(storage.put(record)).rejects.toBe(refusal);
   });
 
   it("keeps a request made before the shell begins its handshake", async () => {

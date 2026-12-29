@@ -254,44 +254,31 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       } catch {
         continue;
       }
-      record = await this.recoverFinalized(record, entry);
-      if (record.status === "ready") {
-        if (entry.readyBytes === null || entry.readyBytes === 0) {
-          const partialSize = entry.partialBytes ?? 0;
-          const next: OfflinePackageRecord = {
-            ...record,
-            status: "error",
-            bytesReceived: partialSize,
-            verifiedPrefixBytes: Math.min(record.verifiedPrefixBytes, partialSize),
-            updatedAt: Date.now(),
-            lastError: { code: "ARCHIVE_MISSING", message: ARCHIVE_MISSING_MESSAGE },
-          };
-          if (this.readOnly) this.onCorrupt(record.id);
-          else await this.put(next, record.updatedAt);
-          reconciled.push(next);
-          continue;
-        }
-        if (entry.readyBytes !== record.manifest.archive.byteLength) {
-          const next: OfflinePackageRecord = {
-            ...record,
-            status: "error",
-            bytesReceived: 0,
-            verifiedPrefixBytes: 0,
-            updatedAt: Date.now(),
-            lastError: { code: "ARCHIVE_CORRUPT", message: ARCHIVE_CORRUPT_MESSAGE },
-          };
-          if (this.readOnly) this.onCorrupt(record.id);
-          else await this.put(next, record.updatedAt);
-          reconciled.push(next);
-          continue;
-        }
+      if (record.status === "ready" && entry.readyBytes !== record.manifest.archive.byteLength) {
+        const missing = !entry.readyBytes;
+        const partialSize = missing ? (entry.partialBytes ?? 0) : 0;
+        const next: OfflinePackageRecord = {
+          ...record,
+          status: "error",
+          bytesReceived: partialSize,
+          verifiedPrefixBytes: Math.min(record.verifiedPrefixBytes, partialSize),
+          updatedAt: Date.now(),
+          lastError: missing
+            ? { code: "ARCHIVE_MISSING", message: ARCHIVE_MISSING_MESSAGE }
+            : { code: "ARCHIVE_CORRUPT", message: ARCHIVE_CORRUPT_MESSAGE },
+        };
+        if (this.readOnly) this.onCorrupt(record.id);
+        const current = this.readOnly ? next : await this.write(next, record.updatedAt);
+        if (current) reconciled.push(current);
+      } else {
+        const current = await this.recoverFinalized(record, entry);
+        if (current) reconciled.push(current);
       }
-      reconciled.push(record);
     }
     return reconciled.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  async get(packageId: string): Promise<OfflinePackageRecord | undefined> {
+  private async readSnapshot(packageId: string) {
     assertPackageId(packageId);
     const result = await archiveRequest(this.getClient, async (client) => {
       const reply = await client.request("archive.get", { packageId });
@@ -299,6 +286,11 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       return reply.payload;
     });
     if ("state" in result) throw new Error("Unsupported offline package record");
+    return result;
+  }
+
+  async get(packageId: string): Promise<OfflinePackageRecord | undefined> {
+    const result = await this.readSnapshot(packageId);
     if (!result.record) return undefined;
     try {
       validateOfflineMapPackageManifest(result.record.manifest);
@@ -313,7 +305,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
   private async recoverFinalized(
     record: OfflinePackageRecord,
     entry: { readyBytes: number | null; partialBytes: number | null },
-  ): Promise<OfflinePackageRecord> {
+  ): Promise<OfflinePackageRecord | undefined> {
     if (record.status !== "verifying" || entry.readyBytes === null || entry.partialBytes !== null)
       return record;
     const verification = await this.verify(record.id);
@@ -332,25 +324,46 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       downloadedAt: now,
       updatedAt: now,
     };
-    if (!this.readOnly) await this.put(ready, record.updatedAt);
-    return ready;
+    return this.readOnly ? ready : this.write(ready, record.updatedAt);
   }
 
   async put(record: OfflinePackageRecord, reconcileFrom?: number): Promise<void> {
+    await this.write(record, reconcileFrom);
+  }
+
+  private async write(record: OfflinePackageRecord, reconcileFrom?: number) {
     if (this.readOnly) throw new Error("Offline archive is read-only");
     assertPackageId(record.id);
     validateOfflineMapPackageManifest(record.manifest);
     if (record.id !== record.manifest.packageId) {
       throw new Error("offline package record id mismatch");
     }
-    await archiveRequest(this.getClient, async (client) => {
-      const reply = await client.request(
-        "archive.put",
-        { record, reconcileFrom },
-        { timeoutMs: WRITE_TIMEOUT_MS },
-      );
-      if (reply.type !== "archive.ok") throw new Error("unexpected native archive reply");
-    });
+    try {
+      await archiveRequest(this.getClient, async (client) => {
+        const reply = await client.request(
+          "archive.put",
+          { record, reconcileFrom },
+          { timeoutMs: WRITE_TIMEOUT_MS },
+        );
+        if (reply.type !== "archive.ok") throw new Error("unexpected native archive reply");
+      });
+      return record;
+    } catch (error) {
+      if (
+        reconcileFrom === undefined ||
+        !(error instanceof NativeCommandError) ||
+        error.code !== "invalid-data"
+      )
+        throw error;
+      // The shell also uses invalid-data for unrelated refusals. Only a changed
+      // snapshot proves a stale check. Read once without starting another repair.
+      const { record: current } = await this.readSnapshot(record.id);
+      if (!current) return undefined;
+      if (current.updatedAt === reconcileFrom || current.id !== record.id) throw error;
+      validateOfflineMapPackageManifest(current.manifest);
+      if (current.manifest.packageId !== current.id) throw error;
+      return current;
+    }
   }
 
   async delete(packageId: string, unavailable?: ArchiveUnavailable): Promise<void> {
@@ -458,7 +471,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
   private async markCorruptOrMissing(
     record: OfflinePackageRecord,
     code: "ARCHIVE_MISSING" | "ARCHIVE_CORRUPT",
-  ): Promise<OfflinePackageRecord> {
+  ): Promise<OfflinePackageRecord | undefined> {
     const next: OfflinePackageRecord = {
       ...record,
       status: "error",
@@ -470,9 +483,9 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
         message: code === "ARCHIVE_MISSING" ? ARCHIVE_MISSING_MESSAGE : ARCHIVE_CORRUPT_MESSAGE,
       },
     };
-    if (!this.readOnly) await this.put(next, record.updatedAt).catch(() => {});
-    this.onCorrupt(record.id);
-    return next;
+    const current = this.readOnly ? next : await this.write(next, record.updatedAt);
+    if (current === next) this.onCorrupt(record.id);
+    return current;
   }
 }
 
