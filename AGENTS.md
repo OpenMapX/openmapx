@@ -6,7 +6,7 @@ Before editing documentation or changing how people use, operate or extend OpenM
 
 - Find the reader's task. Update the existing guide, remove obsolete steps and link to it from other pages. Add a page, sidebar entry or README section only for a distinct reader need.
 - Reread the whole section when a task changes. Keep the usual path and its success check together. Put special cases beside the step they affect or link to the relevant reference. Keep warnings before the action that needs them.
-- Describe current supported behavior in plain language. Use the names people see in the product and keep Markdown paragraphs unwrapped. Keep implementation history, milestone dates and test results out of instructions.
+- Describe current supported behavior in plain language. Use the names people see in the product and keep Markdown paragraphs unwrapped. Avoid middle dot separators and em or en dashes. Write numeric ranges with “to”. Keep implementation history, milestone dates and test results out of instructions.
 - Link to advanced reference material from introductory guides. Use manifests, schemas and generated references for facts they already cover. When integration metadata or disclosures change, run `pnpm -C docs directory` and review the generated diff.
 - Preserve security, privacy, attribution, licensing and recovery guidance when simplifying. Verify instructions against the implementation, keep incoming links working and inspect the rendered result.
 

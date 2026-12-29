@@ -66,7 +66,7 @@ Use a disposable Linux host, checkout and Docker daemon with at least 8 GiB for 
 
 ### Browser journeys
 
-For map layers, styles, search, directions, the app shell and installed browser code, install Google Chrome and run the web journeys with ports 3001 and 4311–4313 free.
+For map layers, styles, search, directions, the app shell and installed browser code, install Google Chrome and run the web journeys with ports 3001, 4311, 4312 and 4313 free.
 
 ```bash
 pnpm --filter @openmapx/web build
@@ -161,7 +161,7 @@ Conventions:
 - `pnpm lint` also reads `biome.project.json`, which adds the rules that make Biome read the whole repository first: import cycles and floating promises. Leave such rules out of `biome.json`, so that `pnpm exec biome check --write <files>` answers at once while you edit.
 - Biome cannot parse Markdown or YAML, so Prettier owns exactly those two extensions and nothing else (`.prettierrc.json`, `.prettierignore`). One tool per file type, so the two never format the same file. Generated documents are excluded, because their generators compare the committed bytes.
 - TypeScript everywhere. Avoid `any`; prefer `unknown` plus a narrowing type guard at the boundary.
-- Avoid em and en dashes in application text, comments and documentation. Use a short sentence, a comma or parentheses. Keep ordinary hyphens, compact ranges, missing-value markers and exact names or notices from a source. Follow [the UI examples](docs/docs/developer/ui-guide.md#several-facts-together) for labels. Run `pnpm check-code-hygiene` to check tracked files. It also runs in `pnpm check:policy`.
+- Avoid em and en dashes in application text, comments and documentation. Use a short sentence, a comma or parentheses. Keep ordinary hyphens and exact names or notices from a source. The UI can use compact ranges and missing-value markers. In documentation, write ranges with “to” and use words for missing values. Never separate facts with a middle dot. Follow [the UI examples](docs/docs/developer/ui-guide.md#several-facts-together) for labels. Run `pnpm check-code-hygiene` to check tracked files. It also runs in `pnpm check:policy`.
 - Don't add divider comments (`// ----` or `// ====`).
 - Add a comment only when the _why_ is non-obvious. Let well-named identifiers explain _what_ the code does.
 

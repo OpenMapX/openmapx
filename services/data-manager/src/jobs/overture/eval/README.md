@@ -43,9 +43,9 @@ near-identical matches:
 
 | Band     | nameDice range |
 | -------- | -------------- |
-| Low      | 0.0 – 0.4      |
-| Mid-low  | 0.4 – 0.7      |
-| Mid-high | 0.7 – 0.9      |
+| Low      | 0.0 to 0.4     |
+| Mid-low  | 0.4 to 0.7     |
+| Mid-high | 0.7 to 0.9     |
 | High     | ≥ 0.9          |
 
 ### 4. Label the pairs

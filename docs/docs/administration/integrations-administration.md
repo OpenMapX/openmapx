@@ -166,6 +166,6 @@ Use **Admin → System → Configuration transfer** to copy settings between ins
 2. On the destination, install missing extensions and resolve required credentials. Import the JSON file (up to 1 MiB), review the preview. It expires after ten minutes or when the underlying configuration changes.
 3. Apply the reviewed changes. If **Activity** reports a partial result, check the saved values and reload the affected integrations. Imported authentication settings remain drafts until you apply the sign-in policy.
 
-For integration credentials, select the effective vault entries to export, confirm a fresh administrator sign-in and use a passphrase of 12–1024 UTF-8 bytes. Protect the encrypted `openmapx-vault-transfer.json.enc` file (up to 1 MiB). If the download fails, authorize another export. Transfer the passphrase separately.
+For integration credentials, select the effective vault entries to export, confirm a fresh administrator sign-in and use a passphrase between 12 and 1,024 UTF-8 bytes. Protect the encrypted `openmapx-vault-transfer.json.enc` file (up to 1 MiB). If the download fails, authorize another export. Transfer the passphrase separately.
 
 Sign in again on import, decrypt and review the selected fields before applying. Only selected credentials are overwritten. Changing choices requires another confirmation. The encrypted preview expires after ten minutes. Move [service credentials](../install/managing-services.md) and [transit feed keys](../install/preparing-data.md#transit-schedule-sources) separately on the host.
