@@ -545,6 +545,20 @@ export class IndexedDbOfflinePackageStorage implements OfflinePackageStorage {
     await idbRequest(PACKAGE_STORE, "readwrite", (store) => store.delete(packageId));
   }
 
+  async discardCorruptArchive(packageId: string): Promise<void> {
+    assertPackageId(packageId);
+    if (await this.usesOpfs(packageId)) {
+      const directory = await this.getOpfsDirectory();
+      try {
+        await directory.removeEntry(`${packageId}.pmtiles`);
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+      }
+    } else {
+      await deleteArchiveBlob(this.archiveKey(packageId, "ready"));
+    }
+  }
+
   async openPartial(packageId: string): Promise<OfflineArchiveFile> {
     assertPackageId(packageId);
     if (await this.usesOpfs(packageId)) {

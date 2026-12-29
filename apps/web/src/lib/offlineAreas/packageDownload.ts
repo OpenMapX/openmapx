@@ -6,6 +6,7 @@ import { ARCHIVE_CORRUPT_MESSAGE, NativeOfflinePackageStorage } from "./nativeAr
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { withOfflinePackageLock } from "./packageLock";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
+import { IndexedDbOfflinePackageStorage } from "./packageStorage";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
 import type {
@@ -165,6 +166,17 @@ async function downloadOfflinePackageImpl(
     await storage.delete(manifest.packageId);
     notifyOfflinePackageChanged(manifest.packageId);
     record = baseRecord(manifest, options.name ?? record.name, Date.now());
+  }
+  // list() may already have demoted a wrong-sized archive. Free its space
+  // before the quota check, keeping the area and any resumable prefix.
+  if (
+    record.status === "error" &&
+    record.lastError?.code === "ARCHIVE_CORRUPT" &&
+    storage instanceof IndexedDbOfflinePackageStorage
+  ) {
+    await storage.discardCorruptArchive(manifest.packageId);
+    record.downloadedAt = undefined;
+    notifyOfflinePackageChanged(manifest.packageId);
   }
   record.manifest = manifest;
   record.bytesTotal = manifest.archive.byteLength;
