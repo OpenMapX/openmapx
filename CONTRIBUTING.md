@@ -48,7 +48,9 @@ Maintaining a component doesn’t make you the project steward. Before a volunta
 
 ### Interoperability and independent projects
 
-For a change to the [extension contracts](packages/extension-contracts), show an example manifest and how a host should handle it. Explain what happens to existing extensions and invite extension authors to try the example. Follow the [compatibility policy](docs/docs/developer/extension-compatibility.md) and update the affected schemas and tests with the implementation.
+For a change to the [extension contracts](packages/extension-contracts) that affects existing extensions or independent tools, start or join an [Ideas discussion](https://github.com/OpenMapX/openmapx/discussions/categories/ideas) before writing code. Describe the problem, who needs the change and which alternatives you considered. Show an example manifest and explain what happens when the host upgrades first and when the extension upgrades first.
+
+Invite extension authors, independent tool developers and operators to try the example and identify migration problems. Maintainers explain the decision in the same discussion and link the PR. Follow the [compatibility policy](docs/docs/developer/extension-compatibility.md) and update the affected schemas and tests together. Clarifications and small fixes that preserve compatibility can go straight to a PR.
 
 For an independent implementation, see the [reuse terms for schemas and tests](LICENSING.md#reusing-the-extension-contracts). We welcome independently maintained libraries under compatible licenses. Link to the upstream project and its terms when proposing a dependency. Contribute upstream under its own rules. If several projects depend on a shared specification, anyone can propose joint governance in Discussions, including who would review changes and decide compatibility questions.
 
