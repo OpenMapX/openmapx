@@ -1008,6 +1008,76 @@ it("keeps POI field credits with actual fusion winners and copied brand override
   expect(fused.fieldContributors?.phone?.[0]?.name).toBe("Overture phone");
 });
 
+it("preserves nested fieldContributors, duplicate receipts and provenance dedup in fusion", () => {
+  const osmCredit = { sourceId: "overpass", name: "Overpass" };
+  const osmDup = { sourceId: "overpass", name: "Overpass" };
+  const ovCredit = { sourceId: "overture", name: "Overture" };
+  const wdCredit = { sourceId: "wikidata", name: "Wikidata" };
+  const fsqCredit = { sourceId: "foursquare", name: "Foursquare" };
+
+  const osm = makePoi("osm:node/77", "", 52.52, 13.4, {
+    category: "cafes",
+    osmTags: { wheelchair: "yes", brand: "Old" },
+    provenance: [
+      { sourceId: "overpass", dataset: "OpenStreetMap" },
+      { sourceId: "overpass", dataset: "OpenStreetMap" },
+    ],
+    contributors: [osmCredit, osmDup],
+    fieldContributors: {
+      id: [osmCredit],
+      name: [osmCredit],
+      coordinates: [osmCredit],
+      category: [osmCredit],
+      osmTags: [osmCredit],
+      "osmTags.wheelchair": [osmCredit, osmDup],
+    },
+  });
+  const overture = makePoi("overture:gers-77", "Brand Cafe", 52.52, 13.4, {
+    gersId: "gers-77",
+    brand: { name: "Brand", wikidata: "Q42" },
+    osmTags: { brand: "Brand", "brand:wikidata": "Q42" },
+    provenance: [
+      { sourceId: "overpass", dataset: "OpenStreetMap" },
+      { sourceId: "overture", dataset: "Overture Maps" },
+      { sourceId: "foursquare", dataset: "Foursquare", recordId: "fsq-77" },
+    ],
+    contributors: [ovCredit, wdCredit, fsqCredit],
+    fieldContributors: {
+      gersId: [ovCredit],
+      name: [fsqCredit],
+      brand: [ovCredit],
+      "brand.wikidata": [wdCredit],
+      "osmTags.brand": [ovCredit],
+      "osmTags.brand:wikidata": [wdCredit],
+    },
+  });
+
+  const fused = itemAt(
+    fusePoiResults(
+      [osm],
+      [overture],
+      DEFAULT_CONFLATION_THRESHOLDS,
+      new Map([["node/77", "gers-77"]]),
+    ),
+    0,
+  );
+  expect(fused.name).toBe("Brand Cafe");
+  expect(fused.fieldContributors?.name).toEqual([fsqCredit]);
+  expect(fused.fieldContributors?.["brand.wikidata"]).toEqual([wdCredit]);
+  expect(fused.fieldContributors?.["osmTags.wheelchair"]).toEqual([osmCredit]);
+  expect(fused.fieldContributors?.["osmTags.brand"]).toEqual([ovCredit]);
+  expect(fused.fieldContributors?.["osmTags.brand:wikidata"]).toEqual([wdCredit]);
+  expect(fused.fieldContributors?.osmTags).toEqual([osmCredit, ovCredit, wdCredit]);
+  expect(fused.contributors).toEqual([osmCredit, fsqCredit, ovCredit, wdCredit]);
+  expect(fused.provenance).toEqual([
+    { sourceId: "overpass", dataset: "OpenStreetMap" },
+    { sourceId: "overture", dataset: "Overture Maps" },
+    { sourceId: "foursquare", dataset: "Foursquare", recordId: "fsq-77" },
+  ]);
+  // Detached arrays on fieldContributors
+  expect(fused.fieldContributors?.id).not.toBe(fused.fieldContributors?.coordinates);
+});
+
 describe("prepared conflation & spatial index parity", () => {
   const referenceDice = (left: string, right: string): number => {
     if (left === right) return 1;

@@ -1,4 +1,5 @@
-import { degreesToRadians, earthRadius, radiansToDegrees } from "@turf/helpers";
+import { degreesToRadians, earthRadius, lineString, point, radiansToDegrees } from "@turf/helpers";
+import nearestPointOnLine from "@turf/nearest-point-on-line";
 import { assert, beforeEach, describe, expect, it } from "vitest";
 import type { LngLat } from "../../types/geometry";
 import { itemAt } from "../../utils/itemAt";
@@ -8,8 +9,10 @@ import {
   prepareRouteMatcher,
   readRouteMatcherCounters,
   resetRouteMatcherCounters,
+  routeLengthMeters,
   routeMatcherFor,
   setRouteMatcherCounting,
+  snapOntoFirstPass,
   snapPreparedRoute,
   snapWithinStretch,
 } from "../routeMatcher";
@@ -791,6 +794,225 @@ describe("snapWithinStretch", () => {
     try {
       snapWithinStretch(long, [7, 50], 100_000, 100_500);
       expect(readRouteMatcherCounters().evaluatedEdges).toBeLessThan(20);
+    } finally {
+      setRouteMatcherCounting(false);
+    }
+  });
+
+  it("prunes distant edges inside a wide stretch via the spherical hierarchy", () => {
+    const geom = curvedRoute([7, 50], 5000, 0.00035);
+    const long = prepareRouteMatcher(geom);
+    const total = routeLengthMeters(long);
+    const target = itemAt(geom, 2500);
+    setRouteMatcherCounting(true);
+    resetRouteMatcherCounters();
+    try {
+      const snapped = snapWithinStretch(
+        long,
+        [target[0] + 0.00002, target[1] - 0.00002],
+        total * 0.1,
+        total * 0.9,
+      );
+      expect(snapped).not.toBeNull();
+      // 80% of 5,000 edges is ~4,000 edges; BVH pruning evaluates a tiny fraction.
+      expect(readRouteMatcherCounters().evaluatedEdges).toBeLessThan(150);
+    } finally {
+      setRouteMatcherCounting(false);
+    }
+  });
+
+  it("matches the linear scan bit-for-bit across loops, always edges, ties and bounds", () => {
+    const linearStretch = (
+      coords: LngLat[],
+      prefix: readonly number[],
+      raw: LngLat,
+      fromMeters: number,
+      toMeters: number,
+    ) => {
+      const inputPoint = point(raw);
+      const edges = Math.max(0, coords.length - 1);
+      let first = 0;
+      let end = edges;
+      while (first + 1 < end) {
+        const mid = (first + end) >> 1;
+        if ((prefix[mid] ?? 0) < fromMeters) first = mid;
+        else end = mid;
+      }
+      let best: ReturnType<typeof snapWithinStretch> = null;
+      for (let edge = first; edge < edges && (prefix[edge] ?? 0) <= toMeters; edge++) {
+        const start = coords[edge];
+        const stop = coords[edge + 1];
+        if (!start || !stop) continue;
+        const local = nearestPointOnLine(lineString([start, stop]), inputPoint, {
+          units: "meters",
+        });
+        const projection = {
+          snapped: local.geometry.coordinates as LngLat,
+          alongMeters: (prefix[edge] ?? 0) + (local.properties.location as number),
+          deviationMeters: local.properties.dist as number,
+          segmentIndex: edge + (local.properties.index as number),
+        };
+        if (
+          projection.alongMeters >= fromMeters &&
+          projection.alongMeters <= toMeters &&
+          (!best || projection.deviationMeters < best.deviationMeters)
+        ) {
+          best = projection;
+        }
+      }
+      return best;
+    };
+
+    const rand = mulberry32(0x57ce7c4);
+    // Mix a looping route with long (always-evaluated) jumps and short indexed runs.
+    const mixed: LngLat[] = [];
+    let lng = 13.4;
+    let lat = 52.5;
+    let heading = 0;
+    for (let i = 0; i < 80; i++) {
+      mixed.push([lng, lat]);
+      if (i % 15 === 7) heading += Math.PI;
+      else heading += (rand() - 0.5) * 1.1;
+      const step = i === 12 || i === 44 ? 8.0 : 0.0006;
+      lng += Math.cos(heading) * step;
+      lat += Math.sin(heading) * step;
+    }
+    const matcher = prepareRouteMatcher(mixed);
+    const shape = inspectRouteMatcher(matcher);
+    expect(shape.always.length).toBeGreaterThan(0);
+    const total = routeLengthMeters(matcher);
+
+    for (let i = 0; i < 120; i++) {
+      const v = itemAt(mixed, Math.floor(rand() * mixed.length));
+      const raw: LngLat =
+        i % 9 === 0
+          ? [Number.POSITIVE_INFINITY, 0]
+          : [v[0] + (rand() - 0.5) * 0.005, v[1] + (rand() - 0.5) * 0.005];
+      const [from, to] = itemAt(
+        [
+          [0, Number.POSITIVE_INFINITY],
+          [total * 0.1, total * 0.9],
+          [total * 0.45, total * 0.55],
+          [total * 0.6, total * 0.4],
+          [Number.NaN, total],
+          [0, Number.NaN],
+        ] as const,
+        i % 6,
+      );
+      expect(snapWithinStretch(matcher, raw, from, to)).toEqual(
+        linearStretch(mixed, shape.prefix, raw, from, to),
+      );
+    }
+  });
+});
+
+describe("snapOntoFirstPass", () => {
+  const linearFirstPass = (
+    coords: LngLat[],
+    prefix: readonly number[],
+    raw: LngLat,
+    limitMeters: number,
+  ) => {
+    const inputPoint = point(raw);
+    const edges = Math.max(0, coords.length - 1);
+    let best: ReturnType<typeof snapOntoFirstPass> = null;
+    for (let edge = 0; edge < edges; edge++) {
+      if (best && (prefix[edge] ?? 0) - best.alongMeters > limitMeters * 4) break;
+      const start = coords[edge];
+      const stop = coords[edge + 1];
+      if (!start || !stop) continue;
+      const local = nearestPointOnLine(lineString([start, stop]), inputPoint, { units: "meters" });
+      const projection = {
+        snapped: local.geometry.coordinates as LngLat,
+        alongMeters: (prefix[edge] ?? 0) + (local.properties.location as number),
+        deviationMeters: local.properties.dist as number,
+        segmentIndex: edge + (local.properties.index as number),
+      };
+      if (projection.deviationMeters > limitMeters) continue;
+      const gap = best ? projection.alongMeters - best.alongMeters : 0;
+      const advantage = gap > limitMeters ? gap / 4 : 0;
+      if (!best || projection.deviationMeters < best.deviationMeters - advantage) best = projection;
+    }
+    return best;
+  };
+
+  it("matches the linear scan bit-for-bit on loops, always edges, off-route points and limit edges", () => {
+    const rand = mulberry32(0xf1257a55);
+    const routes: LngLat[][] = [
+      [[0, 0]],
+      [
+        [0, 0],
+        [0.001, 0],
+        [Number.POSITIVE_INFINITY, 0],
+      ],
+      // Self-intersecting figure of eight with repeated passes
+      [
+        [0, 0],
+        [0.002, 0.002],
+        [0.004, 0],
+        [0.002, -0.002],
+        [0, 0],
+        [0.002, 0.002],
+        [0.004, 0],
+      ],
+    ];
+    for (let r = 0; r < 6; r++) {
+      const geom: LngLat[] = [];
+      let lng = 10 + r;
+      let lat = 48 + r;
+      let heading = rand() * Math.PI * 2;
+      for (let i = 0; i < 70; i++) {
+        geom.push([lng, lat]);
+        if (i % 14 === 6) heading += Math.PI;
+        else heading += (rand() - 0.5) * 1.4;
+        const step = r % 2 === 0 && (i === 10 || i === 38) ? 8.0 : 0.0005;
+        lng += Math.cos(heading) * step;
+        lat += Math.sin(heading) * step;
+      }
+      routes.push(geom);
+    }
+
+    const limits = [0, 5, 50, 500, -1, Number.POSITIVE_INFINITY, Number.NaN];
+    for (const geom of routes) {
+      const matcher = prepareRouteMatcher(geom);
+      const shape = inspectRouteMatcher(matcher);
+      for (let q = 0; q < 40; q++) {
+        const v = itemAt(geom, Math.floor(rand() * geom.length));
+        const raw: LngLat =
+          !Number.isFinite(v[0]) || !Number.isFinite(v[1])
+            ? [0.0005, 0]
+            : q % 8 === 0
+              ? [Number.POSITIVE_INFINITY, 0]
+              : q % 4 === 0
+                ? [v[0] + 0.5, v[1] + 0.5]
+                : [v[0] + (rand() - 0.5) * 0.002, v[1] + (rand() - 0.5) * 0.002];
+        const limit = itemAt(limits, q % limits.length);
+        expect(snapOntoFirstPass(matcher, raw, limit)).toEqual(
+          linearFirstPass(geom, shape.prefix, raw, limit),
+        );
+      }
+    }
+  });
+
+  it("prunes almost all edges on a long route for both near-route and off-route points", () => {
+    const geom = curvedRoute([11.57, 48.14], 5000, 0.00035);
+    const matcher = prepareRouteMatcher(geom);
+    const nearTarget = itemAt(geom, 3750);
+    setRouteMatcherCounting(true);
+    try {
+      resetRouteMatcherCounters();
+      const hit = snapOntoFirstPass(
+        matcher,
+        [nearTarget[0] + 0.00002, nearTarget[1] - 0.00002],
+        50,
+      );
+      expect(hit).not.toBeNull();
+      expect(readRouteMatcherCounters().evaluatedEdges).toBeLessThan(80);
+
+      resetRouteMatcherCounters();
+      const miss = snapOntoFirstPass(matcher, [nearTarget[0] + 0.5, nearTarget[1] + 0.5], 50);
+      expect(miss).toBeNull();
+      expect(readRouteMatcherCounters().evaluatedEdges).toBe(0);
     } finally {
       setRouteMatcherCounting(false);
     }

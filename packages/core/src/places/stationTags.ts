@@ -80,18 +80,67 @@ export interface StationFuel {
   octane?: number;
 }
 
+interface SocketSpec {
+  readonly tag: string;
+  readonly outputTag: string;
+  readonly socket: StationSocket;
+  readonly cable: boolean;
+  readonly key: string;
+}
+
+const SOCKET_SPECS: readonly SocketSpec[] = Object.entries(SOCKETS).map(([name, socket]) => {
+  const tag = `socket:${name}`;
+  const cable = name.endsWith("_cable");
+  return {
+    tag,
+    outputTag: `${tag}:output`,
+    socket,
+    cable,
+    key: `${socket}${cable}`,
+  };
+});
+
+const UNIT_RE = /([km]?)(?:w|va)\b/i;
+const NUMBER_RE = /\d+(?:[.,]\d+)?/g;
+const DIGITS_ONLY_RE = /^\d+$/;
+
+function partMaxKw(part: string): number {
+  const unit = UNIT_RE.exec(part)?.[1]?.toLowerCase();
+  let max = 0;
+  NUMBER_RE.lastIndex = 0;
+  let match: RegExpExecArray | null = NUMBER_RE.exec(part);
+  while (match !== null) {
+    const raw = match[0];
+    const power = Number(raw.includes(",") ? raw.replace(",", ".") : raw);
+    const kw =
+      unit === "m"
+        ? power * 1000
+        : unit === "" || (unit === undefined && power >= 2000)
+          ? power / 1000
+          : power;
+    if (kw > max) max = kw;
+    match = NUMBER_RE.exec(part);
+  }
+  return max;
+}
+
 /** The highest power in a value such as `22 kW`, `3,7 kW`, `7-22 kW` or `300 kW;150 kW`. */
 function highestKilowatts(value: string | undefined): number | undefined {
-  const powers = (value ?? "").split(";").flatMap((part) => {
-    const unit = /([km]?)(?:w|va)\b/i.exec(part)?.[1]?.toLowerCase();
-    return (part.match(/\d+(?:[.,]\d+)?/g) ?? []).map((number) => {
-      const power = Number(number.replace(",", "."));
-      if (unit === "m") return power * 1000;
-      // Without a unit it is in kilowatts, unless only watts make sense.
-      return unit === "" || (unit === undefined && power >= 2000) ? power / 1000 : power;
-    });
-  });
-  const highest = Math.max(0, ...powers);
+  if (!value) return undefined;
+  let highest = 0;
+  if (!value.includes(";")) {
+    highest = partMaxKw(value);
+  } else {
+    let start = 0;
+    while (start <= value.length) {
+      const sep = value.indexOf(";", start);
+      const part = sep < 0 ? value.slice(start) : value.slice(start, sep);
+      const kw = partMaxKw(part);
+      if (kw > highest) highest = kw;
+      if (sep < 0) break;
+      start = sep + 1;
+    }
+  }
   return highest > 0 ? highest : undefined;
 }
 
@@ -101,29 +150,31 @@ function highestKilowatts(value: string | undefined): number | undefined {
  * with the higher number and power.
  */
 export function stationPlugs(tags: Readonly<Record<string, string>>): StationPlug[] {
-  const plugs = new Map<string, StationPlug>();
-  for (const [name, socket] of Object.entries(SOCKETS)) {
-    const tag = `socket:${name}`;
-    const outputTag = `${tag}:output`;
-    const value = tags[tag]?.trim();
-    const output = highestKilowatts(tags[outputTag]);
+  let plugs: Map<string, StationPlug> | undefined;
+  for (const spec of SOCKET_SPECS) {
+    const rawValue = tags[spec.tag];
+    const rawOutput = tags[spec.outputTag];
+    if (rawValue === undefined && rawOutput === undefined) continue;
+    const value = rawValue?.trim();
+    const output = highestKilowatts(rawOutput);
     // Some stations give the power of a plug alone.
     if (value ? value === "no" || value === "0" : !output) continue;
 
-    const cable = name.endsWith("_cable");
-    const key = `${socket}${cable}`;
-    const same = plugs.get(key);
-    const count = Math.max(/^\d+$/.test(value ?? "") ? Number(value) : 0, same?.count ?? 0);
+    plugs ??= new Map<string, StationPlug>();
+    const same = plugs.get(spec.key);
+    const parsedCount = value && DIGITS_ONLY_RE.test(value) ? Number(value) : 0;
+    const count = Math.max(parsedCount, same?.count ?? 0);
     const powerKw = Math.max(output ?? 0, same?.powerKw ?? 0);
-    plugs.set(key, {
-      tags: [...(same?.tags ?? []), ...(value ? [tag] : []), ...(output ? [outputTag] : [])],
-      socket,
-      ...(cable ? { cable } : {}),
-      ...(count ? { count } : {}),
-      ...(powerKw ? { powerKw } : {}),
-    });
+    const plugTags = same ? same.tags.slice() : [];
+    if (value) plugTags.push(spec.tag);
+    if (output) plugTags.push(spec.outputTag);
+    const plug: StationPlug = { tags: plugTags, socket: spec.socket };
+    if (spec.cable) plug.cable = true;
+    if (count) plug.count = count;
+    if (powerKw) plug.powerKw = powerKw;
+    plugs.set(spec.key, plug);
   }
-  return [...plugs.values()];
+  return plugs ? [...plugs.values()] : [];
 }
 
 /** The most power a charging station gives when it is not known for each plug. */

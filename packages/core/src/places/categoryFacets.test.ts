@@ -104,6 +104,19 @@ describe("applyFacetFilters", () => {
     const ids = applyFacetFilters(results, { brand: ["Q42717773"] }).map((p) => p.id);
     expect(ids).toEqual(["ionity"]);
   });
+
+  it("handles semicolon-separated brand QIDs, missing tags and whitespace gracefully", () => {
+    const results = [
+      place("multiBrand", { "operator:wikidata": " Q1 ; Q42717773 " }),
+      place("blank", { wheelchair: "  ;  ", cuisine: " ; unknown ; " }),
+      place("noTags"),
+    ];
+    expect(applyFacetFilters(results, { brand: ["Q42717773"] }).map((p) => p.id)).toEqual([
+      "multiBrand",
+    ]);
+    expect(applyFacetFilters(results, { wheelchairAccessible: ["on"] })).toEqual([]);
+    expect(applyFacetFilters(results, { cuisine: ["italian"] })).toEqual([]);
+  });
 });
 
 describe("facetsForCategory", () => {
