@@ -184,13 +184,6 @@ export const CATEGORY_FACETS: readonly CategoryFacet[] = [
   },
 ];
 
-const TOGGLE_MATCH_SETS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
-  CATEGORY_FACETS.filter((f) => f.type === "toggle" && f.matchValues).map((f) => [
-    f.id,
-    new Set(f.matchValues),
-  ]),
-);
-
 /** Facets offered for a given category, in registry order. */
 export function facetsForCategory(categoryId: string | null | undefined): CategoryFacet[] {
   if (!categoryId) return [];
@@ -230,7 +223,7 @@ type ActiveFacetMatcher =
   | {
       readonly kind: "toggle";
       readonly tag: string;
-      readonly matchSet: ReadonlySet<string> | undefined;
+      readonly matchSet: ReadonlySet<string>;
     }
   | {
       readonly kind: "multi";
@@ -259,7 +252,7 @@ export function applyFacetFilters(
       active.push({
         kind: "toggle",
         tag: f.tag,
-        matchSet: TOGGLE_MATCH_SETS.get(f.id),
+        matchSet: new Set(f.matchValues),
       });
     } else {
       active.push({
@@ -286,7 +279,7 @@ export function applyFacetFilters(
       if (!matcher) continue;
       if (matcher.kind === "toggle") {
         const raw = osmTags[matcher.tag];
-        if (!raw || !matcher.matchSet || !hasMatchingRawToken(raw, matcher.matchSet)) {
+        if (!raw || !hasMatchingRawToken(raw, matcher.matchSet)) {
           matched = false;
           break;
         }

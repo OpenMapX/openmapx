@@ -38,6 +38,22 @@ describe("applyFacetFilters", () => {
     expect(ids).toEqual(["yes", "designated", "limited"]);
   });
 
+  it("uses the current toggle values each time a filter is applied", () => {
+    const facet = CATEGORY_FACETS.find(({ id }) => id === "wheelchairAccessible");
+    assert.isDefined(facet);
+    const original = facet.matchValues;
+    const yes = place("yes", { wheelchair: "yes" });
+    const results = [yes, place("limited", { wheelchair: "limited" })];
+    const selection = { wheelchairAccessible: ["on"] };
+    expect(applyFacetFilters(results, selection)).toEqual(results);
+    try {
+      facet.matchValues = ["yes"];
+      expect(applyFacetFilters(results, selection)).toEqual([yes]);
+    } finally {
+      facet.matchValues = original;
+    }
+  });
+
   it("keeps places that name their kind of outdoor seating", () => {
     const results = [
       place("yes", { outdoor_seating: "yes" }),
