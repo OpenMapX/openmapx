@@ -2429,6 +2429,7 @@ describe("directions input behaviour", () => {
 
     it("moves each stop with its label to the optimized position", () => {
       seedThreeStops();
+      act(() => useDirectionsStore.getState().insertWaypoint(2, [13.74, 51.05], "Dresden"));
       renderPanel();
       fireEvent.click(screen.getByRole("button", { name: /directions.optimizeStopOrder/ }));
       const [, callbacks] = optimizeMutate.mock.calls[0] as [
@@ -2436,14 +2437,15 @@ describe("directions input behaviour", () => {
         { onSuccess: (result: { optimizedOrder: number[] }) => void },
       ];
 
-      act(() => callbacks.onSuccess({ optimizedOrder: [0, 2, 1] }));
+      act(() => callbacks.onSuccess({ optimizedOrder: [0, 2, 1, 3] }));
 
       expect(useDirectionsStore.getState().waypoints.map((wp) => wp.label)).toEqual([
         "Berlin",
-        "Munich",
+        "Dresden",
         "Leipzig",
+        "Munich",
       ]);
-      expect(inputValues()).toEqual(["Berlin", "Munich", "Leipzig"]);
+      expect(inputValues()).toEqual(["Berlin", "Dresden", "Leipzig", "Munich"]);
     });
 
     it("keeps the order and reports a failed optimization", async () => {

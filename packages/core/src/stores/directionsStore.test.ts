@@ -218,30 +218,57 @@ describe("waypoint schedules", () => {
     expect(useDirectionsStore.getState().hasScheduleConstraints()).toBe(true);
   });
 
+  it.each([
+    { order: [0, 2, 0, 3] },
+    { order: [0, 1, 1, 3] },
+    { order: [0, 1, 3] },
+    { order: [0, 1, 4, 3] },
+    { order: [0, 1, 1.5, 3] },
+    { order: [1, 0, 2, 3] },
+    { order: [0, 1, 3, 2] },
+  ])("leaves the trip intact for invalid visit order $order", ({ order }) => {
+    const store = useDirectionsStore.getState();
+    store.addWaypoint(0);
+    store.addWaypoint(1);
+    const before = useDirectionsStore.getState();
+    expect(before.waypoints).toHaveLength(4);
+    expect(store.applyWaypointOrder(order)).toBe(false);
+    expect(useDirectionsStore.getState()).toBe(before);
+  });
+
   it("moves whole waypoints when applying an optimized order", () => {
     const store = useDirectionsStore.getState();
     store.addWaypoint(0);
+    store.addWaypoint(1);
     useDirectionsStore.getState().setWaypoint(0, [0, 0], "A");
     useDirectionsStore.getState().setWaypoint(1, [1, 1], "B");
     useDirectionsStore.getState().setWaypoint(2, [2, 2], "C");
+    useDirectionsStore.getState().setWaypoint(3, [3, 3], "D");
     useDirectionsStore.getState().setWaypointSchedule(1, { dwellSeconds: 900 });
 
-    expect(useDirectionsStore.getState().applyWaypointOrder([0, 2, 1])).toBe(true);
+    expect(useDirectionsStore.getState().applyWaypointOrder([0, 2, 1, 3])).toBe(true);
     const after = useDirectionsStore.getState().waypoints;
-    expect(after.map((wp) => wp.label)).toEqual(["A", "C", "B"]);
+    expect(after.map((wp) => wp.label)).toEqual(["A", "C", "B", "D"]);
     expect(after[2]?.schedule).toEqual({ dwellSeconds: 900 });
-    expect(after.map((wp) => wp.type)).toEqual(["origin", "waypoint", "destination"]);
+    expect(after.map((wp) => wp.type)).toEqual(["origin", "waypoint", "waypoint", "destination"]);
   });
 
   it("refuses to reorder while a window constraint is set", () => {
     useDirectionsStore.getState().addWaypoint(0);
+    useDirectionsStore.getState().addWaypoint(1);
     useDirectionsStore.getState().setWaypoint(0, [0, 0], "A");
     useDirectionsStore.getState().setWaypoint(1, [1, 1], "B");
     useDirectionsStore.getState().setWaypoint(2, [2, 2], "C");
+    useDirectionsStore.getState().setWaypoint(3, [3, 3], "D");
     useDirectionsStore.getState().setWaypointSchedule(1, { fixedAt: "2026-09-01T14:00" });
 
-    expect(useDirectionsStore.getState().applyWaypointOrder([0, 2, 1])).toBe(false);
-    expect(useDirectionsStore.getState().waypoints.map((wp) => wp.label)).toEqual(["A", "B", "C"]);
+    expect(useDirectionsStore.getState().applyWaypointOrder([0, 2, 1, 3])).toBe(false);
+    expect(useDirectionsStore.getState().waypoints.map((wp) => wp.label)).toEqual([
+      "A",
+      "B",
+      "C",
+      "D",
+    ]);
   });
 
   it("clears the trip time and every schedule on close", () => {

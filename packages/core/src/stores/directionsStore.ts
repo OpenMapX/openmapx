@@ -19,6 +19,7 @@ import {
   isBikeSpeedKmh,
 } from "../routing/bicycleOptions";
 import { type JourneyDraft, MAX_DIRECTIONS_WAYPOINTS } from "../routing/journeyIntent";
+import { isValidWaypointOrder } from "../routing/waypointOrder";
 import type { ResolvedTravelPlan } from "../travel-plans/resolve";
 import type { LngLat } from "../types/geometry";
 import { coordinateId } from "../types/placeIds";
@@ -217,7 +218,7 @@ export interface DirectionsState {
   /**
    * Reorder waypoints by original index, moving each waypoint object whole so
    * its schedule travels with it. Returns false (leaving the order untouched)
-   * when a time window is set, because reordering could break an appointment.
+   * for an invalid order or when reordering could break an appointment.
    */
   applyWaypointOrder: (order: number[]) => boolean;
   /** Any waypoint carries `departAfter`, `arriveBy` or `fixedAt`. */
@@ -657,7 +658,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
 
     applyWaypointOrder: (order) => {
       const wps = get().waypoints;
-      if (order.length !== wps.length) return false;
+      if (!isValidWaypointOrder(order, wps.length)) return false;
       if (wps.some((wp) => hasWindow(wp.schedule))) return false;
       const reordered = order.flatMap((index) => {
         const waypoint = wps[index];

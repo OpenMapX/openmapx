@@ -110,13 +110,39 @@ describe("Optimize through the real mutation", () => {
   });
 
   it("moves each stop with its label to the optimized position", async () => {
+    act(() => useDirectionsStore.getState().insertWaypoint(2, DRESDEN, "Dresden"));
     const request = await startOptimize();
 
-    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 2, 1] }));
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 2, 1, 3] }));
 
     expect((await screen.findByRole("alert")).textContent).toBe("directions.routeOptimized");
-    expect(labels()).toEqual(["Berlin", "Munich", "Leipzig"]);
-    expect(inputValues()).toEqual(["Berlin", "Munich", "Leipzig"]);
+    expect(labels()).toEqual(["Berlin", "Dresden", "Leipzig", "Munich"]);
+    expect(inputValues()).toEqual(["Berlin", "Dresden", "Leipzig", "Munich"]);
+  });
+
+  it.each([
+    { optimizedOrder: [0, 0, 2] },
+    { optimizedOrder: [0, 2, 1] },
+    { optimizedOrder: undefined },
+  ])(
+    "reports a failed request without editing the trip for $optimizedOrder",
+    async ({ optimizedOrder }) => {
+      const request = await startOptimize();
+      await answer(request, Response.json({ ...emptyRoute(), optimizedOrder }));
+      expect((await screen.findByRole("alert")).textContent).toBe("directions.routeRequestFailed");
+      expect(labels()).toEqual(["Berlin", "Leipzig", "Munich"]);
+    },
+  );
+
+  it("keeps an appointment added during the request", async () => {
+    const request = await startOptimize();
+    act(() =>
+      useDirectionsStore.getState().setWaypointSchedule(1, { fixedAt: "2027-01-03T10:00" }),
+    );
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 1, 2] }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "directions.scheduleOptimizeBlocked",
+    );
   });
 
   it.each([
@@ -144,34 +170,35 @@ describe("Optimize through the real mutation", () => {
     {
       edit: "switching to transit",
       change: () => useDirectionsStore.getState().setMode("transit"),
-      expected: ["Berlin", "Leipzig", "Munich"],
+      expected: ["Berlin", "Leipzig", "Nuremberg", "Munich"],
     },
     {
       edit: "changing route preferences",
       change: () =>
         useDirectionsStore.getState().setAvoidFerries(!useDirectionsStore.getState().avoidFerries),
-      expected: ["Berlin", "Leipzig", "Munich"],
+      expected: ["Berlin", "Leipzig", "Nuremberg", "Munich"],
     },
     {
       edit: "replacing the middle stop",
       change: () => useDirectionsStore.getState().setWaypoint(1, DRESDEN, "Dresden"),
-      expected: ["Berlin", "Dresden", "Munich"],
+      expected: ["Berlin", "Dresden", "Nuremberg", "Munich"],
     },
     {
       edit: "reversing the stops",
       change: () => useDirectionsStore.getState().reverseWaypoints(),
-      expected: ["Munich", "Leipzig", "Berlin"],
+      expected: ["Munich", "Nuremberg", "Leipzig", "Berlin"],
     },
     {
       edit: "moving a stop",
       change: () => useDirectionsStore.getState().reorderWaypoints(2, 1),
-      expected: ["Berlin", "Munich", "Leipzig"],
+      expected: ["Berlin", "Nuremberg", "Leipzig", "Munich"],
     },
   ])("ignores an optimization after $edit while pending", async ({ change, expected }) => {
+    act(() => useDirectionsStore.getState().insertWaypoint(2, [11.08, 49.45], "Nuremberg"));
     const request = await startOptimize();
 
     act(change);
-    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [2, 0, 1] }));
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 2, 1, 3] }));
 
     expect(inputValues()).toEqual(expected);
     expect(labels()).toEqual(expected);
