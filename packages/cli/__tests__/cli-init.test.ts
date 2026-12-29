@@ -164,7 +164,9 @@ describe("openmapx init", () => {
     expect(env.DATA_USE_APPROVED_SOURCES).toBeUndefined();
     for (const source of ["overpass-ch-geocoding", "overpass-ch-routing"])
       expect(console.log).toHaveBeenCalledWith(
-        expect.stringContaining(`Approved source IDs and select ${source}`),
+        expect.stringContaining(
+          `Admin → Settings → Data use → Approved source IDs and select ${source}`,
+        ),
       );
     expect(unexpected).not.toHaveBeenCalled();
   });

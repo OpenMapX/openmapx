@@ -80,6 +80,7 @@ function makeSelectChain() {
     from: vi.fn().mockReturnThis(),
     where: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
+    for: vi.fn().mockReturnThis(),
     // biome-ignore lint/suspicious/noThenProperty: drizzle builders are thenable; stub must mirror that.
     then(onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) {
       return Promise.resolve(selectResolveWith).then(onFulfilled, onRejected);
@@ -986,5 +987,41 @@ describe("OSM query settings", () => {
     await save({ "dataUse.allowGreyArea": false, [key]: false });
     expect(gatedAtFirstRead.sort()).toEqual(["grey-source", "nc-source"]);
     expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+  });
+});
+
+describe("remote credential writes", () => {
+  const url = "/admin/settings/remote-bindings/" + "a".repeat(64) + "/credential";
+  it("rejects unauthenticated writes before reading the vault", async () => {
+    for (const method of ["PUT", "DELETE"] as const) {
+      mockRequireAdmin.mockRejectedValueOnce(
+        Object.assign(new Error("Authentication required"), { statusCode: 401 }),
+      );
+      const response = await app.inject({
+        method,
+        url,
+        payload: method === "PUT" ? { token: "test-token", generation: null } : undefined,
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    expect(mockDbSelect).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stale target without reflecting a credential", async () => {
+    const token = "test-only-secret";
+    const res = await app.inject({ method: "PUT", url, payload: { token, generation: null } });
+    expect(res.statusCode).toBe(409);
+    expect(res.body).not.toContain(token);
+    expect(mockDbInsert).not.toHaveBeenCalled();
+  });
+  it("validates the token and generation before writing", async () => {
+    for (const token of ["", "***", "Bearer bad", "bad\nvalue", "x".repeat(4097)]) {
+      const res = await app.inject({ method: "PUT", url, payload: { token, generation: null } });
+      expect(res.statusCode).toBe(400);
+      if (token) expect(res.body).not.toContain(token);
+    }
+    const res = await app.inject({ method: "DELETE", url });
+    expect(res.statusCode).toBe(400);
   });
 });

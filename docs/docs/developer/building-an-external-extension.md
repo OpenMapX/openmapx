@@ -93,7 +93,9 @@ OpenMapX manages provider order, health, metrics, peer discovery, the attributio
 
 The host warns after 10 seconds in `setup()`. Import and setup must finish within 60 seconds combined. Defer network work until a provider call or scheduled task. Provider calls have deadlines and logs carry the integration ID. Handle cancellation explicitly because deadlines cannot interrupt synchronous JavaScript.
 
-To refuse invalid settings before Admin saves them, export `validateConfig(changes, config)` from your backend entry. Check only the keys in `changes`. The second argument contains the current configuration with the changes applied. Throw to refuse the save, without including values in errors. The host waits three seconds for the check and then shows a generic refusal. The wait cannot interrupt synchronous JavaScript, and a check that timed out keeps running, so return quickly and avoid network calls. This check runs only for a loaded backend when Admin sets configuration, credentials or integration-only extension settings. Also check required values in `setup` for installations, resets and changes made while unloaded.
+Export `validateConfig(changes, config)` from the backend entry to reject settings before Admin saves them. Validate the keys in `changes` against the resulting `config`. Throw without exposing values. The host reports a generic refusal after three seconds. Synchronous JavaScript can still block, and a timed-out check continues running. Avoid network calls.
+
+Admin runs this check on a loaded backend for configuration, credentials and integration-only extension settings. Validate required values in `setup` too, including after installation, resets or edits while unloaded.
 
 ### Declining a request and validating payloads
 
@@ -112,17 +114,31 @@ In particular, `parseProviderRecords` treats a nonempty list whose every row fai
 
 ### Weather readings
 
-`WeatherProvider` and its response types come from `@openmapx/integration-sdk/weather`. Current weather requires `temperature`, `weatherCode` and `time`; `feelsLike`, `humidity`, `pressure`, `windSpeed`, `windDirection`, `windGusts`, `precipitation`, `cloudCover` and `isDay` are optional. An hourly point requires `time`, `temperature` and `weatherCode`. Its `time` is an instant with `Z` or an offset, and the points start with the current or the next step. `precipitationProbability`, `precipitation`, `windSpeed`, `windDirection`, `cloudCover` and `pressure` are optional. A daily point requires `date`, `weatherCode`, `temperatureMax` and `temperatureMin`; `timeZone`, `precipitationSum`, `windSpeedMax`, `sunrise` and `sunset` are optional. Daily `date` is the location's calendar date, with an IANA `timeZone` when known. Forecast methods return `{ points, source, contributors }`, with receipts on individual points. Missing readings stay absent and must be rendered as absence, never as zero; preserve a measured zero. Do not invent a weather code or required temperature to manufacture a usable point.
+Import `WeatherProvider` and the [reading types](https://github.com/OpenMapX/openmapx/blob/main/packages/core/src/types/weather.ts) from `@openmapx/integration-sdk/weather`. Every reading needs a numeric `weatherCode`.
 
-`weatherCode` remains a required number in the host's WMO weather-code vocabulary. Hosts render codes `0` to `6`, `10`, `45`, `48`, `51`, `53`, `55` to `57`, `61`, `63`, `65` to `69`, `71`, `73`, `75`, `77`, `80` to `86`, `89`, `90`, `95` to `97` and `99` with condition descriptions and Meteocons icons. This includes WMO 4677 present-weather codes `4` (smoke), `5` (haze), `6` (dust) and `10` (mist). Keep mist distinct from haze and fog (`45`). Other numeric codes keep the generic Unknown description and overcast icon. When the source does not identify day or night, hosts choose the icon variant from the sun's position at the place and time, so omit `isDay` rather than guessing it. Preserve the source's code rather than substituting a made-up known code.
+| Reading | Other required fields                      | Time convention                                                       |
+| ------- | ------------------------------------------ | --------------------------------------------------------------------- |
+| Current | `temperature`, `time`                      | Time of the observation                                               |
+| Hourly  | `temperature`, `time`                      | Instant with `Z` or an offset, starting with the current or next step |
+| Daily   | `temperatureMax`, `temperatureMin`, `date` | The location's calendar date. Include the IANA `timeZone` when known. |
+
+Forecast methods return `{ points, source, contributors }`. Preserve the source receipts on each point. Omit missing optional readings, preserve measured zeros and skip points that lack required values.
+
+Keep the provider's WMO code. The host supplies descriptions and Meteocons icons for `0` to `6`, `10`, `45`, `48`, `51`, `53`, `55` to `57`, `61`, `63`, `65` to `69`, `71`, `73`, `75`, `77`, `80` to `86`, `89`, `90`, `95` to `97` and `99`. WMO 4677 codes `4`, `5`, `6` and `10` mean smoke, haze, dust and mist. Keep mist distinct from fog (`45`). Other numbers show **Unknown** with an overcast icon. Omit `isDay` when the source has no day or night flag. The host uses the Sun's position.
 
 ### Choosing the HTTP path
 
 Use `ctx.http` (or its injected `HttpClient`) for approved remote requests and `ctx.upstreamRuntime` for quota-bound acquisition. The host checks the destination, method, headers and parameters on each call. SDK helpers such as `fetchJson` and `safeFetch*` cannot use a remote operation grant. The host refuses redirects for these operations.
 
-`ctx.http` bounds responses and deadlines. It validates HTTP(S), rejects URL credentials, blocks non-public literal and DNS addresses (including loopback, private, link-local, CGNAT, multicast, unspecified and IPv6 unique-local addresses), and pins the checked DNS answers to the socket. Only the hosts of enabled, declared and resolved services delivered by the same extension package are exempt from the private-address check. The host checks ownership recorded by the host CLI. Missing ownership, core services, other packages' services and arbitrary configured private URLs grant no exemption. Destination refusals have `name: "HttpDestinationError"`, stable `code: "HTTP_DESTINATION_REFUSED"` and `reason: "policy" | "resolution"`, without the URL, addresses or credentials. The class is exported from `@openmapx/integration-sdk/errors`; check the code when errors cross bundle boundaries, where class identity may differ.
+`ctx.http` limits response size and deadlines. It validates HTTP(S), rejects URL credentials, blocks non-public addresses and pins checked DNS answers to the socket. Only enabled, declared services resolved from the same package qualify for private access. The host verifies ownership against CLI records. A private endpoint in configuration alone grants no access.
 
-`safeFetchJson`, `safeFetchText` and `safeFetchTextResponse` validate HTTP(S), reject private/non-public literal and resolved addresses by default, pin checked DNS addresses to sockets, and recheck every redirect. They bound the body and total deadline. The SDK supplies the transport. `safeFetchJson` always parses the complete response. Use `safeFetchTextResponse` for text and response metadata, including when you need to verify a digest before parsing. `allowPrivateHosts` is an explicit exception for an authorized private feed mirror, not a default for arbitrary configuration. When credentials are sent, supply `allowedRedirectHosts` and, for same-origin credentials, `allowedRedirectOrigin`; the private-address guard alone does not stop credential forwarding. Avoid credentials in URLs. The provider HTTP gate refuses raw `fetch` and direct runtime imports of `http`, `https`, `http2` (including their `node:` forms), `undici`, `axios`, `got` and `node-fetch`. It also checks literal `process.getBuiltinModule` calls. The other lint gate requires captured cache writes through a writer from `captureCacheWriter` (in-tree code may also use `withCache`), so results retain their source receipts.
+A refusal returns `HttpDestinationError` from `@openmapx/integration-sdk/errors` with reason `policy` or `resolution`. Check `code === "HTTP_DESTINATION_REFUSED"` across bundle boundaries where class identity may differ. The error omits URLs, addresses and credentials.
+
+For feeds, `safeFetchJson` parses the whole response. Use `safeFetchText` for text or `safeFetchTextResponse` for metadata and text, for example to verify a digest before parsing. All three bound body size and total time, validate HTTP(S), block non-public addresses by default, pin DNS and recheck redirects.
+
+Reserve `allowPrivateHosts` for an authorized private mirror. Keep credentials out of URLs. For credentialed requests set `allowedRedirectHosts` and, for same-origin credentials, `allowedRedirectOrigin`. Blocking private addresses alone cannot prevent credential forwarding.
+
+The HTTP check rejects raw `fetch`, direct imports of `http`, `https`, `http2` (including `node:` forms), `undici`, `axios`, `got` and `node-fetch`. It checks literal `process.getBuiltinModule` calls too. Write cached results through `captureCacheWriter` to retain source receipts. In-tree code can also use `withCache`.
 
 ### Routing maneuvers
 
@@ -174,7 +190,11 @@ These are record transformations inside your adapter; `a`, `b`, `combined` and t
 
 Register `ctx.schedule(name, { cron | everyMs, deadlineMs }, async run => …)` inside setup, pass `run.signal` to acquisition and check it between steps. Only one run of a task runs at once. Interrupted runs fail at restart; missed ticks are not replayed. Activity lists `integration_task_run` records, pruned after 30 days; this is separate from the admin job runner.
 
-Declare `database.migrations: true` or a PostGIS requirement to get `ctx.db`. An integration's schema is `ext_<id>`, with hyphens replaced by underscores (`extensionSchemaName`). Ship `migrations/0001_init.sql`, then consecutively numbered `NNNN_lower_case_name.sql` files, without gaps or repeats (lowercase letters and digits are allowed in names). Pending files run in order, in one transaction before setup, without the statement timeout, and are recorded in `extension_migration`. Never edit or rename an applied file. Use the next number for each new migration. Migrations must leave the previous code able to run: a failed update can restore files after migrations have committed and show a schema-ahead attention item. `ctx.db.transaction(fn, { timeoutMs })` uses a small pool separate from single statements. See [integration databases](./integration-system.md#database-migrations).
+Declare `database.migrations: true` or a PostGIS requirement for `ctx.db`. The schema is `ext_<id>` with hyphens replaced by underscores (`extensionSchemaName`). Start with `migrations/0001_init.sql` and add consecutive `NNNN_lower_case_name.sql` files. Names can include digits.
+
+**Never edit or rename applied migrations.** Pending files run in one transaction before setup without the statement timeout. The host records them in `extension_migration`. Keep the previous code compatible. A failed update can restore files after commit and flag the newer schema in Admin.
+
+`ctx.db.transaction(fn, { timeoutMs })` uses a separate small pool. See [integration databases](./integration-system.md#database-migrations).
 
 ### Personal data
 
@@ -190,7 +210,9 @@ Declare integration keys in `configSchema`; read resolved values from `ctx.confi
 
 ### Data-use policy
 
-An operator can disallow sources by licence class (non-commercial, unclear rights). The host removes tagged items from JSON responses, but not from tiles, images or other binary responses, untagged payloads or the upstream calls you make. Check the policy yourself before each acquisition and in every route that serves a source's data. `ctx.getDisallowedSourceIds?.()` resolves to the IDs of your own declared sources (and your integration id, where a source carries it) that the policy currently disallows, including sources you add at runtime with `ctx.setDataSources`. The set covers the source IDs you declare: IDs are not namespaced, so a source ID you share with another integration carries that ID's policy. Read it per request, because the operator can change the policy at any time:
+Check source policy before each acquisition and when serving data. The host filters tagged JSON items. That leaves binary responses, tiles, images, untagged data and upstream calls to your code.
+
+Read `ctx.getDisallowedSourceIds?.()` on every request. It returns disallowed IDs from your declared and runtime sources (`ctx.setDataSources`), including your integration ID where a source uses it. Operators can change permissions, including by licence class. Two integrations sharing an ID share its policy.
 
 ```ts
 async function assertAllowed(ctx: IntegrationContext, sourceId: string) {
@@ -313,7 +335,12 @@ Declare `config[]` in `extension.source.json`. Keys are lowerCamel, at most 64 c
 }
 ```
 
-This entry requires the same manifest to declare the service and its provided capability. Integration targets use `integration:<id>` and the integration's config key. Match each target's secret declaration; secret entries have no default. A non-secret, non-generated entry with `"default": ""` marks an optional setting; left empty it is not set on its targets, so each target's own configuration applies: the value set in that component's own settings, or else its schema default. `generated` requires `secret` and creates 64 lower-case hexadecimal characters once, retained across updates and reinstalls. The review collects required human inputs; platform-generated database connections are separate. For a managed field, follow the link in the integration form to **Extensions → Installed**, then open **Settings** for its extension. Edit integration-only settings there. For host-owned settings, use `openmapx ext settings <id>` on the host. See [service configuration](./service-manifest.md#configschema).
+Declare the service and its capability in the same manifest. For integration targets, use `integration:<id>` and the integration's configuration key. Match each target's secret declaration.
+
+- Optional, nonsecret, nongenerated settings use `"default": ""`. When empty, the target keeps its own setting or schema default.
+- Secrets have no default. `generated` requires `secret` and creates 64 lowercase hexadecimal characters once. Updates and reinstalls retain the value. The review collects required human inputs. The platform provisions database connections separately.
+
+Edit integration-only values in **Extensions → Installed → Settings**. Change host-owned values with `openmapx ext settings <id>`. See [service configuration](./service-manifest.md#configschema).
 
 ## Prepare the extension manifest
 
@@ -380,13 +407,19 @@ Replace the sample endpoint with one you have permission to query. Update the ma
 ]
 ```
 
-For a standalone archive, set `extensionId` to `null` and use the integration version. For an extension package, use the installed extension ID and extension version. Match `sourceId` to the integration's manifest. Use one declaration per integration with a single public HTTPS origin, including any port. Put the complete path in each operation. Only uncredentialed GET queries are supported. List each permitted query parameter and its [value type](https://github.com/OpenMapX/openmapx/blob/main/apps/api/src/services/remote-service-binding.ts). Keep credentials out of the declaration, headers and URL. The only permitted request headers are `Accept` and `User-Agent`. Built-in provider endpoints are reserved. A runtime catalogue uses [separate discovery and query approvals](../administration/community-extensions.md#read-public-data-from-another-server).
+For a standalone archive, set `extensionId` to `null` and use the integration version. For an extension package, use the installed extension ID and extension version. Match `sourceId` to the integration's manifest. Use one declaration per integration with a single public HTTPS origin, including any port. Put the complete path in each operation. Only uncredentialed GET queries are supported. List each permitted query parameter and its [value type](https://github.com/OpenMapX/openmapx/blob/main/apps/api/src/services/remote-service-binding.ts). Keep credentials out of the declaration, headers and URL. The only permitted request headers are `Accept` and `User-Agent`. Built-in provider endpoints are reserved.
 
-In **Admin → Settings**, add the entry to the **Remote extension operations** array, preserving any other entries, and save. Review the recipient, paths and parameters under **Approved source IDs**, select `remote.demo-weather.query` and save again. If **Local queries only** is on, review all recipients before turning it off separately. Remove the selection to stop requests. After an update or configuration change, verify the installed version, endpoint and operations and repeat the review. An unverified checkout cannot use these approvals.
+In **Admin → Settings → Data use**, add the entry to the **Remote extension operations** array, preserving any other entries, and save. Review the recipient, paths and parameters under **Approved source IDs**, select `remote.demo-weather.query` and save again. If **Local queries only** is on, review all recipients before turning it off separately. Remove the selection to stop requests. After an update or configuration change, verify the installed version, endpoint and operations and repeat the review. An unverified checkout cannot use these approvals.
+
+### Publish sources from a remote catalogue
+
+A changing catalogue needs a verified installed extension package. A standalone archive can use a fixed source only. Declare `runtimeDataSources: true` and give the endpoint a nonsecret configuration property with `format: "url"`. The host checks the installed version and the property named in the remote declaration.
+
+Ask the operator to [authorize discovery](../guides/openconditions.md#approve-and-verify-requests) first. Use `ctx.http` for the approved discovery request, then call `ctx.setDataSources` with the results. If registration returns `[]`, check the endpoint, the latest discovery response and whether the policy changed between the two calls. Queries and health checks need separate approvals.
 
 ### Request a reading
 
-In **Admin → Integrations → Weather**, put the demo provider first and disable any providers that must not receive coordinates. Weather can fall back to another provider after a failure. Request a public location from the development API or substitute the managed instance’s HTTPS origin.
+In **Admin → Integrations → Weather**, put the demo provider first and disable any providers that must not receive coordinates. Weather skips ineligible providers. If the selected provider fails, the current-weather request stops and returns HTTP 502. Request a public location from the development API or substitute the managed instance’s HTTPS origin.
 
 ```bash
 curl -fsS 'http://localhost:3001/api/integrations/weather/current?lat=52.52&lng=13.405'

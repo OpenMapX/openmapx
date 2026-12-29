@@ -72,6 +72,8 @@ The page behind a share link shows the places on a map and in a list. Choose a p
 
 Invitations expire after 7 days by default. Live and snapshot links default to **Never**. Before creating a link, you can choose **Never** or an expiry of 1, 7 or 30 days. You can **reset** a link to replace its URL immediately or **delete** it at any time. Revocation is immediate and responses are non-cacheable (`Cache-Control: no-store`).
 
+If the operator restores the database, all links and invitations stop working. People who accepted an invitation lose access too. Check the restored list before sending a new link or invitation. Copies people saved separately stay independent.
+
 Each account can hold 100 share links, including expired links until deleted. Snapshot lists support at most 1,000 places. Live list reads also return at most 1,000 entries, so use smaller lists when sharing a large collection.
 
 Anyone with a live or snapshot URL can read the shared content. The page omits account identity and asks search engines not to index it; that does not prevent recipients from copying or forwarding it. Shared places include their provider identifiers and credits when available. Notes stay private. List names, place names, addresses and locations can still identify you. Review them before creating a link.

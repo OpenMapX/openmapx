@@ -575,3 +575,95 @@ it("associates an unreadable boolean warning with the switch showing the default
     /stored value is not valid/i,
   );
 });
+
+describe("remote endpoint credentials", () => {
+  function show(generation: string | null = null) {
+    const target = {
+      bindingKey: "a".repeat(64),
+      integrationId: "reports",
+      extensionId: "weather",
+      version: "1.2.0",
+      base: "https://reports.internal:8443/v1",
+      privateAddresses: ["10.2.3.4"],
+      operations: ["discover /sources", "query /features"],
+      generation,
+      unreadable: false,
+    };
+    const setting = {
+      group: "policy",
+      key: "dataUse.remoteBindings",
+      label: "Remote extension operations",
+      type: "object",
+      source: "database",
+      value: [],
+      envOverride: false,
+      secret: false,
+      remoteCredentials: [target],
+    } as const;
+    mockGroup("Policy", [{ ...setting }]);
+    render(<SystemSettings />, { wrapper: createQueryWrapper() });
+    return target;
+  }
+  it("saves the credential separately and clears the password on submission", async () => {
+    const target = show();
+    const input = (await screen.findByLabelText("Proxy token")) as HTMLInputElement;
+    expect(input.type).toBe("password");
+    expect(screen.getByText(target.base)).toBeTruthy();
+    fireEvent.change(input, { target: { value: "sample-proxy-token" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save token" }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true),
+    );
+    const [url, init] = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT") ?? [];
+    expect(String(url)).toContain("/settings/remote-bindings/" + target.bindingKey + "/credential");
+    expect(JSON.parse(init.body)).toEqual({ generation: null, token: "sample-proxy-token" });
+    expect(input.value).toBe("");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+  });
+  it("confirms removal of the displayed generation and handles a stale form", async () => {
+    const generation = "441bc79b-663e-473f-850b-c0cef00a3ad1";
+    show(generation);
+    const remove = await screen.findByRole("button", { name: "Remove token" });
+    fireEvent.click(remove);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "private failure detail" }, { status: 409 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+    await screen.findByText(/Review the latest settings/);
+    const [url] = fetchMock.mock.calls.find(([, init]) => init?.method === "DELETE") ?? [];
+    expect(String(url)).toContain("generation=" + generation);
+    expect(screen.queryByText("private failure detail")).toBeNull();
+  });
+});
+
+it("does not grant a replacement credential from an unsaved approval", async () => {
+  const id = "remote.reports.discover";
+  const grant = (code: string) => ({
+    group: "policy",
+    key: "dataUse.approvedSources",
+    label: "Approvals",
+    type: "string",
+    secret: false,
+    value: "",
+    source: "database" as const,
+    envOverride: false,
+    options: [id],
+    providerChoices: [{ id, code, name: "Reports", reason: "approval", mode: "" }],
+  });
+  mockGroup("General", [grant("first")]);
+  const client = createTestQueryClient();
+  render(<SystemSettings />, { wrapper: createQueryWrapper(client) });
+  fireEvent.mouseDown(await screen.findByRole("combobox"));
+  fireEvent.click(await screen.findByRole("option"));
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+  act(() => {
+    client.setQueriesData(
+      { queryKey: ["admin", "settings"] },
+      { groups: [{ id: "general", label: "General", settings: [grant("second")] }] },
+    );
+  });
+  await screen.findByText(/Settings changed. Check again./);
+  expect(screen.getByRole("button", { name: /^Save/ })).toBeDisabled();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+});

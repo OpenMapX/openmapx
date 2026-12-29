@@ -26,7 +26,7 @@ An icon is 24 px in a header, 20 px in a button or row (`fontSize="small"`) and 
 
 ## Several facts together
 
-Write facts the way you would say them. Avoid em and en dashes between phrases. For example, write “You’re offline. Showing cached data.” Keep a compact range such as `10–30 min` or a single dash for a missing value. Never put a dot (`·` or `•`) between facts. Keep punctuation within words such as `col·legi` and use bullets for lists.
+Write facts the way you would say them. For example, write “You’re offline. Showing cached data.” Never use a middle dot or bullet to join facts. Keep punctuation that belongs inside a word. Use bullets for lists. The interface can use compact numeric ranges and a single missing-value marker. In documentation, spell out ranges with “to” and name missing values.
 
 | The facts                              | Write                                      | Example                          |
 | -------------------------------------- | ------------------------------------------ | -------------------------------- |

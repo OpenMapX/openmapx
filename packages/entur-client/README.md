@@ -68,7 +68,7 @@ the original values, so schema defaults do not add radius, weight or other omitt
 parameters. Zero and false values are retained where valid, `undefined` is
 omitted, and array parameters use form-style comma-separated values
 (`explode: false`). Autocomplete requires a nonblank `q` or a meaningful filter;
-any focus settings require both `lat` and `lon`. Place lookup accepts 1–100
+any focus settings require both `lat` and `lon`. Place lookup accepts 1 to 100
 nonblank, comma-free native IDs. Responses validate finite WGS84 coordinates;
 additive fields are tolerated and stripped. An unknown supplier is a response
 error. An unknown string `stopPlaceRole` is omitted, while a non-string role is

@@ -19,15 +19,28 @@ stat -c '%g' /var/run/docker.sock
 
 You should see a Docker server version, a Compose version and the socket's numeric group ID. The launcher refuses remote Docker contexts. Use only a trusted account with Docker access. Anyone with control of the Docker daemon can change the host.
 
-- Keep one stack per Docker daemon. Container names are fixed. Run one primary API process per database so that admin jobs, scheduled tasks and recovery of interrupted jobs have a single owner. An additional API process on the same database must set `OPENMAPX_API_SERVE_ONLY=1`. It then only serves requests, and the jobs its requests start run in the primary. Each process keeps its own rate limits, live job progress comes from the primary only, and an integration reload applies only to the process that runs it. Send requests under `/api/shares/` to the primary, because only the primary knows the [arrivals that people share](../features/directions.md#share-your-arrival).
+- Run one stack per Docker daemon because container names are fixed. Use one primary API process per database to own scheduled work, admin jobs and recovery.
 - Choose a private, absolute directory with a simple path such as `/srv/openmapx`. Avoid whitespace and shell punctuation. The launcher mounts the instance at the same path inside its container, so avoid system directories, `/app` and `/home/node`.
 - Only the deployment account should be able to write the directory. `openmapx init` refuses root ownership and sets `UID` and `GID` in `infra/docker/.env`. If you created the layout by hand, check ownership and run `chmod go-w . infra infra/docker infra/docker/secrets` from the instance directory before rendering. These directories protect the keys used to authorize host operations.
+
+<details>
+<summary>Additional API processes</summary>
+
+Set `OPENMAPX_API_SERVE_ONLY=1` on each additional process. The primary runs all jobs and supplies live job progress. Send `/api/shares/` requests to the primary so [arrival links](../features/directions.md#share-your-arrival) work. Rate limits and integration reloads apply to each process separately.
+
+</details>
 
 ## Network
 
 Point a domain at this host. For a public installation, allow incoming TCP 80 for certificate validation and 443 for HTTPS, plus optional UDP 443 for HTTP/3. If you publish an IPv6 address, test routing, forwarding and firewall rules over IPv6 as well as IPv4. For an existing web server, [configure an external proxy](./managing-services.md#behind-an-existing-reverse-proxy).
 
 Allow outbound access to container registries and to the [data providers you choose](../guides/integration-directory.mdx). Providers may require accounts, attribution, API keys or a paid plan. Use publicly accessible OpenMapX images for the launcher. It does not inherit your Docker login. Community images must be publicly pullable.
+
+### Private access
+
+For a VPN-only map, allow traffic to the map from the VPN subnet at the upstream firewall. Block other inbound traffic to TCP 80, TCP 443 **and UDP 443** on IPv4 and IPv6. Bundled Traefik publishes the UDP port for HTTP/3. Check that the host's public address cannot bypass your rules.
+
+Blocking public access to port 80 also blocks Traefik's HTTP certificate challenge. Use [an existing proxy](./managing-services.md#behind-an-existing-reverse-proxy) with a certificate your devices trust, for example one validated through DNS. Keep the origin private and test both the map and `/api/status` from outside the VPN.
 
 ## Hardware
 

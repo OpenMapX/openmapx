@@ -20,7 +20,7 @@ jobs:
       github.event_name == 'merge_group' ||
       (github.event.issue.pull_request &&
        (github.event.comment.body == 'recheck' ||
-        github.event.comment.body == 'I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).'))
+        github.event.comment.body == 'I have read and agree to the OpenMapX CLA v3 (5e86451923a3).'))
     name: check / record signature
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -34,6 +34,41 @@ jobs:
         if: github.event_name == 'merge_group'
         run: echo "Signatures were checked before this entry was queued."
 
+      # The assistant can initialize a missing ledger. Require the reviewed archive first.
+      - name: Verify the agreement and signature ledger
+        if: github.event_name != 'merge_group'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const digest = '5e86451923a3f23a0dc05c5241a2b0a13f238b32302ac809617f19ad0c43b25f';
+            const path = 'agreements/v3.md';
+            async function read(file) {
+              const { data } = await github.rest.repos.getContent({
+                ...context.repo, ref: 'cla-signatures', path: file
+              });
+              if (data.type !== 'file' || data.encoding !== 'base64') {
+                throw new Error('Cannot read ' + file);
+              }
+              return Buffer.from(data.content, 'base64');
+            }
+            const archive = await read(path);
+            if (require('node:crypto').createHash('sha256').update(archive).digest('hex') !== digest) {
+              throw new Error('CLA archive differs from the reviewed terms');
+            }
+            const ledger = JSON.parse((await read('signatures/cla/v3-' + digest + '.json')).toString());
+            const { document, signedContributors } = ledger;
+            if (document?.version !== 3 || document.path !== path || document.sha256 !== digest ||
+                !Array.isArray(signedContributors) || !signedContributors.every(
+                  s => s.repoId === context.payload.repository.id && Number.isSafeInteger(s.id) &&
+                    Number.isSafeInteger(s.comment_id) && Number.isSafeInteger(s.pullRequestNo)
+                )) {
+              throw new Error('Invalid CLA ledger or signature from another repository');
+            }
+            if (context.payload.action === 'reopened') {
+              core.warning('Confirm resubmission by each contributor before queueing this reopened PR.');
+            }
+            core.notice('Check co-authors and explicit submissions of applied review suggestions before queueing.');
+
       - name: CLA Assistant
         if: github.event_name != 'merge_group'
         uses: OpenMapX/cla-assistant-action@bb5ef2cbfc6e03f6b1d415f87895ade0c0d15ba3 # v2.7.0
@@ -41,9 +76,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           # Use a new archive, signature path and statement for every change in terms.
-          path-to-document: https://github.com/OpenMapX/openmapx/blob/fdd5aa538e2e10c2bdbd8bfe8f4fbbd62feba741/agreements/v2.md
-          path-to-signatures: signatures/cla/v2-970ddc282f9c3cca37b274c08112128a98c4eddcefb09e7fe42bb958aea70b8b.json
+          path-to-document: https://github.com/OpenMapX/openmapx/blob/e1a1d7a218d15dac8ad9bd14ceda5230350df218/agreements/v3.md
+          path-to-signatures: signatures/cla/v3-5e86451923a3f23a0dc05c5241a2b0a13f238b32302ac809617f19ad0c43b25f.json
           branch: cla-signatures
-          custom-pr-sign-comment: I have read and agree to the OpenMapX CLA v2 (970ddc282f9c).
-          custom-allsigned-prcomment: "OpenMapX CLA v2 check passed."
+          custom-pr-sign-comment: I have read and agree to the OpenMapX CLA v3 (5e86451923a3).
+          custom-allsigned-prcomment: "OpenMapX CLA v3 check passed."
           allowlist: Medformatik,dependabot[bot],renovate[bot],web-flow,*[bot]

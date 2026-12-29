@@ -539,6 +539,7 @@ describe("alighting alerts through the Expo scheduler", () => {
             title: "Stop",
             subtitle: null,
             body: "Soon",
+            image: null,
             categoryIdentifier: null,
             threadIdentifier: null,
             sound: null,

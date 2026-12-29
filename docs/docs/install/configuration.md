@@ -14,7 +14,7 @@ For a new instance, follow [Install OpenMapX](./getting-started.md). To change a
 | Backup age limit                              | [Set the age limit on the host](../administration/backup-and-restore.md#count-retention)  |
 | Backup schedule and copy limits               | [Set the schedule on the host](../administration/backup-and-restore.md#scheduled-backups) |
 | Backup encryption keys                        | [Set public recipients on the host](../administration/backup-and-restore.md#encryption)   |
-| Memory, CPU or a service-specific option      | [System → Services](./managing-services.md#configuring-a-service)                         |
+| Memory, CPU or a service-specific option      | [Host settings for a service](./managing-services.md#configuring-a-service)               |
 | Provider order, endpoint or API key           | [Integrations](../administration/integrations-administration.md#the-config-cascade)       |
 | Sign-in, email, map, data use or alerts       | **Settings**                                                                              |
 | Operator details and retention disclosures    | [Privacy setup](../administration/data-subject-requests.md#initial-setup)                 |
@@ -51,6 +51,32 @@ Leave `OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS` empty unless you run a trusted feed mi
 The list applies to feed clients that use it in both the API (including GOFS) and Data Manager (including GBFS catalogue downloads). It does not change the [Dawarich](../guides/dawarich.md) or extension catalogue checks. Review the list for both processes. Run `openmapx services start api`, then [apply the change to Data Manager](./managing-services.md#configuring-a-service) with `openmapx services start data-manager` and `openmapx system converge`. A start alone leaves a running Data Manager unchanged.
 
 `OPENMAPX_PLACE_ENRICH_CONCURRENCY` limits how many distinct places the API enriches at once. The default is `8`. Use a smaller positive integer to reduce peak memory use, then run `openmapx services start api`.
+
+## Initial provider choices
+
+Use `openmapx init . --guided` during [installation](./getting-started.md#2-configure-the-instance) or pass [setup flags](../developer/cli-reference.md#init). Press Enter to defer the map, search or routing. The wizard shows the settings before you confirm. On an existing instance, [change the host settings](#settings-and-their-variables) or [configure providers in Admin](../administration/integrations-administration.md).
+
+- **Map**. `openfreemap` allows visitors' browsers to request tiles and fonts from OpenFreeMap. The provider sees their IP addresses and the areas they view. `local` enables **Local queries only**. [Prepare local tiles](../guides/map-tiles.md) before opening the map. Downloads and updates can still use the network.
+- **Search**. A two-letter country code asks GitHub Container Registry for catalogue metadata. GitHub sees the host IP and which indexes you download. Check the initial space and update estimate. If you accept the download, setup installs the country's addresses and worldwide towns and selects Tachyon. If you decline, [add the indexes later](../guides/geocoders.md#prepare-a-country-index).
+- **Routing**. `local` selects Valhalla. Enter a region such as `europe/andorra` to authorize that extract and set the default. [Build the graph](../guides/routing-engines.md#valhalla) after startup.
+- **Famous places**. Answer `y` to [download landmark names](#notable-places-for-search) from Wikidata through `qlever.dev` at startup and monthly. The service sees your server's IP and domain, never search terms. The default is yes unless local queries are required.
+
+For either search or routing, `hosted` selects `api.overpass.ch`. [Photon](../guides/geocoders.md#hosted-search) sends text and location bias. [Valhalla](../guides/routing-engines.md#engine-request-budgets) sends waypoints and route options. Each requires a paid plan, a separate server credential and [approval of the saved account](../administration/integrations-administration.md#data-use-policy) in Admin. Keep keys out of command arguments. Neither option works with **Local queries only**.
+
+Check the [regional permissions](#regional-defaults) before importing. Provider setup through the launcher leaves both allowlists empty unless you entered a routing region, which fills only `OPENMAPX_ALLOWED_REGIONS`. Choosing a search country grants no import permissions. When you run the CLI directly from source, existing lists in its environment limit the choices and carry over to `.env`.
+
+### Resume an interrupted index download
+
+If setup already created `infra/docker/.env`, keep it. You can finish setting up the map without the index. Check `openmapx control status` and `openmapx data tachyon status`. If Tachyon is busy, [check the operation](./upgrading.md#operations-whose-outcome-is-unknown) before retrying.
+
+For `Unrecognized Tachyon sources`, [build the affected index locally](../guides/geocoders.md#prepare-a-country-index). For an interrupted transfer, specify the same country and `world` explicitly. **Omitting the codes on a fresh instance requests the whole catalogue.** For Andorra, run these commands from the instance directory, stopping if the download fails.
+
+```bash
+openmapx data tachyon download ad world
+openmapx services enable tachyon
+```
+
+After startup, verify the loaded indexes with `openmapx check`.
 
 ## Deployment settings
 
@@ -215,7 +241,11 @@ For MOTIS, use the managed service. A separate MOTIS server is unsupported. Chec
 
 Remote engines have unknown coverage. OpenMapX only applies the local extract boundary to managed services. Review provider order and fallback before sending queries that must stay private. Data Manager maintains traffic files and swaps transit datasets on its own host only. Remote Regol and tile server management are unsupported.
 
-Related features can contact different servers. For example, `INTEGRATION_ROUTING_OSRM_ENDPOINT` sets the OSRM routing endpoint. `OSRM_URL` serves road snapping. Without a managed Valhalla service, `VALHALLA_URL` supplies the routing endpoint if the integration has none. It also enables separate elevation sampling while **Valhalla Routing** is enabled and publishes the supplier notices. Use a base URL without credentials, a query string or a fragment. Elevation requests send the route geometry and include `VALHALLA_API_KEY` if set. Clear this key before changing servers. To enable [Valhalla routing](../guides/routing-engines.md#valhalla) alone, set the integration endpoint and leave `VALHALLA_URL` unset. Station lookups can use `NOMINATIM_URL`. Review these paths as well when restricting outbound requests.
+Check these destinations separately when restricting outgoing requests.
+
+- `INTEGRATION_ROUTING_OSRM_ENDPOINT` handles OSRM routing. `OSRM_URL` handles road snapping.
+- Without managed Valhalla, `VALHALLA_URL` supplies a missing routing endpoint. While **Valhalla Routing** is enabled, it also enables elevation sampling and publishes supplier notices. This sends route geometry and any `VALHALLA_API_KEY`. Use a base URL without credentials, query or fragment. Clear the key before changing servers. For [routing alone](../guides/routing-engines.md#valhalla), set the integration endpoint and leave `VALHALLA_URL` unset.
+- Station lookups can use `NOMINATIM_URL`.
 
 ### OSM query engines
 
@@ -223,19 +253,24 @@ Related features can contact different servers. For example, `INTEGRATION_ROUTIN
 
 ### Overture Maps POIs
 
-`OVERTURE_ENABLED=true` refreshes regional Places for `OPENMAPX_REGION`. Without a region, the schedule stays off. After you change the region and [apply it](#deployment-settings), the next scheduled refresh replaces the imported places. Run `openmapx data overture-sync` to replace them sooner. `OVERTURE_SYNC_CRON` defaults to Tuesday at 06:00 UTC. If another data job is running then, the refresh waits up to an hour for it to finish. `OVERTURE_CONFLATION_RETRY_CRON` retries unfinished matching every 15 minutes. A valid import can remain active while links to OpenStreetMap are incomplete. Check [import and matching status](./preparing-data.md#search-index-and-overture-places) before enabling `poi-overture` for search and `knowledge-overture` for place details.
+`OVERTURE_ENABLED=true` refreshes regional Places for `OPENMAPX_REGION`. Without a region, the schedule stays off. After you change the region and [apply it](#deployment-settings), the next scheduled refresh replaces the imported places. Run `openmapx data overture-sync` to replace them sooner.
+`OVERTURE_SYNC_CRON` defaults to Tuesday at 06:00 UTC. If another data job is running then, the refresh waits up to an hour for it to finish. `OVERTURE_CONFLATION_RETRY_CRON` retries unfinished matching every 15 minutes. A valid import can remain active while links to OpenStreetMap are incomplete. Check [import and matching status](./preparing-data.md#search-index-and-overture-places) before enabling `poi-overture` for search and `knowledge-overture` for place details.
 
-`OVERTURE_RELEASE_RETENTION` keeps 1–12 snapshots (default 2) after validation and link publication. Retaining local copies can preserve data that the upstream has withdrawn. Plan for staging space and `OVERTURE_DISK_RESERVE_BYTES` (default 5 GiB) in addition to the active snapshot. For global builds use the [publication resource guide](../developer/ambient-places-publication.md#resource-sizing-and-configuration).
+`OVERTURE_RELEASE_RETENTION` keeps 1 to 12 snapshots (default 2) after validation and link publication. Retaining local copies can preserve data that the upstream has withdrawn. Plan for staging space and `OVERTURE_DISK_RESERVE_BYTES` (default 5 GiB) in addition to the active snapshot. For global builds use the [publication resource guide](../developer/ambient-places-publication.md#resource-sizing-and-configuration).
 
 ### Notable places for search
 
-This multilingual index from Wikidata tells search how widely known a place is. [Provider setup](./getting-started.md#2-configure-the-instance) turns it on unless you decline or choose local queries. It writes `NOTABLE_PLACES_REFRESH_CRON=0 2 1 * *`, which builds a missing or outdated index at startup and refreshes it at 02:00 UTC on the first day of each month. Without that setting, or with `off`, nothing is downloaded automatically. Open **Data → Search & places → Notable places** to build the index once. A failed refresh keeps the prior snapshot. `NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. That service sees the IP address of your server and `DOMAIN` as contact, but no searches. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
+This Wikidata index helps search distinguish a landmark from a nearby street with the same name. [Provider setup](#initial-provider-choices) enables it unless you decline or require local queries. Use `--no-notable-places` to opt out or `--notable-places` to opt in when scripting setup. Plain `openmapx init .` skips the download.
+
+`NOTABLE_PLACES_REFRESH_CRON=0 2 1 * *` builds a missing or outdated index at startup and refreshes it at 02:00 UTC on the first of each month. Leave the setting unset or use `off` to stop automatic downloads. For a one-time build, open **Data → Search & places → Notable places**. A failed refresh keeps the prior snapshot.
+
+`NOTABLE_PLACES_SPARQL_URL` defaults to `https://qlever.dev/api/wikidata` and requires QLever-compatible label predicates. The service sees the server IP and `DOMAIN` as contact, but no searches. `NOTABLE_PLACES_MIN_SITELINKS` defaults to 8.
 
 ### Natural-language search
 
 Configure `search-nlp` under **Integrations**. The default order is local Ollama, then keyword parsing. For Ollama enable `local-ai` and allow memory for the model. `LOCAL_AI_MEMORY` defaults to `8g`, `OLLAMA_KEEP_ALIVE` to `30m` and `OLLAMA_MAX_LOADED_MODELS` to `1`. A cloud model needs an entry in the ordered JSON array `INTEGRATION_SEARCH_NLP_PROVIDERS`, its credential and permission under the [search privacy policy](../features/search.md#natural-language-search).
 
-`INTEGRATION_SEARCH_NLP_PRIVACY_MODE` accepts `strict` for local processing only, `consent` (default) to let signed-in users opt in and `open` to let signed-out visitors opt in too. `INTEGRATION_SEARCH_NLP_ROUND_COORDS_DECIMALS` sets map center precision for local models (0–5 decimal places, default 2). Cloud prompts use the same setting up to a maximum of two decimal places. Review the [provider fields](../developer/natural-language-search.md) before sending queries off-host.
+`INTEGRATION_SEARCH_NLP_PRIVACY_MODE` accepts `strict` for local processing only, `consent` (default) to let signed-in users opt in and `open` to let signed-out visitors opt in too. `INTEGRATION_SEARCH_NLP_ROUND_COORDS_DECIMALS` sets map center precision for local models (0 to 5 decimal places, default 2). Cloud prompts use the same setting up to a maximum of two decimal places. Review the [provider fields](../developer/natural-language-search.md) before sending queries off-host.
 
 ## Data-use policy
 

@@ -1,6 +1,7 @@
 import type { LngLat } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { getCameraPaddingTarget, type ResolvedPadding } from "./cameraPadding";
+import { getMapObstructionInsets } from "./mapObstructions";
 
 export type MapBounds = [[number, number], [number, number]];
 export type InnerPadding = number | maplibregl.PaddingOptions;
@@ -28,12 +29,15 @@ interface RequestBase {
   padding: ResolvedPadding;
 }
 
+export type MarkerClearance = Pick<ResolvedPadding, "top" | "bottom">;
+
 export type CameraRequest =
   | (RequestBase & { kind: "flyTo"; center: LngLat; zoom?: number })
   | (RequestBase & {
       kind: "fitBounds";
       bounds: MapBounds;
       inner: ResolvedPadding;
+      markerClearance?: MarkerClearance;
       maxZoom?: number;
       /** Bearing to frame at; absent keeps whichever one the map is on. */
       bearing?: number;
@@ -85,14 +89,19 @@ function toLngLat(value: maplibregl.LngLatLike): LngLat {
 const MAX_INNER_SHARE = 0.5;
 
 /**
- * Scales one axis' breathing room down until the framed box keeps at least
- * half of the visible strip. MapLibre derives the zoom from `visible - inner`:
+ * By default, keep at least half the visible strip for the framed box.
+ * MapLibre derives the zoom from `visible - inner`:
  * fixed breathing room in the short strip a small phone leaves between its
  * top card and sheet would shrink the box to a few pixels and zoom far out.
  */
-function fitInner(near: number, far: number, visible: number): [number, number] {
+function fitInner(
+  near: number,
+  far: number,
+  visible: number,
+  maxShare = MAX_INNER_SHARE,
+): [number, number] {
   const total = near + far;
-  const budget = Math.max(0, visible * MAX_INNER_SHARE);
+  const budget = Math.max(0, visible * maxShare);
   if (total <= budget || total === 0) return [near, far];
   const scale = budget / total;
   return [near * scale, far * scale];
@@ -127,11 +136,20 @@ export function cameraForRequest(map: maplibregl.Map, request: CameraRequest): C
     request.inner.right,
     container.clientWidth - target.left - target.right,
   );
-  const [top, bottom] = fitInner(
-    request.inner.top,
-    request.inner.bottom,
-    container.clientHeight - target.top - target.bottom,
-  );
+  const height = container.clientHeight - target.top - target.bottom;
+  let [top, bottom] = fitInner(request.inner.top, request.inner.bottom, height);
+  if (request.markerClearance) {
+    // Camera padding is capped on short screens. A marker still needs its
+    // full height beyond the actual card or sheet, even after a retarget.
+    // Keep at least a quarter of the strip for the line if both cannot fit.
+    const covered = getMapObstructionInsets();
+    [top, bottom] = fitInner(
+      Math.max(top, covered.top - target.top + request.markerClearance.top),
+      Math.max(bottom, covered.bottom - target.bottom + request.markerClearance.bottom),
+      height,
+      0.75,
+    );
+  }
   const padding: ResolvedPadding = {
     top: top + target.top - (current.top ?? 0),
     bottom: bottom + target.bottom - (current.bottom ?? 0),

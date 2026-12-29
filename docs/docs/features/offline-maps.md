@@ -1,87 +1,77 @@
 ---
 title: Offline maps and navigation
-description: Download map areas to this device, search them without a connection and continue a ground route planned online.
+description: Download map areas, check that they open without a connection, search them and follow a route planned online.
 ---
 
 # Offline maps and navigation
 
-Download an area while online to keep its map available on this device. Without a connection you can [search the area](#search-downloaded-areas) by name, address and category and continue a ground route that was planned online. Offline mode does not provide new route planning, arbitrary rerouting, live traffic, live transit, or network-backed overlays.
-
-Your instance must provide compatible self-hosted map data and use the OpenMapX style. A deployment using MapTiler's complete hosted style cannot prepare these packages. If downloading is unavailable, ask the operator to check [the map-tile setup](../guides/map-tiles.md).
+Download an area on the device you'll take with you. You can view the map, [search downloaded places](#search-downloaded-areas) and [follow a route](#offline-navigation) you started online. You need a connection to plan or change a route, get live traffic and transit updates or load online layers.
 
 ## Download an area {/* #what-a-package-contains */}
 
-1. Sign in and open **Offline maps** in the main menu.
-2. Choose **Download a new area**, find or move the map to the area, and select the zoom range. You download what the map shows. If your server's map covers only a part of that, only this part is downloaded. Give the area a name you will recognize.
-3. Choose **Start download**. Preparation and download need a network connection; wait until the area is ready before depending on it.
-4. Review the area and its coverage. Downloading a nearby region does not cover an entire journey or every zoom level.
+1. Sign in and open **Offline maps** in the main menu. Choose **Download a new area**.
+2. Find the area or move the map. Set the zoom range, check the size estimate and name the area. The download covers the visible area where the server has map data.
+3. Choose **Start download**. Stay online until the area says **Ready**. Keep the app open while it saves a copy for offline use.
+4. Before leaving, disconnect briefly. Open the map, zoom in along the journey and try a search. On a phone, check [which map opens](#open-the-phone-app-offline).
 
-Preparation has per-account and IP limits. If OpenMapX says that there were too many requests, wait ten minutes. Repeatedly submitting the same area also counts against the request limit. The server has queue and storage limits, and a large area can need more space than the device has available.
+If downloads are unavailable, ask the operator to check [local map data and the OpenMapX style](../guides/map-tiles.md). The complete MapTiler hosted style does not support downloads.
 
-## Manage local storage {/* #download-and-storage-guarantees */}
-
-The offline list lets you inspect areas, resume an interrupted download where possible, and remove areas you no longer need. A package becomes ready only after its archive and required map assets pass validation. Missing or corrupt local data must be downloaded again.
-
-In the phone app, downloaded areas and map fonts are stored per server in native app storage (excluded from cloud backup) rather than browser caches, so they survive clearing website data. Switch back to the server you used for the download to find its areas. Switching servers does not move or erase downloads, and one server cannot read another server’s downloads. If a stored archive is missing or damaged, it is excluded from the map and shown with an error in **Offline maps** so you can download it again.
-
-If the app cannot read a download’s details, **Offline maps** lists the area by a short identifier and shows its size when known. Update the app, return to the same server and choose **Check again**. A compatible version can open a download saved by a newer app. The files take up storage while you wait. To discard them, choose **Remove** for that area and confirm. Removal deletes the local files, including any unfinished download.
-
-### Open the phone app offline
-
-Once you have downloaded an area, the Android app also opens the full map without a connection. Like [a browser](#browser-storage), it saves a copy of OpenMapX for this, about 15 MB for each server with a downloaded area. Before you lose reception, check that **Offline maps** says that you can also search your areas then.
-
-On an iPhone, or if there is no copy that works, the app opens its built-in map when the selected server cannot load. Choose a downloaded area at the top to move to it. If the list is empty, check **Servers**. **Offline options** opens the recovery controls and diagnostics. Choose **Try again** when the server is available to return to the full map.
-
-You need a connection to download new areas. Losing signal while the full map is open leaves that page in place.
-
-During a trip, the phone keeps guiding you. If tracking has stopped, choose **Resume** to start it again or **End navigation** to finish the trip. Drag the map to look around and use **Recenter** to follow your position again.
-
-### Browser storage
-
-Once you have downloaded an area, the browser also opens OpenMapX without a connection, whether you installed it as an app or not. Right after the download it saves a copy of the app, about 15 MB, and renews it when you open OpenMapX with a connection. Before you lose reception, check that **Offline maps** says **OpenMapX opens in this browser without a connection**. If the copy could not be saved, free some space and choose **Try again**. An instance that asks for a sign-in before it shows the map cannot be saved. Removing the last area removes the copy.
-
-Without a connection the map opens on a downloaded area, and you can search your areas. You appear signed out until you are back online, and settings and shared links do not open. A route you planned stays only in the tab where you planned it, so keep that tab open.
-
-Without a downloaded area, a browser cannot open OpenMapX offline. Open it before you lose reception and keep the tab open.
-
-If you cannot remove an area, check whether another tab is downloading it. Wait for the download to finish or choose **Pause** in that tab, then try removing the area again.
-
-Browser downloads belong to this browser and device. They are not synchronized through your account, and clearing site data can remove them. Signing out leaves already-downloaded areas available locally. On a shared device, remove those areas separately if you do not want them retained. Browser storage can be evicted under storage pressure; use **Protect offline storage** where available and check your areas before a trip.
-
-### Recent map data
-
-**Remember recent map data on this device** is off by default. You can turn it on in **Storage** or when downloading an area. It keeps recently viewed 3D landmark models for up to 30 days and map cells for up to 7 days. These can reveal which areas you viewed. You can download an area with this setting off.
-
-Cached models do not guarantee coverage. Turn the setting off to clear the cache, or use **Storage → Clear recent map data**. Clearing applies across tabs and can take up to 30 seconds. If it fails, close all OpenMapX tabs, reopen the app and clear again. Remove downloaded areas, [recent searches](./search.md#clear-recent-searches) and [offline saved places](./saved-places.md#lists-and-labels) separately.
-
-Deleting your account also cancels pending saves of offline labels and lists in other tabs. If device cleanup fails, the app shows a warning even if you have already signed out.
+If you hit a request limit, wait ten minutes before trying again. Repeating the same request counts. If space is tight, try a smaller area or lower the maximum zoom.
 
 ### Use several areas {/* #rendering-one-or-many-areas */}
 
-Compatible ready areas appear together on the same map, including adjacent and overlapping downloads. The map keeps the configured OpenMapX light or dark presentation. A package's coverage and zoom range still limit the detail available at a particular location.
+Adjacent and overlapping areas appear together. Detail depends on the zoom levels you downloaded. A route line alone doesn't mean the map underneath is available.
+
+## Open the phone app offline
+
+**Android.** Check for “When you open the app without a connection, you can also search your areas.” in **Offline maps**. The app saves about 15 MB per server with downloaded areas to open the full map.
+
+**iPhone, or Android without a working copy.** When the server cannot load, the built-in map opens. Select an area at the top. If none appear, check **Servers**. This simpler map has no search. Choose **Offline options** for recovery and diagnostics, then **Try again** when the server is back.
+
+Losing signal leaves an open map in place. Guidance can continue. If tracking has stopped, choose **Resume** or **End navigation**. Drag to look around and use **Recenter** to follow your position.
+
+## Browser storage
+
+After a download, check **Offline maps** for “OpenMapX opens in this browser without a connection.” The browser saves about 15 MB for the app, even if you haven't installed it. If saving fails, free space and choose **Try again**. A server that requires sign-in before showing the map cannot be saved this way.
+
+Open the home page offline to start on a downloaded area. You'll appear signed out until you reconnect. Settings and shared links need a connection. Keep a tab with a planned route open. Without a saved copy of the app, keep the map open too. Removing the last area removes the copy.
 
 ## Search downloaded areas
 
-When the connection is gone, type in the search bar as usual. Results come from the names on your downloaded maps: towns and districts, streets, addresses, stops, shops, sights and other places. Towns are found in all your areas, everything else only around the visible map. To search farther away, add the town, as in `Hauptstraße 5 Potsdam`, or move the map there.
+Type in the search bar as usual. The first time you use a new area, OpenMapX reads names from the map, nearest first. You can choose a result while the progress indicator is visible. The names stay on this device and are removed with the area.
 
-- **What is missing:** a house number appears only if the map has it as you typed it, for example `12a` or `12/3`. Otherwise you get the street. Postcodes are not on the map, so type the town instead. Places the map does not name cannot be found by name, and there are no opening hours.
-- **Categories:** choose one above the map or in the search bar, as in `restaurants`. The list covers the visible map, up to 8 km around its middle. Without a connection you are only offered categories that the downloaded maps show, including gas stations and EV charging. The maps do not know opening hours, prices, plug types or whether a place is open to everyone, so allow for a second choice before you drive to one.
-- **First search:** the app reads the names from a new area once, right after the download or at the first search without a connection. The search bar shows the progress. The part closest to the map comes first, so you can choose a result before it finishes. The names stay on this device and are deleted with the area.
-- **Enter:** opens a clear match when all your areas have been searched. For an address, type the whole street name and the number, with the town if you like, as in `Torstraße 3 Berlin`. In other cases Enter highlights the first result: while an area is still being read or cannot be read, and when an address contains something the map does not have, such as a postcode. Press Enter again or tap the result to open it. When you choose a trip stop on a phone, Enter waits until all areas have been read and then does the same.
-- **Privacy:** the search itself runs on this device. While the device has no connection, nothing you type is sent. If the device is connected but the server does not answer, the app keeps asking the server, so the text you type is still sent. Text that is in the search bar when the connection returns goes to the server as usual.
+- **Places.** Towns come from all downloaded areas. For streets, shops, stops and sights, move the map closer or add the town, as in `Hauptstraße 5 Potsdam`.
+- **Addresses.** Type the full street name and exact number, including suffixes such as `12a` or `12/3`. Leave out postcodes. If a number is missing or ambiguous, try the street.
+- **Categories.** Choose a category above the map or search for one, such as `restaurants`. Results cover the visible map up to 8 km from the centre. Check opening hours, prices, access and charger compatibility elsewhere. The map doesn't have these details.
 
-The phone app's [built-in map](#open-the-phone-app-offline) has no search.
+**Enter** opens a clear match after all areas have been searched. Otherwise it highlights the first result. Press again or tap to open it. For a trip stop on a phone, **Enter** waits for the areas to load first.
+
+**Privacy.** Searches stay on the device while disconnected. If the device is online but the server is down, OpenMapX keeps sending your query while showing local results. Text left in the search bar goes to the server when you reconnect.
 
 ## Continue a route offline {/* #offline-navigation */}
 
-Plan the ground route online and download the coverage you need before leaving connectivity. The browser can save one trip, by road or by public transport, for up to 24 hours when it knows which account is active or that you are signed out. After a reload, it checks that you are still using the same account or are still signed out before asking you to resume. If the check cannot finish offline, reconnect to resume. Changing accounts during guidance leaves the route running.
+Start guidance online. On a ground route, the route line, turns, progress and voice guidance can continue without reception. If you stray, OpenMapX tries to replan when you reconnect and are still off route.
 
-While offline, the existing route geometry, maneuvers, progress, and voice guidance can continue. The interface distinguishes a downloaded map from a route line without downloaded map coverage. It does not request a new route, live incidents, or faster-route proposals.
+A browser can keep one road or transit trip for up to 24 hours once it knows your sign-in state. After a reload, it must confirm the same account or signed-out state before offering **Resume route**. Reconnect if that check cannot finish. Changing accounts during guidance leaves the trip running but ends [arrival sharing](./directions.md#share-your-arrival).
 
-If you leave the route, offline mode cannot calculate an arbitrary replacement. When the connection returns and you are still off the route, OpenMapX plans a new one. Removing an area also removes that area's map coverage from the continuation view.
+## Manage local storage {/* #download-and-storage-guarantees */}
+
+Downloads belong to this device. Signing out leaves them available to anyone using it. On a shared device, remove them separately. In **Offline maps**, resume an interrupted download where possible or remove an unwanted area. Download missing or damaged data again.
+
+**In a browser**, clearing site data or running low on storage can remove areas. Choose **Protect offline storage** where available. If removal fails, wait for a download in another tab to finish or choose **Pause** there first.
+
+**In the phone app**, areas and fonts stay in private storage outside cloud backups. Clearing website data leaves them intact. Switching servers keeps areas separate. Switch back to access them. [Removing a server](../developer/mobile-architecture.md#instances) deletes its native downloads.
+
+If a phone lists a short identifier instead of a name, update the app, return to that server and choose **Check again**. Unreadable files still occupy space. **Remove** deletes the files, including any unfinished download, after confirmation.
+
+### Recent map data
+
+**Remember recent map data on this device** is off by default and optional for downloads. Enable it in **Storage** or when downloading an area. Cached 3D models can remain for 30 days and map cells for seven. They can reveal areas you viewed and provide no guarantee of coverage.
+
+Turn the option off or choose **Storage → Clear recent map data**. Allow 30 seconds for other tabs. If clearing fails, close all OpenMapX tabs, reopen and try again. Manage downloaded areas, [recent searches](./search.md#clear-recent-searches) and [offline saved places](./saved-places.md#lists-and-labels) separately.
+
+Deleting your account cancels pending saves of offline labels and lists in other tabs. Watch for device cleanup warnings, even after sign-out.
 
 ## Sources and credits {/* #source-and-attribution-boundary */}
 
-Packages use the instance's self-hosted OpenMapX tile and glyph inputs. They do not download a hosted MapTiler dataset. Their credits identify their own map data and style sources, independently of whichever hosted source the online map uses.
-
-Developers and operators can read [Offline map packages and route snapshots](../developer/offline-maps.md) for preparation quotas, immutable manifests, validation, storage, and cache boundaries. For download problems, see [Troubleshooting](../overview/troubleshooting.md#downloaded-maps-are-unavailable-offline).
+Each area carries credits for its own map data and style. Downloads use the server's local tiles and fonts, independently of the online map provider. See [download troubleshooting](../overview/troubleshooting.md#downloaded-maps-are-unavailable-offline) or [package preparation and storage limits](../developer/offline-maps.md).

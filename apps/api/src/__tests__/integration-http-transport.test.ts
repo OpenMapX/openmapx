@@ -741,3 +741,130 @@ it("observes the actual method and checks serving state after an admission wait"
   expect(order).toEqual(["admit", "observe"]);
   expect(fetch).not.toHaveBeenCalled();
 });
+
+describe("authenticated remote reads", () => {
+  const url = "https://api.test/sources";
+  const setup = () => {
+    const lifetime = new AbortController();
+    const credential = vi.fn().mockResolvedValue("test-secret");
+    const report = vi.fn();
+    const observed: Headers[] = [];
+    const authenticated = vi.fn(() => ({
+      origin: new URL(url).origin,
+      privateAddresses: [],
+      lifetime: lifetime.signal,
+      credential,
+      report,
+    }));
+    const client = createHttpClient(createNoopLogger(), {
+      authenticated,
+      allowDestination: (target, facts) =>
+        target.href === url && !facts.headers?.has("authorization"),
+      admit: async (_, headers) => {
+        observed.push(headers);
+      },
+    });
+    return { client, observed, lifetime, credential, report, authenticated };
+  };
+  const jsonOptions = { maxBytes: 1024, contentTypes: ["application/json"] };
+  it("refuses a disposed client before opening a remote session or reading the vault", async () => {
+    const { client, authenticated, credential } = setup();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await client.dispose();
+    await expect(client.get(url)).rejects.toThrow(/disposed/);
+    await expect(client.get(url + "/denied")).rejects.toMatchObject({
+      code: "HTTP_DESTINATION_REFUSED",
+    });
+    expect(authenticated).not.toHaveBeenCalled();
+    expect(credential).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("keeps denied operations distinct from DNS failures", async () => {
+    const { client, report } = setup();
+    await expect(client.get(url + "/denied")).rejects.toThrow();
+    expect(report).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+  it("keeps missing records optional and discards the proxy response", async () => {
+    const { client, report } = setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("test-secret", {
+            status: 404,
+            statusText: "test-secret",
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    await expect(client.getResponse(url, jsonOptions)).resolves.toMatchObject({
+      status: 404,
+      body: null,
+    });
+    expect(report).not.toHaveBeenCalled();
+    await expect(client.get(url)).rejects.toThrow(/^HTTP 404$/);
+    expect(report).toHaveBeenCalledWith("response");
+    await client.dispose();
+  });
+  it.each(["get", "getResponse"] as const)(
+    "redacts malformed authenticated JSON in %s",
+    async (method) => {
+      const { client, report } = setup();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response("test-secret", { headers: { "content-type": "application/json" } }),
+        ),
+      );
+      const call = method === "get" ? client.get(url) : client.getResponse(url, jsonOptions);
+      await expect(call).rejects.toThrow(/^invalid response payload$/);
+      expect(report.mock.calls).toEqual([["response"]]);
+      await client.dispose();
+    },
+  );
+  it("adds the credential only on the transport's final copy", async () => {
+    const { client, observed } = setup();
+    const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(client.get(url)).resolves.toEqual({ ok: true });
+    expect(fetch.mock.calls[0]?.[1].headers.get("authorization")).toBe("Bearer test-secret");
+    expect(observed.length).toBe(1);
+    expect(observed[0]?.has("authorization")).toBe(false);
+    await expect(client.get(url, { headers: { authorization: "bogus" } })).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await client.dispose();
+  });
+  it("blocks revocation while opening the vault before any dispatch", async () => {
+    const { client, lifetime, credential } = setup();
+    credential.mockImplementation(async () => {
+      lifetime.abort();
+      return "retired";
+    });
+    const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(client.get(url)).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+  it.each([302, 401, 403])(
+    "refuses proxy failures without following or disclosing the upstream body (%d)",
+    async (status) => {
+      const { client, report } = setup();
+      const fetch = vi.fn().mockResolvedValue(
+        new Response("test-secret", {
+          status,
+          statusText: "test-secret",
+          headers: { location: "https://another.test" },
+        }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      await expect(client.get(url)).rejects.not.toThrow("test-secret");
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith(status === 302 ? "response" : "rejected");
+      await client.dispose();
+    },
+  );
+});

@@ -5,7 +5,7 @@ impacts: [breaking]
 ## What changes
 
 The Activity administration API now validates job requests and responses against
-shared contracts. Job pagination accepts safe integers: `limit` is 1–200
+shared contracts. Job pagination accepts safe integers: `limit` is 1 to 200
 (default 50), and `offset` is nonnegative (default 0). Event-stream cursors must
 be nonnegative safe integers. Malformed values return a client error instead
 of being partially parsed, clamped or ignored.

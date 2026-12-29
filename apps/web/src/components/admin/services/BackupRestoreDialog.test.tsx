@@ -110,7 +110,7 @@ describe("BackupRestoreDialog", () => {
     });
     expect(
       screen.getByText(
-        "Restoring overwrites the current data of the restored services. Changes since the backup are lost, and restoring the OpenMapX database signs everyone out.",
+        "Restoring overwrites the selected services’ data. Changes since the backup are lost. Restoring the OpenMapX database also signs everyone out, ends link and list sharing, cancels invitations and clears stored provider approvals. Check environment overrides first.",
       ),
     ).toBeVisible();
     expect(
