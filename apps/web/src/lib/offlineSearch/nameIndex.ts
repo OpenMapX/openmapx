@@ -379,26 +379,44 @@ export class OfflineNameIndex {
       checkWanted();
       const batchEnd = Math.min(i + TILE_READ_CONCURRENCY, coords.length);
       const batchPromises: Array<Promise<Uint8Array | undefined>> = [];
-      try {
-        for (let j = i; j < batchEnd; j++) {
+      let launchError: unknown;
+      let hasLaunchError = false;
+      for (let j = i; j < batchEnd; j++) {
+        try {
           checkWanted();
           const coord = coords[j];
           if (!coord) continue;
           batchPromises.push(reader.tile(nameZoom, coord.x, coord.y));
+        } catch (error) {
+          launchError = error;
+          hasLaunchError = true;
+          break;
         }
-      } catch (error) {
-        for (const promise of batchPromises) promise.catch(() => {});
-        throw error;
       }
-      const batchBytes = await Promise.all(batchPromises).catch(async (cause: unknown) => {
+      const settled = await Promise.allSettled(batchPromises);
+      if (hasLaunchError) {
+        throw launchError;
+      }
+      let rejection: { has: true; reason: unknown } | { has: false } = { has: false };
+      for (const outcome of settled) {
+        if (outcome.status === "rejected") {
+          rejection = { has: true, reason: outcome.reason };
+          break;
+        }
+      }
+      if (rejection.has) {
         checkWanted();
         if (!(await reader.canReadHeader()))
-          throw new OfflinePackageOpenError("offline archive is unavailable", { cause });
-        throw cause;
-      });
-      for (let j = 0; j < batchBytes.length; j++) {
+          throw new OfflinePackageOpenError("offline archive is unavailable", {
+            cause: rejection.reason,
+          });
+        throw rejection.reason;
+      }
+      for (let j = 0; j < settled.length; j++) {
         checkWanted();
-        const bytes = batchBytes[j];
+        const outcome = settled[j];
+        if (!outcome || outcome.status !== "fulfilled") continue;
+        const bytes = outcome.value;
         const coord = coords[i + j];
         if (!bytes || !coord) continue;
         for (const name of readTileNames(bytes, { z: nameZoom, x: coord.x, y: coord.y })) {

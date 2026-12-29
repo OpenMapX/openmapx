@@ -332,6 +332,94 @@ describe("OfflineNameIndex", () => {
     expect(peakInFlight).toBeLessThanOrEqual(16);
     expect(await placeNames(index)).toEqual(["NorthWest", "NorthEast", "SouthWest", "SouthEast"]);
   });
+
+  it("drains every in-flight wave read before advancing across damaged blocks or aborting", async () => {
+    const { resolver, isStored } = downloadedAreas([rowOfBlocks(5)]);
+    const baseReader = await resolver.openReader("row");
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const pendingByBlock = new Map<number, Array<() => void>>();
+
+    resolver.openReader = async () =>
+      ({
+        canReadHeader: async () => true,
+        tile: (z: number, x: number, y: number) => {
+          const blockX = x >> 4;
+          const isDamagedTile = x % 16 === 0 && blockX < 4;
+          inFlight++;
+          peakInFlight = Math.max(peakInFlight, inFlight);
+          if (isDamagedTile) {
+            return Promise.reject(new Error(`damaged tile in block ${blockX}`)).finally(() => {
+              inFlight--;
+            });
+          }
+          return new Promise<Uint8Array | undefined>((resolve, reject) => {
+            const list = pendingByBlock.get(blockX) ?? [];
+            list.push(() => {
+              baseReader.tile(z, x, y).then(resolve, reject);
+            });
+            pendingByBlock.set(blockX, list);
+          }).finally(() => {
+            inFlight--;
+          });
+        },
+      }) as Awaited<ReturnType<typeof resolver.openReader>>;
+
+    const index = new OfflineNameIndex(resolver, isStored);
+    const preparePromise = index.prepare(null);
+
+    // Flush one block wave at a time; next damaged block must never start before prior wave drains.
+    for (let blockX = 0; blockX < 5; blockX++) {
+      await vi.waitFor(() => {
+        expect((pendingByBlock.get(blockX) ?? []).length).toBeGreaterThan(0);
+      });
+      // Next block must not have started any reads yet while this wave is pending.
+      expect(pendingByBlock.get(blockX + 1)).toBeUndefined();
+      expect(inFlight).toBeLessThanOrEqual(16);
+      const release = pendingByBlock.get(blockX) ?? [];
+      pendingByBlock.delete(blockX);
+      for (const finish of release) finish();
+    }
+
+    expect(await preparePromise).toBe(false);
+    expect(peakInFlight).toBeLessThanOrEqual(16);
+    expect(inFlight).toBe(0);
+
+    // Also verify synchronous mid-wave abort drains already-started reads before returning.
+    const abortController = new AbortController();
+    let abortInFlight = 0;
+    const abortPending: Array<() => void> = [];
+    let abortCalls = 0;
+    resolver.openReader = async () =>
+      ({
+        canReadHeader: async () => true,
+        tile: (z: number, x: number, y: number) => {
+          abortCalls++;
+          abortInFlight++;
+          if (abortCalls === 3) abortController.abort();
+          return new Promise<Uint8Array | undefined>((resolve, reject) => {
+            abortPending.push(() => {
+              baseReader.tile(z, x, y).then(resolve, reject);
+            });
+          }).finally(() => {
+            abortInFlight--;
+          });
+        },
+      }) as Awaited<ReturnType<typeof resolver.openReader>>;
+
+    const abortIndex = new OfflineNameIndex(resolver, isStored);
+    let settledAbort = false;
+    const abortPrepare = abortIndex.prepare(null, { signal: abortController.signal }).then((v) => {
+      settledAbort = true;
+      return v;
+    });
+    await vi.waitFor(() => expect(abortPending.length).toBe(3));
+    await Promise.resolve();
+    expect(settledAbort).toBe(false);
+    for (const finish of abortPending) finish();
+    expect(await abortPrepare).toBe(false);
+    expect(abortInFlight).toBe(0);
+  });
 });
 
 it("deletes more than one concurrency batch of stored and orphaned names", async () => {
