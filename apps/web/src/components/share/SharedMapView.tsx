@@ -26,6 +26,7 @@ import { renderedMapAttributionTracker } from "@/integration-api/overlay/rendere
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { measureCameraViewport } from "@/lib/cameraPadding";
 import { baseMapVectorCredits } from "@/lib/map";
+import { placeListBounds } from "@/lib/placeListBounds";
 import { lineOnMap, routeOnMap } from "@/lib/routeOnMap";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { useSharedMapSync } from "./useSharedMapSync";
@@ -178,12 +179,19 @@ function fitToContent(
   points: readonly SharedMapPoint[],
   geometry: [number, number][] | null,
 ): void {
-  const coordinates = points.map<LngLat>(({ lng, lat }) => [lng, lat]);
   const line = geometry && lineOnMap(geometry);
-  const bbox = geoJsonBBox({
-    type: "MultiPoint",
-    coordinates: line?.length ? [...lineOnMap(coordinates, line[0]), ...line] : coordinates,
-  });
+  const bbox = line?.length
+    ? geoJsonBBox({
+        type: "MultiPoint",
+        coordinates: [
+          ...lineOnMap(
+            points.map<LngLat>(({ lng, lat }) => [lng, lat]),
+            line[0],
+          ),
+          ...line,
+        ],
+      })
+    : placeListBounds(points);
   if (!bbox) return;
   const [west, south, east, north] = bbox;
   const { width, height } = measureCameraViewport(map);
@@ -204,16 +212,18 @@ function flyToPoint(map: maplibregl.Map, { lng, lat }: SharedMapPoint): void {
 function pointAt(
   map: maplibregl.Map,
   points: readonly SharedMapPoint[],
-  tap: maplibregl.Point,
+  { point: tap, lngLat }: maplibregl.MapMouseEvent,
 ): number | undefined {
   if (!map.getLayer(POINTS_LAYER)) return undefined;
   const layers = [POINTS_LAYER, POINT_NAMES_LAYER];
   const hit = map.queryRenderedFeatures(tap, { layers })[0]?.properties.index;
   if (typeof hit === "number") return hit;
+  // project() needs the copy of the marker beside the tap.
+  const reference = lngLat?.lng ?? map.getCenter().lng;
   let nearest: number | undefined;
   let reach = TAP_RADIUS;
   points.forEach(({ lng, lat }, index) => {
-    const { x, y } = map.project([lng, lat]);
+    const { x, y } = map.project([longitudeNear(lng, reference), lat]);
     const distance = Math.hypot(x - tap.x, y - tap.y);
     if (distance <= reach) {
       nearest = index;
@@ -300,8 +310,8 @@ export function SharedMapView({ points, route, destination, selection, onSelectP
           addLayers(map, dark);
           bridge.apply(map);
         });
-        const tappedPoint = ({ point }: maplibregl.MapMouseEvent) =>
-          onSelectPointRef.current && pointAt(map, pointsRef.current, point);
+        const tappedPoint = (event: maplibregl.MapMouseEvent) =>
+          onSelectPointRef.current && pointAt(map, pointsRef.current, event);
         const handleClick = (event: maplibregl.MapMouseEvent) => {
           if (getMapClickOwner(event)) return;
           const index = tappedPoint(event);

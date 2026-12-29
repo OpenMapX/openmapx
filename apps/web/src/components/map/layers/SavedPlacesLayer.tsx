@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  geoJsonBBox,
   matchesSavedPlace,
   PANEL,
   type ReceivedPlace,
@@ -31,6 +30,7 @@ import { useRenderedMapAttributions } from "@/integration-api/overlay/useRendere
 import { listMarkerIcon } from "@/lib/listIcon";
 import { createMarkerSvg } from "@/lib/markerSvg";
 import { openSavedPlace } from "@/lib/openSavedPlace";
+import { placeListBounds } from "@/lib/placeListBounds";
 import { onHoverPinElement, withinHoverPinBox } from "../hoverPin";
 import { resultMarkerLayers } from "../resultMarkerLayers";
 
@@ -162,7 +162,7 @@ export function SavedPlacesLayer() {
   useEffect(() => {
     if (!toFrame) return;
     useSavedPlacesStore.getState().listFramed();
-    const box = projected && geoJsonBBox(projected.data);
+    const box = shown && placeListBounds(toFrame);
     if (!box) return;
     fitBounds(
       [
@@ -173,7 +173,7 @@ export function SavedPlacesLayer() {
       // A list of one place has an extent without a size.
       { maxZoom: 16 },
     );
-  }, [toFrame, projected, fitBounds]);
+  }, [toFrame, shown, fitBounds]);
 
   const currentImage = useRef<string | null>(null);
   currentImage.current = shown ? imageId : null;

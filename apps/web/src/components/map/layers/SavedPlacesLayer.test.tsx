@@ -102,6 +102,28 @@ it("shows all places of an opened list once they are known, and only then", () =
   act(() => useSavedPlacesStore.getState().selectList("list"));
   expect(fitBounds).toHaveBeenCalledTimes(2);
 });
+it("frames nearby saved places across the date line without changing their positions", () => {
+  places = [
+    { ...originalPlaces[0], id: "east", lng: 179.75 },
+    { ...originalPlaces[0], id: "west", lng: -179.75 },
+  ];
+  render(<SavedPlacesLayer />);
+  expect(fitBounds).toHaveBeenCalledExactlyOnceWith(
+    [
+      [179.75, 50],
+      [180.25, 50],
+    ],
+    undefined,
+    { maxZoom: 16 },
+  );
+  expect(fake.state.sources.get("saved-places-source")?.data).toMatchObject({
+    features: [
+      { geometry: { coordinates: [179.75, 50] } },
+      { geometry: { coordinates: [-179.75, 50] } },
+    ],
+  });
+});
+
 it.each([[], originalPlaces])("waits for places that are being read after an import", (...old) => {
   places = old;
   outdated = true;
