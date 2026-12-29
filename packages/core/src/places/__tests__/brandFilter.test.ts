@@ -246,6 +246,53 @@ describe("gapFillBranding and withBrandingContributors differential parity", () 
   const commons = { sourceId: "commons", name: "Wikimedia Commons" };
   const extra = { sourceId: "extra", name: "Extra Source" };
 
+  it.each(["inherited", "getter"])("rereads %s receipts on frozen field maps", (kind) => {
+    const source = { name: deepFreeze([feed]) };
+    const fields = Object.freeze(
+      kind === "inherited"
+        ? Object.create(source)
+        : {
+            get name() {
+              return source.name;
+            },
+          },
+    );
+    const read = () =>
+      gapFillBranding(undefined, {}, () => ({
+        name: "Brand",
+        qid: "Q1",
+        fieldContributors: fields,
+      }));
+    expect(read()?.contributors).toEqual([feed]);
+    source.name = deepFreeze([nsi]);
+    expect(read()?.contributors).toEqual([nsi]);
+  });
+
+  it.each([false, true])(
+    "captures an own __proto__ field with field-specific credits %s",
+    (specific) => {
+      const record = {
+        ...JSON.parse('{"__proto__":"value"}'),
+        contributors: [feed],
+        fieldContributors: specific
+          ? JSON.parse('{"__proto__":[{"sourceId":"nsi","name":"Name Suggestion Index"}]}')
+          : undefined,
+      };
+      const wrapped = withBrandingContributors({
+        ...record,
+        branding: { name: "Brand", contributors: [extra] },
+      });
+      const filled = gapFillBranding(record, {}, () => ({ name: "Brand", qid: "Q1" }));
+      for (const fields of [wrapped.fieldContributors, filled?.fieldContributors]) {
+        expect(Object.getPrototypeOf(fields)).toBe(Object.prototype);
+        expect(Object.getOwnPropertyDescriptor(fields, "__proto__")).toMatchObject({
+          enumerable: true,
+          value: [specific ? nsi : feed],
+        });
+      }
+    },
+  );
+
   it("matches the reference gapFillBranding across frozen, mutable, nested and edge cases", () => {
     const frozenFc = deepFreeze({
       name: snapshotContributors([nsi, wikidata]),

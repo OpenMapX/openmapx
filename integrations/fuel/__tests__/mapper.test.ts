@@ -81,6 +81,21 @@ function makeStation(overrides: Partial<FuelStation> = {}): FuelStation {
 }
 
 describe("mapFuelStationToResult", () => {
+  it.each(["constructor", "__proto__"])(
+    "stores %s as an own grade with the lowest price",
+    (grade) => {
+      const result = mapFuelStationToResult(
+        makeStation({
+          products: [product({ grade, price: eur(1.7) }), product({ grade, price: eur(1.5) })],
+        }),
+      );
+      expect(Object.getOwnPropertyDescriptor(result.sortValues, grade)).toMatchObject({
+        enumerable: true,
+        value: 1.5,
+      });
+    },
+  );
+
   it("sorts each grade by its lowest self-service or standard per-litre price", () => {
     const result = mapFuelStationToResult(
       makeStation({

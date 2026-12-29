@@ -70,7 +70,7 @@ function collectComparablePricing(
     ) {
       continue;
     }
-    if (sortValues === undefined) sortValues = {};
+    if (sortValues === undefined) sortValues = Object.create(null) as Record<string, number>;
     const current = sortValues[product.grade];
     if (current === undefined || product.price.amount < current) {
       sortValues[product.grade] = product.price.amount;

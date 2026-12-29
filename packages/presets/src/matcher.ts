@@ -145,15 +145,26 @@ function scoreEntry(entry: PresetIndexEntry, qn: string, cutoff: number): Scored
 }
 
 interface PreparedPresetSlice {
-  length: number;
-  first: PresetIndexEntry | undefined;
-  last: PresetIndexEntry | undefined;
   canonicalTags: readonly string[];
   byChar: ReadonlyMap<number, readonly number[]>;
   byBigram: ReadonlyMap<number, readonly number[]>;
 }
 
-const preparedSlices = new WeakMap<readonly PresetIndexEntry[], PreparedPresetSlice>();
+// Only the loader's own plain data is eligible for lazy indexing. An absent key
+// means the caller owns the slice and can edit any of its fields between searches.
+const preparedSlices = new WeakMap<readonly PresetIndexEntry[], PreparedPresetSlice | null>();
+
+export function freezeCatalogueSlice(entries: PresetIndexEntry[]): readonly PresetIndexEntry[] {
+  for (const entry of entries) {
+    Object.freeze(entry.normalizedAliases);
+    Object.freeze(entry.normalizedTerms);
+    // The raw schema is shared with other consumers.
+    entry.tags = Object.freeze({ ...entry.tags });
+    Object.freeze(entry);
+  }
+  preparedSlices.set(Object.freeze(entries), null);
+  return entries;
+}
 
 function indexText(
   text: string,
@@ -189,20 +200,10 @@ function indexText(
   }
 }
 
-function getPreparedSlice(slice: readonly PresetIndexEntry[]): PreparedPresetSlice {
-  const len = slice.length;
-  const first = slice[0];
-  const last = slice[len - 1];
+function getPreparedSlice(slice: readonly PresetIndexEntry[]): PreparedPresetSlice | undefined {
   const cached = preparedSlices.get(slice);
-  if (
-    cached !== undefined &&
-    cached.length === len &&
-    cached.first === first &&
-    cached.last === last
-  ) {
-    return cached;
-  }
-
+  if (cached !== null) return cached;
+  const len = slice.length;
   const canonicalTags = new Array<string>(len);
   const byChar = new Map<number, number[]>();
   const byBigram = new Map<number, number[]>();
@@ -221,9 +222,6 @@ function getPreparedSlice(slice: readonly PresetIndexEntry[]): PreparedPresetSli
   }
 
   const prepared: PreparedPresetSlice = {
-    length: len,
-    first,
-    last,
     canonicalTags,
     byChar,
     byBigram,
@@ -334,26 +332,27 @@ export function searchPresets(
   if (slice.length === 0) return [];
 
   const prepared = getPreparedSlice(slice);
-  const candidates = findCandidates(prepared, qn);
-  if (candidates === undefined || candidates.length === 0) return [];
+  const candidates = prepared ? findCandidates(prepared, qn) : slice.keys();
+  if (candidates === undefined) return [];
 
   const checkSuppression = opts.suppressTagSets.size > 0;
-  const canonicalTags = prepared.canonicalTags;
+  const canonicalTags = prepared?.canonicalTags;
   const limit = opts.limit;
 
   const hits: ScoredHit[] = [];
-  if (limit <= 64 && candidates.length > limit * 2) {
+  if (limit <= 64 && (Array.isArray(candidates) ? candidates.length : slice.length) > limit * 2) {
     // Bounded top-K insertion: because candidates are visited in strictly ascending
     // slice order, once `hits.length === limit`, any later hit with score <= cutoff
     // can never displace an earlier equal-or-higher-scoring hit.
     let cutoff = Number.NEGATIVE_INFINITY;
     for (const idx of candidates) {
-      if (checkSuppression) {
-        const tagKey = canonicalTags[idx];
-        if (tagKey !== undefined && opts.suppressTagSets.has(tagKey)) continue;
-      }
       const entry = slice[idx];
       if (entry === undefined) continue;
+      if (
+        checkSuppression &&
+        opts.suppressTagSets.has(canonicalTags?.[idx] ?? canonicalTagSet(entry.tags))
+      )
+        continue;
       const hit = scoreEntry(entry, qn, cutoff);
       if (!hit) continue;
       let pos = hits.length;
@@ -377,12 +376,13 @@ export function searchPresets(
     }
   } else {
     for (const idx of candidates) {
-      if (checkSuppression) {
-        const tagKey = canonicalTags[idx];
-        if (tagKey !== undefined && opts.suppressTagSets.has(tagKey)) continue;
-      }
       const entry = slice[idx];
       if (entry === undefined) continue;
+      if (
+        checkSuppression &&
+        opts.suppressTagSets.has(canonicalTags?.[idx] ?? canonicalTagSet(entry.tags))
+      )
+        continue;
       const hit = scoreEntry(entry, qn, Number.NEGATIVE_INFINITY);
       if (!hit) continue;
       hits.push(hit);
@@ -399,7 +399,7 @@ export function searchPresets(
       id: hit.entry.presetId,
       name: hit.entry.displayName,
       iconKey: hit.entry.icon,
-      tags: hit.entry.tags,
+      tags: prepared ? { ...hit.entry.tags } : hit.entry.tags,
       matchedOn: hit.matchedOn,
       matchedValue: hit.matchedValue,
     });

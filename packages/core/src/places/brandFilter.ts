@@ -23,18 +23,34 @@ interface CachedCatalogueBranding {
 const frozenCatalogueCache = new WeakMap<FieldContributors, CachedCatalogueBranding>();
 
 function isDeeplyFrozen(value: unknown): boolean {
+  if (typeof value === "function") return false;
   if (typeof value !== "object" || value === null) return true;
   if (!Object.isFrozen(value)) return false;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (!isDeeplyFrozen(item)) return false;
-    }
-    return true;
-  }
-  for (const child of Object.values(value)) {
-    if (!isDeeplyFrozen(child)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (
+    Array.isArray(value)
+      ? prototype !== Array.prototype
+      : prototype !== Object.prototype && prototype !== null
+  )
+    return false;
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !("value" in descriptor) || !isDeeplyFrozen(descriptor.value)) return false;
   }
   return true;
+}
+
+function setField(target: Record<string, Receipt[]>, key: string, value: Receipt[]): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    target[key] = value;
+  }
 }
 
 function anyDottedKey(keys: readonly string[]): boolean {
@@ -121,7 +137,7 @@ function copyCapturedFieldTree(
 ): boolean {
   let overwrote = Object.hasOwn(target, targetField);
   const direct = contributorsForField(source, field);
-  target[targetField] = direct;
+  setField(target, targetField, direct);
   if (direct.length > 0) groups.push(direct);
 
   if (hasDottedKeys) {
@@ -131,7 +147,7 @@ function copyCapturedFieldTree(
         const destKey = targetField + key.slice(fieldLen);
         if (Object.hasOwn(target, destKey)) overwrote = true;
         const child = snapshotContributors(fc[key] ?? []);
-        target[destKey] = child;
+        setField(target, destKey, child);
         if (child.length > 0) groups.push(child);
       }
     }
@@ -174,7 +190,7 @@ function getCachedCatalogueBranding(
   const withLogoGroups: Receipt[][] = [];
   let withLogoOverwrote = false;
   for (const [k, v] of noLogoEntries) {
-    withLogoMap[k] = v;
+    setField(withLogoMap, k, v);
     if (v.length > 0) withLogoGroups.push(v);
   }
   if (
@@ -325,7 +341,7 @@ export function gapFillBranding(
       const contributors = logoFile ? cached.withLogoContributors : cached.noLogoContributors;
       const fieldContributors: Record<string, Receipt[]> = {};
       for (const [key, receipts] of entries) {
-        fieldContributors[key] = receipts.slice();
+        setField(fieldContributors, key, receipts.slice());
       }
       return {
         name: catalogued.name,
@@ -400,7 +416,7 @@ export function gapFillBranding(
     let addedExisting = false;
     for (const field of existingKeys) {
       if (field === "contributors" || field === "fieldContributors") continue;
-      fieldContributors[field] = existingCredits.slice();
+      setField(fieldContributors, field, existingCredits.slice());
       addedExisting = true;
     }
     if (addedExisting && existingCredits.length > 0) groups.push(existingCredits);
@@ -529,7 +545,7 @@ export function withBrandingContributors<
       if (field === "contributors" || field === "fieldContributors" || field === "branding") {
         continue;
       }
-      fieldContributors[field] = baseCredits.slice();
+      setField(fieldContributors, field, baseCredits.slice());
       addedBase = true;
     }
     if (addedBase && baseCredits.length > 0) groups.push(baseCredits);
@@ -570,7 +586,7 @@ export function withBrandingContributors<
       if (field === "contributors" || field === "fieldContributors") continue;
       const destKey = `branding.${field}`;
       if (Object.hasOwn(fieldContributors, destKey)) overwrote = true;
-      fieldContributors[destKey] = brandingCredits.slice();
+      setField(fieldContributors, destKey, brandingCredits.slice());
     }
   } else {
     const brandingFcKeys = Object.keys(brandingFc);

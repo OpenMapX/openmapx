@@ -378,6 +378,56 @@ describe("searchPresets parity", () => {
     }
   });
 
+  it("sees middle replacements and edits to names, aliases and terms", () => {
+    const makeEntry = (name: string) => ({
+      presetId: name,
+      displayName: name,
+      normalizedName: name,
+      normalizedAliases: ["shop"],
+      normalizedTerms: ["store"],
+      tags: { shop: name },
+      matchScore: 1,
+    });
+    const entries = ["first", "middle", "last"].map(makeEntry);
+    const dynamic = new Map([["en", entries]]);
+    const search = (q: string) =>
+      searchPresets(dynamic, { q, lang: "en", limit: 3, suppressTagSets: noSuppression });
+    expect(search("middle")[0]?.id).toBe("middle");
+    const replacement = makeEntry("zoo");
+    entries[1] = replacement;
+    expect(search("zoo")[0]?.id).toBe("zoo");
+    replacement.normalizedName = "airport";
+    expect(search("airport")[0]?.id).toBe("zoo");
+    replacement.normalizedAliases[0] = "quay";
+    expect(search("quay")[0]?.matchedOn).toBe("alias");
+    replacement.normalizedTerms.push("xylophone");
+    expect(search("xylophone")[0]?.matchedOn).toBe("term");
+  });
+
+  it.each([1, 10])("uses current tags after mutating a returned hit with limit %i", (limit) => {
+    const entries = ["red", "green", "blue"].map((name) => ({
+      presetId: name,
+      displayName: name,
+      normalizedName: "shop",
+      normalizedAliases: [],
+      normalizedTerms: [],
+      tags: { shop: name },
+      matchScore: 1,
+    }));
+    const dynamic = new Map([["en", entries]]);
+    const search = () =>
+      searchPresets(dynamic, {
+        q: "shop",
+        lang: "en",
+        limit,
+        suppressTagSets: new Set([canonicalTagSet({ shop: "hidden" })]),
+      });
+    const first = search()[0];
+    if (!first) throw new Error("Missing first hit");
+    first.tags.shop = "hidden";
+    expect(search()[0]?.id).toBe("green");
+  });
+
   it("preserves exact equal-score tie-breaking order and invalidates when a slice is mutated", () => {
     const entries = [
       {
