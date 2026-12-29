@@ -102,6 +102,28 @@ it("shows all places of an opened list once they are known, and only then", () =
   act(() => useSavedPlacesStore.getState().selectList("list"));
   expect(fitBounds).toHaveBeenCalledTimes(2);
 });
+it("frames nearby saved places across the date line without changing their positions", () => {
+  places = [
+    { ...originalPlaces[0], id: "east", lng: 179.75 },
+    { ...originalPlaces[0], id: "west", lng: -179.75 },
+  ];
+  render(<SavedPlacesLayer />);
+  expect(fitBounds).toHaveBeenCalledExactlyOnceWith(
+    [
+      [179.75, 50],
+      [180.25, 50],
+    ],
+    undefined,
+    { maxZoom: 16 },
+  );
+  expect(fake.state.sources.get("saved-places-source")?.data).toMatchObject({
+    features: [
+      { geometry: { coordinates: [179.75, 50] } },
+      { geometry: { coordinates: [-179.75, 50] } },
+    ],
+  });
+});
+
 it.each([[], originalPlaces])("waits for places that are being read after an import", (...old) => {
   places = old;
   outdated = true;
@@ -314,6 +336,29 @@ it("offers the shared accessible hover pin and pointer cursor", () => {
   expect(usePlaceStore.getState().selectedPlace?.ids.saved).toBe("saved");
   view.unmount();
   expect(fake.map.getCanvasContainer().style.cursor).toBe("");
+});
+
+it("keeps the pin while the pointer moves above a saved point across the date line", () => {
+  vi.useFakeTimers();
+  places = [{ ...originalPlaces[0], lng: -179.75 }];
+  fake = createFakeMap({ zoom: 16, project: ([lng]) => ({ x: lng, y: 30 }) });
+  mapRef.current = fake.map;
+  render(<SavedPlacesLayer />);
+  paintMarker();
+  const lngLat = { lng: 180.25, lat: 50 };
+  act(() => fake.emit("mousemove", { point: { x: 180.25, y: 30 }, lngLat }));
+  expect(pin.mock.calls.at(-1)?.[1]).toBe("Saved point");
+  fake.setRenderedFeatures("saved-places-layer", []);
+  act(() => {
+    fake.emit("mousemove", { point: { x: 180.25, y: 10 }, lngLat });
+    vi.advanceTimersToNextFrame();
+  });
+  expect(pin.mock.calls.at(-1)?.[1]).toBe("Saved point");
+  act(() => {
+    fake.emit("mousemove", { point: { x: 225, y: 10 }, lngLat: { lng: 225, lat: 50 } });
+    vi.advanceTimersToNextFrame();
+  });
+  expect(pin.mock.calls.at(-1)?.[0]).toBeNull();
 });
 
 it("keeps the hover pin on its place while the pointer is on the pin over a neighbour", () => {

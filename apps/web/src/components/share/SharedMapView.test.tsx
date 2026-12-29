@@ -209,6 +209,24 @@ it("draws and frames a shared route with its waypoints across the date line", as
   expect(fit).not.toHaveBeenCalled();
 });
 
+it("frames an unordered shared list across the date line and accepts taps beside a wrapped pin", async () => {
+  fake = createFakeMap({ project: ([lng, lat]) => ({ x: (lng - 179) * 100, y: lat }) });
+  const points = [
+    { lng: -179.75, lat: 51 },
+    { lng: 179.75, lat: 50 },
+  ];
+  const onSelectPoint = vi.fn();
+  render(<SharedMapView points={points} onSelectPoint={onSelectPoint} />);
+  await waitFor(() => expect(fake.map.getSource("shared-points-source")).toBeDefined());
+  expect.soft(fake.state.cameraTransitions.at(-1)?.options.bounds).toEqual([
+    [179.75, 50],
+    [180.25, 51],
+  ]);
+  fake.state.center = { lng: 180, lat: 50.5 };
+  act(() => fake.emit("click", { point: { x: 138, y: 51 }, lngLat: { lng: 180.38, lat: 51 } }));
+  expect(onSelectPoint).toHaveBeenCalledExactlyOnceWith(0);
+});
+
 it("frames changed share content while source tiles are pending", async () => {
   const view = render(<SharedMapView points={[{ lat: 50, lng: 8 }]} />);
   await act(async () => {
