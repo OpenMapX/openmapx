@@ -167,6 +167,17 @@ async function downloadOfflinePackageImpl(
     notifyOfflinePackageChanged(manifest.packageId);
     record = baseRecord(manifest, options.name ?? record.name, Date.now());
   }
+  // list() may already have demoted a wrong-sized archive. Free its space
+  // before the quota check, keeping the area and any resumable prefix.
+  if (
+    record.status === "error" &&
+    record.lastError?.code === "ARCHIVE_CORRUPT" &&
+    storage.discardArchiveFile
+  ) {
+    await storage.discardArchiveFile(manifest.packageId, "ready");
+    record.downloadedAt = undefined;
+    notifyOfflinePackageChanged(manifest.packageId);
+  }
   record.manifest = manifest;
   record.bytesTotal = manifest.archive.byteLength;
   let attemptStartBytes = 0;

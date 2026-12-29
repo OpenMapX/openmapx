@@ -162,6 +162,52 @@ for (const backend of ["blob", "opfs-move", "opfs-copy"] as const) {
       expect((await reopen().get(packageId))?.status).toBe("error");
     });
 
+    it.each([0, 1])(
+      "frees a listed corrupt archive before checking space and keeps a %i byte prefix",
+      async (prefix) => {
+        const storage = new IndexedDbOfflinePackageStorage();
+        const area = record();
+        await storage.put({ ...area, status: "ready", downloadedAt: 2 });
+        const file = await storage.openPartial(packageId);
+        await file.append(new Uint8Array(4));
+        await file.close();
+        await storage.finalize(packageId);
+        if (prefix) {
+          const partial = await storage.openPartial(packageId);
+          await partial.append(new Uint8Array([7]));
+          await partial.close();
+        }
+        expect(await storage.list()).toMatchObject([
+          { lastError: { code: "ARCHIVE_CORRUPT" }, bytesReceived: prefix },
+        ]);
+
+        const retry = reopen();
+        const estimate = vi.spyOn(retry, "estimate").mockImplementation(async () => {
+          await expect(retry.openReady(packageId)).rejects.toMatchObject({ name: "NotFoundError" });
+          return { available: area.bytesTotal - prefix };
+        });
+        const api = createOfflinePackageApi();
+        const open = vi
+          .spyOn(api, "openArchive")
+          .mockResolvedValue(new Response(null, { status: 503 }));
+        await expect(downloadOfflinePackage(api, retry, area.manifest)).rejects.toMatchObject({
+          status: 503,
+        });
+        expect(estimate).toHaveBeenCalledOnce();
+        expect(open).toHaveBeenCalledWith(
+          packageId,
+          prefix ? { start: prefix, etag: area.manifest.archive.etag } : undefined,
+          undefined,
+        );
+        expect(await reopen().get(packageId)).toMatchObject({
+          name: area.name,
+          createdAt: area.createdAt,
+          verifiedPrefixBytes: prefix,
+          downloadedAt: undefined,
+        });
+      },
+    );
+
     it("reconciles missing ready archives and clamps verified prefix to durable partial", async () => {
       const storage = new IndexedDbOfflinePackageStorage();
       await storage.put({ ...record(), status: "ready" });
