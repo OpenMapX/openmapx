@@ -49,6 +49,7 @@ export function useSavedNoteDraft(
     // Returning to the original text is a real edit while a save is in flight.
     const confirmed = baseline.current === undefined ? initialBaseline : baseline.current;
     if (!pending.current && trimmed === confirmed) {
+      discardFailedNotes();
       onSaved(token);
       return;
     }

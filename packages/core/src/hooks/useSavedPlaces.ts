@@ -5,7 +5,7 @@ import * as sdk from "../api/saved-sdk";
 import { sessionOwner } from "../auth/sessionOwner";
 import { useSession } from "../auth/useSession";
 import { isPlaceAlias, isSavedReference } from "../types/placeIds";
-import { expectedOwner, personalWrite } from "./personalWrite";
+import { expectedOwner, OfflineWriteError, personalWrite } from "./personalWrite";
 
 export type { ImportPlacesInput, ImportPlacesResult } from "../api/contracts/saved";
 
@@ -266,7 +266,10 @@ export function useRemovePlace(options: MutationHookOptions = {}) {
 
 /** A lost reply or server error can follow a committed write. */
 export function isSavedPlaceUpdateRejected(error: unknown) {
-  return isApiClientError(error) && error.status >= 400 && error.status < 500;
+  return (
+    error instanceof OfflineWriteError ||
+    (isApiClientError(error) && error.status >= 400 && error.status < 500)
+  );
 }
 
 export function useUpdatePlace(id: string, options: MutationHookOptions = {}) {

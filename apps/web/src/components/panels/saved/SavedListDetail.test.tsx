@@ -517,13 +517,17 @@ describe("saved note editor ownership", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
     draft("New");
     fireEvent.keyDown(screen.getByPlaceholderText("Note"), { key: "Enter" });
-    await settle(0, "onError", new ApiClientError(400, { error: "Rejected" }, null));
+    const error = new ApiClientError(400, { error: "Rejected" }, null);
+    await settle(0, "onError", error);
+    state.noteWrites = [{ id: 1, placeId: "a", value: "New", status: "error", error }];
     state.places = [notePlace("a", "Changed elsewhere")];
     view.rerender(detail());
     draft("Old");
     fireEvent.blur(screen.getByPlaceholderText("Note"));
     expect(state.updatePlace).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Changed elsewhere")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    expect(screen.getByPlaceholderText("Note")).toHaveValue("Changed elsewhere");
   });
 
   it.each([

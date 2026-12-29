@@ -337,6 +337,29 @@ describe("saved query acquisition", () => {
     },
   );
 
+  it("treats a known offline rejection as unsent and can discard the failed note", async () => {
+    const client = createTestQueryClient();
+    const key = ["savedListPlaces", "u1", place.listId];
+    client.setQueryData(key, [place]);
+    const { result, unmount } = renderHook(() => useUpdatePlace(place.id), {
+      wrapper: createQueryWrapper(client),
+    });
+    onlineManager.setOnline(false);
+    try {
+      await act(async () => {
+        await expect(result.current.mutateAsync({ note: "New" })).rejects.toThrow("connection");
+      });
+      await waitFor(() => expect(result.current.noteWrites).toHaveLength(1));
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+      act(() => result.current.discardFailedNotes());
+      await waitFor(() => expect(result.current.noteWrites).toHaveLength(0));
+    } finally {
+      onlineManager.setOnline(true);
+      unmount();
+      client.clear();
+    }
+  });
+
   it("releases a queued move when the note request times out", async () => {
     vi.useFakeTimers();
     const sent: unknown[] = [];
