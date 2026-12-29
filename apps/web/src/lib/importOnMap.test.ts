@@ -39,6 +39,11 @@ it("frames each half of a split polygon together without stretching its rings", 
       ],
     ],
   };
+  // KML MultiGeometry converts to a collection of separate polygons.
+  const parts = split.coordinates.map((rings) => polygon(rings));
+  expect(importOnMap(featureCollection(parts)).box).toEqual([179, 0, 181, 2]);
+  const collection = geometryCollection(parts.map((part) => part.geometry));
+  expect(importOnMap(featureCollection([collection])).box).toEqual([179, 0, 181, 2]);
   const data = featureCollection([geometryCollection([split])]);
   const { box, geojson } = importOnMap(data);
   expect(box).toEqual([179, 0, 181, 2]);
@@ -100,7 +105,7 @@ it("chooses the closer copy for waypoints in a file that also crosses Greenwich"
   expect(box[2] - box[0]).toBe(182);
 });
 
-it("draws the track next to a western polygon without moving the polygon", () => {
+it("draws the track next to a western polygon without changing the source", () => {
   const path = lineString([
     [179, 2],
     [-179, 3],
@@ -115,7 +120,8 @@ it("draws the track next to a western polygon without moving the polygon", () =>
   ]);
   const source = featureCollection([geometryCollection([path.geometry, area.geometry])]);
   const { box } = importOnMap(source);
-  expect(box).toEqual([-181, 0, -178, 3]);
+  expect(box).toEqual([179, 0, 182, 3]);
+  expect(area.geometry.coordinates[0]?.[0]).toEqual([-179, 0]);
 });
 
 it("does not fold a track that travels through Greenwich or change a polygon's interior", () => {
