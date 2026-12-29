@@ -992,6 +992,22 @@ describe("OSM query settings", () => {
 
 describe("remote credential writes", () => {
   const url = "/admin/settings/remote-bindings/" + "a".repeat(64) + "/credential";
+  it("rejects unauthenticated writes before reading the vault", async () => {
+    for (const method of ["PUT", "DELETE"] as const) {
+      mockRequireAdmin.mockRejectedValueOnce(
+        Object.assign(new Error("Authentication required"), { statusCode: 401 }),
+      );
+      const response = await app.inject({
+        method,
+        url,
+        payload: method === "PUT" ? { token: "test-token", generation: null } : undefined,
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    expect(mockDbSelect).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
   it("refuses a stale target without reflecting a credential", async () => {
     const token = "test-only-secret";
     const res = await app.inject({ method: "PUT", url, payload: { token, generation: null } });

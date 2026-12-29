@@ -201,7 +201,7 @@ Use this option when OpenConditions runs on another machine and you want to limi
 4. Review discovery, queries and health separately under **Approved source IDs** as described above. **Local queries only** also blocks private remote endpoints. Verify that discovery succeeds and search an area with known data. A health permission alone does not run a probe.
 5. For rotation, allow the new token at the proxy, choose **Replace token**, approve the operations again and retire the old token at the proxy. Revoke a compromised token at the proxy immediately. **Remove token** stops authenticated reads. Deleting the declaration deletes its stored token. An installation or endpoint change requires a fresh review.
 
-If the endpoint stops working, check the last connection error, DNS answers, certificate chain and proxy logs without logging authorization headers. When restoring a backup, restore the matching secrets key. If the key is unavailable, replace the token and review the grants. Before downgrading to a host without version 2 support, remove the authenticated entries. Otherwise the older host can reject the entire list.
+If the endpoint stops working, check the last connection error, DNS answers, certificate chain and proxy logs without logging authorization headers. When restoring a backup, restore the matching secrets key. If the key is unavailable, replace the token and review the grants. Use a backup from the same database baseline. If copying settings to a host without version 2 support, omit the authenticated entries. Otherwise the older host can reject the entire list.
 
 ### Update or reinstall OpenConditions
 

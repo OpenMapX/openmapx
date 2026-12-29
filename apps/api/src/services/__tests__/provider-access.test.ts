@@ -19,13 +19,21 @@ import { setupCloud } from "../../../../../integrations/transit-motis/cloud";
 import { createTransitousInstance } from "../../../../../integrations/transit-motis/instances";
 import { isAllowedHost } from "../../routes/image-hosts";
 import {
+  acceptRemoteCatalogue,
+  admitRemote,
   allowProviderRequest,
+  completeDiscovery,
   enterProviderRequest,
   hostedSourceAllowed,
   installProviderAccess,
   policyChanged,
   providerNamespace,
 } from "../provider-access";
+import {
+  activateBinding,
+  type RemoteBinding,
+  resolveRemoteBinding,
+} from "../remote-service-binding";
 import { createRedisUpstreamRuntime } from "../upstream-runtime";
 
 function fixture() {
@@ -543,5 +551,71 @@ it.each([
     expect(check(url)).toBe(false);
   } finally {
     dispose();
+  }
+});
+
+it("requires fresh discovery, purpose approval and the same installation after a proxy token change", () => {
+  const base = "https://reports.internal:8443";
+  const installation = { extensionId: "reports-pack", integrationId: "reports", version: "1.0.0" };
+  const owner = {
+    ...installation,
+    files: [["manifest.json", "abc"]],
+    revision: "installed",
+    urlKeys: ["base"],
+  };
+  const definition = resolveRemoteBinding(
+    owner,
+    {
+      ...installation,
+      schemaVersion: 2,
+      setting: "base",
+      network: "private",
+      privateAddresses: ["10.2.3.4"],
+      auth: "proxy-bearer",
+      operations: [
+        { purpose: "discover", path: "/sources", query: {} },
+        { purpose: "query", path: "/features", query: {} },
+        { purpose: "health", path: "/status", query: {} },
+      ],
+    },
+    { base },
+  );
+  if (!definition) throw Error("missing definition");
+  const bindings = new Map<object, RemoteBinding>([[owner, definition]]);
+  const snapshot = {
+    revision: "initial",
+    ready: true,
+    localOnly: false,
+    denied: new Set<string>(),
+    approved: new Set<string>(),
+    enabled: new Set(["reports"]),
+    blocked: new Set<string>(),
+    bindings,
+  };
+  const stop = installProviderAccess(() => snapshot);
+  const allow = (path: string) => admitRemote(owner, new URL(path, base), { method: "GET" });
+  try {
+    snapshot.approved.add("remote.reports.discover");
+    expect(allow("/sources")).toBe(false);
+    bindings.set(owner, activateBinding(definition, "one"));
+    expect(allow("/sources")).toBe(true);
+    expect(allow("/status")).toBe(false);
+    expect(allow("/features")).toBe(false);
+    completeDiscovery(owner, new URL("/sources", base));
+    expect(acceptRemoteCatalogue(owner)).toBe(true);
+    snapshot.approved.add("remote.reports.query");
+    expect(allow("/features")).toBe(true);
+    expect(
+      admitRemote({ ...owner }, new URL("/features", base), { method: "GET" }),
+    ).toBeUndefined();
+    snapshot.localOnly = true;
+    expect(allow("/features")).toBe(false);
+    snapshot.localOnly = false;
+    bindings.set(owner, activateBinding(definition, "two"));
+    expect(allow("/features")).toBe(false);
+    snapshot.approved.clear();
+    expect(allow("/sources")).toBe(false);
+  } finally {
+    stop();
   }
 });

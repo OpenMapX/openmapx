@@ -5,22 +5,15 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1798118255913,
+      "when": 1798540498018,
       "tag": "0000_baseline",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1798118259123,
+      "when": 1798540500294,
       "tag": "0001_database_objects",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1798538255484,
-      "tag": "0002_remote_binding_secret",
       "breakpoints": true
     }
   ]
