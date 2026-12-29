@@ -183,6 +183,41 @@ function makeRng(seed: number): () => number {
 }
 
 describe("geometry", () => {
+  it("keeps a single-vertex fan when a malformed vertex makes the turn undefined", () => {
+    const line: Pt[] = [
+      [0, 0],
+      [1, 0],
+      [NaN, 1],
+    ];
+    const rings = bufferPolyline(line, 1);
+    expect(rings.at(-1)).toEqual([[1, 0]]);
+    expect(rings).toEqual(refBufferPolyline(line, 1));
+  });
+
+  it.each([NaN, Infinity])("discards earlier dashes when a later segment ends at %s", (x) => {
+    const line: Pt[] = [
+      [0, 0],
+      [10, 0],
+      [x, 0],
+    ];
+    expect(dashes(line, 3, 6)).toEqual([]);
+    expect(dashes(line, 3, -1)).toEqual([]);
+  });
+
+  it.each([
+    [NaN, 10],
+    [0, NaN],
+  ])("rejects invalid clipping bounds %s and %s", (min, max) => {
+    const ring: Ring = [
+      [1, 1],
+      [4, 1],
+      [4, 4],
+      [1, 4],
+    ];
+    expect(clipRingToSquare(ring, min, max)).toBeNull();
+    expect(clipRingsToSquare([ring], min, max)).toEqual([]);
+  });
+
   it("measures ring area with the shoelace formula", () => {
     expect(
       ringArea([

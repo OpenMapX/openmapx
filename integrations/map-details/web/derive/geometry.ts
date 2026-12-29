@@ -147,6 +147,10 @@ export function bufferPolyline(line: readonly Pt[], halfWidth: number): Ring[] {
     while (sweep > Math.PI) sweep -= 2 * Math.PI;
     while (sweep < -Math.PI) sweep += 2 * Math.PI;
     const steps = Math.max(1, Math.ceil(Math.abs(sweep) / FAN_STEP_RAD));
+    if (!Number.isFinite(steps) || steps < 0) {
+      rings.push([[vx, vy]]);
+      continue;
+    }
     const stepAngle = sweep / steps;
     const fan = new Array<Pt>(steps + 2);
     fan[0] = [vx, vy];
@@ -268,6 +272,7 @@ export function dashes(line: readonly Pt[], dash: number, gap: number): Pt[][] {
   if (line.length < 2 || dash <= 0 || step <= 0) return [];
   if (gap < 0 || dash < EPSILON) {
     const total = polylineLength(line);
+    if (!Number.isFinite(total)) return [];
     const pieces: Pt[][] = [];
     for (let start = 0; start < total - EPSILON; start += step) {
       const piece = slice(line, start, Math.min(start + dash, total));
@@ -289,6 +294,7 @@ export function dashes(line: readonly Pt[], dash: number, gap: number): Pt[][] {
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const length = Math.hypot(dx, dy);
+    if (!Number.isFinite(length)) return [];
     total += length;
     if (length < EPSILON) continue;
     const ux = dx / length;
@@ -416,7 +422,7 @@ function clipEdgeYMax(ring: Ring, max: number): Ring {
 /** Sutherland-Hodgman clip of one ring to the square [min, max]²; null when empty/degenerate. */
 export function clipRingToSquare(ring: Ring, min: number, max: number): Ring | null {
   const len = ring.length;
-  if (len < 3 || min >= max) return null;
+  if (len < 3 || Number.isNaN(min) || Number.isNaN(max) || min >= max) return null;
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
