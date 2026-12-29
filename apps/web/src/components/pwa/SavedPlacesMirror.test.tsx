@@ -28,6 +28,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   useSession: () => auth.current,
 }));
 const { SAVED_PLACES_MIRROR_KEY, SavedPlacesMirror } = await import("./SavedPlacesMirror");
+const { MangroveSignerSessionGuard } = await import("@/providers/MangroveSignerSessionGuard");
 const { SessionAuthorityBoundary } = await import("@/providers/SessionAuthorityBoundary");
 
 const signedOut = (): SessionState => ({ data: null, isPending: false, error: null });
@@ -51,6 +52,7 @@ async function flush() {
 function tree(client: QueryClient) {
   return (
     <QueryClientProvider client={client}>
+      <MangroveSignerSessionGuard />
       <SessionAuthorityBoundary>
         <SavedPlacesMirror />
       </SessionAuthorityBoundary>
@@ -478,6 +480,93 @@ describe("saved-data ownership across sessions", () => {
     act(() => view.rerender(tree(client)));
     await flush();
   }
+
+  it("keeps another tab syncing through a failed lookup, sign-in and same-user reauthentication", async () => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(u1Mirror());
+    const writer = new QueryClient();
+    const otherTab = render(tree(writer));
+    await flush();
+    const client = new QueryClient();
+    auth.current = { data: null, isPending: false, error: { status: 503 } };
+    const view = render(tree(client));
+    await flush();
+    expect(client.getQueryData(["labeledPlaces", false])).toEqual(u1Mirror().labels);
+    auth.current = signedInU1();
+    await rerender(view, client);
+    sessionStorage.setItem(STORAGE_KEYS.mangroveSignerSession.key, "old signer");
+    auth.current = signedIn("u1", "s2");
+    await rerender(view, client);
+    expect(sessionStorage.getItem(STORAGE_KEYS.mangroveSignerSession.key)).toBeNull();
+    writer.setQueryData(["labeledPlaces", "u1"], [{ id: "latest" }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.set).toHaveBeenCalledWith(
+      SAVED_PLACES_MIRROR_KEY,
+      expect.objectContaining({ labels: [{ id: "latest" }] }),
+      expect.any(Function),
+    );
+    otherTab.unmount();
+    view.unmount();
+    writer.clear();
+    client.clear();
+  });
+
+  it("a new account revokes a suspended writer even before the storage event arrives", async () => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(u1Mirror());
+    const writer = new QueryClient();
+    const otherTab = render(tree(writer));
+    await flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    const current = storage.set.mock.calls[0]?.[2];
+    expect(current()).toBe(true);
+
+    auth.current = signedIn("u2", "s2");
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    expect(current()).toBe(false);
+    client.setQueryData(["labeledPlaces", "u2"], [{ id: "new" }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.set).toHaveBeenLastCalledWith(
+      SAVED_PLACES_MIRROR_KEY,
+      expect.objectContaining({ userId: "u2", labels: [{ id: "new" }] }),
+      expect.any(Function),
+    );
+    otherTab.unmount();
+    view.unmount();
+    writer.clear();
+    client.clear();
+  });
+
+  it("keeps syncing if two tabs create a token for the same owner at once", async () => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(undefined);
+    const key = STORAGE_KEYS.savedMirrorGeneration.key;
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    const oldValue = localStorage.getItem(key);
+    // Both tabs read an empty slot before either one's write became visible.
+    localStorage.removeItem(key);
+    const second = new QueryClient();
+    const otherTab = render(tree(second));
+    await flush();
+    const newValue = localStorage.getItem(key);
+    expect(newValue).not.toBe(oldValue);
+    client.setQueryData(["labeledPlaces", "u1"], [{ id: "latest" }]);
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(storage.set).toHaveBeenCalledWith(
+      SAVED_PLACES_MIRROR_KEY,
+      expect.objectContaining({ labels: [{ id: "latest" }] }),
+      expect.any(Function),
+    );
+    otherTab.unmount();
+    view.unmount();
+    second.clear();
+    client.clear();
+  });
 
   it("a sign-out remount drops the mirror instead of re-seeding it", async () => {
     auth.current = signedIn("u1", "s1");

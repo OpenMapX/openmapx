@@ -18,13 +18,18 @@ export const SAVED_PLACES_MIRROR_KEY = STORAGE_KEYS.savedPlacesMirror.key;
 export const SAVED_PLACES_MIRROR_VERSION = 1;
 const generationKey = STORAGE_KEYS.savedMirrorGeneration.key;
 
+function generationPrefix(userId: string) {
+  return `${JSON.stringify(userId)}:`;
+}
+
 // Sign-out and account deletion retire the token shared by all tabs. A later
 // sign-in creates a new one even if a suspended writer missed the storage event.
-function writerGeneration() {
+function writerGeneration(userId: string) {
   const existing = localStorageAdapter.getString(generationKey);
-  if (existing) return existing;
+  const prefix = generationPrefix(userId);
+  if (existing?.startsWith(prefix)) return existing;
   try {
-    const generation = crypto.randomUUID();
+    const generation = prefix + crypto.randomUUID();
     localStorageAdapter.setString(generationKey, generation);
     return generation;
   } catch {
@@ -120,25 +125,13 @@ export function SavedPlacesMirror(): null {
     const deletedListIds = new Set<string>();
     const writeTimer = createManagedTimeout();
 
-    const generation = userId ? writerGeneration() : null;
+    let generation = userId ? writerGeneration(userId) : null;
     const current = () =>
       !cancelled &&
       prevOwnerRef.current === userId &&
       generation !== null &&
       isOfflineSavedPlacesEnabled() &&
       localStorageAdapter.getString(generationKey) === generation;
-    const onStorage = (event: StorageEvent) => {
-      if (owner === false && event.key === generationKey && event.newValue === null) {
-        // Another tab signed out while this one was still checking the session.
-        cancelled = true;
-        removeSavedQueries(queryClient, false);
-      }
-      if ((event.key === null || (userId && event.key === generationKey)) && !current()) {
-        cancelled = true;
-        writeTimer.cancel();
-      }
-    };
-    window.addEventListener("storage", onStorage);
     const scheduleWrite = () => {
       if (!userId || writeTimer.isPending() || !current()) return;
       writeTimer.schedule(() => {
@@ -148,6 +141,38 @@ export function SavedPlacesMirror(): null {
         void idbSet(MIRROR_KEY, stored, current);
       }, 1000);
     };
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== generationKey) return;
+      if (
+        owner === false &&
+        (!event.newValue ||
+          (mirror.userId && !event.newValue.startsWith(generationPrefix(mirror.userId))))
+      ) {
+        // Another tab signed out or switched accounts during the session check.
+        cancelled = true;
+        removeSavedQueries(queryClient, false);
+      }
+      // Two tabs may both have read an empty slot. Follow only a direct
+      // replacement of our own token, never a new sign-in after removal.
+      if (
+        userId &&
+        generation &&
+        event.oldValue === generation &&
+        event.newValue?.startsWith(generationPrefix(userId))
+      ) {
+        generation = event.newValue;
+        if (mirror.lists || mirror.labels || mirror.listPlaces) scheduleWrite();
+      } else if (
+        userId &&
+        (event.newValue === null || event.oldValue === generation) &&
+        !current()
+      ) {
+        cancelled = true;
+        writeTimer.cancel();
+      }
+    };
+    window.addEventListener("storage", onStorage);
 
     const updateLists = (lists: SavedList[]) => {
       const retainedIds = new Set(lists.map((list) => list.id));
@@ -181,7 +206,7 @@ export function SavedPlacesMirror(): null {
       const { version: _version, ...stored } = record ?? {};
       // A known user only ever gets a mirror stamped with their own id.
       if (record && userId && stored.userId !== userId) {
-        await dropSavedCaches(queryClient);
+        if (!generation || current()) await dropSavedCaches(queryClient);
         return;
       }
       if (owner === false && record?.userId) markMirrorAvailable?.(record.userId);
