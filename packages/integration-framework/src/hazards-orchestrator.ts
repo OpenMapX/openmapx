@@ -352,15 +352,18 @@ export function createHazardsOrchestrator(ctx: HostIntegrationContext): HazardsO
         // receipts even if a provider reuses its arrays while another is pending.
         const snapshots = new WeakMap<readonly string[], readonly string[]>();
         const snapshot = (ids: readonly string[]): readonly string[] => {
+          // Compare only the captured values. Iterating again after a cache miss
+          // could replace the ID that caused the mismatch.
+          const copy = [...ids];
           const previous = snapshots.get(ids);
           if (
             previous &&
-            previous.length === ids.length &&
-            previous.every((id, i) => ids[i] === id)
+            previous.length === copy.length &&
+            previous.every((id, i) => copy[i] === id)
           ) {
             return previous;
           }
-          const copy = Object.freeze([...ids]);
+          Object.freeze(copy);
           snapshots.set(ids, copy);
           return copy;
         };

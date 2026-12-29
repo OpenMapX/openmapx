@@ -712,3 +712,37 @@ test("copies enumerable density extras without reading policy fields or invoking
   expect(copy).not.toHaveProperty("hidden");
   expect(copy).not.toHaveProperty("policySources");
 });
+
+test.each(["index", "iterator"])(
+  "filters a blocked native ID observed once through a shared source array's %s",
+  async (kind) => {
+    let reads = 0;
+    const nextId = () => (++reads === 2 ? "blocked" : "allowed");
+    const shared = ["allowed"];
+    if (kind === "index") {
+      Object.defineProperty(shared, 0, { get: nextId });
+    } else {
+      shared[Symbol.iterator] = () => [nextId()].values();
+    }
+    const cell = {
+      point: [0, 0] as [number, number],
+      count: 1,
+      frpSumMW: 1,
+      frpMaxMW: 1,
+      sources: shared,
+      nativeSources: shared,
+      contributors: [{ sourceId: "blocked", name: "Blocked receipt" }],
+    };
+    const host = orchestratorOver(
+      [provider({ getFireDensity: async () => ({ cells: [cell], sources: ["allowed"] }) })],
+      ["blocked"],
+    );
+    const result = await host.fireDensity([0, 0, 1, 1], {
+      since: "2026-10-09",
+      instrument: "viirs",
+      cellDeg: 1,
+    });
+    expect(result).toEqual({ cells: [], sources: [] });
+    expect(reads).toBe(2);
+  },
+);
