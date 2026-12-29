@@ -50,11 +50,18 @@ export function createIntegrationHttpTransport(policy: IntegrationHttpPolicy) {
   let active: { lifetime: AbortSignal; pool: ReturnType<typeof create> } | undefined;
   let disposed = false;
   return {
-    select(remote?: AuthenticatedRemote) {
-      if (disposed) throw Error("Integration transport disposed");
-      if (!remote) return base;
+    select(url: string, request: RequestFacts) {
+      if (disposed) {
+        // Reload and shutdown revoke the old generation. Preserve its policy
+        // refusal without recreating a session or resolving the destination.
+        if (policy.allowDestination?.(new URL(url), request) === false)
+          throw new HttpDestinationError();
+        throw new Error("Integration transport disposed");
+      }
+      const remote = policy.authenticated?.();
+      if (!remote) return { transport: base, remote };
       remote.lifetime.throwIfAborted();
-      if (active?.lifetime === remote.lifetime) return active.pool;
+      if (active?.lifetime === remote.lifetime) return { transport: active.pool, remote };
       const pool = create(remote);
       active = { pool, lifetime: remote.lifetime };
       remote.lifetime.addEventListener(
@@ -65,7 +72,7 @@ export function createIntegrationHttpTransport(policy: IntegrationHttpPolicy) {
         },
         { once: true },
       );
-      return pool;
+      return { transport: pool, remote };
     },
     async dispose(options?: Parameters<typeof base.dispose>[0]) {
       disposed = true;
@@ -152,14 +159,13 @@ export async function fetchIntegrationResponse(
   pools: ReturnType<typeof createIntegrationHttpTransport>,
   beforeDispatch?: ResponseOptions["beforeDispatch"],
 ): Promise<Response> {
-  const remote = policy.authenticated?.();
-  const transport = pools.select(remote);
-  if (remote) signal = AbortSignal.any([signal, remote.lifetime]);
   const request = {
     method: (init.method ?? "GET").toUpperCase(),
     headers: new Headers(init.headers),
     hasBody: init.body != null,
   };
+  const { transport, remote } = pools.select(url, request);
+  if (remote) signal = AbortSignal.any([signal, remote.lifetime]);
   const explicitRedirect = typeof redirect === "object" ? redirect : undefined;
   if (explicitRedirect && !explicitRedirect.allowedHosts.length) {
     throw new Error("integration HTTP redirect allowlist must not be empty");

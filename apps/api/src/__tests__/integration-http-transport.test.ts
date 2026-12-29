@@ -749,23 +749,37 @@ describe("authenticated remote reads", () => {
     const credential = vi.fn().mockResolvedValue("test-secret");
     const report = vi.fn();
     const observed: Headers[] = [];
+    const authenticated = vi.fn(() => ({
+      origin: new URL(url).origin,
+      privateAddresses: [],
+      lifetime: lifetime.signal,
+      credential,
+      report,
+    }));
     const client = createHttpClient(createNoopLogger(), {
-      authenticated: () => ({
-        origin: new URL(url).origin,
-        privateAddresses: [],
-        lifetime: lifetime.signal,
-        credential,
-        report,
-      }),
+      authenticated,
       allowDestination: (target, facts) =>
         target.href === url && !facts.headers?.has("authorization"),
       admit: async (_, headers) => {
         observed.push(headers);
       },
     });
-    return { client, observed, lifetime, credential, report };
+    return { client, observed, lifetime, credential, report, authenticated };
   };
   const jsonOptions = { maxBytes: 1024, contentTypes: ["application/json"] };
+  it("refuses a disposed client before opening a remote session or reading the vault", async () => {
+    const { client, authenticated, credential } = setup();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await client.dispose();
+    await expect(client.get(url)).rejects.toThrow(/disposed/);
+    await expect(client.get(url + "/denied")).rejects.toMatchObject({
+      code: "HTTP_DESTINATION_REFUSED",
+    });
+    expect(authenticated).not.toHaveBeenCalled();
+    expect(credential).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("keeps denied operations distinct from DNS failures", async () => {
     const { client, report } = setup();
     await expect(client.get(url + "/denied")).rejects.toThrow();
