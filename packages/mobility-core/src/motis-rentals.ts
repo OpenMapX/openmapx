@@ -10,7 +10,7 @@ import type {
   RentalZone,
   RentalZoneRestrictions,
 } from "@motis-project/motis-client";
-import { withContributors } from "./contributors.js";
+import { snapshotContributors } from "./contributors.js";
 import { cssHexColor } from "./hex-color";
 import { decodePolyline } from "./polyline.js";
 import { stableHash } from "./stable-hash.js";
@@ -188,6 +188,7 @@ function mapRestriction(
   restriction: RentalZoneRestrictions,
   provider: RentalProvider,
   origin: RentalServingOrigin,
+  types?: ProviderVehicleTypes,
 ): SharedMobilityRestriction {
   const vehicleTypeIds = restriction.vehicleTypeIdxs.map((index) => {
     const vehicleType = provider.vehicleTypes[index];
@@ -196,7 +197,7 @@ function mapRestriction(
         `MOTIS provider ${provider.id} restriction references missing vehicle type index ${index}`,
       );
     }
-    return scopedTypeId(origin, provider.id, vehicleType.id);
+    return types?.get(vehicleType.id)?.id ?? scopedTypeId(origin, provider.id, vehicleType.id);
   });
   return {
     vehicleTypeIds,
@@ -220,10 +221,13 @@ function mapVehicleType(
   providerId: string,
   origin: RentalServingOrigin,
   vehicleType: RentalProvider["vehicleTypes"][number],
+  idPrefixType?: string,
 ): VehicleTypeDetail {
   const formFactor = mapFormFactor(vehicleType.formFactor);
   return {
-    id: scopedTypeId(origin, providerId, vehicleType.id),
+    id: idPrefixType
+      ? `${idPrefixType}${encodeURIComponent(vehicleType.id)}`
+      : scopedTypeId(origin, providerId, vehicleType.id),
     nativeId: vehicleType.id,
     name: vehicleTypeName(vehicleType, formFactor),
     formFactor,
@@ -235,16 +239,15 @@ function mapVehicleType(
 
 function mapProviderGroup(
   group: RentalProviderGroup,
-  origin: RentalServingOrigin,
+  groupMeta: ProviderGroupContext,
+  getProviderMeta: (providerId: string) => ProviderMappingContext,
 ): SharedMobilityProviderGroup {
   return {
-    id: createMotisRentalId(origin, group.id, "group", group.id),
+    id: groupMeta.scopedId,
     nativeId: group.id,
     name: group.name || group.id,
     color: cssHexColor(group.color),
-    providerIds: group.providers.map((providerId) =>
-      createMotisRentalId(origin, providerId, "provider", providerId),
-    ),
+    providerIds: group.providers.map((providerId) => getProviderMeta(providerId).scopedProviderId),
     formFactors: group.formFactors.map(mapFormFactor),
   };
 }
@@ -252,34 +255,42 @@ function mapProviderGroup(
 function mapProvider(
   provider: RentalProvider,
   origin: RentalServingOrigin,
-  sourceByProvider: ReadonlyMap<string, string>,
+  providerMeta: ProviderMappingContext,
+  groupMeta: ProviderGroupContext,
+  mappedVehicleTypes: readonly VehicleTypeDetail[],
+  getContributors: ((sourceId: string, sources: readonly string[]) => Attribution[]) | undefined,
 ): SharedMobilityProvider {
-  const sourceId = sourceIdForProvider(provider.id, sourceByProvider);
   return {
-    id: createMotisRentalId(origin, provider.id, "provider", provider.id),
+    id: providerMeta.scopedProviderId,
     nativeId: provider.id,
-    name: provider.name || provider.operator || provider.id,
+    name: providerMeta.providerName,
     operator: provider.operator,
-    groupId: createMotisRentalId(origin, provider.groupId, "group", provider.groupId),
+    groupId: groupMeta.scopedId,
     url: provider.url,
     purchaseUrl: provider.purchaseUrl,
-    color: cssHexColor(provider.color),
+    color: providerMeta.brandingColor,
     branding: {
       name: provider.name,
       legalName: provider.operator,
-      color: cssHexColor(provider.color),
+      color: providerMeta.brandingColor,
     },
     bbox: provider.bbox,
     formFactors: provider.formFactors.map(mapFormFactor),
-    vehicleTypes: provider.vehicleTypes.map((vehicleType) =>
-      mapVehicleType(provider.id, origin, vehicleType),
+    vehicleTypes: mappedVehicleTypes.map((vt) => ({ ...vt })),
+    defaultRestrictions: mapRestriction(
+      provider.defaultRestrictions,
+      provider,
+      origin,
+      providerMeta.types,
     ),
-    defaultRestrictions: mapRestriction(provider.defaultRestrictions, provider, origin),
     globalRestrictions: provider.globalGeofencingRules.map((restriction) =>
-      mapRestriction(restriction, provider, origin),
+      mapRestriction(restriction, provider, origin, providerMeta.types),
     ),
-    sourceId,
+    sourceId: providerMeta.sourceId,
     servingOrigin: origin,
+    ...(getContributors
+      ? { contributors: getContributors(providerMeta.sourceId, providerMeta.sources) }
+      : {}),
   };
 }
 
@@ -302,15 +313,25 @@ function decodeMultiPolygon(
       }
       try {
         const decoded = decodePolyline(ring.points, 6);
-        if (
-          decoded.length < 4 ||
-          decoded.some(([lng, lat]) => !Number.isFinite(lng) || !Number.isFinite(lat)) ||
-          decoded[0]?.[0] !== decoded.at(-1)?.[0] ||
-          decoded[0]?.[1] !== decoded.at(-1)?.[1]
-        ) {
+        const first = decoded[0];
+        const last = decoded[decoded.length - 1];
+        let valid = decoded.length >= 4 && first !== undefined && last !== undefined;
+        if (valid && first && last) {
+          if (first[0] !== last[0] || first[1] !== last[1]) {
+            valid = false;
+          } else {
+            for (const point of decoded) {
+              if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+                valid = false;
+                break;
+              }
+            }
+          }
+        }
+        if (!valid) {
           throw new Error("ring is not a finite closed polygon");
         }
-        rings.push(decoded.map(([lng, lat]) => [lng, lat]));
+        rings.push(decoded);
       } catch (error) {
         warnings.push(
           `${warningLabel}: polygon ${polygonIndex} ring ${ringIndex} is malformed (${(error as Error).message})`,
@@ -327,90 +348,121 @@ function decodeMultiPolygon(
 /** The vehicle types of one provider by their native ID. */
 type ProviderVehicleTypes = ReadonlyMap<string, VehicleTypeDetail>;
 
-/** The counts by native type ID without the types that are filtered out. */
-function matchingCounts(
-  counts: Record<string, number>,
-  types: ProviderVehicleTypes | undefined,
-  filters: Set<VehicleFormFactor> | null,
-): Map<string, number> {
-  return new Map(
-    Object.entries(counts).filter(([typeId]) => {
-      const formFactor = types?.get(typeId)?.formFactor;
-      return !filters || (formFactor !== undefined && filters.has(formFactor));
-    }),
-  );
+interface ProviderMappingContext {
+  readonly provider: RentalProvider | undefined;
+  readonly scopedProviderId: string;
+  readonly idPrefixStation: string;
+  readonly idPrefixVehicle: string;
+  readonly idPrefixType: string;
+  readonly idPrefixZone: string;
+  readonly providerName: string;
+  readonly providerUrl: string | undefined;
+  readonly purchaseUrl: string | undefined;
+  readonly brandingColor: string | undefined;
+  readonly sourceId: string;
+  readonly sources: readonly string[];
+  readonly types: ProviderVehicleTypes | undefined;
 }
 
-function sumCounts(counts: ReadonlyMap<string, number>): number {
-  return [...counts.values()].reduce((sum, count) => sum + count, 0);
-}
-
-function stationReturnConstraint(
-  typeIds: string[],
-  types: ProviderVehicleTypes | undefined,
-): RentalReturnConstraint | undefined {
-  const values = new Set(
-    typeIds.map((typeId) => types?.get(typeId)?.returnConstraint).filter(Boolean),
-  );
-  return values.size === 1 ? [...values][0] : undefined;
+interface ProviderGroupContext {
+  readonly group: RentalProviderGroup | undefined;
+  readonly scopedId: string;
 }
 
 function mapStation(
   station: RentalStation,
-  provider: RentalProvider | undefined,
-  providerGroup: RentalProviderGroup | undefined,
+  providerMeta: ProviderMappingContext,
+  groupMeta: ProviderGroupContext,
   origin: RentalServingOrigin,
   filters: Set<VehicleFormFactor> | null,
   warnings: string[],
-  sourceByProvider: ReadonlyMap<string, string>,
-  types: ProviderVehicleTypes | undefined,
+  getContributors: ((sourceId: string, sources: readonly string[]) => Attribution[]) | undefined,
 ): SharedMobilityStation | null {
-  const vehicleCounts = matchingCounts(station.vehicleTypesAvailable, types, filters);
-  const dockCounts = matchingCounts(station.vehicleDocksAvailable, types, filters);
-  const relevantNativeTypeIds = [...new Set([...vehicleCounts.keys(), ...dockCounts.keys()])];
-  const stationFormFactors = station.formFactors.map(mapFormFactor);
-  const filteredFormFactors = filters
-    ? stationFormFactors.filter((formFactor) => filters.has(formFactor))
-    : stationFormFactors;
-  if (filters && filteredFormFactors.length === 0 && relevantNativeTypeIds.length === 0)
+  const { provider, types, idPrefixType } = providerMeta;
+  const rawVehicleCounts = station.vehicleTypesAvailable;
+  const rawDockCounts = station.vehicleDocksAvailable;
+
+  let availableVehicles = 0;
+  let emptySlots = 0;
+  let hasDockCounts = false;
+  let returnConstraint: RentalReturnConstraint | undefined;
+  let multipleReturnConstraints = false;
+  const vehicleTypeIds: string[] = [];
+  const vehicleTypeDetails: VehicleTypeDetail[] = [];
+
+  for (const typeId in rawVehicleCounts) {
+    if (!Object.hasOwn(rawVehicleCounts, typeId)) continue;
+    const type = types?.get(typeId);
+    const formFactor = type?.formFactor;
+    if (filters && (formFactor === undefined || !filters.has(formFactor))) continue;
+    const count = rawVehicleCounts[typeId];
+    if (count === undefined) continue;
+    availableVehicles += count;
+    vehicleTypeIds.push(type?.id ?? `${idPrefixType}${encodeURIComponent(typeId)}`);
+    if (type) {
+      vehicleTypeDetails.push({ ...type, available: count });
+      const rc = type.returnConstraint;
+      if (rc) {
+        if (returnConstraint === undefined) returnConstraint = rc;
+        else if (returnConstraint !== rc) multipleReturnConstraints = true;
+      }
+    }
+  }
+
+  for (const typeId in rawDockCounts) {
+    if (!Object.hasOwn(rawDockCounts, typeId)) continue;
+    const type = types?.get(typeId);
+    const formFactor = type?.formFactor;
+    if (filters && (formFactor === undefined || !filters.has(formFactor))) continue;
+    const count = rawDockCounts[typeId];
+    if (count === undefined) continue;
+    hasDockCounts = true;
+    emptySlots += count;
+    if (!Object.hasOwn(rawVehicleCounts, typeId)) {
+      vehicleTypeIds.push(type?.id ?? `${idPrefixType}${encodeURIComponent(typeId)}`);
+      const rc = type?.returnConstraint;
+      if (rc) {
+        if (returnConstraint === undefined) returnConstraint = rc;
+        else if (returnConstraint !== rc) multipleReturnConstraints = true;
+      }
+    }
+  }
+
+  const filteredFormFactors: VehicleFormFactor[] = [];
+  for (const rawFactor of station.formFactors) {
+    const formFactor = mapFormFactor(rawFactor);
+    if (!filters || filters.has(formFactor)) filteredFormFactors.push(formFactor);
+  }
+  if (filters && filteredFormFactors.length === 0 && vehicleTypeIds.length === 0) {
     return null;
-  const availableVehicles = sumCounts(vehicleCounts);
-  const emptySlots = sumCounts(dockCounts);
-  const hasDockCounts = dockCounts.size > 0;
-  const sourceId = sourceIdForProvider(station.providerId, sourceByProvider);
+  }
+
   return {
-    id: createMotisRentalId(origin, station.providerId, "station", station.id),
+    id: `${providerMeta.idPrefixStation}${encodeURIComponent(station.id)}`,
     nativeId: station.id,
-    providerId: createMotisRentalId(origin, station.providerId, "provider", station.providerId),
-    providerGroupId: createMotisRentalId(
-      origin,
-      station.providerGroupId,
-      "group",
-      station.providerGroupId,
-    ),
-    providerName: provider?.name || provider?.operator || station.providerId,
-    providerGroupName: providerGroup?.name,
-    providerUrl: provider?.url,
-    purchaseUrl: provider?.purchaseUrl,
+    providerId: providerMeta.scopedProviderId,
+    providerGroupId: groupMeta.scopedId,
+    providerName: providerMeta.providerName,
+    providerGroupName: groupMeta.group?.name,
+    providerUrl: providerMeta.providerUrl,
+    purchaseUrl: providerMeta.purchaseUrl,
     servingOrigin: origin,
     systemId: station.providerId,
     name: station.name,
     coordinates: [station.lon, station.lat] satisfies LngLat,
     availableVehicles,
     ...(hasDockCounts ? { emptySlots, capacity: availableVehicles + emptySlots } : {}),
-    operator: provider?.name || provider?.operator || station.providerId,
+    operator: providerMeta.providerName,
     branding: provider
-      ? { name: provider.name, legalName: provider.operator, color: cssHexColor(provider.color) }
+      ? { name: provider.name, legalName: provider.operator, color: providerMeta.brandingColor }
       : undefined,
     vehicleTypes: filteredFormFactors.length > 0 ? filteredFormFactors : ["other"],
-    vehicleTypeIds: relevantNativeTypeIds.map(
-      (typeId) => types?.get(typeId)?.id ?? scopedTypeId(origin, station.providerId, typeId),
-    ),
+    vehicleTypeIds,
     isActive: station.isRenting || station.isReturning,
     isRenting: station.isRenting,
     isReturning: station.isReturning,
-    returnConstraint: stationReturnConstraint(relevantNativeTypeIds, types),
-    sources: [sourceId],
+    returnConstraint: multipleReturnConstraints ? undefined : returnConstraint,
+    sources: [...providerMeta.sources],
     address: station.address ? { street: station.address } : undefined,
     crossStreet: station.crossStreet,
     website: station.rentalUriWeb,
@@ -422,94 +474,96 @@ function mapStation(
     stationArea: station.stationArea
       ? decodeMultiPolygon(station.stationArea, `station ${station.id} area`, warnings)
       : undefined,
-    vehicleTypeDetails: [...vehicleCounts].flatMap(([typeId, available]) => {
-      const type = types?.get(typeId);
-      return type ? [{ ...type, available }] : [];
-    }),
+    vehicleTypeDetails,
+    ...(getContributors
+      ? { contributors: getContributors(providerMeta.sourceId, providerMeta.sources) }
+      : {}),
   };
 }
 
 function mapVehicle(
   vehicle: RentalVehicle,
-  provider: RentalProvider | undefined,
-  providerGroup: RentalProviderGroup | undefined,
+  providerMeta: ProviderMappingContext,
+  groupMeta: ProviderGroupContext,
   origin: RentalServingOrigin,
-  sourceByProvider: ReadonlyMap<string, string>,
-  types: ProviderVehicleTypes | undefined,
+  unavailable: boolean,
+  getContributors: ((sourceId: string, sources: readonly string[]) => Attribution[]) | undefined,
 ): SharedMobilityVehicle {
-  const sourceId = sourceIdForProvider(vehicle.providerId, sourceByProvider);
+  const { provider, types } = providerMeta;
+  const vehicleType = types?.get(vehicle.typeId);
   return {
-    id: createMotisRentalId(origin, vehicle.providerId, "vehicle", vehicle.id),
+    id: `${providerMeta.idPrefixVehicle}${encodeURIComponent(vehicle.id)}`,
     nativeId: vehicle.id,
-    providerId: createMotisRentalId(origin, vehicle.providerId, "provider", vehicle.providerId),
-    providerGroupId: createMotisRentalId(
-      origin,
-      vehicle.providerGroupId,
-      "group",
-      vehicle.providerGroupId,
-    ),
-    providerName: provider?.name || provider?.operator || vehicle.providerId,
-    providerGroupName: providerGroup?.name,
-    providerUrl: provider?.url,
-    purchaseUrl: provider?.purchaseUrl,
+    providerId: providerMeta.scopedProviderId,
+    providerGroupId: groupMeta.scopedId,
+    providerName: providerMeta.providerName,
+    providerGroupName: groupMeta.group?.name,
+    providerUrl: providerMeta.providerUrl,
+    purchaseUrl: providerMeta.purchaseUrl,
     servingOrigin: origin,
     systemId: vehicle.providerId,
     coordinates: [vehicle.lon, vehicle.lat] satisfies LngLat,
-    typeName: types?.get(vehicle.typeId)?.name || undefined,
+    typeName: vehicleType?.name || undefined,
     formFactor: mapFormFactor(vehicle.formFactor),
     propulsion: mapPropulsion(vehicle.propulsionType),
-    vehicleTypeId: scopedTypeId(origin, vehicle.providerId, vehicle.typeId),
+    vehicleTypeId:
+      vehicleType?.id ?? `${providerMeta.idPrefixType}${encodeURIComponent(vehicle.typeId)}`,
     returnConstraint: mapReturnConstraint(vehicle.returnConstraint),
     stationId: vehicle.stationId
-      ? createMotisRentalId(origin, vehicle.providerId, "station", vehicle.stationId)
+      ? `${providerMeta.idPrefixStation}${encodeURIComponent(vehicle.stationId)}`
       : undefined,
     homeStationId: vehicle.homeStationId
-      ? createMotisRentalId(origin, vehicle.providerId, "station", vehicle.homeStationId)
+      ? `${providerMeta.idPrefixStation}${encodeURIComponent(vehicle.homeStationId)}`
       : undefined,
     isReserved: vehicle.isReserved,
     isDisabled: vehicle.isDisabled,
-    operator: provider?.name || provider?.operator || vehicle.providerId,
+    operator: providerMeta.providerName,
     branding: provider
-      ? { name: provider.name, legalName: provider.operator, color: cssHexColor(provider.color) }
+      ? { name: provider.name, legalName: provider.operator, color: providerMeta.brandingColor }
       : undefined,
     rentalUris: {
       web: vehicle.rentalUriWeb,
       android: vehicle.rentalUriAndroid,
       ios: vehicle.rentalUriIOS,
     },
-    sources: [sourceId],
+    sources: unavailable ? [providerMeta.sourceId] : [...providerMeta.sources],
+    ...(!unavailable && getContributors
+      ? { contributors: getContributors(providerMeta.sourceId, providerMeta.sources) }
+      : {}),
   };
 }
 
 function mapZone(
   zone: RentalZone,
   provider: RentalProvider,
+  providerMeta: ProviderMappingContext,
+  groupMeta: ProviderGroupContext,
   origin: RentalServingOrigin,
   warnings: string[],
-  sourceByProvider: ReadonlyMap<string, string>,
+  getContributors: ((sourceId: string, sources: readonly string[]) => Attribution[]) | undefined,
 ): SharedMobilityZone | null {
-  const rules = zone.rules.map((rule) => mapRestriction(rule, provider, origin));
+  const rules = zone.rules.map((rule) =>
+    mapRestriction(rule, provider, origin, providerMeta.types),
+  );
   const area = decodeMultiPolygon(zone.area, `zone ${zone.name ?? "unnamed"}`, warnings);
   if (!area) return null;
   const nativeId = `zone-${stableHash(
     JSON.stringify([zone.providerId, zone.name, zone.z, zone.bbox, area, rules]),
   )}`;
   return {
-    id: createMotisRentalId(origin, zone.providerId, "zone", nativeId),
-    providerId: createMotisRentalId(origin, zone.providerId, "provider", zone.providerId),
-    providerGroupId: createMotisRentalId(
-      origin,
-      zone.providerGroupId,
-      "group",
-      zone.providerGroupId,
-    ),
+    id: `${providerMeta.idPrefixZone}${encodeURIComponent(nativeId)}`,
+    providerId: providerMeta.scopedProviderId,
+    providerGroupId: groupMeta.scopedId,
     name: zone.name,
     z: zone.z,
     bbox: zone.bbox,
     area,
     rules,
-    sourceId: sourceIdForProvider(zone.providerId, sourceByProvider),
+    sourceId: providerMeta.sourceId,
     servingOrigin: origin,
+    ...(getContributors
+      ? { contributors: getContributors(providerMeta.sourceId, providerMeta.sources) }
+      : {}),
   };
 }
 
@@ -524,94 +578,195 @@ export function mapMotisRentalSnapshot(
   const warnings: string[] = [];
   const filters = formFactors && formFactors.length > 0 ? new Set(formFactors) : null;
   const rawProviders = response.providers ?? [];
-  const providerById = new Map(rawProviders.map((provider) => [provider.id, provider]));
-  const typesByProvider = new Map<string, ProviderVehicleTypes>(
-    rawProviders.map(({ id, vehicleTypes }) => [
-      id,
-      new Map(vehicleTypes.map((type) => [type.id, mapVehicleType(id, origin, type)])),
-    ]),
-  );
-  const providerGroupById = new Map(
-    (response.providerGroups ?? []).map((group) => [group.id, group]),
-  );
-  const providers = rawProviders
-    .filter(
-      (provider) =>
-        !filters || provider.formFactors.some((factor) => filters.has(mapFormFactor(factor))),
-    )
-    .map((provider) => mapProvider(provider, origin, sourceByProvider));
-  const includedProviderNativeIds = new Set(providers.map((provider) => provider.nativeId));
-  const providerGroups = (response.providerGroups ?? [])
-    .map((group) => ({
-      ...group,
-      providers: group.providers.filter((providerId) => includedProviderNativeIds.has(providerId)),
-      formFactors: filters
-        ? group.formFactors.filter((factor) => filters.has(mapFormFactor(factor)))
-        : group.formFactors,
-    }))
-    .filter((group) => group.providers.length > 0 || group.formFactors.length > 0)
-    .map((group) => mapProviderGroup(group, origin));
-  const stations = (response.stations ?? [])
-    .map((station) =>
-      mapStation(
-        station,
-        providerById.get(station.providerId),
-        providerGroupById.get(station.providerGroupId),
+  const rawGroups = response.providerGroups ?? [];
+
+  const contributorsBySourceId = new Map<string, readonly Attribution[]>();
+  const getContributors = resolveContributors
+    ? (sourceId: string, sources: readonly string[]): Attribution[] => {
+        let snapped = contributorsBySourceId.get(sourceId);
+        if (snapped === undefined) {
+          snapped = snapshotContributors(resolveContributors(sources));
+          contributorsBySourceId.set(sourceId, snapped);
+        }
+        return [...snapped];
+      }
+    : undefined;
+
+  const groupMetaById = new Map<string, ProviderGroupContext>();
+  for (const group of rawGroups) {
+    const encodedGroupId = encodeURIComponent(group.id);
+    groupMetaById.set(group.id, {
+      group,
+      scopedId: `${origin}/${encodedGroupId}/group/${encodedGroupId}`,
+    });
+  }
+  const getGroupMeta = (groupId: string): ProviderGroupContext => {
+    let meta = groupMetaById.get(groupId);
+    if (!meta) {
+      const encodedGroupId = encodeURIComponent(groupId);
+      meta = {
+        group: undefined,
+        scopedId: `${origin}/${encodedGroupId}/group/${encodedGroupId}`,
+      };
+      groupMetaById.set(groupId, meta);
+    }
+    return meta;
+  };
+
+  const providerMetaById = new Map<string, ProviderMappingContext>();
+  const mappedTypesByProvider = new Map<string, VehicleTypeDetail[]>();
+  const buildProviderMeta = (
+    providerId: string,
+    provider: RentalProvider | undefined,
+  ): ProviderMappingContext => {
+    const encodedProviderId = encodeURIComponent(providerId);
+    const idPrefix = `${origin}/${encodedProviderId}`;
+    const idPrefixType = `${idPrefix}/type/`;
+    const sourceId = sourceIdForProvider(providerId, sourceByProvider);
+    const sources: readonly string[] =
+      origin === "transitous" && sourceId !== "transitous" ? [sourceId, "transitous"] : [sourceId];
+    let types: ProviderVehicleTypes | undefined;
+    if (provider) {
+      const typeMap = new Map<string, VehicleTypeDetail>();
+      const mappedList: VehicleTypeDetail[] = [];
+      for (const vt of provider.vehicleTypes) {
+        const mapped = mapVehicleType(providerId, origin, vt, idPrefixType);
+        typeMap.set(vt.id, mapped);
+        mappedList.push(mapped);
+      }
+      types = typeMap;
+      mappedTypesByProvider.set(providerId, mappedList);
+    }
+    return {
+      provider,
+      scopedProviderId: `${idPrefix}/provider/${encodedProviderId}`,
+      idPrefixStation: `${idPrefix}/station/`,
+      idPrefixVehicle: `${idPrefix}/vehicle/`,
+      idPrefixType,
+      idPrefixZone: `${idPrefix}/zone/`,
+      providerName: provider?.name || provider?.operator || providerId,
+      providerUrl: provider?.url,
+      purchaseUrl: provider?.purchaseUrl,
+      brandingColor: provider ? cssHexColor(provider.color) : undefined,
+      sourceId,
+      sources,
+      types,
+    };
+  };
+
+  for (const provider of rawProviders) {
+    providerMetaById.set(provider.id, buildProviderMeta(provider.id, provider));
+  }
+  const getProviderMeta = (providerId: string): ProviderMappingContext => {
+    let meta = providerMetaById.get(providerId);
+    if (!meta) {
+      meta = buildProviderMeta(providerId, undefined);
+      providerMetaById.set(providerId, meta);
+    }
+    return meta;
+  };
+
+  const providers: SharedMobilityProvider[] = [];
+  const includedProviderNativeIds = new Set<string>();
+  for (const provider of rawProviders) {
+    if (filters && !provider.formFactors.some((factor) => filters.has(mapFormFactor(factor)))) {
+      continue;
+    }
+    const meta = getProviderMeta(provider.id);
+    providers.push(
+      mapProvider(
+        provider,
         origin,
-        filters,
-        warnings,
-        sourceByProvider,
-        typesByProvider.get(station.providerId),
+        meta,
+        getGroupMeta(provider.groupId),
+        mappedTypesByProvider.get(provider.id) ?? [],
+        getContributors,
       ),
-    )
-    .filter((station): station is SharedMobilityStation => station !== null);
+    );
+    includedProviderNativeIds.add(provider.id);
+  }
+
+  const providerGroups: SharedMobilityProviderGroup[] = [];
+  for (const group of rawGroups) {
+    const filteredProviders = group.providers.filter((providerId) =>
+      includedProviderNativeIds.has(providerId),
+    );
+    const filteredFormFactors = filters
+      ? group.formFactors.filter((factor) => filters.has(mapFormFactor(factor)))
+      : group.formFactors;
+    if (filteredProviders.length === 0 && filteredFormFactors.length === 0) continue;
+    providerGroups.push(
+      mapProviderGroup(
+        { ...group, providers: filteredProviders, formFactors: filteredFormFactors },
+        getGroupMeta(group.id),
+        getProviderMeta,
+      ),
+    );
+  }
+
+  const stations: SharedMobilityStation[] = [];
+  for (const station of response.stations ?? []) {
+    const mapped = mapStation(
+      station,
+      getProviderMeta(station.providerId),
+      getGroupMeta(station.providerGroupId),
+      origin,
+      filters,
+      warnings,
+      getContributors,
+    );
+    if (mapped !== null) stations.push(mapped);
+  }
+
   const vehicles: SharedMobilityVehicle[] = [];
   const unavailableVehicles: SharedMobilityVehicle[] = [];
   for (const vehicle of response.vehicles ?? []) {
     if (filters && !filters.has(mapFormFactor(vehicle.formFactor))) continue;
-    const list = vehicle.isReserved || vehicle.isDisabled ? unavailableVehicles : vehicles;
-    list.push(
-      mapVehicle(
-        vehicle,
-        providerById.get(vehicle.providerId),
-        providerGroupById.get(vehicle.providerGroupId),
-        origin,
-        sourceByProvider,
-        typesByProvider.get(vehicle.providerId),
-      ),
+    const unavailable = vehicle.isReserved || vehicle.isDisabled;
+    const mapped = mapVehicle(
+      vehicle,
+      getProviderMeta(vehicle.providerId),
+      getGroupMeta(vehicle.providerGroupId),
+      origin,
+      unavailable,
+      getContributors,
     );
+    if (unavailable) unavailableVehicles.push(mapped);
+    else vehicles.push(mapped);
   }
-  const zones = (response.zones ?? [])
-    .flatMap((zone) => {
-      const provider = providerById.get(zone.providerId);
-      if (!provider) {
-        warnings.push(
-          `zone ${zone.name ?? "unnamed"} references missing provider ${zone.providerId}`,
-        );
-        return [];
-      }
-      if (!includedProviderNativeIds.has(provider.id)) return [];
-      const mapped = mapZone(zone, provider, origin, warnings, sourceByProvider);
-      return mapped ? [mapped] : [];
-    })
-    .sort((a, b) => a.z - b.z || a.id.localeCompare(b.id));
-  const sourceIds = (ids: readonly string[]) => [
-    ...new Set([...ids, ...(origin === "transitous" ? ["transitous"] : [])]),
-  ];
-  const capture = <T extends object>(record: T, ids: readonly string[]): T =>
-    resolveContributors ? withContributors(record, resolveContributors(sourceIds(ids))) : record;
+
+  const zones: SharedMobilityZone[] = [];
+  for (const zone of response.zones ?? []) {
+    const providerMeta = providerMetaById.get(zone.providerId);
+    const provider = providerMeta?.provider;
+    if (!provider || !providerMeta) {
+      warnings.push(
+        `zone ${zone.name ?? "unnamed"} references missing provider ${zone.providerId}`,
+      );
+      continue;
+    }
+    if (!includedProviderNativeIds.has(provider.id)) continue;
+    const mapped = mapZone(
+      zone,
+      provider,
+      providerMeta,
+      getGroupMeta(zone.providerGroupId),
+      origin,
+      warnings,
+      getContributors,
+    );
+    if (mapped) zones.push(mapped);
+  }
+  zones.sort((a, b) => a.z - b.z || a.id.localeCompare(b.id));
+
   return {
     origin,
-    providers: providers.map((item) => capture(item, [item.sourceId])),
+    providers,
     providerGroups,
-    stations: stations.map((item) =>
-      capture({ ...item, sources: sourceIds(item.sources) }, item.sources),
-    ),
-    vehicles: vehicles.map((item) =>
-      capture({ ...item, sources: sourceIds(item.sources) }, item.sources),
-    ),
+    stations,
+    vehicles,
     ...(unavailableVehicles.length ? { unavailableVehicles } : {}),
-    zones: zones.map((item) => capture(item, [item.sourceId])),
+    zones,
     completeness: {
       providers: true,
       providerGroups: true,

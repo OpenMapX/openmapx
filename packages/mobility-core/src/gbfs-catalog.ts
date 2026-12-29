@@ -116,40 +116,41 @@ async function loadCatalog(
     return state.entries;
   }
 
-  const mobilityDataEntries = await withCache<GbfsCatalogEntry[]>(
-    cache,
-    CATALOG_CACHE_KEY,
-    TTL.sharedMobility.catalog,
-    async () => {
-      const text = await transport.fetchText(CATALOG_URL, {
-        headers: { "User-Agent": transport.userAgent },
-        timeoutMs: 15_000,
-        maxBytes: 8 * 1024 * 1024,
-      });
-      return parseCatalogCsv(text);
-    },
-  );
-
-  const enturEntries = await withCache<GbfsCatalogEntry[]>(
-    cache,
-    ENTUR_CATALOG_CACHE_KEY,
-    TTL.sharedMobility.catalog,
-    async () => {
-      try {
-        const manifest = await transport.fetchJson<GbfsV30Manifest>(ENTUR_GBFS_MANIFEST_URL, {
-          headers: {
-            "User-Agent": transport.userAgent,
-            "ET-Client-Name": ENTUR_CLIENT_NAME,
-          },
+  const [mobilityDataEntries, enturEntries] = await Promise.all([
+    withCache<GbfsCatalogEntry[]>(
+      cache,
+      CATALOG_CACHE_KEY,
+      TTL.sharedMobility.catalog,
+      async () => {
+        const text = await transport.fetchText(CATALOG_URL, {
+          headers: { "User-Agent": transport.userAgent },
           timeoutMs: 15_000,
           maxBytes: 8 * 1024 * 1024,
         });
-        return parseEnturManifest(manifest);
-      } catch {
-        return [];
-      }
-    },
-  );
+        return parseCatalogCsv(text);
+      },
+    ),
+    withCache<GbfsCatalogEntry[]>(
+      cache,
+      ENTUR_CATALOG_CACHE_KEY,
+      TTL.sharedMobility.catalog,
+      async () => {
+        try {
+          const manifest = await transport.fetchJson<GbfsV30Manifest>(ENTUR_GBFS_MANIFEST_URL, {
+            headers: {
+              "User-Agent": transport.userAgent,
+              "ET-Client-Name": ENTUR_CLIENT_NAME,
+            },
+            timeoutMs: 15_000,
+            maxBytes: 8 * 1024 * 1024,
+          });
+          return parseEnturManifest(manifest);
+        } catch {
+          return [];
+        }
+      },
+    ),
+  ]);
 
   const entries = dedupeCatalogEntries([
     ...mobilityDataEntries,

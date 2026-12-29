@@ -92,6 +92,74 @@ describe("loadCatalog", () => {
     );
     expect(entries.filter((entry) => entry.systemId === "voioslo")).toHaveLength(1);
   });
+
+  it("fetches MobilityData CSV and Entur manifest concurrently while preserving deduplication order", async () => {
+    const csvGate = Promise.withResolvers<string>();
+    const enturStarted = Promise.withResolvers<void>();
+    const csv = [
+      "Country Code,Name,Location,System ID,URL,Auto-Discovery URL",
+      "NO,Voi Oslo v2,Oslo,voioslo,https://www.voi.com/,https://api.entur.io/mobility/v2/gbfs/v2/voioslo/gbfs",
+      "DE,Nextbike,Berlin,nextbike,https://nextbike.de/,https://example.test/nextbike/gbfs",
+    ].join("\n");
+
+    let fetchJsonCalls = 0;
+    const transport: MobilityHttpTransport = {
+      userAgent: "OpenMapX/test",
+      fetchText: vi.fn(() => csvGate.promise),
+      async fetchJson<T>() {
+        fetchJsonCalls += 1;
+        enturStarted.resolve();
+        return {
+          data: {
+            datasets: [
+              {
+                system_id: "voioslo",
+                versions: [
+                  {
+                    version: "3.0",
+                    url: "https://api.entur.io/mobility/v2/gbfs/v3/voioslo/gbfs",
+                  },
+                ],
+              },
+              {
+                system_id: "oslobysykkel",
+                versions: [
+                  {
+                    version: "3.0",
+                    url: "https://api.entur.io/mobility/v2/gbfs/v3/oslobysykkel/gbfs",
+                  },
+                ],
+              },
+            ],
+          },
+          version: "3.0",
+          ttl: 3600,
+          last_updated: "2026-04-22T08:00:00Z",
+        } as T;
+      },
+      hostMatchesAllowlist: vi.fn(),
+      privateFeedHostAllowlist: vi.fn(() => []),
+    };
+
+    const { createGbfsCatalogClient } = await import("../src/gbfs-catalog.js");
+    const loading = createGbfsCatalogClient({ cache, transport }).loadCatalog();
+
+    // Entur fetch must start before MobilityData CSV settles.
+    await enturStarted.promise;
+    expect(fetchJsonCalls).toBe(1);
+
+    csvGate.resolve(csv);
+    const entries = await loading;
+    expect(entries.map((e) => e.systemId)).toEqual([
+      "voioslo",
+      "nextbike",
+      "oslobysykkel",
+      "sharedmobility.ch",
+    ]);
+    expect(entries[0]?.autoDiscoveryUrl).toBe(
+      "https://api.entur.io/mobility/v2/gbfs/v3/voioslo/gbfs",
+    );
+  });
 });
 
 describe("filterCatalogByBbox", () => {

@@ -416,3 +416,116 @@ it("keeps duplicate no-op supplements uncredited but credits retained gap fills"
   expect(filled.stations[0]?.address).toEqual({ street: "Known" });
   expect(filled.stations[0]?.contributors).toEqual([a, b]);
 });
+
+describe("orchestrator cloning isolation and contributor memoization", () => {
+  it("deeply isolates returned inventory from caller-owned inputs on nested fields", () => {
+    const motisStation = station({
+      id: "st-1",
+      nativeId: "st-1",
+      branding: { name: "Brand A", color: "#112233" },
+      address: { street: "Main 1", city: "Berlin" },
+      rentalUris: { web: "https://example.test/st/1" },
+      vehicleTypeDetails: [{ id: "vt-1", name: "Bike", available: 2, accessories: ["basket"] }],
+      contributors: [{ sourceId: "motis", name: "MOTIS" }],
+    });
+    const motisVehicle = vehicle({
+      id: "veh-1",
+      nativeId: "veh-1",
+      branding: { name: "Brand A", color: "#112233" },
+      rentalUris: { web: "https://example.test/v/1" },
+      contributors: [{ sourceId: "motis", name: "MOTIS" }],
+    });
+    const suppStation = station({
+      id: "gbfs-st-2",
+      nativeId: "st-2",
+      coordinates: [10.8, 50.8],
+      sources: ["gbfs"],
+      branding: { name: "Brand B", color: "#445566" },
+      contributors: [{ sourceId: "gbfs", name: "GBFS" }],
+    });
+
+    const beforeMotis = structuredClone({ stations: [motisStation], vehicles: [motisVehicle] });
+    const beforeSupp = structuredClone({ stations: [suppStation], vehicles: [] });
+
+    const merged = mergeMotisFirstInventory(
+      { stations: [motisStation], vehicles: [motisVehicle] },
+      [{ stations: [suppStation], vehicles: [] }],
+    );
+
+    // Mutate nested fields across returned stations and vehicles
+    const outSt = merged.stations[0];
+    const outSuppSt = merged.stations[1];
+    const outVeh = merged.vehicles[0];
+    if (!outSt || !outSuppSt || !outVeh) throw new Error("Expected merged items");
+
+    outSt.coordinates[0] = 99;
+    if (outSt.branding) outSt.branding.color = "#ffffff";
+    if (outSt.address) outSt.address.street = "Changed";
+    if (outSt.rentalUris) outSt.rentalUris.web = "https://mutated.test";
+    outSt.vehicleTypeDetails?.[0]?.accessories?.push("lock");
+    outSt.sources.push("mutated");
+    (outSt.contributors as Array<{ sourceId: string; name: string }>).push({
+      sourceId: "mutated",
+      name: "Mutated",
+    });
+
+    if (outSuppSt.branding) outSuppSt.branding.name = "Mutated B";
+    outVeh.coordinates[1] = -99;
+    if (outVeh.branding) outVeh.branding.color = "#000000";
+    outVeh.sources.push("mutated-v");
+
+    expect({ stations: [motisStation], vehicles: [motisVehicle] }).toEqual(beforeMotis);
+    expect({ stations: [suppStation], vehicles: [] }).toEqual(beforeSupp);
+  });
+
+  it("memoizes resolveContributors per source set in orchestrateSharedMobility while detaching arrays", async () => {
+    const resolveContributors = vi.fn((ids: readonly string[]) =>
+      ids.map((sourceId) => ({ sourceId, name: `Source ${sourceId}` })),
+    );
+
+    const snap = snapshot({
+      stations: [
+        station({ id: "s1", nativeId: "s1", coordinates: [10.1, 50.1], sources: ["motis-a"] }),
+        station({ id: "s2", nativeId: "s2", coordinates: [10.2, 50.2], sources: ["motis-a"] }),
+      ],
+      vehicles: [
+        vehicle({ id: "v1", nativeId: "v1", sources: ["motis-a"] }),
+        vehicle({ id: "v2", nativeId: "v2", sources: ["motis-a", "transitous"] }),
+        vehicle({ id: "v3", nativeId: "v3", sources: ["motis-a", "transitous"] }),
+      ],
+    });
+
+    const result = await orchestrateSharedMobility(bbox, {
+      category: "bike",
+      motisFormFactors: ["bicycle"],
+      fetchMotis: async () => snap,
+      adapters: [
+        {
+          id: "direct",
+          fetch: async () => ({
+            stations: [
+              station({ id: "d1", nativeId: "d1", coordinates: [10.3, 50.3], sources: ["gbfs"] }),
+              station({ id: "d2", nativeId: "d2", coordinates: [10.4, 50.4], sources: ["gbfs"] }),
+            ],
+            vehicles: [],
+          }),
+        },
+      ],
+      resolveContributors,
+    });
+
+    // Only 3 distinct source sets: ["motis-a"], ["motis-a", "transitous"], ["gbfs"]
+    expect(resolveContributors).toHaveBeenCalledTimes(3);
+    expect(result.stations).toHaveLength(4);
+    expect(result.vehicles).toHaveLength(3);
+
+    const firstSt = result.stations[0];
+    const secondSt = result.stations[1];
+    if (!firstSt || !secondSt) throw new Error("Expected stations");
+    (firstSt.contributors as Array<{ sourceId: string; name: string }>).push({
+      sourceId: "extra",
+      name: "Extra",
+    });
+    expect(secondSt.contributors).toEqual([{ sourceId: "motis-a", name: "Source motis-a" }]);
+  });
+});

@@ -1,4 +1,4 @@
-import { withContributors } from "./contributors.js";
+import { snapshotContributors, withContributors } from "./contributors.js";
 import { dedupStations, dedupVehicles } from "./dedup.js";
 import type { MotisRentalsClient } from "./motis-rentals.js";
 import type { Attribution } from "./types/attribution.js";
@@ -9,6 +9,47 @@ import type {
   SharedMobilityVehicle,
   VehicleFormFactor,
 } from "./types/shared-mobility.js";
+
+/**
+ * Recursively clones plain JSON-compatible records, arrays, and Dates to
+ * preserve full deep-mutation isolation without structuredClone overhead.
+ * Falls back to structuredClone for exotic non-plain object prototypes.
+ */
+function cloneValue<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    const len = value.length;
+    const out = new Array(len);
+    for (let i = 0; i < len; i++) {
+      out[i] = cloneValue(value[i]);
+    }
+    return out as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto === Object.prototype || proto === null) {
+    const out: Record<string, unknown> = proto === null ? Object.create(null) : {};
+    const record = value as Record<string, unknown>;
+    for (const key in record) {
+      if (!Object.hasOwn(record, key)) continue;
+      const cloned = cloneValue(record[key]);
+      if (key === "__proto__") {
+        Object.defineProperty(out, key, {
+          value: cloned,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        out[key] = cloned;
+      }
+    }
+    return out as T;
+  }
+  if (value instanceof Date) {
+    return new Date(value.getTime()) as unknown as T;
+  }
+  return structuredClone(value);
+}
 
 export interface SharedMobilityInventory {
   stations: SharedMobilityStation[];
@@ -71,16 +112,34 @@ export function mergeMotisFirstInventory(
 ): SharedMobilityInventory {
   // Both the snapshot and the adapter results can be cache-owned. Deduplication
   // and subsequent Entur enrichment may write to any retained record.
-  const inventories = [motis, ...supplements];
-  const stations = structuredClone(inventories.flatMap((item) => item.stations));
-  const vehicles = structuredClone(inventories.flatMap((item) => item.vehicles));
-  const authoritative = new Set(stations.slice(0, motis.stations.length));
+  const stations: SharedMobilityStation[] = [];
+  const vehicles: SharedMobilityVehicle[] = [];
+  for (const station of motis.stations) {
+    stations.push(cloneValue(station));
+  }
+  for (const vehicle of motis.vehicles) {
+    vehicles.push(cloneValue(vehicle));
+  }
+  for (const supplement of supplements) {
+    for (const station of supplement.stations) {
+      stations.push(cloneValue(station));
+    }
+    for (const vehicle of supplement.vehicles) {
+      vehicles.push(cloneValue(vehicle));
+    }
+  }
+  const authoritative = new Set<SharedMobilityStation>();
+  for (let i = 0; i < motis.stations.length; i++) {
+    const station = stations[i];
+    if (station) authoritative.add(station);
+  }
   const mergedStations = dedupStations(stations, authoritative);
   // A station already counts the vehicles that stand at it. Some feeds name the
   // station of a vehicle and publish a count of zero there.
-  const counting = new Set(
-    stations.filter((station) => station.availableVehicles).map((station) => station.id),
-  );
+  const counting = new Set<string>();
+  for (const station of stations) {
+    if (station.availableVehicles) counting.add(station.id);
+  }
   return {
     stations: mergedStations,
     vehicles: dedupVehicles(vehicles, motis.unavailableVehicles).filter(
@@ -141,10 +200,38 @@ export async function orchestrateSharedMobility(
   const supplements = settled.flatMap((result) =>
     result.status === "fulfilled" ? [result.value] : [],
   );
-  const capture = <T extends SharedMobilityStation | SharedMobilityVehicle>(item: T): T =>
-    item.contributors !== undefined || !config.resolveContributors
-      ? item
-      : withContributors(item, config.resolveContributors(item.sources));
+  const resolveContributors = config.resolveContributors;
+  const singleSourceContributors = new Map<string, readonly Attribution[]>();
+  const multiSourceContributors = new Map<string, readonly Attribution[]>();
+  const resolveSnappedContributors = (
+    resolve: (sourceIds: readonly string[]) => Attribution[],
+    sources: readonly string[],
+  ): readonly Attribution[] => {
+    const singleKey = sources.length === 1 ? sources[0] : undefined;
+    if (singleKey !== undefined) {
+      let snapped = singleSourceContributors.get(singleKey);
+      if (snapped === undefined) {
+        snapped = snapshotContributors(resolve(sources));
+        singleSourceContributors.set(singleKey, snapped);
+      }
+      return snapped;
+    }
+    const key = JSON.stringify(sources);
+    let snapped = multiSourceContributors.get(key);
+    if (snapped === undefined) {
+      snapped = snapshotContributors(resolve(sources));
+      multiSourceContributors.set(key, snapped);
+    }
+    return snapped;
+  };
+  const capture = <T extends SharedMobilityStation | SharedMobilityVehicle>(item: T): T => {
+    if (item.contributors !== undefined || !resolveContributors) return item;
+    const snapped = resolveSnappedContributors(resolveContributors, item.sources);
+    if ("fieldContributors" in item && item.fieldContributors !== undefined) {
+      return withContributors(item, snapped);
+    }
+    return { ...item, contributors: [...snapped] };
+  };
   const capturedInventory = (items: SharedMobilityInventory | null): SharedMobilityInventory => ({
     stations: (items?.stations ?? []).map(capture),
     vehicles: (items?.vehicles ?? []).map(capture),
