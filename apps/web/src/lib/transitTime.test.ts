@@ -204,3 +204,24 @@ describe("otherDayText", () => {
     );
   });
 });
+
+it("refreshes both day labels when Intl constructors change and are restored", () => {
+  const options = { locale: "en", now: Date.parse("2026-11-06T14:00:00Z"), timeZone: "UTC" };
+  const labels = () => ["2026-11-07", "2026-11-09"].map((at) => otherDayText(at, options));
+  const { DateTimeFormat, RelativeTimeFormat } = Intl;
+  const original = labels();
+  try {
+    Object.assign(Intl, {
+      RelativeTimeFormat: new Proxy(RelativeTimeFormat, {
+        construct: (ctor, [, opts]) => new ctor("de", opts),
+      }),
+      DateTimeFormat: new Proxy(DateTimeFormat, {
+        construct: (ctor, [locale, opts]) => new ctor(opts?.weekday ? "de" : locale, opts),
+      }),
+    });
+    expect(labels()).toEqual(["morgen", "Mo., 9. Nov."]);
+  } finally {
+    Object.assign(Intl, { DateTimeFormat, RelativeTimeFormat });
+  }
+  expect(labels()).toEqual(original);
+});

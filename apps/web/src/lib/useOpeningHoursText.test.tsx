@@ -212,3 +212,22 @@ describe("useOpeningHoursText: time format preference", () => {
     expect(textFor("de").detail(status)).toBe("Schließt um 6:00 PM");
   });
 });
+
+it("refreshes weekdays on a live Intl replacement and restoration", () => {
+  const { result, rerender } = renderHook(() => useOpeningHoursText(), {
+    wrapper: wrapperFor("en"),
+  });
+  const { DateTimeFormat } = Intl;
+  expect(result.current.weekday(MONDAY)).toBe("Monday");
+  try {
+    Intl.DateTimeFormat = new Proxy(DateTimeFormat, {
+      construct: (ctor, [locale, opts]) => new ctor(opts?.weekday ? "de" : locale, opts),
+    });
+    rerender();
+    expect(result.current.weekday(MONDAY)).toBe("Montag");
+  } finally {
+    Intl.DateTimeFormat = DateTimeFormat;
+  }
+  rerender();
+  expect(result.current.weekday(MONDAY)).toBe("Monday");
+});

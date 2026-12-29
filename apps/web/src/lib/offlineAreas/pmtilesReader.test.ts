@@ -1,5 +1,8 @@
 import { gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { findCategoryPlaces } from "../offlineSearch/categoryPlaces";
+import { downloadedAreas, mapTile } from "../offlineSearch/mapTile.fixtures";
+import { OfflineNameIndex } from "../offlineSearch/nameIndex";
 import { LocalPmtilesReader, validateLocalPmtilesArchive } from "./pmtilesReader";
 import type { OfflineArchiveFile } from "./types";
 
@@ -618,4 +621,51 @@ describe("LocalPmtilesReader", () => {
     ).toBe("PMTiles directory value is too large");
     expect(validEntry.byteLength).toBeGreaterThan(0);
   });
+});
+
+it("retries the second category tile after a shared leaf read fails once", async () => {
+  const bbox = { west: -0.05, east: 0.05, south: 0.03, north: 0.05 };
+  const { resolver, isStored } = downloadedAreas([{ id: "local", bbox, maxZoom: 1, layers: {} }]);
+  const tileData = mapTile(
+    { z: 1, x: 1, y: 0 },
+    {
+      poi: [
+        {
+          id: 11,
+          tags: { class: "pharmacy", subclass: "pharmacy", name: "East" },
+          at: [0.044, 0.044],
+        },
+      ],
+    },
+  );
+  if (!tileData) throw new Error("Missing east tile");
+  const file = fixture({
+    maxZoom: 1,
+    tileData,
+    tileCompression: 1,
+    leafEntries: [{ tileId: 4, offset: 0, length: tileData.length, runLength: 1 }],
+  });
+  const reader = await LocalPmtilesReader.open(file);
+  const { leafOffset } = await reader.header();
+  const { read } = file;
+  let leafReads = 0;
+  file.read = async (offset, length) => {
+    if (offset === leafOffset && ++leafReads === 1) throw new Error("storage interrupted");
+    return read(offset, length);
+  };
+  resolver.openReader = async () => reader;
+  const tile = vi.spyOn(reader, "tile");
+  const result = await findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
+    category: "pharmacies",
+    bbox,
+    locale: "en",
+    kindLabel: () => "",
+  });
+  expect(tile.mock.calls).toEqual([
+    [1, 0, 0],
+    [1, 1, 0],
+    [1, 1, 0],
+  ]);
+  expect(leafReads).toBe(2);
+  expect(result).toMatchObject({ areas: "some", places: [{ name: "East" }] });
 });

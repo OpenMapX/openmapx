@@ -130,17 +130,23 @@ function validInstant(at: string | number | undefined): Date | undefined {
 const DAY_MS = 86_400_000;
 const MAX_FORMATTER_CACHE_SIZE = 256;
 
+let relativeDayConstructor = Intl.RelativeTimeFormat;
+let otherDayConstructor = Intl.DateTimeFormat;
 const relativeDayFormatters = new Map<string, Intl.RelativeTimeFormat>();
 const otherDayFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function getRelativeDayFormatter(locale: string): Intl.RelativeTimeFormat {
+  if (relativeDayConstructor !== Intl.RelativeTimeFormat) {
+    relativeDayFormatters.clear();
+    relativeDayConstructor = Intl.RelativeTimeFormat;
+  }
   const cached = relativeDayFormatters.get(locale);
   if (cached) {
     relativeDayFormatters.delete(locale);
     relativeDayFormatters.set(locale, cached);
     return cached;
   }
-  const formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  const formatter = new relativeDayConstructor(locale, { numeric: "auto" });
   if (relativeDayFormatters.size >= MAX_FORMATTER_CACHE_SIZE) {
     const oldest = relativeDayFormatters.keys().next().value;
     if (oldest !== undefined) relativeDayFormatters.delete(oldest);
@@ -151,13 +157,17 @@ function getRelativeDayFormatter(locale: string): Intl.RelativeTimeFormat {
 
 function getOtherDayFormatter(locale: string, timeZone: string): Intl.DateTimeFormat {
   const key = `${locale}\0${timeZone}`;
+  if (otherDayConstructor !== Intl.DateTimeFormat) {
+    otherDayFormatters.clear();
+    otherDayConstructor = Intl.DateTimeFormat;
+  }
   const cached = otherDayFormatters.get(key);
   if (cached) {
     otherDayFormatters.delete(key);
     otherDayFormatters.set(key, cached);
     return cached;
   }
-  const formatter = new Intl.DateTimeFormat(locale, {
+  const formatter = new otherDayConstructor(locale, {
     weekday: "short",
     day: "numeric",
     month: "short",

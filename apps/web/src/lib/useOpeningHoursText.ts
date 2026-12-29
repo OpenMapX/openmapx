@@ -42,18 +42,26 @@ interface OpeningHoursFormatters {
   shortWeekdays: readonly string[];
 }
 
+let openingHoursConstructor = Intl.DateTimeFormat;
 const openingHoursFormatters = new Map<string, OpeningHoursFormatters>();
 
-function getOpeningHoursFormatters(locale: string): OpeningHoursFormatters {
+function getOpeningHoursFormatters(
+  locale: string,
+  DateTimeFormat: typeof Intl.DateTimeFormat,
+): OpeningHoursFormatters {
+  if (openingHoursConstructor !== DateTimeFormat) {
+    openingHoursFormatters.clear();
+    openingHoursConstructor = DateTimeFormat;
+  }
   const cached = openingHoursFormatters.get(locale);
   if (cached) {
     openingHoursFormatters.delete(locale);
     openingHoursFormatters.set(locale, cached);
     return cached;
   }
-  const longWeekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
-  const shortWeekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
-  const datedLabel = new Intl.DateTimeFormat(locale, {
+  const longWeekday = new DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
+  const shortWeekday = new DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+  const datedLabel = new DateTimeFormat(locale, {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -95,10 +103,10 @@ export function useOpeningHoursText(): OpeningHoursText {
   const tc = useTranslations("common");
   const locale = useLocale();
   const { time } = useDateTimeFormat();
+  const formatters = getOpeningHoursFormatters(locale, Intl.DateTimeFormat);
 
   return useMemo<OpeningHoursText>(() => {
-    const { longWeekday, shortWeekday, datedLabel, longWeekdays, shortWeekdays } =
-      getOpeningHoursFormatters(locale);
+    const { longWeekday, shortWeekday, datedLabel, longWeekdays, shortWeekdays } = formatters;
     const longName = (weekday: number) =>
       longWeekdays[weekday] ?? longWeekday.format(new Date(Date.UTC(2024, 0, 7 + weekday)));
     const shortName = (weekday: number) =>
@@ -168,5 +176,5 @@ export function useOpeningHoursText(): OpeningHoursText {
           .join(", ");
       },
     };
-  }, [t, tc, locale, time]);
+  }, [t, tc, time, formatters]);
 }

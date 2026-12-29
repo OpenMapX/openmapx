@@ -355,3 +355,35 @@ describe("findCategoryPlaces", () => {
     expect(ids.filter((id) => !CATEGORY_FILTERS[id])).toEqual([]);
   });
 });
+
+it.each(["tile", "header"])("cancels without waiting for a pending %s read", async (pending) => {
+  const { resolver, isStored } = downloadedAreas([area([])]);
+  const reader = await resolver.openReader("berlin");
+  resolver.openReader = async () => reader;
+  const started = Promise.withResolvers<void>();
+  const sibling = Promise.withResolvers<never>();
+  const block = () => {
+    started.resolve();
+    return sibling.promise;
+  };
+  if (pending === "tile") {
+    vi.spyOn(reader, "tile").mockResolvedValueOnce(undefined).mockImplementationOnce(block);
+  } else {
+    vi.spyOn(reader, "tile").mockRejectedValueOnce(new Error("storage interrupted"));
+    vi.spyOn(reader, "canReadHeader").mockImplementation(block);
+  }
+  const controller = new AbortController();
+  const search = findCategoryPlaces(new OfflineNameIndex(resolver, isStored), {
+    ...pharmacies,
+    signal: controller.signal,
+  });
+  await started.promise;
+  controller.abort();
+  try {
+    await expect(
+      Promise.race([search, new Promise((resolve) => setTimeout(resolve, 0))]),
+    ).rejects.toBe(controller.signal.reason);
+  } finally {
+    sibling.reject(new Error("late storage failure"));
+  }
+});

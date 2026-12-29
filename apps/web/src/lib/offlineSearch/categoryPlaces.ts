@@ -125,6 +125,24 @@ const closestTo = ([lng, lat]: LngLat, { west, south, east, north }: BoundingBox
 const isInside = ([lng, lat]: LngLat, { west, south, east, north }: BoundingBox) =>
   lng >= west && lng <= east && lat >= south && lat <= north;
 
+async function waitForRead<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  let abort = () => {};
+  try {
+    // The race keeps observing the read even if cancellation wins.
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason);
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 const tileKey = ({ x, y }: TileAddress) => `${x}/${y}`;
 
 /** The places of a category that the downloaded maps show in `bbox`, ranked as the server does. */
@@ -185,9 +203,9 @@ export async function findCategoryPlaces(
     ) {
       signal?.throwIfAborted();
       const waveEnd = Math.min(start + TILE_READ_CONCURRENCY, tiles.length);
-      const settled = await Promise.allSettled(
-        tiles.slice(start, waveEnd).map((tile) => reader.tile(tile.z, tile.x, tile.y)),
-      );
+      const reads = tiles.slice(start, waveEnd).map((tile) => reader.tile(tile.z, tile.x, tile.y));
+      const settled = await waitForRead(Promise.allSettled(reads), signal);
+      let retryRejected = false;
       signal?.throwIfAborted();
       for (let offset = 0; offset < settled.length; offset++) {
         const tileIndex = start + offset;
@@ -196,13 +214,21 @@ export async function findCategoryPlaces(
         if (!tile || !result) continue;
         let pois: TilePoi[];
         try {
-          if (result.status === "rejected") throw result.reason;
-          const bytes = result.value;
+          if (result.status === "rejected" && !retryRejected) throw result.reason;
+          // Adjacent reads may have shared a failed leaf. Retry later rejections
+          // in tile order after the reader evicts the failed directory.
+          const bytes =
+            result.status === "fulfilled"
+              ? result.value
+              : await waitForRead(reader.tile(tile.z, tile.x, tile.y), signal);
+          signal?.throwIfAborted();
           pois = bytes ? readTilePois(bytes, tile, isWanted) : [];
         } catch {
           signal?.throwIfAborted();
           failed.add(tileKey(tile));
-          if (!(await reader.canReadHeader())) {
+          const readable = await waitForRead(reader.canReadHeader(), signal);
+          signal?.throwIfAborted();
+          if (!readable) {
             // Unread tiles must also allow fallback to an overlapping download.
             for (let unread = tileIndex + 1; unread < tiles.length; unread++) {
               const unreadTile = tiles[unread];
@@ -211,6 +237,7 @@ export async function findCategoryPlaces(
             archiveUnavailable = true;
             break;
           }
+          if (result.status === "rejected") retryRejected = true;
           continue;
         }
         readAny = true;
