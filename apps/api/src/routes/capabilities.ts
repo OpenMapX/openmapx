@@ -39,6 +39,9 @@ function routingCapability(
     trafficProof: engines.some((engine) => engine.supportsTrafficProof === true),
     timeAware: engines.some((engine) => engine.supportsTimeAware === true),
     exclusions: engines.some((engine) => engine.supportsExclusions === true),
+    optimizationModes: [
+      ...new Set(engines.flatMap((engine) => (engine.optimizeRoute ? engine.supportedModes : []))),
+    ],
   };
 }
 

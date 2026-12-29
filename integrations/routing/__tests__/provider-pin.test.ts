@@ -40,6 +40,48 @@ describe("pinned directions provider", () => {
     expect(reply.body).toMatchObject({ provider: "routing-second" });
   });
 
+  it.each([
+    ["departAt", "approximate", 200],
+    ["arriveBy", "approximate", 200],
+    ["arriveBy", "unsupported", 503],
+  ] as const)(
+    "checks the declared %s anchor for optimization (%s)",
+    async (anchor, arrival, status) => {
+      const optimizeRoute = vi.fn(async () => createDirectionsResult());
+      const environment = createRoutingHandlerEnvironment({
+        routingProviders: [
+          {
+            integrationId: query.provider,
+            providerId: "scheduled",
+            getRoute: async () => createDirectionsResult(),
+            optimizeRoute,
+            temporal: {
+              tripDepartAt: "approximate",
+              tripArriveBy: arrival,
+              dwell: "approximate",
+              waypointDepartAfter: "approximate",
+              waypointArriveBy: "approximate",
+              timeDependentTravel: "unsupported",
+            },
+          },
+        ],
+      });
+      const options = {
+        ...query,
+        waypoints: "0,0;0.002,0;0.003,0;0.004,0",
+        [anchor]: "2027-03-04T17:15",
+      };
+      const reply = createRoutingTestReply();
+      await environment.getHandler("/directions/optimize")({ query: options }, reply);
+      expect(reply.code).toBe(status);
+      expect(optimizeRoute).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+
+      const ordinary = createRoutingTestReply();
+      await environment.getHandler("/directions")({ query: options }, ordinary);
+      expect(ordinary.code).toBe(503);
+    },
+  );
+
   it("does not fall back when the requested provider fails", async () => {
     const environment = createRoutingHandlerEnvironment({
       routingProviders: [

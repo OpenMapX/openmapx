@@ -107,7 +107,24 @@ async function answer(request: { reply: Deferred }, response: Response) {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
-describe("Optimize through the real mutation", () => {
+describe("Optimize with trip options", () => {
+  beforeEach(() => {
+    useDirectionsStore.getState().insertWaypoint(2, DRESDEN, "Dresden");
+  });
+
+  it("hides optimization when the selected engine cannot reorder stops in this mode", () => {
+    const trip = useDirectionsStore.getState();
+    trip.setMode("cycling");
+    trip.setRoutingProvider("routing-bike");
+    queryClient.setQueryData(["capabilities"], {
+      services: { "routing-bike": { available: true, modes: ["cycling"], optimizationModes: [] } },
+      features: { osmContributions: false },
+    });
+    render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
+    expect(screen.queryByRole("button", { name: /directions.optimizeStopOrder/ })).toBeNull();
+    expect(useDirectionsStore.getState().routingProvider).toBe("routing-bike");
+  });
+
   it.each([
     { mode: "driving", timeMode: "depart", key: "departAt" },
     { mode: "motorcycle", timeMode: "arrive", key: "arriveBy" },
@@ -131,7 +148,7 @@ describe("Optimize through the real mutation", () => {
     const trip = useDirectionsStore.getState();
     trip.setRoutingProvider("routing-valhalla");
     const request = await startOptimize();
-    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 1, 2] }));
+    await answer(request, Response.json({ ...emptyRoute(), optimizedOrder: [0, 1, 2, 3] }));
     expect((await screen.findByRole("alert")).textContent).toBe("directions.routeOptimized");
     expect(useDirectionsStore.getState().routingProvider).toBe("routing-valhalla");
   });
@@ -139,7 +156,6 @@ describe("Optimize through the real mutation", () => {
   it("respects the clock on a walk with a scheduled visit and ignores an earlier answer", async () => {
     const trip = useDirectionsStore.getState();
     trip.setMode("walking");
-    trip.insertWaypoint(2, DRESDEN, "Dresden");
     trip.setWaypointSchedule(1, { dwellSeconds: 600 });
     trip.setTimeMode("depart");
     trip.setTripTime(new Date(2027, 2, 4, 17, 15));
@@ -195,7 +211,6 @@ describe("Optimize through the real mutation", () => {
     },
   ])("ignores an earlier order after changing $edit", async ({ change }) => {
     const trip = useDirectionsStore.getState();
-    trip.insertWaypoint(2, DRESDEN, "Dresden");
     trip.setTimeMode("depart");
     trip.setTripTime(new Date(2027, 2, 4, 17, 15));
     trip.setWaypoint(1, LEIPZIG, "Leipzig", {
@@ -209,7 +224,9 @@ describe("Optimize through the real mutation", () => {
     expect(labels()).toEqual(["Berlin", "Leipzig", "Dresden", "Munich"]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
+});
 
+describe("Optimize through the real mutation", () => {
   it("sends the filled stops in their current order with the active mode", async () => {
     const request = await startOptimize();
 

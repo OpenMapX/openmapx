@@ -4,6 +4,7 @@ import {
   bicycleOptions,
   CALLER_SHOWS_ERRORS,
   honoursRoadAvoidance,
+  useCapabilities,
   useDirectionsStore,
   useOptimizeRoute,
   useSettingsStore,
@@ -62,8 +63,14 @@ export function useOptimizeStops(onNotify: (message: string) => void) {
   const t = useTranslations("directions");
   const units = useSettingsStore((s) => s.units);
   const optimizeMutation = useOptimizeRoute(CALLER_SHOWS_ERRORS);
+  const provider = useDirectionsStore((s) => s.routingProvider);
+  const mode = useDirectionsStore((s) => s.mode);
+  const { services } = useCapabilities();
+  // Keep the user's choice of engine. Older servers may not advertise this yet.
+  const allowed = !provider || (services[provider]?.optimizationModes?.includes(mode) ?? true);
 
   const optimize = () => {
+    if (!allowed) return;
     const requested = useDirectionsStore.getState();
     if (requested.waypoints.length < 3 || !tripComplete(requested.waypoints)) return;
     const routeWaypoints = placedCoordinates(requested.waypoints);
@@ -94,5 +101,5 @@ export function useOptimizeStops(onNotify: (message: string) => void) {
     );
   };
 
-  return { optimize, isPending: optimizeMutation.isPending };
+  return { optimize, allowed, isPending: optimizeMutation.isPending };
 }

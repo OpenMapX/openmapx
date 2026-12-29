@@ -118,7 +118,12 @@ describe("GET /api/capabilities", () => {
           [
             "routing",
             [
-              { id: "plain-car", supportedModes: ["driving"], supportsExclusions: true },
+              {
+                id: "plain-car",
+                supportedModes: ["driving"],
+                supportsExclusions: true,
+                optimizeRoute: async () => ({ routes: [] }),
+              },
               { id: "plain-bike", supportedModes: ["cycling", "driving"] },
             ],
           ],
@@ -137,12 +142,14 @@ describe("GET /api/capabilities", () => {
       trafficProof: true,
       timeAware: true,
       exclusions: false,
+      optimizationModes: [],
     });
     expect(services["routing-plain"]).toMatchObject({
       modes: ["driving", "cycling"],
       trafficProof: false,
       timeAware: false,
       exclusions: true,
+      optimizationModes: ["driving"],
     });
     expect(services.routing).toEqual({
       enabled: true,
