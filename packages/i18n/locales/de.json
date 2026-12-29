@@ -4568,6 +4568,7 @@
     },
     "openInApp": "In OpenMapX öffnen",
     "saveCopy": "Kopie speichern",
+    "resumeCopy": "Weiter kopieren",
     "saveCopySignIn": "Melde dich an, um eine Kopie dieser Liste in deinen Listen zu speichern.",
     "openPlace": "Öffnen",
     "places": "{count, plural, =0 {Keine Orte} one {# Ort} other {# Orte}}",

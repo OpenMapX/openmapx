@@ -132,7 +132,7 @@ export function SharedViewClient({
           </Button>
         ) : (
           share?.type === "list" &&
-          share.places.length > 0 && <SaveListCopyButton share={share} token={token} />
+          share.places.length > 0 && <SaveListCopyButton key={token} share={share} token={token} />
         )
       }
     >

@@ -5,6 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParsedImport, ParseOptions } from "@/lib/savedPlacesImport/types";
+import { waitForRetry } from "@/lib/savedPlacesImport/waitForRetry";
 import { nth } from "@/test";
 
 const state = vi.hoisted(() => ({
@@ -12,6 +13,7 @@ const state = vi.hoisted(() => ({
   resolve: vi.fn(),
   mutate: vi.fn(),
   finish: vi.fn(),
+  options: vi.fn(),
   select: vi.fn(),
   credits: vi.fn(),
 }));
@@ -25,10 +27,13 @@ vi.mock("@openmapx/core", async (original) => ({
       { id: "trip", name: "Trip" },
     ],
   }),
-  useImportPlaces: () => ({
-    runBatches: (run: (send: typeof state.mutate) => Promise<void>) =>
-      run(state.mutate).finally(state.finish),
-  }),
+  useImportPlaces: (options: unknown) => {
+    state.options(options);
+    return {
+      runBatches: (run: (send: typeof state.mutate) => Promise<void>) =>
+        run(state.mutate).finally(state.finish),
+    };
+  },
   useSavedPlacesStore: (selector: (store: unknown) => unknown) =>
     selector({ selectList: state.select }),
 }));
@@ -92,6 +97,7 @@ describe("import dialog", () => {
     await screen.findByText(/Imported 1/);
     expect(screen.queryByText(/empty.gpx/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Skipped 2 saved lists/)).not.toBeInTheDocument();
+    expect(state.options).toHaveBeenCalledWith(expect.objectContaining({ waitForRetry }));
     expect(state.mutate).toHaveBeenCalledWith({
       signal: expect.any(AbortSignal),
       target: { name: "Holiday" },
@@ -339,28 +345,6 @@ describe("import dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(state.select).toHaveBeenCalledWith("created");
   });
-  it("waits out a throttled chunk and resumes the same chunk", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      let calls = 0;
-      state.mutate.mockImplementation(async () => {
-        if (calls++ === 0)
-          throw new ApiClientError(429, { error: "Too many requests", retryAfter: 6 }, 6);
-        return { listId: "created", name: "Trip", imported: 1, skippedDuplicates: 0 };
-      });
-      mount();
-      await screen.findByDisplayValue("Trip");
-      fireEvent.click(screen.getByRole("button", { name: "Import" }));
-      await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(1));
-      await vi.advanceTimersByTimeAsync(6_000);
-      await screen.findByText(/Imported 1/);
-      expect(state.mutate).toHaveBeenCalledTimes(2);
-      expect(nth(state.mutate.mock.calls, 1)[0]).toEqual(nth(state.mutate.mock.calls, 0)[0]);
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
   it("explains an account limit and stops sending further lists", async () => {
     const input = parsed();
     input.lists.push({
@@ -385,28 +369,27 @@ describe("import dialog", () => {
   });
 });
 
-it("stops throttled retries and subsequent lists on teardown", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    const input = parsed();
-    input.lists.push({
-      name: "Second",
-      source: "Second.csv",
-      places: [{ name: "Other", lat: 50, lng: 8, status: "exact" }],
-    });
-    state.parse.mockResolvedValue(input);
-    state.mutate.mockRejectedValueOnce(new ApiClientError(429, { error: "Too many requests" }, 6));
-    const view = mount();
-    await screen.findByDisplayValue("Trip");
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
-    await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(1));
-    const { signal } = nth(state.mutate.mock.calls, 0)[0] as { signal: AbortSignal };
-    view.unmount();
-    expect(signal.aborted).toBe(true);
-    await vi.advanceTimersByTimeAsync(6000);
-    expect(state.mutate).toHaveBeenCalledTimes(1);
-    expect(state.finish).toHaveBeenCalledTimes(1);
-  } finally {
-    vi.useRealTimers();
-  }
+it("stops the current batch and subsequent lists on teardown", async () => {
+  const input = parsed();
+  input.lists.push({
+    name: "Second",
+    source: "Second.csv",
+    places: [{ name: "Other", lat: 50, lng: 8, status: "exact" }],
+  });
+  state.parse.mockResolvedValue(input);
+  state.mutate.mockImplementationOnce(
+    ({ signal }: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+  );
+  const view = mount();
+  await screen.findByDisplayValue("Trip");
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
+  await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(1));
+  const { signal } = nth(state.mutate.mock.calls, 0)[0] as { signal: AbortSignal };
+  view.unmount();
+  expect(signal.aborted).toBe(true);
+  await waitFor(() => expect(state.finish).toHaveBeenCalledTimes(1));
+  expect(state.mutate).toHaveBeenCalledTimes(1);
 });
