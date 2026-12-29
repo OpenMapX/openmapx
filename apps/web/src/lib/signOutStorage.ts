@@ -12,20 +12,25 @@ const SIGN_OUT_WEB_STORAGE_KEYS: readonly BrowserStorageKey[] = Object.values(ST
   (entry: BrowserStorageKey) => !entry.survivesSignOut && entry.storage !== "indexedDb",
 );
 
-/**
- * Remove the Web Storage keys that must not outlive the signed-in session
- * (the signer's tab credentials and the review draft). Records in IndexedDB
- * are released by their owners, which drop them once no session is confirmed.
- */
-export function clearSignOutWebStorage(): void {
+function clearArea(area: "sessionStorage" | "localStorage"): void {
   if (typeof window === "undefined") return;
   for (const entry of SIGN_OUT_WEB_STORAGE_KEYS) {
+    if (entry.storage !== area) continue;
     try {
-      const storage =
-        entry.storage === "sessionStorage" ? window.sessionStorage : window.localStorage;
-      storage.removeItem(entry.key);
+      window[area].removeItem(entry.key);
     } catch {
       /* An unavailable storage area holds nothing to remove. */
     }
   }
+}
+
+/** Replacing or losing sight of a session invalidates this tab's signer and draft. */
+export function clearSignOutSessionStorage(): void {
+  clearArea("sessionStorage");
+}
+
+/** Only a confirmed sign-out should also stop offline saves in other tabs. */
+export function clearSignOutWebStorage(): void {
+  clearSignOutSessionStorage();
+  clearArea("localStorage");
 }

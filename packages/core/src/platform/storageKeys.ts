@@ -31,8 +31,8 @@ function preference(key: string): BrowserStorageKey {
   return { key, storage: "localStorage", deviceExport: true, survivesSignOut: true };
 }
 
-function local(key: string): BrowserStorageKey {
-  return { key, storage: "localStorage", deviceExport: false, survivesSignOut: true };
+function local(key: string, survivesSignOut = true): BrowserStorageKey {
+  return { key, storage: "localStorage", deviceExport: false, survivesSignOut };
 }
 
 function session(key: string, survivesSignOut: boolean): BrowserStorageKey {
@@ -111,7 +111,7 @@ export const STORAGE_KEYS = {
   queryCache: record("openmapx:cache:queries", "keyValue", true),
 
   offlineSavedPlaces: preference("openmapx:saved:offline-enabled"),
-  savedMirrorGeneration: local("openmapx:saved:mirror-generation"),
+  savedMirrorGeneration: local("openmapx:saved:mirror-generation", false),
   savedPlacesMirror: record("openmapx:saved:places-mirror", "keyValue", false),
 
   installPromptDismissedAt: local("openmapx:pwa:install-dismissed-at"),

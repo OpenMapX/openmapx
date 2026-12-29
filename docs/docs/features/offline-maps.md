@@ -72,7 +72,7 @@ If a phone lists a short identifier instead of a name, update the app, return to
 
 Turn the option off or choose **Storage → Clear recent map data**. Allow 30 seconds for other tabs. If clearing fails, close all OpenMapX tabs, reopen and try again. Manage downloaded areas, [recent searches](./search.md#clear-recent-searches) and [offline saved places](./saved-places.md#lists-and-labels) separately.
 
-Deleting your account cancels pending saves of offline labels and lists in other tabs. Watch for device cleanup warnings, even after sign-out.
+Signing out, switching accounts or deleting your account cancels pending saves of the previous account's offline labels and lists in other tabs. Watch for device cleanup warnings, even after sign-out.
 
 ## Sources and credits {/* #source-and-attribution-boundary */}
 
