@@ -62,6 +62,35 @@ import { type MotisOperationsPolicy, transitAllowedCountries } from "./operation
 import { readMotisSlotState } from "./slot-state.js";
 
 const MAX_DIFF_BYTES = 64 * 1024 * 1024;
+const MAX_SNAPSHOT_GIT_CONCURRENCY = 16;
+
+function createConcurrencyLimiter(maxConcurrency: number, signal?: AbortSignal) {
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  const onAbort = () => {
+    while (waiters.length > 0) waiters.shift()?.();
+  };
+  if (signal && !signal.aborted) {
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+  return async function limit<T>(task: () => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+    while (active >= maxConcurrency) {
+      await new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+      signal?.throwIfAborted();
+    }
+    active += 1;
+    try {
+      signal?.throwIfAborted();
+      return await task();
+    } finally {
+      active -= 1;
+      waiters.shift()?.();
+    }
+  };
+}
 const resolutionSchema = z.strictObject({
   version: z.literal(1),
   branch: z
@@ -194,16 +223,15 @@ export function createCatalogReviewService(options: {
             ),
             gbfs.lock,
           );
-          const gitAt = async (directory: string, args: string[]) =>
+          const gitAt = async (directory: string, args: string[], signal = input.signal) =>
             (
               await execa("git", ["-c", `safe.directory=${directory}`, "-C", directory, ...args], {
-                cancelSignal: input.signal,
+                cancelSignal: signal,
                 timeout: 30000,
                 maxBuffer: 16 * 1024 * 1024,
               })
             ).stdout;
-          const git = (args: string[]) => gitAt(catalogDir, args),
-            atlasDir = join(catalogDir, "transitland-atlas");
+          const atlasDir = join(catalogDir, "transitland-atlas");
           const maxGbfsAdditions = catalogCompilerSettings(
             process.env,
           ).MOTIS_GBFS_CATALOG_MAX_ADDITIONS;
@@ -229,22 +257,89 @@ export function createCatalogReviewService(options: {
               await gitAt(atlasDir, ["cat-file", "-e", `${commit}^{commit}`]);
             }
           }
-          const [previousFeeds, nextFeeds, previousGbfs, previousAtlas, nextAtlas] =
-            await Promise.all([
-              active.active
-                ? readCatalogFeedSnapshot(pinnedTransitousCommit(active.active.transitous), git)
-                : Promise.resolve(new Map()),
-              readCatalogFeedSnapshot(candidate.transitousSha, git),
-              active.active
-                ? fetchPinnedGbfsCatalog(active.active.gbfs, safeUpstreamFetch, input.signal)
-                : Promise.resolve(null),
-              active.active
-                ? readAtlasFeedSnapshot(pinnedAtlasCommit(active.active.transitous), (args) =>
-                    gitAt(atlasDir, args),
-                  )
-                : Promise.resolve(new Map()),
-              readAtlasFeedSnapshot(candidate.transitlandAtlasSha, (args) => gitAt(atlasDir, args)),
+          const snapshotAbort = new AbortController();
+          const onParentAbort = () => snapshotAbort.abort(input.signal?.reason);
+          if (input.signal) {
+            if (input.signal.aborted) snapshotAbort.abort(input.signal.reason);
+            else input.signal.addEventListener("abort", onParentAbort, { once: true });
+          }
+          const snapshotSignal = snapshotAbort.signal;
+          const limitGit = createConcurrencyLimiter(MAX_SNAPSHOT_GIT_CONCURRENCY, snapshotSignal);
+          const snapshotOptions = { signal: snapshotSignal, limit: limitGit };
+          const snapshotGit = (args: string[]) => gitAt(catalogDir, args, snapshotSignal);
+          const snapshotAtlasGit = (args: string[]) => gitAt(atlasDir, args, snapshotSignal);
+          let hasSnapshotError = false;
+          let firstSnapshotError: unknown;
+          const failFast = <T>(promise: Promise<T>): Promise<T> =>
+            promise.catch((error: unknown) => {
+              if (!hasSnapshotError) {
+                hasSnapshotError = true;
+                firstSnapshotError = error;
+              }
+              snapshotAbort.abort(error);
+              throw error;
+            });
+          let settledSnapshots: [
+            PromiseSettledResult<Awaited<ReturnType<typeof readCatalogFeedSnapshot>>>,
+            PromiseSettledResult<Awaited<ReturnType<typeof readCatalogFeedSnapshot>>>,
+            PromiseSettledResult<string | null>,
+            PromiseSettledResult<Awaited<ReturnType<typeof readAtlasFeedSnapshot>>>,
+            PromiseSettledResult<Awaited<ReturnType<typeof readAtlasFeedSnapshot>>>,
+          ];
+          try {
+            settledSnapshots = await Promise.allSettled([
+              failFast(
+                active.active
+                  ? readCatalogFeedSnapshot(
+                      pinnedTransitousCommit(active.active.transitous),
+                      snapshotGit,
+                      snapshotOptions,
+                    )
+                  : Promise.resolve(new Map()),
+              ),
+              failFast(
+                readCatalogFeedSnapshot(candidate.transitousSha, snapshotGit, snapshotOptions),
+              ),
+              failFast(
+                active.active
+                  ? fetchPinnedGbfsCatalog(active.active.gbfs, safeUpstreamFetch, snapshotSignal)
+                  : Promise.resolve(null),
+              ),
+              failFast(
+                active.active
+                  ? readAtlasFeedSnapshot(
+                      pinnedAtlasCommit(active.active.transitous),
+                      snapshotAtlasGit,
+                      snapshotOptions,
+                    )
+                  : Promise.resolve(new Map()),
+              ),
+              failFast(
+                readAtlasFeedSnapshot(
+                  candidate.transitlandAtlasSha,
+                  snapshotAtlasGit,
+                  snapshotOptions,
+                ),
+              ),
             ]);
+          } finally {
+            input.signal?.removeEventListener("abort", onParentAbort);
+          }
+          if (hasSnapshotError) throw firstSnapshotError;
+          if (
+            settledSnapshots[0].status !== "fulfilled" ||
+            settledSnapshots[1].status !== "fulfilled" ||
+            settledSnapshots[2].status !== "fulfilled" ||
+            settledSnapshots[3].status !== "fulfilled" ||
+            settledSnapshots[4].status !== "fulfilled"
+          ) {
+            throw Error("Catalog snapshot resolution failed unexpectedly");
+          }
+          const previousFeeds = settledSnapshots[0].value;
+          const nextFeeds = settledSnapshots[1].value;
+          const previousGbfs = settledSnapshots[2].value;
+          const previousAtlas = settledSnapshots[3].value;
+          const nextAtlas = settledSnapshots[4].value;
           const diff = reviewCatalogPair({
             previousAtlas,
             nextAtlas,

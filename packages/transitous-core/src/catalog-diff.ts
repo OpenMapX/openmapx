@@ -135,7 +135,17 @@ function cloneJsonValue<T>(value: T): T {
   const record = value as Record<string, unknown>;
   const copy: Record<string, unknown> = {};
   for (const key of Object.keys(record)) {
-    copy[key] = cloneJsonValue(record[key]);
+    const cloned = cloneJsonValue(record[key]);
+    if (key === "__proto__") {
+      Object.defineProperty(copy, key, {
+        value: cloned,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      copy[key] = cloned;
+    }
   }
   return copy as T;
 }
@@ -311,9 +321,19 @@ export function catalogDiffPage(diff: CatalogFeedDiff, offset = 0) {
 export async function readCatalogFeedSnapshot(
   commit: string,
   git: (args: string[]) => Promise<string>,
+  options?: {
+    signal?: AbortSignal;
+    limit?: <T>(task: () => Promise<T>) => Promise<T>;
+  },
 ): Promise<Map<string, TransitousFeedFile>> {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw Error("Catalog review requires an exact commit");
-  const listing = await git(["ls-tree", "-z", "--name-only", `${commit}:feeds`]);
+  const signal = options?.signal;
+  const runLimited = options?.limit ?? (<T>(task: () => Promise<T>) => task());
+  signal?.throwIfAborted();
+  const listing = await runLimited(() => {
+    signal?.throwIfAborted();
+    return git(["ls-tree", "-z", "--name-only", `${commit}:feeds`]);
+  });
   if (Buffer.byteLength(listing, "utf8") > 16 * 1024 * 1024)
     throw Error("Catalog listing exceeds its byte limit");
   const names = listing.split("\0").filter(Boolean);
@@ -331,9 +351,15 @@ export async function readCatalogFeedSnapshot(
   const feeds = new Map<string, TransitousFeedFile>();
   let bytes = 0;
   for (let offset = 0; offset < targets.length; offset += SNAPSHOT_CONCURRENCY) {
+    signal?.throwIfAborted();
     const batch = targets.slice(offset, offset + SNAPSHOT_CONCURRENCY);
     const settled = await Promise.allSettled(
-      batch.map((target) => git(["show", `${commit}:feeds/${target.name}`])),
+      batch.map((target) =>
+        runLimited(() => {
+          signal?.throwIfAborted();
+          return git(["show", `${commit}:feeds/${target.name}`]);
+        }),
+      ),
     );
     for (const [index, target] of batch.entries()) {
       const outcome = settled[index];
@@ -352,9 +378,19 @@ export async function readCatalogFeedSnapshot(
 export async function readAtlasFeedSnapshot(
   commit: string,
   git: (args: string[]) => Promise<string>,
+  options?: {
+    signal?: AbortSignal;
+    limit?: <T>(task: () => Promise<T>) => Promise<T>;
+  },
 ): Promise<Map<string, TransitousFeedFile>> {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw Error("Atlas review requires an exact commit");
-  const listing = await git(["ls-tree", "-r", "-z", "--name-only", commit, "--", "feeds"]);
+  const signal = options?.signal;
+  const runLimited = options?.limit ?? (<T>(task: () => Promise<T>) => task());
+  signal?.throwIfAborted();
+  const listing = await runLimited(() => {
+    signal?.throwIfAborted();
+    return git(["ls-tree", "-r", "-z", "--name-only", commit, "--", "feeds"]);
+  });
   if (Buffer.byteLength(listing, "utf8") > 16 * 1024 * 1024)
     throw Error("Atlas listing exceeds its byte limit");
   const names = listing.split("\0").filter(Boolean);
@@ -374,9 +410,15 @@ export async function readAtlasFeedSnapshot(
     ids = new Set<string>();
   let bytes = 0;
   for (let offset = 0; offset < targets.length; offset += SNAPSHOT_CONCURRENCY) {
+    signal?.throwIfAborted();
     const batch = targets.slice(offset, offset + SNAPSHOT_CONCURRENCY);
     const settled = await Promise.allSettled(
-      batch.map((name) => git(["show", `${commit}:${name}`])),
+      batch.map((name) =>
+        runLimited(() => {
+          signal?.throwIfAborted();
+          return git(["show", `${commit}:${name}`]);
+        }),
+      ),
     );
     for (const [index, name] of batch.entries()) {
       const outcome = settled[index];

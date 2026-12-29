@@ -666,4 +666,51 @@ describe("catalog diff parity, validation and batched snapshot determinism", () 
     ).rejects.toThrow("Atlas review exceeds its byte limit");
     expect(byteCalls.some((call) => call.includes("op-16.dmfr.json"))).toBe(false);
   });
+
+  it("preserves own __proto__ properties from JSON.parse without mutating prototypes or omitting digest inputs", () => {
+    const beforeFeed = parseCatalogFeedFile(
+      '{"sources":[{"name":"proto-feed","__proto__":{"version":1},"license":{"__proto__":{"spdx":"CC0-1.0"}}}]}',
+    );
+    const afterFeed = parseCatalogFeedFile(
+      '{"sources":[{"name":"proto-feed","__proto__":{"version":2},"license":{"__proto__":{"spdx":"CC-BY-4.0"}}}]}',
+    );
+    const altAfterFeed = parseCatalogFeedFile(
+      '{"sources":[{"name":"proto-feed","__proto__":{"version":3},"license":{"__proto__":{"spdx":"CC-BY-4.0"}}}]}',
+    );
+
+    const review = diffCatalogFeeds(new Map([["de", beforeFeed]]), new Map([["de", afterFeed]]));
+    const altReview = diffCatalogFeeds(
+      new Map([["de", beforeFeed]]),
+      new Map([["de", altAfterFeed]]),
+    );
+
+    expect(review.total).toBe(1);
+    const [change] = review.changes;
+    assert.isDefined(change);
+    assert.isNotNull(change.before);
+    assert.isNotNull(change.after);
+    expect(change.fields).toContain("license");
+
+    expect(Object.getPrototypeOf(change.before)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(change.after)).toBe(Object.prototype);
+    expect(Object.hasOwn(change.before, "__proto__")).toBe(true);
+    expect(Object.hasOwn(change.after, "__proto__")).toBe(true);
+    expect(change.before["__proto__"]).toEqual({ version: 1 });
+    expect(change.after["__proto__"]).toEqual({ version: 2 });
+
+    const afterLicense = change.after.license as Record<string, unknown>;
+    expect(Object.getPrototypeOf(afterLicense)).toBe(Object.prototype);
+    expect(Object.hasOwn(afterLicense, "__proto__")).toBe(true);
+    expect(afterLicense["__proto__"]).toEqual({ spdx: "CC-BY-4.0" });
+
+    // Canonical digest must be sensitive to changes under own "__proto__".
+    expect(review.digest).not.toBe(altReview.digest);
+    expect(review.digest).toBe(
+      refDiffCatalogFeeds(new Map([["de", beforeFeed]]), new Map([["de", afterFeed]])).digest,
+    );
+
+    // Ensure Object.prototype was not polluted.
+    expect("version" in {}).toBe(false);
+    expect("spdx" in {}).toBe(false);
+  });
 });
