@@ -268,10 +268,15 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
             : { code: "ARCHIVE_CORRUPT", message: ARCHIVE_CORRUPT_MESSAGE },
         };
         if (this.readOnly) this.onCorrupt(record.id);
-        const current = await this.reconcile(record, next);
+        const current = await this.recordDamage(record, next);
         if (current) reconciled.push(current);
       } else {
-        const current = await this.recoverFinalized(record, entry);
+        // A listing can keep the area unverified until the next check. A
+        // download must instead stop if it cannot confirm the ready file.
+        const current = await this.recoverFinalized(record, entry).catch((error) => {
+          if (error instanceof NativeCommandError && error.code === "invalid-data") throw error;
+          return record;
+        });
         if (current) reconciled.push(current);
       }
     }
@@ -330,18 +335,17 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       downloadedAt: now,
       updatedAt: now,
     };
-    return this.reconcile(record, ready);
+    return this.readOnly ? ready : this.write(ready, record.updatedAt);
   }
 
-  private async reconcile(previous: OfflinePackageRecord, next: OfflinePackageRecord) {
+  private async recordDamage(previous: OfflinePackageRecord, next: OfflinePackageRecord) {
     if (this.readOnly) return next;
     try {
       return await this.write(next, previous.updatedAt);
     } catch (error) {
       if (error instanceof NativeCommandError && error.code === "invalid-data") throw error;
-      // A failed status write must not hide healthy areas. Withhold known
-      // damage and retry promotion of verified bytes on the next read.
-      return next.status === "error" ? next : previous;
+      // Keep known damage out of coverage even if the status write failed.
+      return next;
     }
   }
 
@@ -508,7 +512,7 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
         message: code === "ARCHIVE_MISSING" ? ARCHIVE_MISSING_MESSAGE : ARCHIVE_CORRUPT_MESSAGE,
       },
     };
-    const current = await this.reconcile(record, next);
+    const current = await this.recordDamage(record, next);
     if (current === next) this.onCorrupt(record.id);
     return current;
   }

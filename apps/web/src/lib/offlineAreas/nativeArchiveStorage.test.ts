@@ -666,6 +666,29 @@ describe("NativeOfflinePackageStorage", () => {
     expect(api.openArchive).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["archive.verify", "archive.put"] as const)(
+    "retries recovery after a %s timeout without downloading the verified map again",
+    async (command) => {
+      const { fake, storage, api, manifest, record } = await downloadedArea();
+      const verifying = { ...record, status: "verifying" as const, downloadedAt: undefined };
+      fake.records.set(PACKAGE_ID, verifying);
+      const request = fake.client.request;
+      fake.client.request = (type, payload, options) => {
+        if (type === command) throw new BridgeError("timeout");
+        return request(type, payload, options);
+      };
+      expect(await storage.list()).toEqual([verifying]);
+      await expect(downloadOfflinePackage(api, storage, manifest)).rejects.toThrow("timeout");
+      expect(fake.records.get(PACKAGE_ID)).toEqual(verifying);
+
+      fake.client.request = request;
+      await expect(downloadOfflinePackage(api, storage, manifest)).resolves.toMatchObject({
+        status: "ready",
+      });
+      expect(api.openArchive).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("recovers a native rename interrupted before the ready record was written", async () => {
     const { fake, storage, api, manifest, record } = await downloadedArea();
     fake.records.set(PACKAGE_ID, { ...record, status: "verifying", downloadedAt: undefined });
