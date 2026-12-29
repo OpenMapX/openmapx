@@ -125,7 +125,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
   const activeTripDep = usePlaceStore((s) => s.activeTripDep);
   const setActiveTripDep = usePlaceStore((s) => s.setActiveTripDep);
 
-  usePlaceRouteSync(activeTripDep, selectedRoute);
+  const hintStopId = usePlaceRouteSync(activeTripDep, selectedRoute, place);
 
   // A Place represents a transit stop when the geocoder/synthetic builder
   // tagged it as such: makeSyntheticStopPlace + geocodeStopAsPlace always
@@ -255,7 +255,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
       <LineDetail
         routeId={selectedRoute.id}
         routeHint={selectedRoute}
-        place={place}
+        hintStopId={hintStopId}
         onBack={() => setSelectedRoute(null)}
       />
     );

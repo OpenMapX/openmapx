@@ -8,7 +8,7 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
-const query = vi.hoisted(() => ({ isError: false, refetch: vi.fn() }));
+const query = vi.hoisted(() => ({ stopRequest: vi.fn(), isError: false, refetch: vi.fn() }));
 const stops = vi.hoisted(() => [
   { id: "otdch:bern", name: "Bern", lat: 46.949, lng: 7.439, sequence: 1 },
   { id: "otdch:thun", name: "Thun", sequence: 2 },
@@ -16,9 +16,11 @@ const stops = vi.hoisted(() => [
 ]);
 vi.mock("@openmapx/core", () => ({
   routeColor: () => "#0055aa",
-  useLinkedTransitStops: () => ({ data: undefined }),
   useRouteAlerts: () => ({ data: [] }),
-  useRouteStops: () => ({ data: stops, isLoading: false, ...query }),
+  useRouteStops: (id: string, hint?: string) => {
+    query.stopRequest(id, hint);
+    return { data: stops, isLoading: false, ...query };
+  },
   useTransitRoute: () => ({
     data: { id: "otdch:ic6", shortName: "IC6", longName: "Spiez", mode: "rail" },
     isLoading: false,
@@ -40,12 +42,14 @@ describe("LineDetail stop list", () => {
     render(
       <LineDetail
         routeId="otdch:ic6"
+        hintStopId={currentStop.id}
         currentStop={currentStop}
         onBack={() => {}}
         onSelectStop={onSelectStop}
       />,
     );
 
+    expect(query.stopRequest).toHaveBeenLastCalledWith("otdch:ic6", "otdch:bern");
     const rows = screen.getAllByRole("button", { name: /Bern|Thun|Spiez/ });
     expect(rows.map((row) => within(row).getAllByText(/Bern|Thun|Spiez/)[0]?.textContent)).toEqual([
       "Bern",

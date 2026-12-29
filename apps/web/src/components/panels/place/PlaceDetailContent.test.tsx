@@ -86,7 +86,9 @@ vi.mock("../transit/PlaceDeparturesView", () => ({
   ),
 }));
 vi.mock("../transit/LineDetail", () => ({
-  LineDetail: () => <span>Selected line</span>,
+  LineDetail: ({ hintStopId }: { hintStopId?: string }) => (
+    <span data-stop={hintStopId}>Selected line</span>
+  ),
 }));
 vi.mock("../transit/StopInfrastructureSection", () => ({ StopInfrastructureSection: () => null }));
 vi.mock("../transit/PlaceTransitSection", () => ({
@@ -95,13 +97,16 @@ vi.mock("../transit/PlaceTransitSection", () => ({
     onOpenLineDetail,
   }: {
     onOpenDepartures: () => void;
-    onOpenLineDetail: (route: { id: string }) => void;
+    onOpenLineDetail: (route: { id: string; hintStopId?: string; providers: string[] }) => void;
   }) => (
     <>
       <button type="button" onClick={onOpenDepartures}>
         Open board
       </button>
-      <button type="button" onClick={() => onOpenLineDetail({ id: "line" })}>
+      <button
+        type="button"
+        onClick={() => onOpenLineDetail({ id: "line", hintStopId: "db:A", providers: ["db"] })}
+      >
         Open line
       </button>
     </>
@@ -218,6 +223,10 @@ describe("selected detail enrichment", () => {
           .enrichSelectedPlace(usePlaceStore.getState().selectionRevision, enriched),
       );
       expect(screen.getByText(label)).toBeVisible();
+      if (action === "line") {
+        expect(screen.getByText(label)).toHaveAttribute("data-stop", "db:A");
+        expect(usePlaceStore.getState().activeRouteHintStopId).toBe("db:A");
+      }
       act(() => usePlaceStore.getState().setSelectedPlace(enriched));
       expect(screen.queryByText(label)).toBeNull();
       view.unmount();

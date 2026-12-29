@@ -45,11 +45,20 @@ describe("place selection ownership", () => {
     ).toBe(false);
     expect(usePlaceStore.getState().selectedPlace).toBeNull();
   });
+  it("drops the previous stop hint when switching routes or reselecting a place", () => {
+    const { setActiveRouteId, setSelectedPlace } = usePlaceStore.getState();
+    setActiveRouteId("line", "station");
+    setActiveRouteId("other");
+    expect(usePlaceStore.getState().activeRouteHintStopId).toBeNull();
+    setActiveRouteId("line", "station");
+    setSelectedPlace(provisional);
+    expect(usePlaceStore.getState().activeRouteHintStopId).toBeNull();
+  });
   it("promotes current identity without resetting the current transit detail", () => {
     usePlaceStore.getState().setSelectedPlace(provisional);
     const revision = usePlaceStore.getState().selectionRevision;
     const dep = { tripId: "trip" } as MergedDeparture;
-    usePlaceStore.getState().setActiveRouteId("route");
+    usePlaceStore.getState().setActiveRouteId("route", "stop");
     usePlaceStore.getState().setActiveTripDep(dep);
     usePlaceStore
       .getState()
@@ -60,6 +69,7 @@ describe("place selection ownership", () => {
       selectedPlace: enriched,
       selectionRevision: revision,
       activeRouteId: "route",
+      activeRouteHintStopId: "stop",
       activeTripDep: dep,
       transitMapFocus: focus,
     });
