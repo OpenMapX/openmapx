@@ -20,6 +20,8 @@ Write requirements as `major.minor`, such as `1.0`. The host loads an extension 
 
 A breaking SDK change can land in any beta release without raising a protocol major. An extension that still passes the protocol check can therefore fail to build or behave differently after an update. Rebuild and test your extension against each new release and read its notes first.
 
+<span id="deprecation-promise" />
+
 When a replacement can live beside the old export, the old one is marked deprecated and `openmapx-ext lint` warns about it. During beta there is no minimum period before a deprecated export is removed.
 
 An extension update must keep each existing setting key’s `generated` flag and owner. Admin manages settings that target only integrations. The host manages any key that targets a service or platform capability, including a key shared with an integration. You can change targets within the same ownership class. To change the owner or start or stop generating a value, introduce a new key. If you need the old value, read both keys in a transition release.
@@ -27,6 +29,8 @@ An extension update must keep each existing setting key’s `generated` flag and
 ## Where breaking changes are announced
 
 Each page in the **Releases** section of this documentation lists breaking changes with the extensions they affect and the required action. Changes not yet released wait as fragments in [`release-notes/`](https://github.com/OpenMapX/openmapx/tree/main/release-notes) on GitHub.
+
+<span id="api-reports" />
 
 Each SDK package ships an `api-report.json` that records its exported declarations. Compare the reports of two versions to see every addition, removal and signature change between them.
 

@@ -13,15 +13,21 @@ Backend code runs in the OpenMapX API process with access to instance credential
 
 :::
 
-Web administration cannot deploy executable extensions, render a generation, change which services are selected or control deployed containers. Checking for an OpenMapX update still pulls the release manifest image and writes the release cache.
+Run deployments and service changes on the host. For a single archive without an extension manifest, follow [Standalone integrations](#standalone-integrations).
+
+<span id="use-the-cli" />
 
 ## Install from the catalogue {/* #browsing-and-installing */}
+
+Run the commands in the instance directory as its owner with the API running. The CLI starts a local process in that container to check the review and queue the change. The API worker runs the job. See [which commands need an administrator session](../developer/cli-reference.md#administrator-session).
+
+For OpenConditions, [choose local feeds or a remote server](../guides/openconditions.md) before previewing. The choice changes the flags for both preview and installation.
 
 1. Open **Admin → Extensions → Browse**. Check the ID, version, compatibility, [trust tier](#trust-tiers) and last successful [revocation check](#revocations-and-installed-extensions).
 2. On the host, run `openmapx ext preview <id>`. For a direct install, replace the ID with a public HTTPS URL for `extension.json` in both the preview and install commands. Omit credentials, queries and fragments. Direct installs always have community trust. Updates use the same URL, so [choose one that always serves the newest release](#update-a-direct-install).
 3. If the preview lists **Optional services to start**, decide which ones to run. To leave one off, repeat the preview with `--skip-service <service-id>`. Repeat the flag for each service you want to skip. The host refuses to skip a service that another selected service needs.
 4. Check which integrations run server or browser code. For each service, check the repository commit, image digest, [access](#service-security-rating), exposed ports and bind addresses. Verify what data each component sends outside your instance and which components receive each secret. Resolve any problems before proceeding.
-5. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint and the same `--skip-service` options from that review. Supply required settings as shown in the [CLI example](#use-the-cli). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
+5. Run `openmapx ext install <id> --confirmation <fingerprint>` with the fingerprint and the same `--skip-service` options from that review. Supply ordinary settings with `--set key=value`. For secrets, [use a file or standard input](#updating-uninstalling-and-the-kill-switch). OpenMapX creates generated secrets for you. If the review changes, inspect it again.
 6. Wait for the host command to finish, then check **Extensions → Installed**, **Integrations** for loaded providers and **System → Services** for running containers. Test the feature in the app. Optional services can still be off and provider credentials missing.
 
 ### Trust tiers
@@ -43,151 +49,21 @@ The service rating (1–8) describes declared access. Read the factors even for 
 
 OpenMapX reserves component names, provisions requested database roles, stores approved settings, starts required services and the optional services listed in the preview, and waits for them before loading integrations. Skipped services are still registered and reviewed. You can [change their selection](../install/managing-services.md#service-selection) later. Services with a health check must pass it. Others must run unchanged for 30 seconds. The wait can take up to 15 minutes.
 
-The API checks the host decision, the component files and the database inventory whenever it loads installed code. An extension loads only when all three agree and the extension is enabled. Restart each serve-only API process after a change so it reads the new state. Check **System → Health** and the API logs for files that are missing, changed or unreadable. Preserve recovery state. Editing managed files can also prevent rendering the stack. If an earlier installation has extension files or database rows without host records, rebuild the instance and reinstall the extensions from trusted sources.
+The API loads enabled extensions only when the host decision, component files and database inventory agree. Restart each serve-only API process after a change. Check **System → Health** and the API logs for missing, changed or unreadable files.
 
-## Add OpenConditions {/* #example-openconditions */}
-
-[OpenConditions](https://github.com/OpenConditions/openconditions) adds road events, traffic flow and other local observations, plus community reports. Availability varies by region, configured feeds and [data-use permissions](./integrations-administration.md#data-use-policy).
-
-You can route without OpenConditions. If no other provider supplies road conditions, routing cannot take reported closures into account.
-
-### Installing OpenConditions
-
-For local data, leave `remoteEndpoint` empty. A fresh install starts ingest and contributions unless you skip them.
-
-**Choose feeds before installing.** An empty **Feeds this process polls** setting selects all feeds. The OpenMapX street region does not limit this selection. To restrict ingestion, set `SERVICE_OPENCONDITIONS_INGEST_OPENCONDITIONS_INGEST_FEEDS` in the private `infra/docker/.env` file before starting ingest. Use a comma-separated list of feed IDs from the selected OpenConditions version. Check access conditions, credentials and coverage for each. An unmatched name prevents startup.
-
-1. Run `openmapx ext preview openconditions` on the host. Review the server and browser code, database grants, networks and any credentials shared between components.
-2. Set `instanceId` to a stable identifier for this installation. **Keep it unchanged once recorded.** OpenMapX provisions shared secrets and database access. Leave those values under extension management.
-3. Follow the [CLI example](#use-the-cli), then check that the command succeeded. Expect `openconditions-ingest` and `openconditions-contributions-api` to start and the `openconditions` and `crowd-reports` integrations to load.
-4. In **Admin → System → Services → openconditions-ingest**, look up the variables for your feed keys under **Credentials** and other options under **Configuration**. On the host, run `chmod 600 infra/docker/.env`, set those variables in [the private file](../install/managing-services.md#configuring-a-service) and run `openmapx services update openconditions-ingest`. Check the service logs and look for a known observation in the feed's coverage. Verify [OSM query access](../guides/osm-data-queries.md#openconditions) if a feed needs map data.
-5. Enable heavy ingestion or federation only if you intend to run those optional services. For traffic-flow tiles also configure [Martin](../guides/map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
-
-The host refreshes a running Data Manager when an extension changes a road conditions endpoint or credential. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](#preview-admission-and-failures).
+Keep the recovery state intact. Editing managed files can also prevent the stack from rendering. If an older installation has extension files or database rows without host records, rebuild the instance and reinstall from trusted sources.
 
 ### Approve a fixed data source
 
-For an installed integration that declares a fixed data source, ask the author for its [operation declaration](../developer/building-an-external-extension.md#approve-a-static-source). Check the installed version, source, public HTTPS address, paths and parameters before adding it to **Remote extension operations** in **Admin → Settings**. Save, then review and select the corresponding query under **Approved source IDs**. Each integration can use one such source. Changing the installation or configuration requires a new review.
+For an installed integration that declares a fixed data source, ask the author for its [operation declaration](../developer/building-an-external-extension.md#approve-a-static-source). Check the installed version, source, public HTTPS address, paths and parameters before adding it to **Remote extension operations** in **Admin → Settings → Data use**. Save, then review and select the corresponding query under **Approved source IDs**. Each integration can use one such source. Changing the installation or configuration requires a new review.
 
-### Read public data from another server
+## OpenConditions {/* #example-openconditions */}
 
-Choose a trusted OpenConditions API and review its terms. Its operator can see the map and route areas you request, filters and record IDs. OpenMapX requests only public data and keeps your local operator token private.
+The [OpenConditions guide](../guides/openconditions.md) covers road events, traffic and community reports.
 
-To run without local services, use the same two `--skip-service` flags for preview and install. Run the preview as the instance owner with the API container running.
-
-```bash
-openmapx ext preview openconditions \
-  --skip-service openconditions-ingest \
-  --skip-service openconditions-contributions-api
-```
-
-Read the review and set `FINGERPRINT` to the value shown after **Confirmation**. Replace the example URL with the public HTTPS API base URL, without credentials, a query or a fragment.
-
-```bash
-openmapx ext install openconditions \
-  --confirmation "${FINGERPRINT:?Set the reviewed fingerprint}" \
-  --skip-service openconditions-ingest \
-  --skip-service openconditions-contributions-api \
-  --set remoteEndpoint=https://conditions.example.org/api
-```
-
-In **Admin → Settings**, save the following JSON in **Remote extension operations** for the installed OpenConditions extension version `0.12.0`. Use the extension version shown by the host. The remote URL must be a public HTTPS address without credentials, query parameters or a fragment. Keep any path prefix such as `/api`. Never enter a token here.
-
-```json
-[
-  {
-    "schemaVersion": 1,
-    "extensionId": "openconditions",
-    "integrationId": "openconditions",
-    "version": "0.12.0",
-    "setting": "remoteEndpoint",
-    "operations": [
-      { "purpose": "discover", "path": "/sources", "query": {} },
-      { "purpose": "health", "path": "/status", "query": {} },
-      { "purpose": "health", "path": "/feeds/status", "query": {} },
-      { "purpose": "health", "path": "/coverage", "query": {} },
-      {
-        "purpose": "query",
-        "path": "/features",
-        "query": {
-          "bbox": "bbox",
-          "kind": "list",
-          "canonical": "integer",
-          "expand": "list",
-          "limit": "integer",
-          "cursor": "cursor"
-        }
-      },
-      { "purpose": "query", "path": "/features/:id", "query": { "expand": "list" } },
-      {
-        "purpose": "query",
-        "path": "/situations",
-        "query": {
-          "bbox": "bbox",
-          "limit": "integer",
-          "kind": "list",
-          "excludeKind": "list",
-          "type": "list",
-          "subtype": "list",
-          "minSeverity": "list",
-          "horizonDays": "integer",
-          "cursor": "cursor",
-          "domain": "list",
-          "simplify": "number",
-          "from": "time",
-          "to": "time"
-        }
-      },
-      { "purpose": "query", "path": "/situations/:id", "query": {} },
-      {
-        "purpose": "query",
-        "path": "/observations/latest",
-        "query": {
-          "bbox": "bbox",
-          "property": "list",
-          "since": "time",
-          "source": "list",
-          "minConfidence": "list",
-          "cursor": "cursor",
-          "limit": "integer"
-        }
-      },
-      {
-        "purpose": "query",
-        "path": "/observations/grid",
-        "query": {
-          "bbox": "bbox",
-          "property": "list",
-          "cellDeg": "number",
-          "since": "time",
-          "source": "list",
-          "minConfidence": "list"
-        }
-      },
-      { "purpose": "query", "path": "/segments.geojson", "query": { "bbox": "bbox" } },
-      { "purpose": "query", "path": "/segments/conditions.json", "query": { "bbox": "bbox" } }
-    ]
-  }
-]
-```
-
-Saving the declaration grants no access. Review the server, path prefix and operations under **Approved source IDs**. Select `remote.openconditions.discover` for the source catalogue and save. If **Local queries only** is on, review all recipients before turning it off separately. Wait for the extension to retry discovery, then refresh Settings. Approve `remote.openconditions.query` only if you want to send map areas, filters and record identifiers to this server. Approve `remote.openconditions.health` separately to allow status checks. The published sources supply attribution and remain subject to the data use policy. They receive no automatic network permission.
-
-After an extension or configuration update, check the installed version and review the new operations and destination again. A change to the installation, endpoint or configuration invalidates the previous approvals. Remove the selections to stop requests, or save `[]` to remove all remote declarations. Restore a compatible declaration and repeat the review before resuming.
-
-Whenever you skip the contributions API, turn off `crowd-reports` in **Admin → Integrations**. Otherwise people can try to submit reports that cannot reach the local service. The remote API provides observations only. Report submission, federation, Data Manager traffic feeds and Martin flow tiles require local services.
-
-Check for a known observation in the remote server's coverage. Setting `remoteEndpoint` leaves local services running. Reads use the remote server even if it goes down. Clear the setting to use local ingest again. Without either source, the OpenConditions integration reports **unconfigured**, makes no requests and registers no providers.
-
-### Update or reinstall OpenConditions
-
-Keep your database and instance ID when updating from 0.11.0 to 0.12.0. Ingest runs the migrations at startup. Allow time for the review queue index to build, as writes to situations wait until it finishes.
-
-If you run federation, remove any `protocolVersion` or `protocolVersions` settings in the actor capabilities that conflict with protocol 0.3 before updating. Conflicting settings prevent startup. If you use a registry, [back up its cache separately](https://github.com/OpenConditions/openconditions/blob/v0.12.0/docs/federation-onboarding.md#restoring-or-moving-the-database). Before connecting peers, [check for records whose IDs changed](https://github.com/OpenConditions/openconditions/blob/v0.12.0/docs/release-notes/federation-identity.md#check-changed-ids-after-ingest). Partial feeds can retain duplicates.
-
-An update keeps your service selections and secrets. Both contributions and federation require a healthy primary ingest service. A reinstall applies the defaults again. For a remote-only reinstall, repeat both skip flags on both commands.
-
-Older platform 1.0 hosts that lack `--skip-service` leave both optional services off on a fresh install. Check `openmapx ext preview --help` for the flag. Omit the flags on those hosts. For local data, set `instanceId` during installation, then manually enable and start ingest before contributions. See [Using OpenConditions with OpenMapX](https://github.com/OpenConditions/openconditions#using-openconditions-with-openmapx) for the commands, feed selection, licensing, regional graph coverage, reporting and federation.
+- <span id="installing-openconditions">[Run local services and select feeds](../guides/openconditions.md#installing-openconditions)</span>
+- <span id="read-public-data-from-another-server">[Read public data from another server](../guides/openconditions.md#read-public-data-from-another-server)</span>
+- <span id="update-or-reinstall-openconditions">[Update or reinstall OpenConditions](../guides/openconditions.md#update-or-reinstall-openconditions)</span>
 
 ## Standalone integrations
 
@@ -213,13 +89,21 @@ openmapx services restart api
 
 ## Update or change settings {/* #updating-uninstalling-and-the-kill-switch */}
 
-On **Installed**, open **Settings** to edit values used only by integrations. A setting that reaches any service or platform capability is read-only in Admin, including when an integration also receives it. On the host, run `openmapx ext settings <id> --set key=value` for ordinary values. For a secret, use `--set-file token=token.txt` or read one secret from standard input with `--set-file token=-`. Keep the file in the instance directory or in the directory where you run the command, because the launcher cannot reach files elsewhere. In `/` or a system directory such as `/root` or `/etc`, it cannot reach the current directory either. Give an absolute path in the instance directory, or run the command from another directory. Replace the example keys with names from the review. The host applies the affected services and updates any integration that shares the value. Preserve private settings in your [recovery kit](./backup-and-restore.md).
+Open **Installed → Settings** to edit values used only by integrations. Settings shared with services or platform capabilities are read-only here. On the host, use `openmapx ext settings <id> --set key=value` for ordinary values. The host applies the change to affected services and integrations.
 
-Check **Installed** for a newer compatible version. **Show pre-releases** opts in for that extension. On the host, run `openmapx ext preview <id>` and check the new code, access, ports and secret recipients. Run `openmapx ext update <id> --confirmation <fingerprint>`. Every update needs confirmation, even when permissions stay the same. Before it changes any components, the command creates a backup named `pre-extension-update-<id>-<time>` of the OpenMapX database and the extension's backup-enabled service volumes. It includes the volumes of services that are off, also when the extension is disabled, and existing volumes that only the new version marks for backup. If the backup fails, the update stops before replacing components. [Preserve host recovery state separately](./backup-and-restore.md).
+Use `--set-file token=token.txt` for a secret or `--set-file token=-` to read one from standard input. Replace `token` with the key in the review. Command arguments can appear in history and process lists. Keep files private in the instance directory and remove temporary copies. The launcher can also reach the working directory unless it is a system path such as `/`, `/root` or `/etc`. Protect settings in the [recovery kit](./backup-and-restore.md).
+
+### Update an extension
+
+**A successful update enables a disabled extension.** Review the new release before proceeding. Check **Installed** for a compatible version. **Show pre-releases** opts in for that extension.
+
+1. Run `openmapx ext preview <id>`. Check the new code, access, ports and secret recipients. [Preserve host recovery state separately](./backup-and-restore.md).
+2. Run `openmapx ext update <id> --confirmation <fingerprint>` with the reviewed fingerprint. Every update requires confirmation.
+3. Check the command result and test the feature. Before replacing components, the host backs up the OpenMapX database and the extension's backup-enabled service volumes as `pre-extension-update-<id>-<time>`. This includes disabled services and existing volumes newly marked for backup. A failed backup stops the update.
 
 Updates keep your optional service selections. New optional services stay off, even if they start by default on fresh installs. Changing the default leaves existing selections alone. Required dependencies still apply. Removing and reinstalling the extension applies the install defaults again, even if you kept its data.
 
-Updating a disabled extension enables it on success. A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
+A changed publisher or trust tier blocks the update even after confirmation. The publisher is the original catalogue URL or, for a direct installation, the full manifest URL. The default catalogue retains its identity when switching between latest and pinned. An override has its own identity.
 
 If the publisher removed a component, uninstall before installing the replacement. To change publishers, you must remove the old data too. Check backups and the implications below first.
 
@@ -235,20 +119,24 @@ If a catalogue you use offers the extension later, its entry is used and also co
 
 Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the command result and actual running state. If reload failed, old code may still serve requests. When a disabled extension's services are still selected or running, for example after an offline disable, **Needs attention** says so. Run `openmapx ext disable <id>` again to finish.
 
-If another selected service needs this extension, the command lists the blocking roots. Review each one before running the suggested `openmapx services disable <root>` command. Then retry the disable or removal. If a previous change has already left the extension pending, use `openmapx ext disable <id> --deselect <root>` for each listed root you want to take out of selection. Repeat the option to name more than one. This changes selection only and leaves other extensions installed. The host keeps unnamed dependents selected and refuses unrelated edits until recovery finishes. If `OPENMAPX_ENABLED_SERVICES` controls selection, review the [service selection instructions](../install/managing-services.md) first.
+If another selected service depends on the extension, review each blocking service before running the suggested `openmapx services disable <root>`. Retry the disable or removal. If `OPENMAPX_ENABLED_SERVICES` controls selection, [review that setting first](../install/managing-services.md#service-selection).
+
+For a pending change, run `openmapx ext disable <id> --deselect <root>`. Repeat `--deselect` for each service you intend to remove from the selection. Other extensions stay installed. The host keeps unnamed dependents selected and refuses unrelated edits until recovery finishes.
 
 Run `openmapx ext enable <id>` after addressing any [critical advisory](#revocations-and-installed-extensions). This starts the required services again and loads the integrations unless safe mode defers loading. Disabling clears the extension’s service selections. [Select and start](../install/managing-services.md#service-selection) any optional services you want again, including those that started by default at install. Failed startup leaves the extension disabled. Resolve version incompatibilities by updating or uninstalling it.
 
 ### Extensions this version cannot run {/* #extensions-this-version-cannot-run */}
 
-At startup and every five minutes until a check completes, the API compares each installed extension with what this OpenMapX version supports. If it cannot run an enabled extension, the API leaves the extension's integrations unloaded and raises a critical item under **Needs attention**. **Installed** and `openmapx ext list` show the extension as enabled but not loaded. When the extension's own `extension.json` needs a newer version, its integrations are not loaded from the first start on. The extension's services keep running. Run `openmapx ext disable <id>` on the host, then update or uninstall the extension. The API never disables an extension itself.
+An incompatible extension can be enabled while its integrations stay unloaded. Check **Needs attention**, **Installed** or [`openmapx ext list --session-file <path>`](../developer/cli-reference.md#administrator-session). The API checks compatibility on startup and retries every five minutes until the check completes.
+
+**The services keep running.** Run `openmapx ext disable <id>` on the host before updating or uninstalling.
 
 ### Uninstall and remove data {/* #uninstalling-and-what-happens-to-the-data */}
 
 Remove the extension first. Purge only when you are ready to lose its data.
 
 - `openmapx ext remove <id>` retains volumes, settings, credentials, database roles and schemas, and reserved names. Reinstall with the same ID, publisher and trust tier. If erasure requests remain pending, enable a safe version to process them before purging.
-- Check the ID with `openmapx ext retained`. Run `openmapx ext purge <id>` to irreversibly delete retained data, including recorded anonymous volumes. Review detached, unrecorded volumes separately.
+- Check the ID with [`openmapx ext retained --session-file <path>`](../developer/cli-reference.md#administrator-session). Run `openmapx ext purge <id>` to irreversibly delete retained data, including recorded anonymous volumes. Review detached, unrecorded volumes separately.
 
 Confirm the purge at the prompt. Only pass `--yes` after verifying the extension ID and the data you will lose.
 
@@ -273,25 +161,6 @@ If preparation stopped before publication, recovery restores the previous runnin
 If a live reload failed after the database commit, the new state is still recorded. Repair the problem and recover, or run `openmapx ext disable <id>` when the error offers that option. Restart serve-only API processes to unload old code.
 
 If installed code prevents startup, follow [Safe mode and recovery](./safe-mode.md). Safe mode skips extension code in the API but leaves service containers running. Offline disable requires a running PostGIS service.
-
-## Use the CLI
-
-Run the commands as the instance owner with the API container running. The CLI starts a local process in that container to check the review and queue the change. The API worker runs the job. No administrator session is needed for review, installation, updates, enabling, disabling, removal or purging.
-
-```bash
-export OPENMAPX_ROOT_DIR=/srv/openmapx
-openmapx ext preview openconditions
-```
-
-Read the full review, then set `FINGERPRINT` to the value shown after **Confirmation**. Replace the sample instance ID before running the command.
-
-```bash
-openmapx ext install openconditions \
-  --confirmation "${FINGERPRINT:?Set the reviewed fingerprint}" \
-  --set instanceId=example-maps
-```
-
-Use `--set-file key=path` or `--set-file key=-` for secrets. Command-line values can appear in process lists and shell history. Keep secret files in a private directory and remove temporary copies when finished. See the [CLI reference](../developer/cli-reference.md#extensions) for commands that still need an administrator session.
 
 ## Catalogue sources and privacy {/* #where-the-default-catalog-is-read-from */}
 
