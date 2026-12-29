@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createOpaqueCursorCodec } from "../../../apps/api/src/services/opaque-cursor.js";
 import { MemoryUpstreamRuntime } from "../../overlay-air-quality/test-helpers.js";
 import { setup } from "../index.js";
+import * as providers from "../providers.js";
+import { encodeStationCursor } from "../station-snapshot.js";
 import { webMercatorCell } from "../stations.js";
 import { evidence, fakeReply, integration } from "./fixtures.js";
 
@@ -239,50 +241,85 @@ describe("canonical station route", () => {
     });
   });
 
-  it("breaks same-cell ties deterministically by freshness, class, mobile, basis, recency, priority, and observation id", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(now);
-    const earlier = "2026-08-30T11:30:00.000Z";
-    const freshRefFixed = evidence({ at: now, spatialId: "winner-station", longitude: 13.405 });
-    const freshRefOlder = evidence({ at: earlier, spatialId: "older-station", longitude: 13.405 });
-    const freshMobile = {
-      ...evidence({ at: now, spatialId: "mobile-station", longitude: 13.405 }),
-      spatial: {
-        ...evidence({ at: now, spatialId: "mobile-station", longitude: 13.405 }).spatial,
-        mobile: true,
-      },
-    };
-    const staleRef = {
-      ...evidence({ at: now, spatialId: "stale-station", longitude: 13.405 }),
-      validUntil: "2026-08-30T11:00:00.000Z",
-    };
-    const ctx = context(async () => ({
-      evidence: [staleRef, freshMobile, freshRefOlder, freshRefFixed],
-      nextCursor: null,
-      truncated: false,
-      diagnostics: {
-        candidateCount: 4,
-        servedCount: 4,
-        skippedCount: 0,
-        quotaDeniedCount: 0,
-        failureCount: 0,
-      },
-    }));
-    setup(ctx);
+  it.each(["freshness", "class", "mobile", "basis", "priority", "time", "observation id"])(
+    "ranks same-cell observations by %s in both input orders",
+    async (rank) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(now);
+      const at = "2026-08-30T10:00:00.000Z";
+      const winner = evidence({
+        at: rank === "time" ? now : at,
+        spatialId: "winner",
+        providerId: "first",
+      });
+      const other = evidence({ at, spatialId: "other", providerId: "second" });
+      winner.validUntil = now;
+      other.validUntil = rank === "freshness" ? "2026-08-30T11:00:00.000Z" : now;
+      if (rank === "class") other.spatial.stationClass = "indicative";
+      if (rank === "mobile") other.spatial.mobile = true;
+      if (rank === "basis") other.basis = "hybrid";
+      // Give the weaker candidate the final tie-break so a skipped rank fails.
+      winner.observationId = "obs_1_" + (rank === "observation id" ? "a" : "z").repeat(43);
+      other.observationId = "obs_1_" + "m".repeat(43);
 
-    const result = await invoke(ctx, {
-      south: "52",
-      west: "13",
-      north: "53",
-      east: "14",
-      zoom: "8",
-      pollutant: "pm25",
-    });
-
-    expect(result.payload).toMatchObject({
-      features: [{ properties: { name: "winner-station" } }],
-    });
-  });
+      const candidate = (item: ReturnType<typeof evidence>, priority: number) => {
+        const provider: AirQualityProvider = {
+          id: item.providerId,
+          priority,
+          sourceIds: item.sourceIds,
+          capabilities: new Set(["stations", "pollutants"]),
+          coverage: { bbox: [-180, -90, 180, 90] },
+          getStations: async () => ({
+            evidence: [item],
+            nextCursor: null,
+            truncated: false,
+            diagnostics: {
+              candidateCount: 1,
+              servedCount: 1,
+              skippedCount: 0,
+              quotaDeniedCount: 0,
+              failureCount: 0,
+            },
+          }),
+        };
+        return { provider, integrationId: provider.id, integrationVersion: "1.0.0" };
+      };
+      const first = candidate(winner, 10);
+      const second = candidate(other, rank === "priority" ? 20 : 10);
+      // Discovery normally sorts by priority before the ranking code runs.
+      const discovery = vi.spyOn(providers, "discoverAirQualityProviders");
+      try {
+        const query = {
+          south: "52",
+          west: "13",
+          north: "53",
+          east: "14",
+          zoom: "8",
+          pollutant: "pm25",
+        };
+        const ctx = context(undefined);
+        setup(ctx);
+        discovery.mockReturnValue([second]);
+        expect((await invoke(ctx, query)).payload).toMatchObject({
+          features: [
+            { properties: { name: "other", freshness: rank === "freshness" ? "stale" : "fresh" } },
+          ],
+        });
+        for (const order of [
+          [first, second],
+          [second, first],
+        ]) {
+          discovery.mockReturnValue(order);
+          expect((await invoke(ctx, query)).payload).toMatchObject({
+            features: [{ properties: { name: "winner" } }],
+            meta: { candidateCount: 2 },
+          });
+        }
+      } finally {
+        discovery.mockRestore();
+      }
+    },
+  );
 
   it("truncates pages exceeding 2 MiB to the largest prefix that fits within the byte limit", async () => {
     vi.useFakeTimers();
@@ -397,5 +434,20 @@ describe("canonical station route", () => {
     };
     expect(firstPayload.features.length + secondPayload.features.length).toBe(500);
     expect(secondPayload.nextCursor).toBeNull();
+
+    const codec = ctx.cursorCodec;
+    if (!codec || !firstPayload.nextCursor) throw new Error("Missing station cursor");
+    const { snapshotId, queryHash } = codec.decode(
+      firstPayload.nextCursor,
+      "air-quality-stations-v1",
+    ) as { snapshotId: string; queryHash: string };
+    const offset = firstPayload.features.length + 1;
+    const oneMore = {
+      ...firstPayload,
+      features: [...firstPayload.features, secondPayload.features[0]],
+      nextCursor: offset < 500 ? encodeStationCursor(ctx, { snapshotId, queryHash, offset }) : null,
+      meta: { ...firstPayload.meta, servedCount: offset, truncated: offset < 500 },
+    };
+    expect(Buffer.byteLength(JSON.stringify(oneMore))).toBeGreaterThan(2 * 1_024 * 1_024);
   });
 });

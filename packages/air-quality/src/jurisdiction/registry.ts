@@ -150,6 +150,10 @@ export const JURISDICTION_PROGRAMS: readonly JurisdictionProgramEntry[] = CORE_P
     (left.subdivisionCode ?? "").localeCompare(right.subdivisionCode ?? ""),
 );
 
+// The index and callers share these scalar-only entries.
+for (const entry of JURISDICTION_PROGRAMS) Object.freeze(entry);
+Object.freeze(JURISDICTION_PROGRAMS);
+
 interface CompiledProgramEntry {
   readonly entry: JurisdictionProgramEntry;
   readonly effectiveFromMs: number;

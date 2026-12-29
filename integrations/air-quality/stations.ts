@@ -265,32 +265,18 @@ function pageResponse(
   ) {
     let low = 0;
     let high = initialFeatures.length - 1;
-    let bestCount = 0;
-    let firstKnownOver = initialFeatures.length;
     let bestResponse: AirQualityStationsResponse | null = null;
     while (low <= high) {
       const mid = (low + high) >>> 1;
       const candidate = build(initialFeatures.slice(0, mid));
       if (Buffer.byteLength(JSON.stringify(candidate)) <= MAX_RESPONSE_BYTES) {
-        bestCount = mid;
         bestResponse = candidate;
         low = mid + 1;
       } else {
-        firstKnownOver = mid;
         high = mid - 1;
       }
     }
-    if (bestResponse === null) {
-      response = build([]);
-    } else {
-      response = bestResponse;
-      while (bestCount + 1 < firstKnownOver) {
-        const nextCandidate = build(initialFeatures.slice(0, bestCount + 1));
-        if (Buffer.byteLength(JSON.stringify(nextCandidate)) > MAX_RESPONSE_BYTES) break;
-        bestCount += 1;
-        response = nextCandidate;
-      }
-    }
+    response = bestResponse ?? build([]);
   }
   return airQualityStationsResponseSchema.parse(response);
 }

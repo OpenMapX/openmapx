@@ -369,3 +369,13 @@ describe("jurisdiction resolution", () => {
     expect(resolveProgramEntry("DE", null, "invalid-date")).toBeNull();
   });
 });
+
+it("keeps the compiled country and effective dates immutable", () => {
+  expect(Object.isFrozen(JURISDICTION_PROGRAMS)).toBe(true);
+  expect(JURISDICTION_PROGRAMS.every(Object.isFrozen)).toBe(true);
+  const program = resolveProgramEntry("US", null, at);
+  if (!program) throw new Error("Missing US program");
+  expect(Object.isFrozen(program)).toBe(true);
+  expect(Reflect.set(program, "effectiveUntil", at)).toBe(false);
+  expect(resolveProgramEntry("US", null, at)?.effectiveUntil).toBeNull();
+});
