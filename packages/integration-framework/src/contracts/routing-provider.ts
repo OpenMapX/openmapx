@@ -58,10 +58,9 @@ export interface RoutingProvider {
    */
   readonly priority?: number;
   /**
-   * Whether `getRoute` and `optimizeRoute` honour `RoutingOptions.departAt` /
-   * `arriveBy`. Providers that ignore time inputs leave this `false`/unset; the
-   * orchestrator filters them out when the caller pins a wall-clock so we
-   * don't silently return an untimed route to a timed request.
+   * Whether routes honour `RoutingOptions.departAt` / `arriveBy`. Required
+   * for ordinary timed directions. Stop optimization uses the matching
+   * `temporal` anchor when declared and falls back to this flag otherwise.
    */
   readonly supportsTimeAware?: boolean;
   /**

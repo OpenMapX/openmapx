@@ -67,7 +67,12 @@ export function useOptimizeStops(onNotify: (message: string) => void) {
   const mode = useDirectionsStore((s) => s.mode);
   const { services } = useCapabilities();
   // Keep the user's choice of engine. Older servers may not advertise this yet.
-  const allowed = !provider || (services[provider]?.optimizationModes?.includes(mode) ?? true);
+  const engines = provider
+    ? [services[provider]]
+    : Object.values(services).filter((engine) => engine.available && engine.modes?.includes(mode));
+  const allowed =
+    engines.length === 0 ||
+    engines.some((engine) => engine?.optimizationModes?.includes(mode) ?? true);
 
   const optimize = () => {
     if (!allowed) return;

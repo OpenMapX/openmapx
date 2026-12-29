@@ -112,18 +112,23 @@ describe("Optimize with trip options", () => {
     useDirectionsStore.getState().insertWaypoint(2, DRESDEN, "Dresden");
   });
 
-  it("hides optimization when the selected engine cannot reorder stops in this mode", () => {
-    const trip = useDirectionsStore.getState();
-    trip.setMode("cycling");
-    trip.setRoutingProvider("routing-bike");
-    queryClient.setQueryData(["capabilities"], {
-      services: { "routing-bike": { available: true, modes: ["cycling"], optimizationModes: [] } },
-      features: { osmContributions: false },
-    });
-    render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
-    expect(screen.queryByRole("button", { name: /directions.optimizeStopOrder/ })).toBeNull();
-    expect(useDirectionsStore.getState().routingProvider).toBe("routing-bike");
-  });
+  it.each(["routing-bike", null])(
+    "hides optimization with no capable engine (pin %s)",
+    (provider) => {
+      const trip = useDirectionsStore.getState();
+      trip.setMode("cycling");
+      trip.setRoutingProvider(provider);
+      queryClient.setQueryData(["capabilities"], {
+        services: {
+          "routing-bike": { available: true, modes: ["cycling"], optimizationModes: [] },
+        },
+        features: { osmContributions: false },
+      });
+      render(<DirectionsPanelContent />, { wrapper: createQueryWrapper(queryClient) });
+      expect(screen.queryByRole("button", { name: /directions.optimizeStopOrder/ })).toBeNull();
+      expect(useDirectionsStore.getState().routingProvider).toBe(provider);
+    },
+  );
 
   it.each([
     { mode: "driving", timeMode: "depart", key: "departAt" },
