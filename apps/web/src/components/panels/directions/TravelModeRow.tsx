@@ -113,6 +113,7 @@ export function TravelModeRow({ buttons, onSelect }: TravelModeRowProps) {
 interface DrivingKindRowProps {
   isEvMode: boolean;
   hasStops: boolean;
+  hasEndpointTimes: boolean;
   arriveBy: boolean;
   inSheet: boolean;
   /** The departure chip, when it shares this row in a phone's sheet. */
@@ -128,12 +129,15 @@ interface DrivingKindRowProps {
 export function DrivingKindRow({
   isEvMode,
   hasStops,
+  hasEndpointTimes,
   arriveBy,
   inSheet,
   timeChip,
   onChange,
 }: DrivingKindRowProps) {
-  const [confirmEv, setConfirmEv] = useState(false);
+  // Keep the text through the exit transition, even after the trip changes.
+  const [confirmation, setConfirmation] = useState({ open: false, message: "" });
+  const closeConfirmation = () => setConfirmation((current) => ({ ...current, open: false }));
   const t = useTranslations("directions");
   return (
     // Beside the panel the fields follow, so it lines up with them:
@@ -153,8 +157,16 @@ export function DrivingKindRow({
         exclusive
         value={isEvMode ? "ev" : "route"}
         onChange={(_, value) => {
-          if (value === "ev" && (hasStops || arriveBy)) setConfirmEv(true);
-          else if (value) onChange(value === "ev");
+          if (value === "ev" && (hasStops || arriveBy || hasEndpointTimes)) {
+            const message = [
+              hasStops && t("ev.removeStops"),
+              arriveBy && t("ev.resetArrival"),
+              hasEndpointTimes && t("ev.ignoreEndpointTimes"),
+            ]
+              .filter(Boolean)
+              .join(" ");
+            setConfirmation({ open: true, message });
+          } else if (value) onChange(value === "ev");
         }}
         aria-label={t("driving")}
       >
@@ -168,16 +180,14 @@ export function DrivingKindRow({
         </ToggleButton>
       </ToggleButtonGroup>
       <ConfirmDialog
-        open={confirmEv}
+        open={confirmation.open}
         title={t("ev.switchTitle")}
-        message={[hasStops && t("ev.removeStops"), arriveBy && t("ev.resetArrival")]
-          .filter(Boolean)
-          .join(" ")}
+        message={confirmation.message}
         confirmLabel={t("ev.switchMode")}
         confirmColor="warning"
-        onCancel={() => setConfirmEv(false)}
+        onCancel={closeConfirmation}
         onConfirm={() => {
-          setConfirmEv(false);
+          closeConfirmation();
           onChange(true);
         }}
       />

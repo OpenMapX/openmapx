@@ -1332,6 +1332,7 @@
       "switchTitle": "Zum E-Auto wechseln?",
       "switchMode": "Wechseln",
       "removeStops": "Deine Zwischenstopps gehen verloren.",
+      "ignoreEndpointTimes": "Die E-Auto-Planung berücksichtigt keine Zeiten am Start oder Ziel. Beim Wechsel zurück zum Auto gelten sie wieder.",
       "resetArrival": "Statt deiner Ankunftszeit gilt „Jetzt abfahren“.",
       "vehicle": "Fahrzeug",
       "vehicleHint": "Wähle ein Fahrzeug, um die Route zu planen.",

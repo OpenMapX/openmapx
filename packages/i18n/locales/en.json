@@ -1332,6 +1332,7 @@
       "switchTitle": "Switch to EV planning?",
       "switchMode": "Switch to EV",
       "removeStops": "You’ll lose the stops between your start and destination.",
+      "ignoreEndpointTimes": "EV planning ignores times set on the start or destination. They’ll apply again when you switch back to driving.",
       "resetArrival": "Your arrival time will be replaced with “Depart now”.",
       "vehicle": "Vehicle",
       "vehicleHint": "Choose a vehicle to plan the route.",

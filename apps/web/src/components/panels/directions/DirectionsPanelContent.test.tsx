@@ -1159,6 +1159,28 @@ describe("DirectionsPanelContent", () => {
     expect(screen.queryByText("directions.addStop")).toBeNull();
   });
 
+  it.each([
+    [0, { departAfter: "2026-09-01T10:00" }],
+    [1, { arriveBy: "2026-09-01T14:00" }],
+    [1, { fixedAt: "2026-09-01T14:00" }],
+  ] as const)(
+    "warns about the time on endpoint %i and preserves it in EV mode",
+    (index, schedule) => {
+      seedOriginDestination();
+      useDirectionsStore.getState().setWaypointSchedule(index, schedule);
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveTextContent("directions.ev.ignoreEndpointTimes");
+      expect(dialog).not.toHaveTextContent("directions.ev.removeStops");
+      expect(useDirectionsStore.getState().isEvMode).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "directions.ev.switchMode" }));
+      expect(useDirectionsStore.getState().isEvMode).toBe(true);
+      expect(useDirectionsStore.getState().waypoints[index]?.schedule).toEqual(schedule);
+      expect(dialog).toHaveTextContent("directions.ev.ignoreEndpointTimes");
+    },
+  );
+
   it("keeps the scheduled stop and arrival time when the EV switch is cancelled", () => {
     seedOriginDestination();
     const store = useDirectionsStore.getState();
@@ -1240,6 +1262,15 @@ describe("DirectionsPanelContent", () => {
     it("tapping a control inside the collapsed panel does not expand the sheet", () => {
       const { snapTo } = renderAtPeek();
       fireEvent.click(screen.getByLabelText("directions.menu"));
+      expect(snapTo).not.toHaveBeenCalledWith("mid");
+    });
+
+    it("does not expand the sheet when tapping a dialog rendered outside it", () => {
+      seedOriginDestination();
+      useDirectionsStore.getState().setTimeMode("arrive");
+      const { snapTo } = renderAtPeek();
+      fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
+      fireEvent.click(screen.getByText("directions.ev.resetArrival"));
       expect(snapTo).not.toHaveBeenCalledWith("mid");
     });
 

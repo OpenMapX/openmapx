@@ -57,7 +57,7 @@ Use the pencil to rename a trip or the bin to delete it. Unreadable trips count 
 
 Use one start and one destination. The map needs charging station data and a driving provider that supports your route options. If no plan appears, check the selected time and road restrictions.
 
-When you switch to **EV**, OpenMapX asks before removing intermediate stops or changing **Arrive by** to **Depart now**. Choose **Cancel** to keep your trip. A scheduled departure stays in place.
+When you switch to **EV**, OpenMapX asks before removing intermediate stops or changing **Arrive by** to **Depart now**. OpenMapX also warns you if you set a time on the start or destination. EV planning ignores those times until you switch back to **Driving**. A trip departure set with **Depart at** still applies. Choose **Cancel** to keep your trip.
 
 1. Select **EV** when driving. Choose a [saved vehicle](./vehicles-and-parking.md), an Open EV Data model or a custom vehicle. Check battery size, consumption, charging limits and connectors.
 2. Set **Current battery**, **Charge to** and **Arrival reserve**. Enter the **Outside temperature**. The default of 20 °C can overestimate winter range.
