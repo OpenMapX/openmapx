@@ -1184,6 +1184,8 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
   >();
   let occupancyZipCache: { expiresAt: number; archive: SwissOccupancyArchive } | null = null;
   const occupancyZipCdCache = new WeakMap<SwissOccupancyArchive, ZipCentralDirCache>();
+  // Keep the download queue across invalidations, even when archives cannot be shared.
+  let archiveDownloadTail = Promise.resolve();
   let occupancyZipLoading: Promise<SwissOccupancyArchive | null> | null = null;
 
   let stopLoading: Promise<SwissStopDatasets> | null = null;
@@ -1299,7 +1301,8 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
     const contributors =
       businessContributorReceipts["opentransportdata-ch-occupancy-forecast"] ?? [];
     const pending = track(
-      (async () => {
+      archiveDownloadTail.then(async () => {
+        if (at !== epoch || disposed || signal.aborted) return null;
         const path = await downloadToTempFile(OCCUPANCY_FORECAST_JSON_PERMALINK, "swiss-occupancy");
         if (!valid(at)) {
           if (!disposed && !signal.aborted && at === epoch && !available) {
@@ -1314,7 +1317,11 @@ export function createSwissDatasets(options: SwissDatasetsOptions) {
         occupancyZipCache = { expiresAt: Date.now() + OCCUPANCY_FORECAST_REFRESH_MS, archive };
         if (previous?.path && previous.path !== path) await removeArchive(previous.path);
         return archive;
-      })(),
+      }),
+    );
+    archiveDownloadTail = pending.then(
+      () => {},
+      () => {},
     );
     if (available) occupancyZipLoading = pending;
     void pending
