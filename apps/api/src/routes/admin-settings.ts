@@ -14,6 +14,8 @@ import {
   withOsmQuerySettingsWrite,
 } from "../services/osm-query-engine-state";
 import { satelliteIdentity } from "../services/provider-policy";
+import { changeCredential, credentialStates } from "../services/remote-binding-credentials";
+import { remoteFailure } from "../services/remote-sessions";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
   isSecretSetting,
@@ -50,11 +52,39 @@ async function adminSettingsView() {
   )
     ? await resolveSetting("maptiler.apiKey")
     : "";
+  const operations = settings.find((s) => s.key === "dataUse.remoteBindings");
+  const definitions = configuredBindings(operations?.value, getAllIntegrations());
+  const states = await credentialStates(definitions.values());
+  if (operations && definitions.size) {
+    operations.remoteCredentials = Array.from(definitions).flatMap(([owner, binding]) => {
+      const { spec, bindingKey, base } = binding;
+      if (spec.schemaVersion !== 2) return [];
+      const state = states.get(bindingKey);
+      return [
+        {
+          bindingKey,
+          extensionId: spec.extensionId,
+          integrationId: spec.integrationId,
+          version: spec.version,
+          base,
+          privateAddresses: spec.privateAddresses,
+          operations: spec.operations.map((op) => {
+            const fields = Object.keys(op.query);
+            return `${op.purpose} GET ${op.path}${fields.length ? " (" + fields.join(", ") + ")" : ""}`;
+          }),
+          generation: state?.generation ?? null,
+          unreadable: state?.unreadable ?? false,
+          failure: remoteFailure(owner, bindingKey, state?.generation),
+        },
+      ];
+    });
+  }
   const preview = providerSettingsPreview(
     Object.fromEntries(settings.map((s) => [s.key, s.value])),
     typeof satelliteKey === "string" && satelliteKey.trim()
       ? satelliteIdentity(satelliteKey.trim()).approval
       : undefined,
+    states,
   );
   for (const setting of settings) {
     if (setting.key === "dataUse.approvedSources") {
@@ -79,6 +109,50 @@ export async function adminSettingsRoute(app: FastifyInstance) {
 
   app.addHook("onRequest", async (request, _reply) => {
     request.adminSession = await requireAdmin(request);
+  });
+
+  async function updateCredential(
+    request: import("fastify").FastifyRequest,
+    bindingKey: string,
+    generation: string | null,
+    token?: string,
+  ) {
+    const changed = await changeCredential(bindingKey, generation, token, (raw) =>
+      configuredBindings(raw, getAllIntegrations()).values(),
+    );
+    if (!changed) return false;
+    invalidateDataUsePolicy();
+    await refreshDataUsePolicy();
+    await cacheInvalidation.settingsChanged();
+    await writeAuditLog({
+      actorId: getAdminSession(request).user.id,
+      targetId: "system",
+      action: "setting.update",
+      details: {
+        keys: ["dataUse.remoteBindings"],
+        bindingKey,
+        operation: token === undefined ? "delete" : "set",
+      },
+      request,
+    });
+    return true;
+  }
+  registerServiceAdminRoute(app, "putAdminRemoteCredential", async (request, reply) => {
+    if (
+      !(await updateCredential(
+        request,
+        request.params.bindingKey,
+        request.body.generation,
+        request.body.token,
+      ))
+    )
+      return reply.code(409).send({ error: "Review the current endpoint and credential status." });
+    return { ok: true };
+  });
+  registerServiceAdminRoute(app, "deleteAdminRemoteCredential", async (request, reply) => {
+    if (!(await updateCredential(request, request.params.bindingKey, request.query.generation)))
+      return reply.code(409).send({ error: "Review the current endpoint and credential status." });
+    return { ok: true };
   });
 
   registerServiceAdminRoute(app, "getAdminSettings", async () => {
@@ -136,7 +210,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     )
       return reply.status(400).send({
         error:
-          "Review the installed extension version and its public HTTPS URL before saving remote operations.",
+          "Review the installed extension version and its HTTPS URL and network policy before saving remote operations.",
       });
     const grant = toWrite.find((item) => item.key === "dataUse.approvedSources");
     if (grant && grant.value !== "") {

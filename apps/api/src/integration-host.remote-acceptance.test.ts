@@ -35,7 +35,9 @@ import {
   refreshDataUsePolicy,
 } from "./services/data-use-policy";
 import { setRemoteOwnerResolver } from "./services/installed-remote";
+import * as vault from "./services/remote-binding-credentials";
 import { remoteBindingsSchema } from "./services/remote-service-binding";
+import { authenticatedRemote, remoteFailure } from "./services/remote-sessions";
 import { getSecret } from "./services/secrets";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 
@@ -54,13 +56,18 @@ const managed = "http://openconditions-ingest:3001";
 const remote = "https://conditions.example.org:8443/v1";
 const token = "synthetic-local-secret";
 
-function declaration() {
+function declaration(access: "anonymous" | "proxy" = "anonymous") {
   const guide = readFileSync(join(repo, "docs/docs/guides/openconditions.md"), "utf8");
-  const block = [...guide.matchAll(/^```json\n([\s\S]*?)\n```/gm)].find(
+  const examples = [...guide.matchAll(/^```json\n([\s\S]*?)\n```/gm)];
+  const block = examples.find(
     (match) => match[1]?.includes('"remoteEndpoint"') && match[1].includes('"extensionId"'),
   );
   if (!block?.[1]) throw new Error("Missing documented binding");
-  return JSON.parse(block[1]);
+  const bindings = JSON.parse(block[1]);
+  if (access === "anonymous") return bindings;
+  const proxy = examples.find((match) => match[1]?.includes('"proxy-bearer"'));
+  if (!proxy?.[1]) throw new Error("Missing documented proxy settings");
+  return [{ ...bindings[0], ...JSON.parse(proxy[1]) }];
 }
 
 // jsonb stores short object keys before long ones. Exercise that round trip
@@ -165,14 +172,22 @@ function makeNetwork() {
   return { requests, fetch, paths: () => requests.map((r) => r.url.pathname) };
 }
 
-it("documents a valid remote declaration for the pinned extension", () => {
-  const pin = JSON.parse(readFileSync(join(repo, "scripts/ci/extension-acceptance.json"), "utf8"))
-    .extensions[id];
-  const bindings = remoteBindingsSchema.parse(declaration());
-  expect(bindings).toEqual([
-    expect.objectContaining({ extensionId: id, integrationId: id, version: pin.version }),
-  ]);
-});
+it.each(["anonymous", "proxy"] as const)(
+  "documents a valid %s declaration for the pinned extension",
+  (access) => {
+    const pin = JSON.parse(readFileSync(join(repo, "scripts/ci/extension-acceptance.json"), "utf8"))
+      .extensions[id];
+    const bindings = remoteBindingsSchema.parse(declaration(access));
+    expect(bindings).toEqual([
+      expect.objectContaining({
+        extensionId: id,
+        integrationId: id,
+        version: pin.version,
+        schemaVersion: access === "proxy" ? 2 : 1,
+      }),
+    ]);
+  },
+);
 
 describe.skipIf(!fixture)("pinned installed service through the host", () => {
   let root: string;
@@ -184,7 +199,8 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     if (!roads) throw new Error("No road provider");
     return roads;
   };
-  const preview = () => providerSettingsPreview(settings.values);
+  const states = new Map<string, { generation: string; unreadable: boolean }>();
+  const preview = () => providerSettingsPreview(settings.values, undefined, states);
   const approve = async (...purposes: string[]) => {
     const grants = purposes.map(
       (p) => preview().choices.find((c) => c.id === `remote.${id}.${p}`)?.code,
@@ -236,6 +252,7 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     });
   });
   afterEach(async () => {
+    states.clear();
     await shutdownIntegrations();
     await app?.close();
     setIntegrationSourcesChangedHook(() => {});
@@ -248,6 +265,48 @@ describe.skipIf(!fixture)("pinned installed service through the host", () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     rmSync(root, { recursive: true, force: true });
+  });
+  it("keeps a private proxy separate from local operator access through rotation", async () => {
+    settings.values["dataUse.remoteBindings"] = declaration("proxy");
+    let key = "";
+    vi.spyOn(vault, "credentialStates").mockImplementation(async (bindings) => {
+      for (const binding of bindings) key = binding.bindingKey;
+      return states;
+    });
+    const read = vi.spyOn(vault, "readForDispatch").mockResolvedValue("proxy-only");
+    await start("https://10.2.3.4:8443/v1", true);
+    expect(preview().choices).toHaveLength(0);
+    expect(key).not.toBe("");
+    states.set(key, { generation: "first", unreadable: false });
+    await refreshDataUsePolicy();
+    expect(network.requests).toHaveLength(0);
+    await approve("discover", "query");
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(await provider().getEvents([7, 51, 9, 53])).toMatchObject([{ id: event.id }]);
+    expect(network.requests).toHaveLength(3);
+    for (const request of network.requests) {
+      expect(request.url.origin).toBe("https://10.2.3.4:8443");
+      expect(request.headers.get("authorization")).toBe("Bearer proxy-only");
+    }
+    expect(read).toHaveBeenCalledWith(key, "first");
+    expect(vi.mocked(getSecret)).not.toHaveBeenCalledWith(id, "operatorToken");
+    const owner = getIntegration(id);
+    if (!owner) throw Error("missing provider");
+    const session = authenticatedRemote(owner);
+    expect(session).toBeDefined();
+    session?.report("response");
+    expect(remoteFailure(owner, key, "first")).toBe("response");
+    await vi.advanceTimersByTimeAsync(300_001);
+    expect(remoteFailure(owner, key, "first")).toBeUndefined();
+    const count = network.requests.length;
+    expect(count).toBeGreaterThan(3);
+    expect(session?.lifetime.aborted).toBe(false);
+    states.set(key, { generation: "second", unreadable: false });
+    await refreshDataUsePolicy();
+    expect(preview().approved).toHaveLength(0);
+    await expect(provider().getEvents([7, 51, 9, 53])).rejects.toThrow();
+    expect(network.requests).toHaveLength(count);
+    expect(session?.lifetime.aborted).toBe(true);
   });
   it("without either service makes no requests and reports unconfigured", async () => {
     await start("", false);

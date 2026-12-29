@@ -7873,6 +7873,30 @@
     "noHealthResult": "Kein Prüfergebnis"
   },
   "adminSettings": {
+    "remoteCredential": {
+      "heading": "Proxy-Zugang für {extension} {version}",
+      "operations": "Vorgänge für {integration} prüfen",
+      "description": "Der Proxy prüft das Token. Prüfe nach dem Speichern oder Ersetzen die einzelnen Vorgänge unter „Freigegebene Quellen-IDs“.",
+      "addresses": "Private Adressen: {addresses}",
+      "public": "Öffentlicher HTTPS-Endpunkt",
+      "input": "Proxy-Token",
+      "empty": "Kein Token gespeichert",
+      "stored": "Token gespeichert",
+      "save": "Token speichern",
+      "replace": "Token ersetzen",
+      "remove": "Token entfernen",
+      "confirm": "Entfernen bestätigen",
+      "cancel": "Abbrechen",
+      "clear": "Eingabe leeren",
+      "question": "Token für {endpoint} entfernen? Dadurch werden die Abrufe gestoppt.",
+      "dirty": "Speichere oder verwirf deine Änderungen, bevor du das Token bearbeitest.",
+      "error": "Das Token konnte nicht geändert werden. Prüfe die aktuellen Einstellungen und versuche es erneut.",
+      "unreadable": "Der Tresor kann das Token nicht entschlüsseln. Prüfe den Schlüssel oder ersetze das Token.",
+      "rejected": "Der Proxy hat das Token abgelehnt. Prüfe den Proxy und seine Zugangsdaten.",
+      "destination": "Der Endpunkt oder eine DNS-Adresse liegt außerhalb des freigegebenen Netzes.",
+      "connection": "Verbindung fehlgeschlagen. Prüfe Zertifikat, Netzwerk und Schlüssel.",
+      "response": "Der Proxy hat unerwartete Daten geliefert. Prüfe, ob er auf eine andere Seite oder zur Anmeldung weiterleitet."
+    },
     "providerCodes": "Prüfcodes für Umgebungsvariablen",
     "codeHelp": "Trage die aktuellen Codes der freigegebenen Dienste durch Kommas getrennt in DATA_USE_APPROVED_SOURCES ein. Prüfe neue Konten und geänderte Konfigurationen erneut.",
     "providerReview": {

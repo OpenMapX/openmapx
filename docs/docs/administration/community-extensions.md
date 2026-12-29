@@ -63,6 +63,7 @@ The [OpenConditions guide](../guides/openconditions.md) covers road events, traf
 
 - <span id="installing-openconditions">[Run local services and select feeds](../guides/openconditions.md#installing-openconditions)</span>
 - <span id="read-public-data-from-another-server">[Read public data from another server](../guides/openconditions.md#read-public-data-from-another-server)</span>
+- <span id="authenticate-a-remote-endpoint">[Authenticate a remote endpoint](../guides/openconditions.md#authenticate-a-remote-endpoint)</span>
 - <span id="update-or-reinstall-openconditions">[Update or reinstall OpenConditions](../guides/openconditions.md#update-or-reinstall-openconditions)</span>
 
 ## Standalone integrations
