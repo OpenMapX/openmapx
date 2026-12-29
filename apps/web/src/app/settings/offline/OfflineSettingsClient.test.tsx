@@ -1,7 +1,7 @@
 import { locks } from "node:worker_threads";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, userEvent, waitFor, within } from "@/test";
+import { act, render, screen, userEvent, waitFor, within } from "@/test";
 import en from "../../../../../../packages/i18n/locales/en.json";
 
 const mocks = (
@@ -113,6 +113,14 @@ function renderSettings() {
       <OfflineSettingsClient />
     </NextIntlClientProvider>,
   );
+}
+
+async function startArea(user: ReturnType<typeof userEvent.setup>) {
+  const open = await screen.findByRole("button", { name: "Download a new area" });
+  await waitFor(() => expect(open).toBeEnabled());
+  await user.click(open);
+  await user.click(screen.getByRole("button", { name: "Choose fixture area" }));
+  await user.click(screen.getByRole("button", { name: "Start download" }));
 }
 
 describe("OfflineSettingsClient download dialog", () => {
@@ -280,26 +288,27 @@ describe("OfflineSettingsClient download dialog", () => {
     },
   );
 
-  it("closes and aborts preparation immediately when the session becomes signed out", async () => {
-    const user = userEvent.setup();
-    const view = renderSettings();
-    await user.click(await screen.findByRole("button", { name: "Download a new area" }));
-    await user.click(screen.getByRole("button", { name: "Choose fixture area" }));
-    await user.click(screen.getByRole("button", { name: "Start download" }));
-    await waitFor(() => expect(mocks.api.prepare).toHaveBeenCalledTimes(1));
-    const signal = mocks.api.prepare.mock.calls[0]?.[1] as AbortSignal;
+  it.each([null, { user: { id: "user-b" } }])(
+    "closes and aborts preparation when the account changes to %j",
+    async (session) => {
+      const user = userEvent.setup();
+      const view = renderSettings();
+      await startArea(user);
+      await waitFor(() => expect(mocks.api.prepare).toHaveBeenCalledTimes(1));
+      const signal = mocks.api.prepare.mock.calls[0]?.[1] as AbortSignal;
 
-    mocks.session.data = null;
-    view.rerender(
-      <NextIntlClientProvider locale="en" messages={en}>
-        <OfflineSettingsClient />
-      </NextIntlClientProvider>,
-    );
+      mocks.session.data = session;
+      view.rerender(
+        <NextIntlClientProvider locale="en" messages={en}>
+          <OfflineSettingsClient />
+        </NextIntlClientProvider>,
+      );
 
-    await waitFor(() => expect(signal.aborted).toBe(true));
-    expect(screen.queryByText("Preparing the offline package…")).toBeNull();
-    expect(screen.getByRole("link", { name: "Sign in" })).not.toBeNull();
-  });
+      await waitFor(() => expect(signal.aborted).toBe(true));
+      expect(screen.queryByText("Preparing the offline package…")).toBeNull();
+      if (!session) expect(screen.getByRole("link", { name: "Sign in" })).not.toBeNull();
+    },
+  );
 
   it("replaces mutable selection controls with the submitted download summary", async () => {
     const user = userEvent.setup();
@@ -321,6 +330,119 @@ describe("OfflineSettingsClient download dialog", () => {
     expect(screen.getByText("Preparing the offline package…")).not.toBeNull();
     expect(screen.getByText(/z10–14/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "Pause" })).not.toBeNull();
+  });
+
+  it("keeps the original submission if paused before the server replies", async () => {
+    const user = userEvent.setup();
+    const response = Promise.withResolvers<unknown>();
+    mocks.api.prepare.mockImplementationOnce((_request, signal: AbortSignal) => {
+      signal.addEventListener("abort", () => response.reject(signal.reason), { once: true });
+      return response.promise;
+    });
+    const manifest = { packageId: "fixture" };
+    mocks.downloadOfflinePackage.mockResolvedValue({ id: "fixture", manifest, status: "ready" });
+    renderSettings();
+
+    await startArea(user);
+    await waitFor(() => expect(mocks.api.prepare).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    const resume = await screen.findByRole("button", { name: "Resume" });
+    expect(mocks.api.prepare.mock.calls[0]?.[1].aborted).toBe(false);
+    await user.click(resume);
+    response.resolve({ status: "ready-to-download", manifest });
+
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledOnce());
+    expect(mocks.api.prepare).toHaveBeenCalledOnce();
+  });
+
+  it("shows a submission failure received while paused before spending quota again", async () => {
+    const user = userEvent.setup();
+    const response = Promise.withResolvers<unknown>();
+    const manifest = { packageId: "fixture" };
+    mocks.api.prepare
+      .mockReturnValueOnce(response.promise)
+      .mockResolvedValue({ status: "ready-to-download", manifest });
+    mocks.downloadOfflinePackage.mockResolvedValue({ id: "fixture", manifest, status: "ready" });
+    renderSettings();
+
+    await startArea(user);
+    await waitFor(() => expect(mocks.api.prepare).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    const resume = await screen.findByRole("button", { name: "Resume" });
+    response.reject(new OfflinePackageApiError("CAPACITY", 503, "full"));
+    await user.click(resume);
+    expect(await screen.findByText(en.settings.offlineFailedServerFull)).toBeVisible();
+    expect(mocks.api.prepare).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledOnce());
+    expect(mocks.api.prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a previous account's download finishing after the new account opens the dialog", async () => {
+    const user = userEvent.setup();
+    const download = Promise.withResolvers<unknown>();
+    const manifest = { packageId: "fixture" };
+    mocks.api.prepare.mockResolvedValue({ status: "ready-to-download", manifest });
+    mocks.downloadOfflinePackage.mockReturnValueOnce(download.promise);
+    const view = renderSettings();
+    await startArea(user);
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledOnce());
+
+    mocks.session.data = { user: { id: "user-b" } };
+    view.rerender(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <OfflineSettingsClient />
+      </NextIntlClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Download a new area" }));
+    await act(async () => download.resolve({ id: "fixture", manifest, status: "ready" }));
+    expect(screen.getByRole("button", { name: "Start download" })).toBeVisible();
+  });
+
+  it.each([503, 404])("resumes preparation after a job lookup returned HTTP %i", async (status) => {
+    const user = userEvent.setup();
+    const manifest = { packageId: "fixture" };
+    const pending = { status: "preparing", jobId: "job", packageId: manifest.packageId };
+    const ready = { ...pending, status: "ready-to-download", manifest };
+    mocks.api.prepare.mockResolvedValueOnce(pending).mockResolvedValue(ready);
+    mocks.api.getJob
+      .mockRejectedValueOnce(new OfflinePackageApiError(`HTTP_${status}`, status, "unavailable"))
+      .mockResolvedValue(ready);
+    mocks.downloadOfflinePackage.mockResolvedValue({ id: "fixture", manifest, status: "ready" });
+    renderSettings();
+
+    await startArea(user);
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledOnce());
+    expect(mocks.api.prepare).toHaveBeenCalledTimes(status === 404 ? 2 : 1);
+    expect(mocks.api.getJob).toHaveBeenCalledTimes(status === 404 ? 1 : 2);
+    expect(mocks.storage.get).not.toHaveBeenCalled();
+  });
+
+  it("keeps a prepared area when paused before the first archive progress update", async () => {
+    const user = userEvent.setup();
+    const manifest = { packageId: "fixture" };
+    mocks.api.prepare.mockResolvedValue({ status: "ready-to-download", manifest });
+    mocks.downloadOfflinePackage
+      .mockImplementationOnce(
+        (_api, _storage, _manifest, { signal }) =>
+          new Promise((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          }),
+      )
+      .mockResolvedValueOnce({ id: "fixture", manifest, status: "ready" });
+    renderSettings();
+
+    await startArea(user);
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+
+    await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledTimes(2));
+    expect(mocks.api.prepare).toHaveBeenCalledOnce();
+    expect(mocks.downloadOfflinePackage.mock.calls[1]?.[2]).toBe(manifest);
   });
 
   it("resumes a paused transfer in the same modal and refreshes after closing", async () => {
@@ -351,7 +473,6 @@ describe("OfflineSettingsClient download dialog", () => {
       createdAt: 1,
       updatedAt: 1,
     };
-    mocks.storage.get.mockResolvedValue(pausedRecord);
     let attempts = 0;
     mocks.downloadOfflinePackage.mockImplementation((...args: unknown[]) => {
       attempts += 1;
@@ -578,10 +699,20 @@ describe("OfflineSettingsClient download dialog", () => {
     await user.click(await screen.findByRole("button", { name: "Resume" }));
     // A pause while the server prepares the new package must not forget the old one.
     await screen.findByText("Preparing the offline package…");
+    await waitFor(() => expect(mocks.api.getJob).toHaveBeenCalled());
     await user.click(screen.getByRole("button", { name: "Pause" }));
-    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    const resume = await screen.findByRole("button", { name: "Resume" });
+    mocks.api.getJob.mockClear().mockResolvedValue({
+      status: "ready-to-download",
+      jobId: "job",
+      packageId: "again",
+      manifest: prepared,
+    });
+    await user.click(resume);
 
     await waitFor(() => expect(mocks.downloadOfflinePackage).toHaveBeenCalledTimes(2));
+    expect(mocks.api.prepare).toHaveBeenCalledOnce();
+    expect(mocks.api.getJob).toHaveBeenCalledWith("job", expect.any(AbortSignal));
     expect(mocks.api.prepare.mock.calls[0]?.[0]).toMatchObject({ bbox, minZoom: 10, maxZoom: 14 });
     expect(mocks.downloadOfflinePackage.mock.calls[1]?.[2]).toBe(prepared);
     expect(mocks.storage.delete.mock.calls).toEqual([["fixture"]]);

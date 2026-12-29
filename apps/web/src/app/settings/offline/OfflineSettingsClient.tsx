@@ -28,6 +28,7 @@ import type {
   OfflinePackageRequest,
 } from "@openmapx/core";
 import {
+  abortable,
   createPlace,
   idsFromPrimaryOrCoords,
   useAutocomplete,
@@ -35,6 +36,7 @@ import {
   usePlaceDetails,
   useSession,
 } from "@openmapx/core";
+import type { OfflinePackagePreparation } from "@openmapx/core/data-manager-contracts";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SwitchRow } from "@/components/settings/settingsPrimitives";
@@ -96,52 +98,26 @@ async function validateConfiguredOfflineStyleAssets(
   await validateOfflineStyleAssets(manifest, { light, dark }, { apiBaseUrl: env.apiUrl });
 }
 
-async function waitForManifest(
-  api: OfflinePackageApi,
-  jobId: string,
-  onProgress: (progress: OfflinePackageDownloadProgress) => void,
-  signal: AbortSignal,
-): Promise<NonNullable<Awaited<ReturnType<typeof api.getManifest>>>> {
-  let delay = 500;
-  for (;;) {
-    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-    const job = await api.getJob(jobId, signal);
-    onProgress({
-      packageId: job.packageId ?? job.jobId,
-      status: "preparing",
-      bytesReceived: 0,
-      bytesTotal: 0,
-      speedBytesPerSecond: 0,
-      ...(job.errorMessage
-        ? { error: { code: job.errorCode ?? "PREPARATION_FAILED", message: job.errorMessage } }
-        : {}),
-    });
-    if (job.status === "ready-to-download" && job.packageId) {
-      return job.manifest ?? (await api.getManifest(job.packageId, signal));
-    }
-    if (job.status === "failed" || job.status === "expired") {
-      throw new OfflinePackageApiError(
-        job.errorCode ?? "GENERATION_FAILED",
-        200,
-        job.errorMessage ?? "Offline package preparation failed",
-      );
-    }
-    await waitMs(delay, signal);
-    delay = Math.min(5_000, Math.round(delay * 1.5));
-  }
-}
+const PREPARING: OfflinePackageDownloadProgress = {
+  packageId: "pending",
+  status: "preparing",
+  bytesReceived: 0,
+  bytesTotal: 0,
+  speedBytesPerSecond: 0,
+};
 
 export function OfflineSettingsClient() {
   const t = useTranslations("settings");
   const authT = useTranslations("auth");
   const env = useEnv();
   const session = useSession();
-  const signedIn = !session.isPending && Boolean(session.data?.user?.id);
+  const userId = session.isPending ? undefined : session.data?.user?.id;
   const api = useMemo(() => createOfflinePackageApi(env.apiUrl), [env.apiUrl]);
   const [records, setRecords] = useState<OfflinePackageEntry[]>([]);
   const [capability, setCapability] = useState<OfflinePackageCapability | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [downloadRecord, setDownloadRecord] = useState<OfflinePackageRecord | null>(null);
+  const [download, setDownload] = useState<{ owner: string; record?: OfflinePackageRecord } | null>(
+    null,
+  );
   const [overview, setOverview] = useState(false);
 
   const [listError, setListError] = useState<"offlineArchiveLimit" | "offlineListFailed" | null>(
@@ -193,10 +169,8 @@ export function OfflineSettingsClient() {
   }, [api, refresh]);
 
   useEffect(() => {
-    if (session.isPending || signedIn) return;
-    setAdding(false);
-    setDownloadRecord(null);
-  }, [session.isPending, signedIn]);
+    if (!session.isPending && download && download.owner !== userId) setDownload(null);
+  }, [session.isPending, userId, download]);
 
   const deletePackage = async (record: OfflinePackageEntry) => {
     const storage = createOfflinePackageStorage();
@@ -226,7 +200,7 @@ export function OfflineSettingsClient() {
       {!capability?.available || env.styleProvider !== "openmapx" ? (
         <Alert severity="info">{t("offlineProviderUnavailable")}</Alert>
       ) : null}
-      {!session.isPending && !signedIn ? (
+      {!session.isPending && !userId ? (
         <Alert
           severity="info"
           action={
@@ -239,14 +213,11 @@ export function OfflineSettingsClient() {
         </Alert>
       ) : null}
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
-        {signedIn ? (
+        {userId ? (
           <Button
             variant="contained"
             startIcon={<AddIcon />}
-            onClick={() => {
-              setDownloadRecord(null);
-              setAdding(true);
-            }}
+            onClick={() => setDownload({ owner: userId })}
             disabled={!capability?.available || env.styleProvider !== "openmapx"}
           >
             {t("downloadNewArea")}
@@ -277,29 +248,20 @@ export function OfflineSettingsClient() {
         <PackageList
           records={records}
           onOpenIncomplete={(record) => {
-            if (!signedIn) return;
-            setDownloadRecord(record);
-            setAdding(true);
+            if (userId) setDownload({ owner: userId, record });
           }}
           onDelete={deletePackage}
         />
       )}
       <OfflineAppStatus />
-      {adding && signedIn ? (
+      {download && download.owner === userId ? (
         <DownloadAreaDialog
-          key={downloadRecord?.id ?? "new"}
-          open={adding}
+          key={download.record?.id ?? "new"}
           api={api}
           capability={capability}
-          initialRecord={downloadRecord ?? undefined}
+          initialRecord={download.record}
           onClose={() => {
-            setAdding(false);
-            setDownloadRecord(null);
-            refresh();
-          }}
-          onSaved={() => {
-            setAdding(false);
-            setDownloadRecord(null);
+            setDownload(null);
             refresh();
           }}
         />
@@ -515,12 +477,10 @@ function PackageList({
 }
 
 interface DownloadAreaDialogProps {
-  open: boolean;
   api: OfflinePackageApi;
   capability: OfflinePackageCapability | null;
   initialRecord?: OfflinePackageRecord;
   onClose: () => void;
-  onSaved: () => void;
 }
 
 interface SubmittedDownload {
@@ -553,14 +513,7 @@ function progressFromIncompleteRecord(
   };
 }
 
-function DownloadAreaDialog({
-  api,
-  open,
-  capability,
-  initialRecord,
-  onClose,
-  onSaved,
-}: DownloadAreaDialogProps) {
+function DownloadAreaDialog({ api, capability, initialRecord, onClose }: DownloadAreaDialogProps) {
   const t = useTranslations("settings");
   const env = useEnv();
   const [name, setName] = useState(initialRecord?.name ?? "");
@@ -578,6 +531,12 @@ function DownloadAreaDialog({
   const [failure, setFailure] = useState<string | null>(initialRecord?.lastError?.code ?? null);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  // A submission uses account quota. Pause stops waiting for it, closing the dialog cancels it.
+  const preparation = useRef<{
+    controller: AbortController;
+    response: Promise<OfflinePackagePreparation>;
+  } | null>(null);
+  const manifestRef = useRef(initialRecord?.manifest);
   /** The partial package to delete once its replacement is ready, also after a pause. */
   const replacedIdRef = useRef<string | null>(null);
   const locale = useLocale();
@@ -649,6 +608,8 @@ function DownloadAreaDialog({
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      abortRef.current = null;
+      preparation.current?.controller.abort();
     },
     [],
   );
@@ -671,29 +632,65 @@ function DownloadAreaDialog({
     submission: SubmittedDownload,
     signal: AbortSignal,
   ): Promise<OfflinePackageRecord> => {
-    await requestPersistentStorage();
-    if (recentDataOptInVisible && recentDataOptIn) await setRecentMapDataCacheEnabled(true);
-    const request: OfflinePackageRequest = {
-      bbox: submission.bbox,
-      minZoom: submission.minZoom,
-      maxZoom: submission.maxZoom,
-      provider: "openmapx",
-    };
-    const prepared = await api.prepare(request, signal);
-    const manifest =
-      prepared.status === "ready-to-download" && prepared.manifest
-        ? prepared.manifest
-        : await waitForManifest(api, prepared.jobId, setProgress, signal);
+    setProgress(PREPARING);
+    if (!preparation.current) {
+      await requestPersistentStorage();
+      signal.throwIfAborted();
+      if (recentDataOptInVisible && recentDataOptIn) await setRecentMapDataCacheEnabled(true);
+      const request: OfflinePackageRequest = {
+        bbox: submission.bbox,
+        minZoom: submission.minZoom,
+        maxZoom: submission.maxZoom,
+        provider: "openmapx",
+      };
+      signal.throwIfAborted();
+      const controller = new AbortController();
+      preparation.current = { controller, response: api.prepare(request, controller.signal) };
+    }
+    let job: OfflinePackagePreparation;
+    try {
+      job = await abortable(preparation.current.response, signal);
+    } catch (reason) {
+      // Show a failure received during a pause before submitting again.
+      if (!signal.aborted) preparation.current = null;
+      throw reason;
+    }
+    let delay = 500;
+    while (job.status === "preparing") {
+      signal.throwIfAborted();
+      try {
+        job = await api.getJob(job.jobId, signal);
+      } catch (reason) {
+        // A missing job needs a fresh submission. A failed connection can retry the same job.
+        if (reason instanceof OfflinePackageApiError && reason.status === 404)
+          preparation.current = null;
+        throw reason;
+      }
+      if (job.status === "preparing") {
+        await waitMs(delay, signal);
+        delay = Math.min(5_000, Math.round(delay * 1.5));
+      }
+    }
+    if (job.status !== "ready-to-download") {
+      preparation.current = null;
+      throw new OfflinePackageApiError(job.errorCode, 200, job.errorMessage);
+    }
+    const manifest = job.manifest;
+    signal.throwIfAborted();
     // Free the bytes of the part that can never be completed before asking for new space.
     const replacedId = replacedIdRef.current;
     if (replacedId && replacedId !== manifest.packageId) {
       const storage = createOfflinePackageStorage();
       await withOfflinePackageLock(replacedId, "remove", async () => {
-        if ((await storage.get(replacedId))?.status !== "ready") await storage.delete(replacedId);
+        const previous = await storage.get(replacedId);
+        signal.throwIfAborted();
+        if (previous && previous.status !== "ready") await storage.delete(replacedId);
       });
       notifyOfflinePackageChanged(replacedId);
     }
     replacedIdRef.current = null;
+    preparation.current = null;
+    manifestRef.current = manifest;
     return await downloadManifest(manifest, submission.name, signal);
   };
 
@@ -705,6 +702,7 @@ function DownloadAreaDialog({
     abortRef.current = controller;
     try {
       const result = await operation(controller.signal);
+      if (abortRef.current !== controller) return;
       if (result.status === "paused") {
         setProgress({
           packageId: result.id,
@@ -718,7 +716,7 @@ function DownloadAreaDialog({
       if (result.status !== "ready") throw new Error("offline package is not ready");
       void prepareOfflineNames();
       haptics.success();
-      onSaved();
+      onClose();
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError") {
         setProgress((current) => ({
@@ -756,40 +754,30 @@ function DownloadAreaDialog({
       maxZoom: zoomRange[1],
     };
     setSubmitted(submission);
-    setProgress({
-      packageId: "pending",
-      status: "preparing",
-      bytesReceived: 0,
-      bytesTotal: 0,
-      speedBytesPerSecond: 0,
-    });
     await runTransfer(async (signal) => await prepareAndDownload(submission, signal));
   };
 
   const resume = async () => {
     if (!submitted || busy) return;
-    const packageId = progress?.packageId;
-    setProgress((current) => ({
-      packageId: current?.packageId ?? "pending",
-      status: current?.packageId === "pending" ? "preparing" : "downloading",
-      bytesReceived: current?.bytesReceived ?? 0,
-      bytesTotal: current?.bytesTotal ?? 0,
-      speedBytesPerSecond: 0,
-    }));
     await runTransfer(async (signal) => {
-      const record =
-        initialRecord && initialRecord.id === packageId
-          ? initialRecord
-          : packageId && packageId !== "pending"
-            ? await createOfflinePackageStorage().get(packageId)
-            : undefined;
-      if (!record || replacedIdRef.current) return await prepareAndDownload(submitted, signal);
+      // The archive can be paused before the first progress event, even before storage opens.
+      const manifest = manifestRef.current;
+      if (!manifest) return await prepareAndDownload(submitted, signal);
+      setProgress({
+        packageId: manifest.packageId,
+        status: "downloading",
+        bytesReceived: progress?.bytesReceived ?? 0,
+        bytesTotal: progress?.bytesTotal ?? 0,
+        speedBytesPerSecond: 0,
+      });
       try {
-        return await downloadManifest(record.manifest, record.name, signal);
+        return await downloadManifest(manifest, submitted.name, signal);
       } catch (reason) {
         // The server makes room by deleting archives nobody asked for in a while.
         if (!(reason instanceof OfflinePackageApiError && reason.status === 404)) throw reason;
-        replacedIdRef.current = record.id;
+        signal.throwIfAborted();
+        replacedIdRef.current = manifest.packageId;
+        manifestRef.current = undefined;
         return await prepareAndDownload(submitted, signal);
       }
     });
@@ -801,7 +789,7 @@ function DownloadAreaDialog({
   };
 
   return (
-    <Dialog open={open} onClose={close} maxWidth="md" fullWidth>
+    <Dialog open onClose={close} maxWidth="md" fullWidth>
       <DialogTitle>{t("downloadNewArea")}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>

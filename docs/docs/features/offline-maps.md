@@ -16,7 +16,9 @@ Your instance must provide compatible self-hosted map data and use the OpenMapX 
 3. Choose **Start download**. Preparation and download need a network connection; wait until the area is ready before depending on it.
 4. Review the area and its coverage. Downloading a nearby region does not cover an entire journey or every zoom level.
 
-Preparation has per-account and IP limits. If OpenMapX says that there were too many requests, wait ten minutes. Repeatedly submitting the same area also counts against the request limit. The server has queue and storage limits, and a large area can need more space than the device has available.
+If you pause while the server is preparing the area, keep the dialog open and choose **Resume** to check the same request. Closing the dialog and submitting the area again counts as another request.
+
+Preparation has per-account and IP limits. If OpenMapX says that there were too many requests, wait ten minutes. The server has queue and storage limits, and a large area can need more space than the device has available.
 
 ## Manage local storage {/* #download-and-storage-guarantees */}
 
