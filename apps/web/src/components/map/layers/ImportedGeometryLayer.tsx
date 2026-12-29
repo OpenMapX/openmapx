@@ -1,7 +1,7 @@
 "use client";
 
 import type { ImportedGeometry } from "@openmapx/core";
-import { geoJsonBBox, useImportedGeometryStore } from "@openmapx/core";
+import { useImportedGeometryStore } from "@openmapx/core";
 import { savedPlaceContributors } from "@openmapx/core/saved-place-contributors";
 import { useEffect, useMemo, useRef } from "react";
 import { labelPaint, useDarkMap } from "@/integration-api/map/labelPaint";
@@ -10,6 +10,7 @@ import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { importedTracks, turnedRound } from "@/lib/importedTracks";
+import { importOnMap } from "@/lib/importOnMap";
 
 const SOURCE = "imported-geometry-source";
 const TRACK_SOURCE = "imported-geometry-track-source";
@@ -44,11 +45,12 @@ export function ImportedGeometryLayer() {
         : undefined,
   });
 
+  const display = useMemo(() => imported && importOnMap(imported.geojson), [imported]);
   const group = useMemo<MapLayerGroup | null>(
     () =>
-      imported
+      display
         ? {
-            sources: { [SOURCE]: { type: "geojson", data: imported.geojson } },
+            sources: { [SOURCE]: { type: "geojson", data: display.geojson } },
             layers: [
               {
                 id: FILL,
@@ -103,13 +105,13 @@ export function ImportedGeometryLayer() {
             ],
           }
         : null,
-    [imported, dark],
+    [display, dark],
   );
   useMapLayerGroup(group);
 
   const arrows = useMemo<MapLayerGroup | null>(() => {
     if (!imported) return null;
-    const features = importedTracks(imported).map((track): GeoJSON.Feature => {
+    const features = importedTracks(imported, display?.geojson).map((track): GeoJSON.Feature => {
       const { lines } = reversed.has(track.feature) ? turnedRound(track) : track;
       const geometry = { type: "MultiLineString" as const, coordinates: lines };
       return { type: "Feature", properties: {}, geometry };
@@ -140,7 +142,7 @@ export function ImportedGeometryLayer() {
         },
       ],
     };
-  }, [imported, reversed, dark]);
+  }, [imported, display, reversed, dark]);
   useMapLayerGroup(arrows);
 
   // Frame each imported file once.
@@ -151,7 +153,7 @@ export function ImportedGeometryLayer() {
     }
     if (fittedRef.current === imported) return;
     fittedRef.current = imported;
-    const box = geoJsonBBox(imported.geojson);
+    const box = display?.box;
     if (box) {
       fitBounds(
         [
@@ -161,7 +163,7 @@ export function ImportedGeometryLayer() {
         60,
       );
     }
-  }, [imported, mapReady, fitBounds]);
+  }, [imported, display, mapReady, fitBounds]);
 
   return null;
 }

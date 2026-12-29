@@ -53,6 +53,59 @@ it("does not republish or reframe an import on 100 style events and restores a r
   view.unmount();
 });
 
+it("keeps a track and its waypoint together across the date line, including reversed arrows", () => {
+  const geojson = parseGeoFile(
+    "crossing.gpx",
+    `<gpx xmlns="http://www.topografix.com/GPX/1/1">
+      <wpt lat="51" lon="-179.75"><name>Finish</name></wpt>
+      <trk><trkseg>
+        <trkpt lat="50" lon="179.75"><ele>30</ele></trkpt>
+        <trkpt lat="51" lon="-179.75"><ele>60</ele></trkpt>
+      </trkseg></trk>
+    </gpx>`,
+  );
+  const track = geojson?.features.find((f) => f.geometry.type === "LineString");
+  if (!geojson || !track) throw new Error("Missing track");
+  const { setImported, reverse } = useImportedGeometryStore.getState();
+  setImported({ name: "crossing.gpx", geojson });
+  fitBounds.mockClear();
+  const view = render(<ImportedGeometryLayer />);
+  const line = [
+    [179.75, 50, 30],
+    [180.25, 51, 60],
+  ];
+  expect(fitBounds).toHaveBeenCalledWith(
+    [
+      [179.75, 50],
+      [180.25, 51],
+    ],
+    60,
+  );
+  expect(fake.state.sources.get("imported-geometry-source")?.data).toMatchObject({
+    features: expect.arrayContaining([
+      expect.objectContaining({ geometry: { type: "LineString", coordinates: line } }),
+      expect.objectContaining({
+        geometry: { type: "Point", coordinates: [180.25, 51] },
+        properties: expect.objectContaining({ name: "Finish" }),
+      }),
+    ]),
+  });
+  const arrows = () => fake.state.sources.get("imported-geometry-track-source")?.data;
+  expect(arrows()).toMatchObject({ features: [{ geometry: { coordinates: [line] } }] });
+  act(() => reverse(track));
+  expect(arrows()).toMatchObject({
+    features: [{ geometry: { coordinates: [line.toReversed()] } }],
+  });
+  expect(fitBounds).toHaveBeenCalledTimes(1);
+  expect(track.geometry).toMatchObject({
+    coordinates: [
+      [179.75, 50, 30],
+      [-179.75, 51, 60],
+    ],
+  });
+  view.unmount();
+});
+
 it("turns the arrows of a reversed track round without moving the map", () => {
   const coordinates = [
     [8, 50],
