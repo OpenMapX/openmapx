@@ -114,21 +114,65 @@ export interface EnergyAlong {
   distanceFor(kwh: number): number;
 }
 
+/**
+ * Computes both cumulative route energy and cumulative vertex distances in a
+ * single pass over `route.geometry` when elevation samples are absent.
+ */
+export function energyAlongWithDistances(
+  route: Route,
+  vehicle: EvVehicleSpec,
+  opts: ConsumptionOpts,
+): { energy: EnergyAlong; vertexM: number[] } {
+  let cumulativeKwh: number[];
+  let vertexM: number[];
+  let sampleM: number[];
+
+  if (hasElevationSamples(route)) {
+    cumulativeKwh = routeEnergyKwh(route, vehicle, opts).cumulativeKwh;
+    vertexM = cumulativeDistances(route.geometry);
+    const lengthM = vertexM.at(-1) ?? 0;
+    sampleM = cumulativeKwh.map((_, i) => (i / (cumulativeKwh.length - 1)) * lengthM);
+  } else {
+    const temp = tempDerate(opts.ambientTempC);
+    const geometry = route.geometry;
+    vertexM = [0];
+    cumulativeKwh = [0];
+    let totalM = 0;
+    let totalWh = 0;
+    for (let i = 1; i < geometry.length; i += 1) {
+      const a = geometry[i - 1];
+      const b = geometry[i];
+      if (!a || !b) continue;
+      const dLat = ((b[1] - a[1]) * Math.PI) / 180;
+      const dLon = ((b[0] - a[0]) * Math.PI) / 180;
+      const lat1 = (a[1] * Math.PI) / 180;
+      const lat2 = (b[1] * Math.PI) / 180;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      const halfAngle = Math.asin(Math.sqrt(h));
+      totalM += 2 * 6_371_000 * halfAngle;
+      vertexM.push(totalM);
+      const km = 2 * 6371 * halfAngle;
+      totalWh += km * vehicle.baseWhPerKm * temp * NO_ELEVATION_FACTOR;
+      cumulativeKwh.push(totalWh / 1000);
+    }
+    sampleM = vertexM;
+  }
+
+  const lengthM = vertexM.at(-1) ?? 0;
+  return {
+    vertexM,
+    energy: {
+      lengthM,
+      usedAt: (meters) => valueAt(sampleM, cumulativeKwh, meters),
+      distanceFor: (kwh) => valueAt(cumulativeKwh, sampleM, kwh),
+    },
+  };
+}
+
 export function energyAlong(
   route: Route,
   vehicle: EvVehicleSpec,
   opts: ConsumptionOpts,
 ): EnergyAlong {
-  const { cumulativeKwh } = routeEnergyKwh(route, vehicle, opts);
-  const vertexM = cumulativeDistances(route.geometry);
-  const lengthM = vertexM.at(-1) ?? 0;
-  // The energy is known at even steps with elevation, else at every vertex.
-  const sampleM = hasElevationSamples(route)
-    ? cumulativeKwh.map((_, i) => (i / (cumulativeKwh.length - 1)) * lengthM)
-    : vertexM;
-  return {
-    lengthM,
-    usedAt: (meters) => valueAt(sampleM, cumulativeKwh, meters),
-    distanceFor: (kwh) => valueAt(cumulativeKwh, sampleM, kwh),
-  };
+  return energyAlongWithDistances(route, vehicle, opts).energy;
 }

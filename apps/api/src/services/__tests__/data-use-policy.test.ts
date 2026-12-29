@@ -785,6 +785,175 @@ describe("filterGatedSources", () => {
     expect(wrapper.items).toHaveLength(2);
     expect(out).not.toBe(wrapper);
   });
+
+  it("matches reference filtering across nested arrays, null-prototype objects, Buffers, Dates, and custom array tags", () => {
+    const refItemFullyGated = (item: unknown, gatedSet: Set<string>): boolean => {
+      if (!item || typeof item !== "object") return false;
+      const o = item as {
+        source?: unknown;
+        sources?: unknown;
+        properties?: { source?: unknown; sources?: unknown } | null;
+      };
+      const source =
+        typeof o.source === "string"
+          ? o.source
+          : typeof o.properties?.source === "string"
+            ? o.properties.source
+            : undefined;
+      if (source !== undefined && gatedSet.has(source)) return true;
+      const sources = Array.isArray(o.sources)
+        ? o.sources
+        : Array.isArray(o.properties?.sources)
+          ? o.properties.sources
+          : undefined;
+      if (sources && sources.length > 0) {
+        return sources.some((s) => typeof s === "string" && gatedSet.has(s));
+      }
+      return false;
+    };
+    const refPlain = (v: object): boolean => {
+      const proto = Object.getPrototypeOf(v);
+      return proto === Object.prototype || proto === null;
+    };
+    const refWithin = <T extends object>(v: T, gatedSet: Set<string>): T => {
+      if (Array.isArray(v)) {
+        let out: unknown[] | undefined;
+        for (let i = 0; i < v.length; i += 1) {
+          const item = v[i];
+          let filtered = item;
+          if (item && typeof item === "object") {
+            if (refItemFullyGated(item, gatedSet)) {
+              out ??= v.slice(0, i);
+              continue;
+            }
+            filtered = refWithin(item, gatedSet);
+            if (filtered !== item) out ??= v.slice(0, i);
+          }
+          out?.push(filtered);
+        }
+        return (out ?? v) as T;
+      }
+      if (!refPlain(v)) return v;
+      const obj = v as Record<string, unknown>;
+      let out: Record<string, unknown> | undefined;
+      for (const key of Object.keys(obj)) {
+        const child = obj[key];
+        if (!child || typeof child !== "object") continue;
+        const filtered = refFilter(child, gatedSet);
+        if (filtered !== child) {
+          out ??= { ...obj };
+          out[key] = filtered;
+        }
+      }
+      return (out ?? v) as T;
+    };
+    const refFilter = <T>(v: T, gatedSet: Set<string>): T => {
+      if (!v || typeof v !== "object") return v;
+      if (refPlain(v) && refItemFullyGated(v, gatedSet)) return null as unknown as T;
+      return refWithin(v, gatedSet);
+    };
+
+    const nullProtoClean = Object.assign(Object.create(null) as Record<string, unknown>, {
+      source: "ocm",
+      coords: [
+        [10.1, 50.2],
+        [10.2, 50.3, 120],
+      ],
+    });
+    const nullProtoMixed = Object.assign(Object.create(null) as Record<string, unknown>, {
+      source: "ocm",
+      nested: { source: "open-meteo", temp: 11 },
+    });
+    const nullProtoGated = Object.assign(Object.create(null) as Record<string, unknown>, {
+      source: "gdacs",
+    });
+    const taggedArray = Object.assign([1, 2], { source: "gdacs" });
+    const createdAt = new Date("2026-06-01T12:00:00Z");
+    const rawBytes = Buffer.from("payload");
+    const gatedDate = Object.assign(new Date("2026-06-02T00:00:00Z"), { source: "gdacs" });
+
+    const cases: unknown[] = [
+      null,
+      42,
+      "ok",
+      createdAt,
+      rawBytes,
+      nullProtoClean,
+      nullProtoMixed,
+      nullProtoGated,
+      [
+        [
+          [1, 2],
+          [3, 4],
+        ],
+        [[5, 6]],
+      ],
+      [taggedArray, [3, 4], gatedDate, createdAt, rawBytes],
+      {
+        source: "ocm",
+        properties: { source: "gdacs" },
+      },
+      {
+        sources: [],
+        properties: { sources: ["gdacs"] },
+      },
+      {
+        type: "FeatureCollection",
+        meta: {
+          createdAt,
+          rawBytes,
+          cleanCoords: [
+            [1, 2],
+            [3, 4],
+          ],
+        },
+        features: [
+          {
+            type: "Feature",
+            geometry: {
+              type: "MultiPolygon",
+              coordinates: [
+                [
+                  [
+                    [10, 50],
+                    [11, 50],
+                    [11, 51],
+                    [10, 50],
+                  ],
+                ],
+              ],
+            },
+            properties: { source: "ocm", extra: nullProtoMixed },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [12, 52] },
+            properties: { sources: ["ocm", "open-meteo"] },
+          },
+        ],
+      },
+    ];
+
+    for (const input of cases) {
+      expect(filterGatedSources(input, gated)).toEqual(refFilter(input, gated));
+      expect(filterGatedSources(input, new Set())).toBe(input);
+    }
+
+    // Verify clean nested coordinate arrays stay identical by reference.
+    const cleanMulti = {
+      type: "Feature",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [1, 2],
+          [3, 4],
+          [5, 6],
+        ],
+      },
+      properties: { source: "ocm", createdAt, rawBytes },
+    };
+    expect(filterGatedSources(cleanMulti, gated)).toBe(cleanMulti);
+  });
 });
 
 describe("road-condition writer policy authority", () => {

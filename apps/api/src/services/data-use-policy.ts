@@ -725,20 +725,24 @@ function itemFullyGated(item: unknown, gated: Set<string>): boolean {
     sources?: unknown;
     properties?: { source?: unknown; sources?: unknown } | null;
   };
-  const source =
-    typeof o.source === "string"
-      ? o.source
-      : typeof o.properties?.source === "string"
-        ? o.properties.source
-        : undefined;
-  if (source !== undefined && gated.has(source)) return true;
-  const sources = Array.isArray(o.sources)
-    ? o.sources
+  const ownSource = o.source;
+  if (typeof ownSource === "string") {
+    if (gated.has(ownSource)) return true;
+  } else {
+    const propSource = o.properties?.source;
+    if (typeof propSource === "string" && gated.has(propSource)) return true;
+  }
+  const ownSources = o.sources;
+  const sources = Array.isArray(ownSources)
+    ? ownSources
     : Array.isArray(o.properties?.sources)
       ? o.properties.sources
       : undefined;
-  if (sources && sources.length > 0) {
-    return sources.some((s) => typeof s === "string" && gated.has(s));
+  if (sources !== undefined) {
+    for (let i = 0; i < sources.length; i += 1) {
+      const s = sources[i];
+      if (typeof s === "string" && gated.has(s)) return true;
+    }
   }
   return false;
 }
@@ -760,13 +764,15 @@ function itemFullyGated(item: unknown, gated: Set<string>): boolean {
  * handler still holds (or has cached), so it is never mutated in place.
  */
 export function filterGatedSources<T>(value: T, gated: Set<string>): T {
-  if (!value || typeof value !== "object") return value;
+  if (gated.size === 0 || !value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return filterArray(value, gated) as unknown as T;
+  if (!isPlainObject(value)) return value;
   // A standalone object with any gated contributor collapses to null:
   // e.g. a single-source weather `{ source: "open-meteo", … }` response. Uses
   // the same predicate as the array filter, so an object whose provenance is a
   // fully-gated `sources` array or a GeoJSON `properties.source` is caught too.
-  if (isPlainObject(value) && itemFullyGated(value, gated)) return null as unknown as T;
-  return filterWithin(value, gated);
+  if (itemFullyGated(value, gated)) return null as unknown as T;
+  return filterPlainObject(value as Record<string, unknown>, gated) as unknown as T;
 }
 
 /**
@@ -780,38 +786,85 @@ function isPlainObject(value: object): boolean {
   return proto === Object.prototype || proto === null;
 }
 
-/** Filters what `value` holds, once `value` itself is known not to be gated. */
-function filterWithin<T extends object>(value: T, gated: Set<string>): T {
-  if (Array.isArray(value)) {
-    let out: unknown[] | undefined;
-    for (let i = 0; i < value.length; i += 1) {
-      const item = value[i];
-      let filtered = item;
-      if (item && typeof item === "object") {
-        if (itemFullyGated(item, gated)) {
-          out ??= value.slice(0, i);
-          continue;
-        }
-        filtered = filterWithin(item, gated);
-        if (filtered !== item) out ??= value.slice(0, i);
-      }
-      out?.push(filtered);
+function filterArray(value: unknown[], gated: Set<string>): unknown[] {
+  let out: unknown[] | undefined;
+  for (let i = 0; i < value.length; i += 1) {
+    const item = value[i];
+    if (!item || typeof item !== "object") {
+      if (out) out.push(item);
+      continue;
     }
-    return (out ?? value) as T;
+    if (Array.isArray(item)) {
+      const tagged = item as unknown[] & {
+        source?: unknown;
+        sources?: unknown;
+        properties?: unknown;
+      };
+      if (
+        (tagged.source !== undefined ||
+          tagged.sources !== undefined ||
+          tagged.properties !== undefined) &&
+        itemFullyGated(item, gated)
+      ) {
+        out ??= value.slice(0, i);
+        continue;
+      }
+      // Fast scan for arrays of primitives (e.g. GeoJSON coordinate tuples) without recursing.
+      let hasObject = false;
+      for (let j = 0; j < item.length; j += 1) {
+        const el = item[j];
+        if (el && typeof el === "object") {
+          hasObject = true;
+          break;
+        }
+      }
+      if (!hasObject) {
+        if (out) out.push(item);
+        continue;
+      }
+      const filtered = filterArray(item, gated);
+      if (filtered !== item) out ??= value.slice(0, i);
+      if (out) out.push(filtered);
+      continue;
+    }
+    if (itemFullyGated(item, gated)) {
+      out ??= value.slice(0, i);
+      continue;
+    }
+    const filtered = isPlainObject(item)
+      ? filterPlainObject(item as Record<string, unknown>, gated)
+      : item;
+    if (filtered !== item) out ??= value.slice(0, i);
+    if (out) out.push(filtered);
   }
-  if (!isPlainObject(value)) return value;
-  const obj = value as Record<string, unknown>;
+  return out ?? value;
+}
+
+function filterPlainObject(
+  obj: Record<string, unknown>,
+  gated: Set<string>,
+): Record<string, unknown> {
   let out: Record<string, unknown> | undefined;
-  for (const key of Object.keys(obj)) {
+  for (const key in obj) {
+    if (!Object.hasOwn(obj, key)) continue;
     const child = obj[key];
     if (!child || typeof child !== "object") continue;
-    const filtered = filterGatedSources(child, gated);
+    let filtered: unknown;
+    if (Array.isArray(child)) {
+      filtered = filterArray(child, gated);
+    } else if (isPlainObject(child)) {
+      filtered = itemFullyGated(child, gated)
+        ? null
+        : filterPlainObject(child as Record<string, unknown>, gated);
+    } else {
+      continue;
+    }
     if (filtered !== child) {
       out ??= { ...obj };
       out[key] = filtered;
     }
   }
-  return (out ?? value) as T;
+  return out ?? obj;
 }
 
 /** Existing policy authority, leased for a shared road-event writer. */
