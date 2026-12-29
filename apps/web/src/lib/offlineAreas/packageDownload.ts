@@ -204,25 +204,53 @@ async function downloadOfflinePackageImpl(
   };
 
   const now = Date.now();
-  if (
-    record.bytesReceived === record.bytesTotal &&
-    (record.status === "ready" || ASSET_FAILURES.includes(record.lastError?.code ?? ""))
-  ) {
+  const recheckReady =
+    record.status === "ready" || ASSET_FAILURES.includes(record.lastError?.code ?? "");
+  // Native get() recovers an interrupted rename. On either platform the
+  // subsequent ready write can fail and leave an error with downloadedAt.
+  const native = storage instanceof NativeOfflinePackageStorage;
+  const recoverFinalized =
+    !recheckReady &&
+    ((!native && record.status === "verifying") ||
+      (record.status === "error" && record.downloadedAt !== undefined));
+  if (record.bytesReceived === record.bytesTotal && (recheckReady || recoverFinalized)) {
+    if (recoverFinalized) {
+      attemptStartBytes = record.bytesReceived;
+      report("verifying", now);
+      throwIfPaused(options.signal);
+    }
     let readyFile: Awaited<ReturnType<OfflinePackageStorage["openReady"]>> | undefined;
     let archiveValid = false;
+    let archiveMismatch = false;
     try {
       readyFile = await storage.openReady(manifest.packageId);
-      if ((await readyFile.size()) !== manifest.archive.byteLength)
-        throw new Error(ARCHIVE_CORRUPT_MESSAGE);
+      archiveMismatch = (await readyFile.size()) !== manifest.archive.byteLength;
+      if (archiveMismatch) throw new Error(ARCHIVE_CORRUPT_MESSAGE);
+      throwIfPaused(options.signal);
+      // Native openReady already checks the digest without streaming bytes over the bridge.
+      if (recoverFinalized && !native) {
+        const hash = await hashPrefix(readyFile, record.bytesTotal, options.signal);
+        archiveMismatch = bytesToHex(hash.digest()) !== manifest.archive.sha256;
+        if (archiveMismatch) throw new Error(ARCHIVE_CORRUPT_MESSAGE);
+      }
       await validateLocalPmtilesArchive(readyFile, {
         bounds: manifest.coverage.bbox,
         minZoom: manifest.coverage.minZoom,
         maxZoom: manifest.coverage.maxZoom,
       });
       await readyFile.close();
+      readyFile = undefined;
+      if (recoverFinalized) {
+        throwIfPaused(options.signal);
+        // A copy can commit before the original partial is removed.
+        await storage.discardArchiveFile?.(manifest.packageId, "partial");
+        record.downloadedAt ??= Date.now();
+        throwIfPaused(options.signal);
+      }
       archiveValid = true;
       if (options.validateStyles) await options.validateStyles();
       const becameReady = record.status !== "ready";
+      throwIfPaused(options.signal);
       record.status = "ready";
       record.lastError = undefined;
       record.updatedAt = Date.now();
@@ -235,10 +263,12 @@ async function downloadOfflinePackageImpl(
         byteLength: manifest.archive.byteLength,
         durationMs: 0,
       });
+      if (recoverFinalized) report("ready", now);
       return record;
     } catch (error) {
       await readyFile?.close().catch(() => {});
-      if (error instanceof BridgeError || error instanceof NativeCommandError) throw error;
+      if (isAbort(error) || error instanceof BridgeError || error instanceof NativeCommandError)
+        throw error;
       if (archiveValid) {
         const failure = {
           code:
@@ -256,18 +286,22 @@ async function downloadOfflinePackageImpl(
       // Opening the store can fail temporarily. Only confirmed absence or
       // invalid archive contents justify discarding the ready copy.
       if (
-        !(storage instanceof NativeOfflinePackageStorage) &&
+        !native &&
         (!readyFile || error instanceof DOMException) &&
         !(error instanceof DOMException && error.name === "NotFoundError")
       )
         throw error;
-      // The record only reaches this branch once it was stored as ready, and its
-      // archive just turned out to be unusable, so consumers must stop offering
-      // it while the retry below downloads a replacement.
+      // An interruption before the move leaves the verified bytes in the
+      // partial file. Preserve it when freeing a mismatched recovery file.
       throwIfPaused(options.signal);
-      await storage.delete(manifest.packageId);
-      notifyOfflinePackageChanged(manifest.packageId);
-      record = baseRecord(manifest, options.name ?? record.name, Date.now());
+      if (recheckReady) {
+        await storage.delete(manifest.packageId);
+        notifyOfflinePackageChanged(manifest.packageId);
+        record = baseRecord(manifest, options.name ?? record.name, Date.now());
+      } else if (archiveMismatch) {
+        await storage.discardArchiveFile?.(manifest.packageId, "ready");
+        record.downloadedAt = undefined;
+      }
     }
   }
   record.status = "downloading";

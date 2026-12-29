@@ -366,7 +366,7 @@ function createFakeArchiveBridge() {
   return { client, records, partial, ready, glyphs };
 }
 
-async function downloadedArea() {
+function nativeDownload() {
   const fake = createFakeArchiveBridge();
   const storage = new NativeOfflinePackageStorage({ getClient: async () => fake.client });
   const bytes = buildValidPmtiles();
@@ -376,6 +376,11 @@ async function downloadedArea() {
       async () => new Response(bytes.slice(), { headers: { etag: manifest.archive.etag } }),
     ),
   } as unknown as OfflinePackageApi;
+  return { fake, storage, manifest, api, bytes };
+}
+
+async function downloadedArea() {
+  const { fake, storage, manifest, api } = nativeDownload();
   const record = await downloadOfflinePackage(api, storage, manifest);
   return { fake, storage, manifest, api, record };
 }
@@ -538,6 +543,37 @@ describe("NativeOfflinePackageStorage", () => {
     });
     expect(api.openArchive).toHaveBeenCalledTimes(1);
     expect(fake.records.get(PACKAGE_ID)?.status).toBe("ready");
+  });
+
+  it("reuses a native archive after a failed ready write without hashing it over the bridge", async () => {
+    const { fake, storage, api, manifest, bytes } = nativeDownload();
+    const put = storage.put.bind(storage);
+    const writes = vi.spyOn(storage, "put").mockImplementation(async (record) => {
+      if (record.status === "ready") throw new BridgeError("timeout");
+      await put(record);
+    });
+    await expect(downloadOfflinePackage(api, storage, manifest)).rejects.toThrow("timeout");
+    writes.mockRestore();
+    const failed = await storage.get(PACKAGE_ID);
+    expect(failed).toMatchObject({ status: "error", downloadedAt: expect.any(Number) });
+
+    const open = vi.spyOn(storage, "openReady");
+    const requests = vi.spyOn(fake.client, "request");
+    const onProgress = vi.fn();
+    const result = await downloadOfflinePackage(api, storage, manifest, { onProgress });
+    expect(result).toMatchObject({ status: "ready", downloadedAt: failed?.downloadedAt });
+    expect(onProgress).toHaveBeenCalledBefore(open);
+    expect(onProgress).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ status: "verifying", speedBytesPerSecond: 0 }),
+    );
+    expect(onProgress).toHaveBeenLastCalledWith(expect.objectContaining({ status: "ready" }));
+    expect(requests.mock.calls.filter(([type]) => type === "archive.verify")).toHaveLength(1);
+    expect(requests).not.toHaveBeenCalledWith(
+      "archive.read",
+      expect.objectContaining({ offset: 0, length: bytes.byteLength }),
+    );
+    expect(api.openArchive).toHaveBeenCalledOnce();
   });
 
   it("checks the finalized bytes before recovering a verifying record on startup", async () => {
