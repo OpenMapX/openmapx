@@ -552,6 +552,21 @@ describe("downloadOfflinePackage", () => {
     expect(api.openArchive).toHaveBeenCalledTimes(1);
   });
 
+  it("does not mistake an unrelated storage abort for a user pause", async () => {
+    const bytes = new TextEncoder().encode("abcdef");
+    const current = manifest(bytes);
+    const api = apiFor(response(bytes, 200, { etag: current.archive.etag }));
+    const storage = new MemoryOfflinePackageStorage();
+    const error = new DOMException("Transaction failed", "AbortError");
+    vi.spyOn(storage, "finalize").mockRejectedValueOnce(error);
+    await expect(
+      downloadOfflinePackage(api, storage, current, {
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toBe(error);
+    expect((await storage.get(packageId))?.status).toBe("error");
+  });
+
   it("shares one same-package download and keeps active state until it settles", async () => {
     const bytes = new TextEncoder().encode("abcdef");
     const current = manifest(bytes);

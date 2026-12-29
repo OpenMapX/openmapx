@@ -470,7 +470,7 @@ async function downloadOfflinePackageImpl(
     }
     const code = offlineErrorCode(error);
     const message = errorMessage(error);
-    if (isAbort(error)) {
+    if (options.signal?.aborted && isAbort(error)) {
       record.status = "paused";
       record.updatedAt = Date.now();
       await storage.put(record);

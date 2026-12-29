@@ -719,7 +719,11 @@ function DownloadAreaDialog({
       haptics.success();
       onSaved();
     } catch (reason) {
-      if (reason instanceof DOMException && reason.name === "AbortError") {
+      if (
+        controller.signal.aborted &&
+        reason instanceof DOMException &&
+        reason.name === "AbortError"
+      ) {
         setProgress((current) => ({
           packageId: current?.packageId ?? "pending",
           status: "paused",
@@ -770,7 +774,12 @@ function DownloadAreaDialog({
     const packageId = progress?.packageId;
     setProgress((current) => ({
       packageId: current?.packageId ?? "pending",
-      status: current?.packageId === "pending" ? "preparing" : "downloading",
+      status:
+        current?.packageId === "pending"
+          ? "preparing"
+          : current && current.bytesTotal > 0 && current.bytesReceived === current.bytesTotal
+            ? "verifying"
+            : "downloading",
       bytesReceived: current?.bytesReceived ?? 0,
       bytesTotal: current?.bytesTotal ?? 0,
       speedBytesPerSecond: 0,
