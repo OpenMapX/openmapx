@@ -349,18 +349,26 @@ describe("OpenWeatherMap weather provider", () => {
   );
 
   it.each([
-    [701, 800, 800],
-    [800, 800, 804],
-  ])("uses the prevailing condition on a dry day starting with %i", async (a, b, c) => {
-    const list = [a, b, c].map((id, i) => ({
-      dt: 1_741_600_800 + i * 3 * 3600,
-      main: { temp: 8 },
-      weather: [{ id }],
-      pop: 0,
-    }));
-    mockFetch.mockResolvedValueOnce(mockOk({ list }));
-    expect((await getProvider().getDailyForecast(COORDS, 1)).points[0]?.weatherCode).toBe(0);
-  });
+    { codes: [701, 800, 800], pops: [0, 0, 0], expected: 0 },
+    { codes: [800, 800, 804], pops: [0, 0, 0], expected: 0 },
+    { codes: [800, 800, 800, 800, 800, 800, 800, 804], pops: Array(8).fill(0.1), expected: 0 },
+    { codes: [800, 800, 804], pops: [0, 0.1, 0.1], expected: 3 },
+    { codes: [800, 800, 804], pops: [0.1, 0, 0.1], expected: 3 },
+  ])(
+    "uses the prevailing sky for $codes tied at highest probability in $pops",
+    async ({ codes, pops, expected }) => {
+      const list = codes.map((id, i) => ({
+        dt: Date.parse("2025-03-10T00:00:00Z") / 1000 + i * 3 * 3600,
+        main: { temp: 8 },
+        weather: [{ id }],
+        pop: pops[i],
+      }));
+      mockFetch.mockResolvedValueOnce(mockOk({ list }));
+      expect((await getProvider().getDailyForecast(COORDS, 1)).points[0]?.weatherCode).toBe(
+        expected,
+      );
+    },
+  );
 
   it("aggregates daily summaries using the highest-pop dominant code", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(forecastResponse()));

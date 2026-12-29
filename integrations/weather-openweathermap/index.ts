@@ -188,18 +188,19 @@ function dailyCondition(entries: readonly OWM25ForecastEntry[]): number | undefi
     const code = forecastCondition(entry);
     if (code === undefined) return undefined;
     const probability = entry.pop ?? Number.NEGATIVE_INFINITY;
+    if (best && probability < best.probability) continue;
+    if (best && probability > best.probability) dryCounts.clear();
     const severity = DAILY_SEVERITY.findIndex((group) => group.includes(code));
-    // For a dry day, describe the prevailing sky. A single misty interval
-    // should not outweigh seven clear ones. Keep hazards and precipitation
-    // ahead of sky conditions even when their probability is missing.
-    const dry = probability <= 0 && code <= 45;
+    // Among intervals tied for highest probability, describe the prevailing
+    // sky. Keep hazards and precipitation ahead of sky conditions.
+    const dry = code <= 45;
     const count = dry ? (dryCounts.get(code) ?? 0) + 1 : Infinity;
     if (dry) dryCounts.set(code, count);
     if (
       !best ||
       probability > best.probability ||
-      (probability === best.probability &&
-        (count > best.count || (count === best.count && severity > best.severity)))
+      count > best.count ||
+      (count === best.count && severity > best.severity)
     ) {
       best = { code, probability, severity, count };
     }
