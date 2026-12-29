@@ -1,5 +1,6 @@
-import { persistablePlaceId, type SearchResult } from "@openmapx/core";
+import { type PlaceIds, persistablePlaceId, type SearchResult } from "@openmapx/core";
 import type { SavedPlaceFieldContributors } from "@openmapx/core/saved-place-contributors";
+import { savedPlaceAliases } from "@openmapx/core/saved-place-export";
 
 export const SAVED_IMPORT_ACCEPT = ".zip,.csv,.json,.geojson,.gpx,.kml,.kmz";
 
@@ -8,6 +9,7 @@ export interface ImportPlace {
   name: string;
   /** The durable place the row stands for, from an OpenMapX export or a located lookup. */
   placeId?: string;
+  ids?: PlaceIds;
   address?: string;
   note?: string;
   lat?: number;
@@ -70,12 +72,14 @@ export function validCoordinates(lat: number, lng: number): boolean {
     (lat !== 0 || lng !== 0)
   );
 }
-export function makePlace(input: ImportPlace): ImportPlace {
-  const { placeId, ...rest } = input;
+export function makePlace(input: Omit<ImportPlace, "ids"> & { ids?: unknown }): ImportPlace {
+  const { placeId, ids, ...rest } = input;
   const durable = persistablePlaceId(placeId);
+  const aliases = input.status === "exact" ? savedPlaceAliases(placeId, ids) : undefined;
   return {
     ...rest,
     ...(durable ? { placeId: durable } : {}),
+    ...(aliases ? { ids: aliases } : {}),
     name: truncate(input.name.trim(), 500),
     address: input.address ? truncate(input.address, 500) : undefined,
     note: input.note ? truncate(input.note, 2000) : undefined,

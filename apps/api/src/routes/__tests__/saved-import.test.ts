@@ -15,6 +15,8 @@ vi.mock("../../integration-host", () => ({
         dataSources: [
           { sourceId: "openstreetmap", commercialUse: "yes" },
           { sourceId: "geo", commercialUse: "yes" },
+          { sourceId: "gtfs", dataUseClass: "restricted" },
+          ...(state.restrictOverture ? [{ sourceId: "overture", dataUseClass: "restricted" }] : []),
         ],
       },
     },
@@ -26,6 +28,7 @@ const state = vi.hoisted(() => ({
   inserted: [] as { table: unknown; rows: unknown }[],
   transactions: 0,
   failInsert: false,
+  restrictOverture: false,
 }));
 function chain(table?: unknown) {
   const rows = state.queue.shift() || [];
@@ -71,6 +74,7 @@ beforeEach(() => {
   state.inserted = [];
   state.transactions = 0;
   state.failInsert = false;
+  state.restrictOverture = false;
 });
 const request = (target: unknown, places: unknown[] = [point]) =>
   app.inject({ method: "POST", url: "/api/saved/lists/import", payload: { target, places } });
@@ -142,6 +146,91 @@ describe("saved list imports", () => {
     const response = await request({ name: "Trip" }, [{ ...point, placeId: "saved:abc" }]);
     expect(response.statusCode).toBe(400);
     expect(state.transactions).toBe(0);
+  });
+  const listId = "0193e4a0-0000-7000-8000-000000000001";
+  const overture = "00000000-0000-4000-8000-000000000002";
+  const importAndRead = async (input: object) => {
+    state.queue.push(LOCK, [{ id: listId, name: "Trip" }], [], [{ count: 0 }], [], []);
+    const response = await request({ listId }, [{ ...point, address: "Main Street", ...input }]);
+    expect(response.json()).toMatchObject({ imported: 1 });
+    const [stored] = state.inserted[0]?.rows as Record<string, unknown>[];
+    const { fieldContributorsVersion: _, ...columns } = stored ?? {};
+    state.queue.push(
+      [{ id: listId }],
+      [
+        {
+          ...columns,
+          id: "0193e4a0-0000-7000-8000-000000000003",
+          createdAt: "2026-10-01T00:00:00Z",
+        },
+      ],
+    );
+    const read = await app.inject({ method: "GET", url: `/api/saved/lists/${listId}/places` });
+    expect(read.statusCode).toBe(200);
+    return [stored, read.json().places[0]];
+  };
+  it.each([
+    { placeId: "osm:node/1", ids: { overture } },
+    { placeId: undefined, ids: { overture } },
+    { placeId: undefined, ids: { osm: "node/1" } },
+  ])("keeps uncredited file text independently of optional matching IDs %j", async (input) => {
+    for (const row of await importAndRead(input)) {
+      expect(row).toMatchObject({
+        ...point,
+        address: "Main Street",
+        placeId: input.placeId ?? null,
+      });
+      expect(row.ids).toBeNull();
+      expect(row.fieldContributors).toBeNull();
+    }
+  });
+  it("uses a permitted alias without a primary for duplicate matching", async () => {
+    state.queue.push(
+      LOCK,
+      [{ id: listId, name: "Trip" }],
+      [{ ...point, placeId: "osm:node/1", sortOrder: 0 }],
+      [{ count: 1 }],
+    );
+    const response = await request({ listId }, [
+      { ...point, name: "Renamed", ids: { osm: "node/1" } },
+    ]);
+    expect(response.json()).toMatchObject({ imported: 0, skippedDuplicates: 1 });
+    expect(state.inserted).toHaveLength(0);
+  });
+  it("keeps only independently credited fields beside an unavailable alias", async () => {
+    const address = [{ sourceId: "geo", name: "Geocoder" }];
+    const fieldContributors = {
+      name: [...address, { sourceId: "overture", name: "Unavailable" }],
+      address,
+    };
+    for (const row of await importAndRead({
+      placeId: "osm:node/1",
+      ids: { overture },
+      fieldContributors,
+    })) {
+      expect(row).toMatchObject({
+        name: "",
+        address: "Main Street",
+        placeId: "osm:node/1",
+        ids: null,
+      });
+      expect(row.fieldContributors).toEqual({ address });
+    }
+  });
+  it("still respects an explicit restriction on the alias source", async () => {
+    state.restrictOverture = true;
+    for (const row of await importAndRead({ placeId: "osm:node/1", ids: { overture } })) {
+      expect(row).toMatchObject({ name: "", address: null, placeId: "osm:node/1", ids: null });
+    }
+  });
+  it.each([
+    { placeId: `overture:${overture}`, ids: { osm: "node/1" } },
+    { placeId: "osm:node/1", ids: { gtfs: "stop123" } },
+    { ids: { overture }, fieldContributors: { name: [{ sourceId: "gtfs", name: "Blocked" }] } },
+  ])("never restores text refused by the primary, source or credits %j", async (input) => {
+    for (const row of await importAndRead(input)) {
+      expect(row).toMatchObject({ name: "", address: null, ids: null, note: "A note" });
+    }
   });
   it("stores validated field captures without changing duplicate handling", async () => {
     const fieldContributors = { lat: [{ sourceId: "geo", name: "Geocoder" }], lng: [] };

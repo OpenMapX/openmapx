@@ -1,3 +1,4 @@
+import { savedMatchKeys } from "@openmapx/core/place-ids";
 import { placesToGeoJson, placesToGpx, placesToKml } from "@openmapx/core/saved-place-export";
 import { strToU8, zipSync } from "fflate";
 import { assert, describe, expect, it } from "vitest";
@@ -872,6 +873,78 @@ describe("OpenMapX export round trips", () => {
       });
     },
   );
+  it.each(["geojson", "gpx", "kml"])(
+    "keeps the OSM duplicate key of an Overture place through %s",
+    (format) => {
+      const place = {
+        ...exportedPlace,
+        placeId: "overture:00000000-0000-4000-8000-000000000001",
+        ids: { osm: "node/123", wikidata: "Q42", instagram: "sample" },
+      };
+      const text =
+        format === "geojson"
+          ? JSON.stringify(placesToGeoJson([place]))
+          : format === "gpx"
+            ? placesToGpx([place])
+            : placesToKml([place]);
+      expect(text).not.toContain("Q42");
+      expect(text).not.toContain("instagram");
+      const imported = parse(`export.${format}`, text)[0]?.places[0];
+      expect(imported?.placeId).toBe(place.placeId);
+      expect(savedMatchKeys(imported?.placeId, imported?.ids)).toContain("osm:node/123");
+    },
+  );
+  it.each([
+    { osm: "node/456" },
+    { gers: "bad" },
+    {
+      gers: "00000000-0000-4000-8000-000000000001",
+      overture: "00000000-0000-4000-8000-000000000002",
+    },
+    { wikidata: "Q42" },
+  ])("ignores conflicting or unrelated alias data %j without losing the place", (ids) => {
+    const feature = {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [13, 52] },
+      properties: { name: "Cafe", placeId: "osm:node/123", "openmapx:ids": ids },
+    };
+    const place = parse("place.geojson", JSON.stringify(feature))[0]?.places[0];
+    expect(place).toMatchObject({ name: "Cafe", placeId: "osm:node/123" });
+    expect(place).not.toHaveProperty("ids");
+  });
+  it.each(["geojson", "gpx", "kml"])(
+    "keeps an alias without a primary ID in an OpenMapX %s export",
+    (format) => {
+      const row = { name: "Cafe", lat: 52, lng: 13, ids: { osm: "node/123" } };
+      const text =
+        format === "geojson"
+          ? JSON.stringify(placesToGeoJson([row]))
+          : format === "gpx"
+            ? placesToGpx([row])
+            : placesToKml([row]);
+      const place = parse(`export.${format}`, text)[0]?.places[0];
+      expect(place).toMatchObject(row);
+      expect(place).not.toHaveProperty("placeId");
+    },
+  );
+
+  it("ignores generic GeoJSON ids and aliases beside a session-local primary", () => {
+    const point = { type: "Feature", geometry: { type: "Point", coordinates: [13, 52] } };
+    const features = [
+      { ...point, properties: { name: "Cafe", placeId: "example:1", ids: { osm: "node/123" } } },
+      {
+        ...point,
+        properties: { name: "Bar", placeId: "saved:row", "openmapx:ids": { osm: "node/123" } },
+      },
+    ];
+    const places = parse(
+      "place.geojson",
+      JSON.stringify({ type: "FeatureCollection", features }),
+    )[0]?.places;
+    expect(places).toHaveLength(2);
+    for (const place of places ?? []) expect(place).not.toHaveProperty("ids");
+  });
+
   it("drops a session-local place id from an imported file", () => {
     const text = JSON.stringify(placesToGeoJson([{ ...exportedPlace, placeId: "saved:row" }]));
     expect(parse("export.geojson", text)[0]?.places[0]).not.toHaveProperty("placeId");

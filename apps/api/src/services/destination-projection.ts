@@ -1,6 +1,7 @@
 import type { JourneyIntent } from "@openmapx/core/api-contracts";
 import {
   isPersistablePlaceId,
+  isPlaceAlias,
   isSavedReference,
   MAX_SAVED_PLACE_IDS,
   parseId,
@@ -256,6 +257,24 @@ export function projectSavedRow<T extends Destination>(
       fieldContributors: projected.fieldContributors ?? null,
     }),
   };
+}
+
+/** Uncredited file text belongs to the primary bookmark or the point. Extra
+ * matching IDs can be unavailable on this instance. Never retry a refused
+ * primary, contributor receipt or explicitly restricted source as plain text. */
+export function projectImportedPlace<T extends Destination>(place: T, facts: SourceFacts) {
+  const projected = projectSavedRow(place, facts);
+  if (!place.ids || place.fieldContributors || (place.placeId && projected.ids)) return projected;
+  for (const scheme of Object.keys(place.ids)) {
+    if (
+      !isPlaceAlias(scheme) ||
+      facts.denied.has(scheme) ||
+      facts.bindings.get(scheme)?.some((source) => facts.denied.has(source))
+    )
+      return projected;
+  }
+  const { name, address } = projectSavedRow({ ...place, ids: null }, facts);
+  return { ...projected, name, address };
 }
 
 /** V2 has no space for an arbitrary attribution receipt. A supplied label can

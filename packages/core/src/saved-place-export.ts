@@ -8,6 +8,15 @@ import {
   SAVED_PLACE_XML_NAMESPACE,
   savedPlaceAttribution,
 } from "./saved-place-description";
+import type { PlaceIds } from "./types/place";
+import {
+  isPersistablePlaceId,
+  isSavedReference,
+  MAX_PERSISTED_PLACE_ID_LENGTH,
+  MAX_SAVED_PLACE_IDS,
+  PLACE_ALIAS_SCHEMES,
+  validSavedIdentity,
+} from "./types/placeIds";
 import { escapeXml } from "./utils/format";
 
 /**
@@ -36,7 +45,37 @@ export interface ExportPlace {
   address?: string | null;
   note?: string | null;
   placeId?: string | null;
+  ids?: PlaceIds | null;
   fieldContributors?: SavedPlaceFieldContributors;
+}
+
+/**
+ * Round-trip only the extra identifiers used for duplicate detection. An
+ * account or brand reference can cover many places. GPX and KML store JSON
+ * text, while GeoJSON passes the object directly.
+ */
+export function savedPlaceAliases(
+  placeId: string | null | undefined,
+  value: unknown,
+): PlaceIds | undefined {
+  if (!value || (placeId != null && !isPersistablePlaceId(placeId))) return undefined;
+  if (typeof value === "string") {
+    if (value.length > MAX_PERSISTED_PLACE_ID_LENGTH * MAX_SAVED_PLACE_IDS) return undefined;
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const ids: Record<string, string> = {};
+  for (const scheme of PLACE_ALIAS_SCHEMES) {
+    if (!Object.hasOwn(value, scheme)) continue;
+    const ref = (value as Record<string, unknown>)[scheme];
+    if (typeof ref !== "string" || !isSavedReference(scheme, ref)) return undefined;
+    if (placeId !== `${scheme}:${ref}`) ids[scheme] = ref;
+  }
+  return Object.keys(ids).length && validSavedIdentity({ placeId, ids }) ? ids : undefined;
 }
 
 function captureForPlace(place: ExportPlace) {
@@ -56,6 +95,8 @@ export function placesToGeoJson(places: ExportPlace[]): FeatureCollection {
       if (place.address) properties.address = place.address;
       if (place.note) properties.note = place.note;
       if (place.placeId) properties.placeId = place.placeId;
+      const ids = savedPlaceAliases(place.placeId, place.ids);
+      if (ids) properties["openmapx:ids"] = ids;
       const capture = captureForPlace(place);
       if (capture !== undefined) properties.fieldContributors = capture;
       const attribution = savedPlaceAttribution(place);
@@ -90,10 +131,12 @@ export function placesToGpx(places: ExportPlace[]): string {
       );
     }
     const capture = captureForPlace(place);
-    if (capture !== undefined || place.address || place.placeId) {
+    const ids = savedPlaceAliases(place.placeId, place.ids);
+    if (capture !== undefined || place.address || place.placeId || ids) {
       lines.push("    <extensions>");
       if (place.address) lines.push(`      <omx:address>${escapeXml(place.address)}</omx:address>`);
       if (place.placeId) lines.push(`      <omx:placeId>${escapeXml(place.placeId)}</omx:placeId>`);
+      if (ids) lines.push(`      <omx:ids>${escapeXml(JSON.stringify(ids))}</omx:ids>`);
       if (capture !== undefined)
         lines.push(
           `      <omx:fieldContributors>${escapeXml(JSON.stringify(capture))}</omx:fieldContributors>`,
@@ -130,6 +173,11 @@ export function placesToKml(places: ExportPlace[]): string {
     lines.push('      <ExtendedData><Data name="openmapx:savedPlace"><value>1</value></Data>');
     if (place.placeId)
       lines.push(`        <Data name="placeId"><value>${escapeXml(place.placeId)}</value></Data>`);
+    const ids = savedPlaceAliases(place.placeId, place.ids);
+    if (ids)
+      lines.push(
+        `        <Data name="ids"><value>${escapeXml(JSON.stringify(ids))}</value></Data>`,
+      );
     if (capture !== undefined)
       lines.push(
         `        <Data name="fieldContributors"><value>${escapeXml(JSON.stringify(capture))}</value></Data>`,

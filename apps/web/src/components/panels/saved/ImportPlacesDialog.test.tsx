@@ -108,6 +108,24 @@ describe("import dialog", () => {
     expect(state.select).toHaveBeenCalledWith("created");
     expect(close).toHaveBeenCalled();
   });
+  it("submits a place's alternative identifier for the server's duplicate check", async () => {
+    const place = {
+      name: "Cafe",
+      lat: 52,
+      lng: 13,
+      placeId: "overture:00000000-0000-4000-8000-000000000001",
+      ids: { osm: "node/123" },
+    };
+    state.parse.mockResolvedValue({
+      ...parsed(),
+      lists: [{ name: "Trip", source: "Trip.gpx", places: [{ ...place, status: "exact" }] }],
+    });
+    mount();
+    await screen.findByDisplayValue("Trip");
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText(/Imported 1/);
+    expect(state.mutate).toHaveBeenCalledWith(expect.objectContaining({ places: [place] }));
+  });
   it("says how many rows of a file it leaves out", async () => {
     const [list] = parsed().lists;
     state.parse.mockResolvedValue({

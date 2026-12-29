@@ -42,6 +42,7 @@ import { isUniqueViolation } from "../db/unique-violation";
 import {
   loadDestinationFacts,
   projectDestination,
+  projectImportedPlace,
   projectJourney,
   projectSavedRow,
 } from "../services/destination-projection";
@@ -504,11 +505,17 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
           }));
           const plan = planSavedImport(
             keys,
-            places.map((place) => projectSavedRow(place, facts)),
+            places.map((place) => projectImportedPlace(place, facts)),
           );
           const rows: (typeof savedPlace.$inferInsert)[] = plan.accepted.map(
             ({ place, sortOrder }) => ({
               ...place,
+              // An alias without a primary can match an existing row, but
+              // keeping it on an uncredited point would hide the text on read.
+              ...(!place.placeId &&
+                !place.fieldContributors &&
+                place.ids &&
+                Object.keys(place.ids).every(isPlaceAlias) && { ids: null }),
               ...fieldContributorsColumns(place.fieldContributors),
               listId,
               placeId: place.placeId ?? null,
@@ -679,6 +686,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
         address: p.address,
         note: p.note,
         placeId: p.placeId,
+        ids: p.ids,
       }));
 
     const body =

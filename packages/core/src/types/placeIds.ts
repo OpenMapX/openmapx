@@ -103,8 +103,10 @@ export function validSavedIdentity({
 
 // A brand's Wikidata item, an account or a review profile can describe
 // multiple outlets. Only an OSM element or a GERS feature bridges providers.
+export const PLACE_ALIAS_SCHEMES: readonly string[] = ["osm", "overture", "gers"];
+
 export function isPlaceAlias(scheme: string) {
-  return scheme === "osm" || scheme === "overture" || scheme === "gers";
+  return PLACE_ALIAS_SCHEMES.includes(scheme);
 }
 
 export function savedMatchKeys(id: string | null | undefined, ids?: PlaceIds | null) {

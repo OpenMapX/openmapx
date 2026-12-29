@@ -54,7 +54,7 @@ Each file and its expanded contents may be up to 200 MiB with at most 10,000 arc
 
 Under **Saved → Lists**, open the list's menu (⋮). Choose **Export as GPX** for a GPS device, **Export as GeoJSON** for GIS software or **Export as KML** for Google Earth. The file takes the list's name, for example `favorites.gpx`. Export one list at a time. Labels such as Home and Work are excluded.
 
-The file contains coordinates, notes and any available names and addresses. GPX and KML include addresses and notes in descriptions. GeoJSON also contains OpenMapX place IDs. Reimporting an OpenMapX export preserves source credits and keeps addresses separate from notes.
+The file contains coordinates, notes and any available names and addresses. GPX and KML include addresses and notes in descriptions. All three formats can include place IDs and matching OpenStreetMap or Overture identifiers so OpenMapX can recognize duplicates when you import the file again. Reimporting an OpenMapX export preserves source credits and keeps addresses separate from notes.
 
 ## How saved data is protected
 

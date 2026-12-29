@@ -70,6 +70,7 @@ export function parseGpx(
         status: "exact",
         address,
         placeId: omxText("placeId"),
+        ids: omxText("ids"),
         fieldContributors,
         note: ownExport
           ? savedPlaceNoteFromDescription(description, { address, fieldContributors })
