@@ -6,7 +6,6 @@ import { ARCHIVE_CORRUPT_MESSAGE, NativeOfflinePackageStorage } from "./nativeAr
 import { type OfflinePackageApi, OfflinePackageApiError } from "./packageApi";
 import { withOfflinePackageLock } from "./packageLock";
 import { type OfflinePackageMetric, recordOfflinePackageMetric } from "./packageMetrics";
-import { IndexedDbOfflinePackageStorage } from "./packageStorage";
 import { validateLocalPmtilesArchive } from "./pmtilesReader";
 import { resetOfflinePackageRuntime } from "./runtime";
 import type {
@@ -172,9 +171,9 @@ async function downloadOfflinePackageImpl(
   if (
     record.status === "error" &&
     record.lastError?.code === "ARCHIVE_CORRUPT" &&
-    storage instanceof IndexedDbOfflinePackageStorage
+    storage.discardArchiveFile
   ) {
-    await storage.discardCorruptArchive(manifest.packageId);
+    await storage.discardArchiveFile(manifest.packageId, "ready");
     record.downloadedAt = undefined;
     notifyOfflinePackageChanged(manifest.packageId);
   }
