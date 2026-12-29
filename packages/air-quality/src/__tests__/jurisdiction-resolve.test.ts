@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import booleanPointInPolygon from "@turf/boolean-point-in-polygon";
+import type { Feature, FeatureCollection, Geometry, Point, Position } from "geojson";
 import { describe, expect, it } from "vitest";
 
 import metadata from "../data/jurisdiction/metadata.json";
-import { JURISDICTION_PROGRAMS } from "../jurisdiction/registry";
+import type { JurisdictionFeatureProperties } from "../jurisdiction/generate";
+import { JURISDICTION_PROGRAMS, resolveProgramEntry } from "../jurisdiction/registry";
 import { resolveJurisdiction } from "../jurisdiction/resolve";
 
 const at = "2026-08-30T12:00:00Z";
@@ -205,4 +208,174 @@ describe("jurisdiction resolution", () => {
       vi.resetModules();
     }
   });
+
+  it("matches @turf/boolean-point-in-polygon across vertices, horizontal edges, holes, and randomized coordinates", () => {
+    const artifact = JSON.parse(
+      readFileSync(new URL("../data/jurisdiction/supported.geojson", import.meta.url), "utf8"),
+    ) as FeatureCollection<Geometry, JurisdictionFeatureProperties>;
+
+    const refContains = (
+      feature: Feature<Geometry, JurisdictionFeatureProperties>,
+      point: Feature<Point>,
+    ): boolean => {
+      const [lng, lat] = point.geometry.coordinates;
+      if (lng === undefined || lat === undefined) return false;
+      const bbox = feature.bbox;
+      if (bbox && (lng < bbox[0] || lat < bbox[1] || lng > bbox[2] || lat > bbox[3])) return false;
+      return feature.geometry.type === "Polygon" || feature.geometry.type === "MultiPolygon"
+        ? booleanPointInPolygon(point, feature as Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>)
+        : false;
+    };
+
+    const refResolve = (latitude: number, longitude: number) => {
+      const point: Feature<Point> = {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Point", coordinates: [longitude, latitude] },
+      };
+      if (
+        artifact.features.some(
+          (feature) => feature.properties.kind === "ambiguous" && refContains(feature, point),
+        )
+      ) {
+        return { resolution: "ambiguous", countryCode: null, subdivisionCode: null };
+      }
+      const countryCodes = [
+        ...new Set(
+          artifact.features
+            .filter(
+              (feature) => feature.properties.kind === "country" && refContains(feature, point),
+            )
+            .map((feature) => feature.properties.countryCode)
+            .filter((value): value is string => value !== null),
+        ),
+      ];
+      if (countryCodes.length > 1) {
+        return { resolution: "ambiguous", countryCode: null, subdivisionCode: null };
+      }
+      const countryCode = countryCodes[0] ?? null;
+      if (!countryCode) {
+        return { resolution: "unresolved", countryCode: null, subdivisionCode: null };
+      }
+      const subdivisionCode =
+        artifact.features.find(
+          (feature) =>
+            feature.properties.kind === "subdivision" &&
+            feature.properties.countryCode === countryCode &&
+            refContains(feature, point),
+        )?.properties.subdivisionCode ?? null;
+      return { resolution: "boundary-artifact", countryCode, subdivisionCode };
+    };
+
+    let seed = 1337;
+    const nextRand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const coords: Array<[number, number]> = [];
+    for (let i = 0; i < 400; i += 1) {
+      coords.push([-12 + nextRand() * 48, 35 + nextRand() * 35]);
+      coords.push([-145 + nextRand() * 95, 22 + nextRand() * 52]);
+    }
+
+    let horizontalAdded = 0;
+    for (const feature of artifact.features) {
+      const polys: Position[][][] =
+        feature.geometry.type === "Polygon"
+          ? [feature.geometry.coordinates]
+          : feature.geometry.type === "MultiPolygon"
+            ? feature.geometry.coordinates
+            : [];
+      for (const poly of polys) {
+        const outer = poly[0];
+        if (outer && outer.length >= 2) {
+          const a = outer[0];
+          const b = outer[1];
+          if (
+            a &&
+            b &&
+            a[0] !== undefined &&
+            a[1] !== undefined &&
+            b[0] !== undefined &&
+            b[1] !== undefined
+          ) {
+            coords.push([a[0], a[1]]);
+            coords.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+          }
+        }
+        for (let r = 1; r < poly.length; r += 1) {
+          const hole = poly[r];
+          if (!hole) continue;
+          for (let i = 0; i < hole.length - 1; i += Math.max(1, Math.floor(hole.length / 4))) {
+            const a = hole[i];
+            const b = hole[i + 1];
+            if (
+              a &&
+              b &&
+              a[0] !== undefined &&
+              a[1] !== undefined &&
+              b[0] !== undefined &&
+              b[1] !== undefined
+            ) {
+              coords.push([a[0], a[1]]);
+              coords.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+            }
+          }
+        }
+        for (const ring of poly) {
+          for (let i = 0; i < ring.length - 1 && horizontalAdded < 40; i += 1) {
+            const a = ring[i];
+            const b = ring[i + 1];
+            if (
+              a &&
+              b &&
+              a[1] !== undefined &&
+              a[1] === b[1] &&
+              a[0] !== b[0] &&
+              a[0] !== undefined &&
+              b[0] !== undefined
+            ) {
+              coords.push([(a[0] + b[0]) / 2, a[1]]);
+              horizontalAdded += 1;
+            }
+          }
+        }
+      }
+    }
+
+    for (const [longitude, latitude] of coords) {
+      const actual = resolveJurisdiction({ latitude, longitude, at });
+      const expected = refResolve(latitude, longitude);
+      expect({
+        resolution: actual.resolution,
+        countryCode: actual.countryCode,
+        subdivisionCode: actual.subdivisionCode,
+      }).toEqual(expected);
+    }
+  });
+
+  it("resolves program registry entries with subdivision precedence and effective-date bounds", () => {
+    expect(resolveProgramEntry("CA", "CA-QC", at)?.programId).toBe("ca-qc-info-smog");
+    expect(resolveProgramEntry("CA", "CA-ON", at)?.programId).toBe("ca-aqhi");
+    expect(resolveProgramEntry("CA", null, at)?.programId).toBe("ca-aqhi");
+    expect(resolveProgramEntry("DE", null, "2025-06-30T23:59:59.999Z")).toBeNull();
+    expect(resolveProgramEntry("DE", null, "2025-07-01T00:00:00.000Z")?.programId).toBe(
+      "eea-european-aqi",
+    );
+    expect(resolveProgramEntry("ZZ", null, at)).toBeNull();
+    expect(resolveProgramEntry("DE", null, "invalid-date")).toBeNull();
+  });
+});
+
+it("keeps the compiled country and effective dates immutable", () => {
+  expect(Object.isFrozen(JURISDICTION_PROGRAMS)).toBe(true);
+  expect(JURISDICTION_PROGRAMS.every(Object.isFrozen)).toBe(true);
+  const program = resolveProgramEntry("US", null, at);
+  if (!program) throw new Error("Missing US program");
+  expect(Object.isFrozen(program)).toBe(true);
+  expect(Reflect.set(program, "effectiveUntil", at)).toBe(false);
+  expect(resolveProgramEntry("US", null, at)?.effectiveUntil).toBeNull();
 });

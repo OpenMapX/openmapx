@@ -128,7 +128,44 @@ export interface CalculationRejection {
   missingRequirements: string[];
 }
 
-function validateSemantics(input: ProviderEvidence): void {
+interface AnalyzedSeries {
+  readonly series: PollutantSeries;
+  readonly reachesTarget: boolean;
+  readonly summary: PollutantWindowSummary | null;
+}
+
+interface AnalyzedSemantics {
+  readonly anchorMs: number;
+  readonly validUntilMs: number | null;
+  readonly seriesMeta: AnalyzedSeries[];
+}
+
+function buildPollutantSummary(
+  series: PollutantSeries,
+  sample: PollutantSeries["samples"][number],
+  startMs: number,
+  endMs: number,
+): PollutantWindowSummary {
+  const averagingPeriodMinutes = Math.round((endMs - startMs) / 60_000);
+  return {
+    pollutant: series.pollutant,
+    value: sample.value,
+    unit: sample.unit,
+    originalValue: sample.value,
+    originalUnit: series.originalUnit,
+    averagingPeriodMinutes: averagingPeriodMinutes > 0 ? averagingPeriodMinutes : null,
+    intervalStart: sample.startAt,
+    intervalEnd: sample.endAt,
+    sampleCount: 1,
+    expectedSampleCount: 1,
+    completenessPercent: 100,
+    gapFilled: sample.gapFilled,
+    estimated: sample.estimated,
+    sensorId: series.sensorId,
+  };
+}
+
+function validateSemantics(input: ProviderEvidence, targetMs: number): AnalyzedSemantics {
   const sourceIds = new Set(input.sourceIds);
   const describedSources = new Set(input.sources.map(({ sourceId }) => sourceId));
   if (describedSources.size !== input.sources.length)
@@ -151,13 +188,46 @@ function validateSemantics(input: ProviderEvidence): void {
     throw new ProviderNormalizationError(
       "Evidence spatial support does not match pollutant series",
     );
-  for (const series of input.series) {
+  const seriesMeta: AnalyzedSeries[] = new Array(input.series.length);
+  for (let s = 0; s < input.series.length; s += 1) {
+    const series = input.series[s];
+    if (series === undefined) continue;
     if (series.spatialSupportId !== input.spatial.id)
       throw new ProviderNormalizationError("Pollutant series mix spatial supports");
-    for (const sample of series.samples) {
-      if (Date.parse(sample.startAt) >= Date.parse(sample.endAt))
+    let reachesTarget = false;
+    let bestSample: PollutantSeries["samples"][number] | null = null;
+    let bestStartMs = 0;
+    let bestEndMs = Number.NEGATIVE_INFINITY;
+    const samples = series.samples;
+    for (let i = 0; i < samples.length; i += 1) {
+      const sample = samples[i];
+      if (sample === undefined) continue;
+      const startMs = Date.parse(sample.startAt);
+      const endMs = Date.parse(sample.endAt);
+      if (startMs >= endMs)
         throw new ProviderNormalizationError("Pollutant sample interval is empty", "invalid_time");
+      if (!sample.valid) continue;
+      if (!reachesTarget && startMs <= targetMs && endMs >= targetMs) {
+        reachesTarget = true;
+      }
+      if (
+        startMs <= targetMs &&
+        (endMs <= targetMs || endMs > targetMs) &&
+        (bestSample === null || endMs > bestEndMs)
+      ) {
+        bestSample = sample;
+        bestStartMs = startMs;
+        bestEndMs = endMs;
+      }
     }
+    seriesMeta[s] = {
+      series,
+      reachesTarget,
+      summary:
+        bestSample === null
+          ? null
+          : buildPollutantSummary(series, bestSample, bestStartMs, bestEndMs),
+    };
   }
   const anchor = input.forecastFor ?? input.observedAt ?? input.publishedAt;
   if (anchor === null)
@@ -165,24 +235,28 @@ function validateSemantics(input: ProviderEvidence): void {
       "Evidence needs an observation or forecast instant",
       "invalid_time",
     );
-  if (input.validUntil !== null && Date.parse(input.validUntil) < Date.parse(anchor))
+  const anchorMs = Date.parse(anchor);
+  const validUntilMs = input.validUntil === null ? null : Date.parse(input.validUntil);
+  if (validUntilMs !== null && validUntilMs < anchorMs)
     throw new ProviderNormalizationError(
       "Evidence validity ends before its anchor",
       "invalid_time",
     );
+  return { anchorMs, validUntilMs, seriesMeta };
 }
 
-function freshness(input: ProviderEvidence, targetAt: string): AirQualityEvidence["freshness"] {
-  const target = Date.parse(targetAt);
-  const validUntil = input.validUntil === null ? null : Date.parse(input.validUntil);
-  if (validUntil !== null) return validUntil >= target ? "fresh" : "stale";
-  const anchorText = input.forecastFor ?? input.observedAt ?? input.publishedAt;
-  if (anchorText === null) return "unknown";
-  const cadence = Math.min(
-    ...input.series
-      .map(({ cadenceMinutes }) => cadenceMinutes)
-      .filter((value): value is number => value !== null),
-  );
+function freshness(
+  seriesList: readonly PollutantSeries[],
+  targetMs: number,
+  anchorMs: number,
+  validUntilMs: number | null,
+): AirQualityEvidence["freshness"] {
+  if (validUntilMs !== null) return validUntilMs >= targetMs ? "fresh" : "stale";
+  let cadence = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < seriesList.length; index += 1) {
+    const value = seriesList[index]?.cadenceMinutes;
+    if (value !== null && value !== undefined && value < cadence) cadence = value;
+  }
   const allowanceMinutes = Number.isFinite(cadence)
     ? cadence <= 15
       ? 60
@@ -190,53 +264,7 @@ function freshness(input: ProviderEvidence, targetAt: string): AirQualityEvidenc
         ? 1_800
         : Math.max(180, cadence * 2)
     : 180;
-  return target - Date.parse(anchorText) <= allowanceMinutes * 60_000 ? "fresh" : "stale";
-}
-
-/** Earlier samples serve the averages of a forecast, but do not stand in for its own value. */
-function reaches(series: PollutantSeries, targetAt: string): boolean {
-  const target = Date.parse(targetAt);
-  return series.samples.some(
-    (sample) =>
-      sample.valid && Date.parse(sample.startAt) <= target && Date.parse(sample.endAt) >= target,
-  );
-}
-
-function latestPollutantSummary(
-  series: PollutantSeries,
-  targetAt: string,
-): PollutantWindowSummary | null {
-  const target = Date.parse(targetAt);
-  const samples = series.samples
-    .filter(
-      (sample) =>
-        sample.valid &&
-        Date.parse(sample.startAt) <= target &&
-        (Date.parse(sample.endAt) <= target ||
-          (Date.parse(sample.startAt) <= target && Date.parse(sample.endAt) > target)),
-    )
-    .sort((left, right) => Date.parse(right.endAt) - Date.parse(left.endAt));
-  const sample = samples[0];
-  if (!sample) return null;
-  const averagingPeriodMinutes = Math.round(
-    (Date.parse(sample.endAt) - Date.parse(sample.startAt)) / 60_000,
-  );
-  return {
-    pollutant: series.pollutant,
-    value: sample.value,
-    unit: sample.unit,
-    originalValue: sample.value,
-    originalUnit: series.originalUnit,
-    averagingPeriodMinutes: averagingPeriodMinutes > 0 ? averagingPeriodMinutes : null,
-    intervalStart: sample.startAt,
-    intervalEnd: sample.endAt,
-    sampleCount: 1,
-    expectedSampleCount: 1,
-    completenessPercent: 100,
-    gapFilled: sample.gapFilled,
-    estimated: sample.estimated,
-    sensorId: series.sensorId,
-  };
+  return targetMs - anchorMs <= allowanceMinutes * 60_000 ? "fresh" : "stale";
 }
 
 function stationType(
@@ -369,19 +397,22 @@ export function normalizeProviderEvidence(
   value: unknown,
   options: NormalizationOptions,
 ): { evidence: AirQualityEvidence; calculationRejections: CalculationRejection[] } {
-  if (!Number.isFinite(Date.parse(options.targetAt)))
+  const targetMs = Date.parse(options.targetAt);
+  if (!Number.isFinite(targetMs))
     throw new ProviderNormalizationError("Normalization target must be an instant", "invalid_time");
   const parsed = providerEvidenceSchema.safeParse(value);
   if (!parsed.success)
     throw new ProviderNormalizationError(`Invalid provider evidence: ${parsed.error.message}`);
-  validateSemantics(parsed.data);
-  const input = {
-    ...parsed.data,
-    series:
-      options.mode === "forecast"
-        ? parsed.data.series.filter((series) => reaches(series, options.targetAt))
-        : parsed.data.series,
-  };
+  const analyzed = validateSemantics(parsed.data, targetMs);
+  // Earlier samples serve the averages of a forecast, but do not stand in for its own value.
+  const activeMeta =
+    options.mode === "forecast"
+      ? analyzed.seriesMeta.filter((meta) => meta.reachesTarget)
+      : analyzed.seriesMeta;
+  const input: ProviderEvidence =
+    options.mode === "forecast"
+      ? { ...parsed.data, series: activeMeta.map((meta) => meta.series) }
+      : parsed.data;
   registerBuiltinStandardAdapters();
 
   const indices = publishedIndices(input, options);
@@ -405,7 +436,19 @@ export function normalizeProviderEvidence(
     if (calculated.rejection) calculationRejections.push(calculated.rejection);
   }
 
-  const evidenceFreshness = freshness(input, options.targetAt);
+  const evidenceFreshness = freshness(
+    input.series,
+    targetMs,
+    analyzed.anchorMs,
+    analyzed.validUntilMs,
+  );
+  const pollutants: PollutantWindowSummary[] = [];
+  for (let i = 0; i < activeMeta.length; i += 1) {
+    const summary = activeMeta[i]?.summary;
+    if (summary !== null && summary !== undefined) pollutants.push(summary);
+  }
+  pollutants.sort((left, right) => left.pollutant.localeCompare(right.pollutant));
+
   const evidence: AirQualityEvidence = {
     observationId: input.observationId,
     providerId: input.providerId,
@@ -418,10 +461,7 @@ export function normalizeProviderEvidence(
         (left.standardId ?? "~").localeCompare(right.standardId ?? "~") ||
         left.indexId.localeCompare(right.indexId),
     ),
-    pollutants: input.series
-      .map((series) => latestPollutantSummary(series, options.targetAt))
-      .filter((summary): summary is PollutantWindowSummary => summary !== null)
-      .sort((left, right) => left.pollutant.localeCompare(right.pollutant)),
+    pollutants,
     observedAt: input.observedAt,
     forecastFor: input.forecastFor,
     publishedAt: input.publishedAt,

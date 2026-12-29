@@ -226,4 +226,57 @@ describe("provider evidence normalization", () => {
       }),
     );
   });
+
+  it("keeps the earlier sample when multiple valid samples share the latest endAt", () => {
+    const baseMs = Date.parse(evaluatedAt);
+    const [baseSeries] = providerEvidence().series;
+    if (!baseSeries) throw new Error("fixture series missing");
+    const result = normalizeProviderEvidence(
+      providerEvidence({
+        series: [
+          {
+            ...baseSeries,
+            samples: [
+              {
+                startAt: new Date(baseMs - 3_600_000).toISOString(),
+                endAt: evaluatedAt,
+                value: 17,
+                unit: "ug/m3",
+                valid: true,
+                estimated: false,
+                gapFilled: false,
+              },
+              {
+                startAt: new Date(baseMs - 1_800_000).toISOString(),
+                endAt: evaluatedAt,
+                value: 88,
+                unit: "ug/m3",
+                valid: true,
+                estimated: false,
+                gapFilled: false,
+              },
+              {
+                startAt: evaluatedAt,
+                endAt: new Date(baseMs + 3_600_000).toISOString(),
+                value: 999,
+                unit: "ug/m3",
+                valid: false,
+                estimated: false,
+                gapFilled: false,
+              },
+            ],
+          },
+        ],
+      }),
+      {
+        targetAt: evaluatedAt,
+        mode: "current",
+        localStandardId: "eu-eea-current",
+        comparisonStandardId: null,
+      },
+    );
+    expect(result.evidence.pollutants).toMatchObject([
+      { pollutant: "pm25", value: 17, averagingPeriodMinutes: 60 },
+    ]);
+  });
 });
