@@ -13,7 +13,11 @@ import type {
   HazardsProvider,
   NaturalHazard,
 } from "./contracts/hazards-provider.js";
-import { resolveContributors } from "./contributors";
+import {
+  readCapturedContributors,
+  resolveContributors,
+  snapshotContributors,
+} from "./contributors";
 
 type AlertQuery = Parameters<HazardsProvider["getAlerts"]>[1];
 type NaturalHazardQuery = Parameters<HazardsProvider["getNaturalHazards"]>[1];
@@ -31,73 +35,21 @@ interface SourcedCell {
   collectionSources: readonly string[];
 }
 
-interface ContributorTrieNode {
-  result?: readonly Attribution[];
-  children?: Map<unknown, ContributorTrieNode>;
-}
-
-/**
- * Per-call contributor resolver that memoizes `resolveContributors` within one
- * provider batch. Every returned array is a detached shallow copy of frozen
- * receipts so callers cannot cross-mutate items or observe stale metadata
- * across calls.
- */
+/** Cache source lookups by ID within this provider batch. */
 function createBatchContributorResolver(ctx: HostIntegrationContext) {
   const resolveId = (id: string) => ctx.attributionIndex?.getById(id);
-  const bySingleContributor = new Map<unknown, readonly Attribution[]>();
-  const byContributorsRef = new Map<unknown, readonly Attribution[]>();
-  const contributorsTrie: ContributorTrieNode = {};
   const bySingleSourceId = new Map<string, readonly Attribution[]>();
-  const bySourcesRef = new Map<readonly string[], readonly Attribution[]>();
   const bySourcesKey = new Map<string, readonly Attribution[]>();
 
   return (
     contributors: readonly Attribution[] | undefined,
     sources: readonly string[] | undefined,
   ): Attribution[] => {
-    if (contributors !== undefined) {
-      if (Array.isArray(contributors)) {
-        const len = contributors.length;
-        if (len === 0) return [];
-        if (len === 1) {
-          const single = contributors[0];
-          let resolved = bySingleContributor.get(single);
-          if (resolved === undefined) {
-            resolved = resolveContributors({ contributors }, resolveId);
-            bySingleContributor.set(single, resolved);
-          }
-          return resolved.slice();
-        }
-        let resolved = byContributorsRef.get(contributors);
-        if (resolved === undefined) {
-          let node = contributorsTrie;
-          for (const entry of contributors) {
-            let children = node.children;
-            if (!children) {
-              children = new Map();
-              node.children = children;
-            }
-            let next = children.get(entry);
-            if (!next) {
-              next = {};
-              children.set(entry, next);
-            }
-            node = next;
-          }
-          if (node.result === undefined) {
-            node.result = resolveContributors({ contributors }, resolveId);
-          }
-          resolved = node.result;
-          byContributorsRef.set(contributors, resolved);
-        }
-        return resolved.slice();
-      }
-      let resolved = byContributorsRef.get(contributors);
-      if (resolved === undefined) {
-        resolved = resolveContributors({ contributors }, resolveId);
-        byContributorsRef.set(contributors, resolved);
-      }
-      return resolved.slice();
+    // A provider can reuse an array or mutate a receipt between items. The
+    // parser returns a fresh array and shares only validated, frozen receipts.
+    const captured = readCapturedContributors(contributors);
+    if (captured !== undefined) {
+      return captured.length > 1 ? snapshotContributors(captured) : captured;
     }
 
     if (!sources || sources.length === 0) return [];
@@ -112,15 +64,11 @@ function createBatchContributorResolver(ctx: HostIntegrationContext) {
       return resolved.slice();
     }
 
-    let resolved = bySourcesRef.get(sources);
+    const key = JSON.stringify(sources);
+    let resolved = bySourcesKey.get(key);
     if (resolved === undefined) {
-      const key = JSON.stringify(sources);
-      resolved = bySourcesKey.get(key);
-      if (resolved === undefined) {
-        resolved = resolveContributors({ sourceIds: sources }, resolveId);
-        bySourcesKey.set(key, resolved);
-      }
-      bySourcesRef.set(sources, resolved);
+      resolved = resolveContributors({ sourceIds: sources }, resolveId);
+      bySourcesKey.set(key, resolved);
     }
     return resolved.slice();
   };
@@ -367,11 +315,16 @@ export function createHazardsOrchestrator(ctx: HostIntegrationContext): HazardsO
         // receipts even if a provider reuses its arrays while another is pending.
         const snapshots = new WeakMap<readonly string[], readonly string[]>();
         const snapshot = (ids: readonly string[]): readonly string[] => {
-          let copy = snapshots.get(ids);
-          if (!copy) {
-            copy = Object.freeze([...ids]);
-            snapshots.set(ids, copy);
+          const previous = snapshots.get(ids);
+          if (
+            previous &&
+            previous.length === ids.length &&
+            previous.every((id, i) => ids[i] === id)
+          ) {
+            return previous;
           }
+          const copy = Object.freeze([...ids]);
+          snapshots.set(ids, copy);
           return copy;
         };
         const collectionSources = snapshot(sources);

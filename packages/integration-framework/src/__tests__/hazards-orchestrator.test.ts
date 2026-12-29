@@ -269,6 +269,44 @@ test("filters exact native density suppliers per cell without dropping A-only ce
 });
 
 describe("batch contributor resolution and density parity", () => {
+  test("captures each version of a reused receipt array", async () => {
+    const common = { sourceId: "common", name: "Common" };
+    const shared = [common];
+    const alerts = ["first", "second"].map((id) => ({
+      ...alert(id),
+      get contributors() {
+        shared[1] = { sourceId: id, name: id };
+        return shared;
+      },
+    }));
+    const host = orchestratorOver([provider({ getAlerts: async () => ({ alerts }) })]);
+
+    const result = await host.alerts([0, 0, 1, 1]);
+    expect(result.alerts.map((item) => item.contributors)).toEqual([
+      [common, { sourceId: "first", name: "first" }],
+      [common, { sourceId: "second", name: "second" }],
+    ]);
+  });
+
+  test("captures mutable publisher details even inside a frozen receipt array", async () => {
+    const publisher = { name: "" };
+    const shared = Object.freeze([Object.freeze({ sourceId: "wind", name: "Wind", publisher })]);
+    const alerts = ["first", "second"].map((id) => ({
+      ...alert(id),
+      get contributors() {
+        publisher.name = id;
+        return shared;
+      },
+    }));
+    const host = orchestratorOver([provider({ getAlerts: async () => ({ alerts }) })]);
+
+    const result = await host.alerts([0, 0, 1, 1]);
+    expect(result.alerts.map((item) => item.contributors?.[0]?.publisher?.name)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
   test("resolves undefined contributors via attributionIndex without caching across calls", async () => {
     let version = 1;
     const ctx = createMockIntegrationContext();
@@ -486,6 +524,34 @@ test.each(["canonical", "native", "collection"])(
     blocked.length = 0;
     pending.resolve({ cells: [], sources: [] });
     expect(await read).toEqual({ cells: [], sources: [] });
+  },
+);
+
+test.each(["nativeSources", "sources"])(
+  "filters each cell when getters reuse a mutable %s array",
+  async (field) => {
+    const shared: string[] = [];
+    const cells = ["allowed", "blocked"].map((id, index) => ({
+      point: [0, 0] as [number, number],
+      count: index + 1,
+      frpSumMW: 1,
+      frpMaxMW: 1,
+      get [field]() {
+        shared[0] = id;
+        return shared;
+      },
+    }));
+    const host = orchestratorOver(
+      [provider({ getFireDensity: async () => ({ cells, sources: ["allowed"] }) })],
+      ["blocked"],
+    );
+
+    const result = await host.fireDensity([0, 0, 1, 1], {
+      since: "2026-10-09",
+      instrument: "viirs",
+      cellDeg: 1,
+    });
+    expect(result.cells).toMatchObject([{ count: 1, [field]: ["allowed"] }]);
   },
 );
 
