@@ -63,6 +63,28 @@ describe("matchDataSourceResults", () => {
     expect(matches.has("osm")).toBe(false);
   });
 
+  it("ignores inherited entries in the result brand cache", () => {
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, 0);
+    const length = Array.prototype.length;
+    let matched: boolean;
+    try {
+      Object.defineProperty(Array.prototype, 0, {
+        configurable: true,
+        writable: true,
+        value: "shell",
+      });
+      matched = matchDataSourceResults(
+        [{ id: "osm", coordinates: north(0), brand: "Shell" }],
+        [result("aral", north(10), "Aral")],
+      ).has("osm");
+    } finally {
+      if (previous) Object.defineProperty(Array.prototype, 0, previous);
+      else Reflect.deleteProperty(Array.prototype, 0);
+      Array.prototype.length = length;
+    }
+    expect(matched).toBe(false);
+  });
+
   it("matches brands that differ only in case, spacing or a suffix", () => {
     const matches = matchDataSourceResults(
       [

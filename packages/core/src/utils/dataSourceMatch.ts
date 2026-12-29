@@ -70,7 +70,7 @@ export function matchDataSourceResults<T extends DataSourceMatchTarget>(
 
   const candidateCount = candidates.length;
   const resultCount = results.length;
-  const resultBrands = new Array<string | undefined>(resultCount);
+  const resultBrands = new Array<string | undefined>(resultCount).fill(undefined);
   const getResultBrand = (ri: number): string => {
     let key = resultBrands[ri];
     if (key === undefined) {

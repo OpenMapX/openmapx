@@ -38,6 +38,19 @@ describe("clusterSpatialItems", () => {
     expect(result[0]?.[0]).toBe(point);
   });
 
+  it("calls the join predicate with its options as the receiver", () => {
+    const first: Point = { id: "first", coordinates: [13.377, 52.52] };
+    const second: Point = { id: "second", coordinates: [13.3772, 52.52] };
+    const clusters = clusterSpatialItems([first, second], {
+      ...options,
+      searchRadiusMeters: 300,
+      shouldJoin() {
+        return this?.searchRadiusMeters !== 300;
+      },
+    });
+    expect(clusters).toEqual([[first], [second]]);
+  });
+
   it("finds compatible points across adjacent buckets", () => {
     const points: Point[] = [
       { id: "west", coordinates: [13.37799, 52.52], group: "site" },

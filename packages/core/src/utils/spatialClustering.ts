@@ -94,7 +94,7 @@ export function clusterSpatialItems<T>(
   const count = items.length;
   if (count === 0) return [];
 
-  const { searchRadiusMeters, shouldJoin } = options;
+  const { searchRadiusMeters } = options;
   if (!Number.isFinite(searchRadiusMeters) || searchRadiusMeters <= 0) {
     throw new RangeError("searchRadiusMeters must be a positive finite number");
   }
@@ -147,7 +147,7 @@ export function clusterSpatialItems<T>(
     if (firstRoot === secondRoot) return;
 
     const candidate = items[candidateIndex];
-    if (candidate === undefined || !shouldJoin(item, candidate)) return;
+    if (candidate === undefined || !options.shouldJoin(item, candidate)) return;
 
     const firstMembers = clusterMembers[firstRoot];
     const secondMembers = clusterMembers[secondRoot];
@@ -155,7 +155,7 @@ export function clusterSpatialItems<T>(
 
     if (
       (firstMembers.length > 1 || secondMembers.length > 1) &&
-      !clustersAreCompatible(firstMembers, secondMembers, items, shouldJoin)
+      !clustersAreCompatible(firstMembers, secondMembers, items, options.shouldJoin)
     ) {
       return;
     }
