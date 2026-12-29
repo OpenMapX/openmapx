@@ -478,6 +478,32 @@ describe("orchestrator cloning isolation and contributor memoization", () => {
     expect({ stations: [suppStation], vehicles: [] }).toEqual(beforeSupp);
   });
 
+  it("keeps the config receiver when resolving single and multiple adapter sources", async () => {
+    const result = await orchestrateSharedMobility(bbox, {
+      category: "bike",
+      motisFormFactors: ["bicycle"],
+      fetchMotis: async () => snapshot({ stations: [], vehicles: [] }),
+      adapters: [
+        {
+          id: "direct",
+          fetch: async () => ({
+            stations: [station({ sources: ["a"] })],
+            vehicles: [vehicle({ sources: ["a", "b"] })],
+          }),
+        },
+      ],
+      resolveContributors(ids) {
+        return ids.map((sourceId) => ({ sourceId, name: this.category }));
+      },
+    });
+
+    expect(result.stations[0]?.contributors).toEqual([{ sourceId: "a", name: "bike" }]);
+    expect(result.vehicles[0]?.contributors).toEqual([
+      { sourceId: "a", name: "bike" },
+      { sourceId: "b", name: "bike" },
+    ]);
+  });
+
   it("memoizes resolveContributors per source set in orchestrateSharedMobility while detaching arrays", async () => {
     const resolveContributors = vi.fn((ids: readonly string[]) =>
       ids.map((sourceId) => ({ sourceId, name: `Source ${sourceId}` })),

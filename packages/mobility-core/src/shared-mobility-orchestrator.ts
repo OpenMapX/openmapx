@@ -220,7 +220,7 @@ export async function orchestrateSharedMobility(
     if (singleKey !== undefined) {
       let snapped = singleSourceContributors.get(singleKey);
       if (snapped === undefined) {
-        snapped = snapshotContributors(resolve(sources));
+        snapped = snapshotContributors(resolve.call(config, sources));
         singleSourceContributors.set(singleKey, snapped);
       }
       return snapped;
@@ -228,7 +228,7 @@ export async function orchestrateSharedMobility(
     const key = JSON.stringify(sources);
     let snapped = multiSourceContributors.get(key);
     if (snapped === undefined) {
-      snapped = snapshotContributors(resolve(sources));
+      snapped = snapshotContributors(resolve.call(config, sources));
       multiSourceContributors.set(key, snapped);
     }
     return snapped;
