@@ -60,38 +60,111 @@ function evidenceTime(item: AirQualityEvidence): number {
   return Date.parse(item.observedAt ?? item.publishedAt ?? "") || 0;
 }
 
-function stationRank(item: AirQualityEvidence, priority: number): readonly (number | string)[] {
-  return [
-    item.freshness === "fresh" ? 0 : item.freshness === "stale" ? 1 : 2,
-    item.spatial.stationClass === "reference"
-      ? 0
-      : item.spatial.stationClass === "regulatory"
-        ? 1
-        : item.spatial.stationClass === "indicative"
-          ? 2
-          : item.spatial.stationClass === "low-cost"
-            ? 3
-            : 4,
-    item.spatial.mobile === true ? 1 : 0,
-    item.basis === "ground" ? 0 : item.basis === "hybrid" ? 1 : 2,
-    -evidenceTime(item),
-    priority,
-    item.observationId,
-  ];
+function freshnessRank(freshness: AirQualityEvidence["freshness"]): number {
+  return freshness === "fresh" ? 0 : freshness === "stale" ? 1 : 2;
 }
 
-function compareTuple(
-  left: readonly (number | string)[],
-  right: readonly (number | string)[],
-): number {
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const a = left[index];
-    const b = right[index];
-    if (a === b) continue;
-    if (typeof a === "number" && typeof b === "number") return a - b;
-    return String(a).localeCompare(String(b));
+function stationClassRank(stationClass: AirQualityEvidence["spatial"]["stationClass"]): number {
+  return stationClass === "reference"
+    ? 0
+    : stationClass === "regulatory"
+      ? 1
+      : stationClass === "indicative"
+        ? 2
+        : stationClass === "low-cost"
+          ? 3
+          : 4;
+}
+
+function basisRank(basis: AirQualityEvidence["basis"]): number {
+  return basis === "ground" ? 0 : basis === "hybrid" ? 1 : 2;
+}
+
+interface RankedStationCell {
+  item: AirQualityEvidence;
+  freshnessRank: number;
+  classRank: number;
+  mobileRank: number;
+  basisRank: number;
+  priority: number;
+  time: number | undefined;
+}
+
+function replaceIfBetterStation(
+  item: AirQualityEvidence,
+  priority: number,
+  prior: RankedStationCell,
+): void {
+  const fRank = freshnessRank(item.freshness);
+  if (fRank !== prior.freshnessRank) {
+    if (fRank < prior.freshnessRank) {
+      prior.item = item;
+      prior.freshnessRank = fRank;
+      prior.classRank = stationClassRank(item.spatial.stationClass);
+      prior.mobileRank = item.spatial.mobile === true ? 1 : 0;
+      prior.basisRank = basisRank(item.basis);
+      prior.priority = priority;
+      prior.time = undefined;
+    }
+    return;
   }
-  return 0;
+  const cRank = stationClassRank(item.spatial.stationClass);
+  if (cRank !== prior.classRank) {
+    if (cRank < prior.classRank) {
+      prior.item = item;
+      prior.classRank = cRank;
+      prior.mobileRank = item.spatial.mobile === true ? 1 : 0;
+      prior.basisRank = basisRank(item.basis);
+      prior.priority = priority;
+      prior.time = undefined;
+    }
+    return;
+  }
+  const mRank = item.spatial.mobile === true ? 1 : 0;
+  if (mRank !== prior.mobileRank) {
+    if (mRank < prior.mobileRank) {
+      prior.item = item;
+      prior.mobileRank = mRank;
+      prior.basisRank = basisRank(item.basis);
+      prior.priority = priority;
+      prior.time = undefined;
+    }
+    return;
+  }
+  const bRank = basisRank(item.basis);
+  if (bRank !== prior.basisRank) {
+    if (bRank < prior.basisRank) {
+      prior.item = item;
+      prior.basisRank = bRank;
+      prior.priority = priority;
+      prior.time = undefined;
+    }
+    return;
+  }
+  const itemTime = evidenceTime(item);
+  if (prior.time === undefined) prior.time = evidenceTime(prior.item);
+  const priorTime = prior.time;
+  if (itemTime !== priorTime) {
+    if (itemTime > priorTime) {
+      prior.item = item;
+      prior.priority = priority;
+      prior.time = itemTime;
+    }
+    return;
+  }
+  if (priority !== prior.priority) {
+    if (priority < prior.priority) {
+      prior.item = item;
+      prior.priority = priority;
+      prior.time = itemTime;
+    }
+    return;
+  }
+  if (item.observationId.localeCompare(prior.item.observationId) < 0) {
+    prior.item = item;
+    prior.priority = priority;
+    prior.time = itemTime;
+  }
 }
 
 function toFeature(
@@ -153,7 +226,7 @@ function pageResponse(
     limit: number;
   },
 ): AirQualityStationsResponse {
-  let features = input.snapshot.features.slice(input.offset, input.offset + input.limit);
+  const initialFeatures = input.snapshot.features.slice(input.offset, input.offset + input.limit);
   const build = (items: AirQualityStationFeature[]): AirQualityStationsResponse => {
     const actualNextOffset = input.offset + items.length;
     const hasMore = actualNextOffset < input.snapshot.features.length;
@@ -185,10 +258,39 @@ function pageResponse(
       },
     };
   };
-  let response = build(features);
-  while (features.length > 0 && Buffer.byteLength(JSON.stringify(response)) > MAX_RESPONSE_BYTES) {
-    features = features.slice(0, -1);
-    response = build(features);
+  let response = build(initialFeatures);
+  if (
+    initialFeatures.length > 0 &&
+    Buffer.byteLength(JSON.stringify(response)) > MAX_RESPONSE_BYTES
+  ) {
+    let low = 0;
+    let high = initialFeatures.length - 1;
+    let bestCount = 0;
+    let firstKnownOver = initialFeatures.length;
+    let bestResponse: AirQualityStationsResponse | null = null;
+    while (low <= high) {
+      const mid = (low + high) >>> 1;
+      const candidate = build(initialFeatures.slice(0, mid));
+      if (Buffer.byteLength(JSON.stringify(candidate)) <= MAX_RESPONSE_BYTES) {
+        bestCount = mid;
+        bestResponse = candidate;
+        low = mid + 1;
+      } else {
+        firstKnownOver = mid;
+        high = mid - 1;
+      }
+    }
+    if (bestResponse === null) {
+      response = build([]);
+    } else {
+      response = bestResponse;
+      while (bestCount + 1 < firstKnownOver) {
+        const nextCandidate = build(initialFeatures.slice(0, bestCount + 1));
+        if (Buffer.byteLength(JSON.stringify(nextCandidate)) > MAX_RESPONSE_BYTES) break;
+        bestCount += 1;
+        response = nextCandidate;
+      }
+    }
   }
   return airQualityStationsResponseSchema.parse(response);
 }
@@ -229,7 +331,7 @@ export function createStationsService(ctx: HostIntegrationContext) {
     const preflight = await orchestrator.preflight("stations");
 
     const orchestration = await orchestrator.stations(providerQuery, signal, preflight);
-    const priorities = Object.fromEntries(
+    const priorities = new Map<string, number>(
       orchestration.results.map(({ provider }) => [provider.id, provider.priority]),
     );
     const candidates: AirQualityEvidence[] = [];
@@ -262,7 +364,7 @@ export function createStationsService(ctx: HostIntegrationContext) {
         }
       }
     }
-    const cells = new Map<string, AirQualityEvidence>();
+    const cells = new Map<string, RankedStationCell>();
     for (const item of candidates) {
       const coordinates = item.spatial.coordinates;
       if (!coordinates || !item.pollutants.some(({ pollutant }) => pollutant === query.pollutant))
@@ -274,20 +376,28 @@ export function createStationsService(ctx: HostIntegrationContext) {
         query.east,
         query.zoom,
       );
+      const priority = priorities.get(item.providerId) ?? Number.MAX_SAFE_INTEGER;
       const prior = cells.get(cell);
-      if (
-        !prior ||
-        compareTuple(
-          stationRank(item, priorities[item.providerId] ?? Number.MAX_SAFE_INTEGER),
-          stationRank(prior, priorities[prior.providerId] ?? Number.MAX_SAFE_INTEGER),
-        ) < 0
-      )
-        cells.set(cell, item);
+      if (prior === undefined) {
+        cells.set(cell, {
+          item,
+          freshnessRank: freshnessRank(item.freshness),
+          classRank: stationClassRank(item.spatial.stationClass),
+          mobileRank: item.spatial.mobile === true ? 1 : 0,
+          basisRank: basisRank(item.basis),
+          priority,
+          time: undefined,
+        });
+        continue;
+      }
+      replaceIfBetterStation(item, priority, prior);
     }
-    const features = [...cells.values()]
-      .map((item) => toFeature(item, query.pollutant))
-      .filter((feature): feature is AirQualityStationFeature => feature !== null)
-      .sort((left, right) => left.id.localeCompare(right.id));
+    const features: AirQualityStationFeature[] = [];
+    for (const entry of cells.values()) {
+      const feature = toFeature(entry.item, query.pollutant);
+      if (feature !== null) features.push(feature);
+    }
+    features.sort((left, right) => left.id.localeCompare(right.id));
     const warnings = new Set<AirQualityStationsResponse["meta"]["warnings"][number]>();
     if (orchestration.diagnostics.providersFailed.length > 0) warnings.add("partial_providers");
     if (orchestration.diagnostics.providersPolicyExcluded.length > 0)

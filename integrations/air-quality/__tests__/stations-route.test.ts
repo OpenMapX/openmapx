@@ -238,4 +238,164 @@ describe("canonical station route", () => {
       meta: { skippedCount: 1 },
     });
   });
+
+  it("breaks same-cell ties deterministically by freshness, class, mobile, basis, recency, priority, and observation id", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const earlier = "2026-08-30T11:30:00.000Z";
+    const freshRefFixed = evidence({ at: now, spatialId: "winner-station", longitude: 13.405 });
+    const freshRefOlder = evidence({ at: earlier, spatialId: "older-station", longitude: 13.405 });
+    const freshMobile = {
+      ...evidence({ at: now, spatialId: "mobile-station", longitude: 13.405 }),
+      spatial: {
+        ...evidence({ at: now, spatialId: "mobile-station", longitude: 13.405 }).spatial,
+        mobile: true,
+      },
+    };
+    const staleRef = {
+      ...evidence({ at: now, spatialId: "stale-station", longitude: 13.405 }),
+      validUntil: "2026-08-30T11:00:00.000Z",
+    };
+    const ctx = context(async () => ({
+      evidence: [staleRef, freshMobile, freshRefOlder, freshRefFixed],
+      nextCursor: null,
+      truncated: false,
+      diagnostics: {
+        candidateCount: 4,
+        servedCount: 4,
+        skippedCount: 0,
+        quotaDeniedCount: 0,
+        failureCount: 0,
+      },
+    }));
+    setup(ctx);
+
+    const result = await invoke(ctx, {
+      south: "52",
+      west: "13",
+      north: "53",
+      east: "14",
+      zoom: "8",
+      pollutant: "pm25",
+    });
+
+    expect(result.payload).toMatchObject({
+      features: [{ properties: { name: "winner-station" } }],
+    });
+  });
+
+  it("truncates pages exceeding 2 MiB to the largest prefix that fits within the byte limit", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const longSuffix = "x".repeat(200);
+    const sources = Array.from({ length: 6 }, (_, index) => ({
+      sourceId: `src-${index}`,
+      name: `Regional Environmental Monitoring Source ${index} `.padEnd(100, "a"),
+      url: `https://example.test/data/source-${index}`,
+      owner: `Regional Agency ${index} `.padEnd(80, "b"),
+      licensing: licensingFromDeclaration("CC-BY-4.0"),
+      methodologyUrl: null,
+      attribution: `Regional Agency ${index} Attribution `.padEnd(120, "c"),
+    }));
+    const sourceIds = sources.map(({ sourceId }) => sourceId);
+    const largeUpstream = Array.from({ length: 500 }, (_, index) => {
+      const base = evidence({
+        at: now,
+        spatialId: `bulk-${index}`,
+        latitude: 48 + (index % 25) * 0.2,
+        longitude: 8 + Math.floor(index / 25) * 0.25,
+      });
+      return {
+        ...base,
+        sourceIds,
+        originRecords: [{ sourceId: "src-0", recordId: `bulk-${index}` }],
+        spatial: { ...base.spatial, name: `bulk-${index}-${longSuffix}` },
+        sources,
+      };
+    });
+    const provider: AirQualityProvider = {
+      id: "fixture-provider",
+      sourceIds,
+      priority: 10,
+      capabilities: new Set(["stations", "pollutants"]),
+      coverage: { bbox: [-180, -90, 180, 90] },
+      getStations: async () => ({
+        evidence: largeUpstream,
+        nextCursor: null,
+        truncated: false,
+        diagnostics: {
+          candidateCount: largeUpstream.length,
+          servedCount: largeUpstream.length,
+          skippedCount: 0,
+          quotaDeniedCount: 0,
+          failureCount: 0,
+        },
+      }),
+    };
+    const loaded = integration(provider);
+    loaded.manifest.dataSources = sourceIds.map((sourceId) => ({
+      sourceId,
+      name: sourceId,
+      url: "https://example.test/data",
+      providerCountry: "DE",
+      providerPrivacyUrl: "https://example.test/privacy",
+      licensing: {
+        version: 1,
+        bindings: [
+          {
+            scope: "data",
+            subject: "Readings",
+            license: { kind: "spdx", expression: "CC-BY-4.0" },
+          },
+        ],
+      },
+    }));
+    const ctx = createMockIntegrationContext({ id: "air-quality" });
+    Object.assign(ctx, {
+      getIntegrationsByDomain: () => [loaded],
+      upstreamRuntime: new MemoryUpstreamRuntime(),
+      cursorCodec: createOpaqueCursorCodec("a".repeat(32), () => Date.parse(now)),
+    });
+    setup(ctx as typeof ctx & IntegrationContext);
+
+    const first = await invoke(ctx as ReturnType<typeof context>, {
+      south: "47",
+      west: "7",
+      north: "54",
+      east: "15",
+      zoom: "12",
+      pollutant: "pm25",
+      limit: "500",
+    });
+    expect(first.statusCode).toBe(200);
+    const firstPayload = first.payload as {
+      features: unknown[];
+      nextCursor: string | null;
+      meta: { truncated: boolean; servedCount: number };
+    };
+    const firstBytes = Buffer.byteLength(JSON.stringify(firstPayload));
+    expect(firstBytes).toBeLessThanOrEqual(2 * 1_024 * 1_024);
+    expect(firstPayload.features.length).toBeGreaterThan(0);
+    expect(firstPayload.features.length).toBeLessThan(500);
+    expect(firstPayload.meta.truncated).toBe(true);
+    expect(firstPayload.meta.servedCount).toBe(firstPayload.features.length);
+    expect(firstPayload.nextCursor).not.toBeNull();
+
+    const second = await invoke(ctx as ReturnType<typeof context>, {
+      south: "47",
+      west: "7",
+      north: "54",
+      east: "15",
+      zoom: "12",
+      pollutant: "pm25",
+      limit: "500",
+      cursor: firstPayload.nextCursor ?? "",
+    });
+    const secondPayload = second.payload as {
+      features: unknown[];
+      nextCursor: string | null;
+    };
+    expect(firstPayload.features.length + secondPayload.features.length).toBe(500);
+    expect(secondPayload.nextCursor).toBeNull();
+  });
 });
