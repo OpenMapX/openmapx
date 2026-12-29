@@ -468,6 +468,47 @@ describe("NativeOfflinePackageStorage", () => {
     },
   );
 
+  it.each(["removed-file", "new-record", "unchanged"])(
+    "only tolerates a stale native verification when the snapshot changed (%s)",
+    async (change) => {
+      const { storage, fake, record } = await downloadedArea();
+      const verifying = { ...record, status: "verifying" as const, updatedAt: 1 };
+      fake.records.set(PACKAGE_ID, verifying);
+      const request = fake.client.request;
+      const refusal = new NativeCommandError("invalid-data");
+      fake.client.request = (type, payload, options) => {
+        if (type === "archive.verify") {
+          if (change === "removed-file") fake.ready.delete(PACKAGE_ID);
+          if (change === "new-record") fake.records.set(PACKAGE_ID, record);
+          throw refusal;
+        }
+        return request(type, payload, options);
+      };
+      if (change === "unchanged") await expect(storage.list()).rejects.toBe(refusal);
+      else expect(await storage.list()).toEqual([change === "new-record" ? record : verifying]);
+    },
+  );
+
+  it("still excludes a bad file when the shell times out recording damage", async () => {
+    const { fake, record } = await downloadedArea();
+    const onCorrupt = vi.fn();
+    const storage = new NativeOfflinePackageStorage({
+      getClient: async () => fake.client,
+      onCorrupt,
+    });
+    fake.records.set(PACKAGE_ID, { ...record, status: "verifying" });
+    fake.ready.set(PACKAGE_ID, new Uint8Array(record.bytesTotal));
+    const request = fake.client.request;
+    fake.client.request = (type, payload, options) => {
+      if (type === "archive.put") throw new BridgeError("timeout");
+      return request(type, payload, options);
+    };
+    expect(await storage.list()).toMatchObject([
+      { status: "error", lastError: { code: "ARCHIVE_CORRUPT" } },
+    ]);
+    expect(onCorrupt).toHaveBeenCalledWith(PACKAGE_ID);
+  });
+
   it("drops a removed area and ignores stale font checks without recreating it", async () => {
     const { storage, fake, record } = await downloadedArea();
     fake.ready.delete(PACKAGE_ID);

@@ -308,7 +308,13 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
   ): Promise<OfflinePackageRecord | undefined> {
     if (record.status !== "verifying" || entry.readyBytes === null || entry.partialBytes !== null)
       return record;
-    const verification = await this.verify(record.id);
+    let verification: Awaited<ReturnType<NativeOfflinePackageStorage["verify"]>>;
+    try {
+      verification = await this.verify(record.id);
+    } catch (error) {
+      // A concurrent verify can delete invalid bytes before it updates the record.
+      return this.afterConflict(error, record.id, record.updatedAt, entry);
+    }
     if (!verification.ok) {
       return this.markCorruptOrMissing(
         record,
@@ -349,21 +355,28 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
       });
       return record;
     } catch (error) {
-      if (
-        reconcileFrom === undefined ||
-        !(error instanceof NativeCommandError) ||
-        error.code !== "invalid-data"
-      )
-        throw error;
-      // The shell also uses invalid-data for unrelated refusals. Only a changed
-      // snapshot proves a stale check. Read once without starting another repair.
-      const { record: current } = await this.readSnapshot(record.id);
-      if (!current) return undefined;
-      if (current.updatedAt === reconcileFrom || current.id !== record.id) throw error;
-      validateOfflineMapPackageManifest(current.manifest);
-      if (current.manifest.packageId !== current.id) throw error;
-      return current;
+      if (reconcileFrom === undefined) throw error;
+      return this.afterConflict(error, record.id, reconcileFrom);
     }
+  }
+
+  private async afterConflict(
+    error: unknown,
+    id: string,
+    updatedAt: number,
+    files?: { readyBytes: number | null; partialBytes: number | null },
+  ) {
+    // The shell also uses invalid-data for unrelated refusals. Only a changed
+    // snapshot proves a stale check. Read once without starting another repair.
+    if (!(error instanceof NativeCommandError) || error.code !== "invalid-data") throw error;
+    const { record, readyBytes, partialBytes } = await this.readSnapshot(id);
+    if (!record) return undefined;
+    const changed =
+      files && (readyBytes !== files.readyBytes || partialBytes !== files.partialBytes);
+    if (record.updatedAt === updatedAt && !changed) throw error;
+    validateOfflineMapPackageManifest(record.manifest);
+    if (record.id !== id || record.manifest.packageId !== id) throw error;
+    return record;
   }
 
   async delete(packageId: string, unavailable?: ArchiveUnavailable): Promise<void> {
@@ -483,7 +496,13 @@ export class NativeOfflinePackageStorage implements OfflinePackageStorage {
         message: code === "ARCHIVE_MISSING" ? ARCHIVE_MISSING_MESSAGE : ARCHIVE_CORRUPT_MESSAGE,
       },
     };
-    const current = this.readOnly ? next : await this.write(next, record.updatedAt);
+    // A failed status write must not mask known damage or prevent exclusion.
+    const current = this.readOnly
+      ? next
+      : await this.write(next, record.updatedAt).catch((error) => {
+          if (error instanceof NativeCommandError && error.code === "invalid-data") throw error;
+          return next;
+        });
     if (current === next) this.onCorrupt(record.id);
     return current;
   }
