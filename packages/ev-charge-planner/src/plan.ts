@@ -547,23 +547,58 @@ function dependsOnCongestion(r: EnergyTariffRestrictions | undefined): boolean {
   return (r?.minCongestionPct ?? 0) > 0 || r?.maxCongestionPct !== undefined;
 }
 
+/** A tariff element that can apply to the session, the part it covers and its component of each type. */
+interface TariffEntry {
+  element: TariffElement;
+  from: number;
+  until: number;
+  clockRestricted: boolean;
+  energy: Component | undefined;
+  time: Component | undefined;
+  flat: Component | undefined;
+  session: Component | undefined;
+  congestion: Component | undefined;
+}
+
 /**
- * Whether the session could pay a congestion fee of the tariff on a busy day:
- * it charges at a battery level the fee applies at. Free first minutes do not
- * rule the fee out, as they may count from that battery level.
+ * Whether the session could pay a congestion fee of the tariff if the site is
+ * busy enough: in some stretch between `cuts`, a fee is the first congestion
+ * price that applies. An earlier free one rules it out where it applies to
+ * every share of the site in use the fee does.
  */
 function mayPayCongestionFee(
-  tariff: EnergyTariff,
-  session: SessionFacts & { connector: ChargingConnector },
+  entries: readonly TariffEntry[],
+  cuts: readonly number[],
+  appliesAt: (entry: TariffEntry, share: number) => boolean,
 ): boolean {
-  return tariff.elements.some((element) => {
-    const fee = findComponent(element.components, "congestion_time");
-    if (!fee || fee.price <= 0 || !eligibleFor(element, session)) return false;
-    const [from, until] = shareSpan(element.restrictions, session);
-    // A charge to 80% may end a rounding error above it.
-    return until - from > 1e-6;
+  return cuts.some((cut, i) => {
+    const from = cuts[i - 1];
+    if (from === undefined) return false;
+    const free: EnergyTariffRestrictions[] = [];
+    for (const entry of entries) {
+      if (!entry.congestion || !appliesAt(entry, (from + cut) / 2)) continue;
+      const r = entry.element.restrictions ?? {};
+      if (entry.congestion.price <= 0) free.push(r);
+      else if (!free.some((f) => coversCongestion(f, r))) return true;
+    }
+    return false;
   });
 }
+
+/** Whether every share of the site in use that `inner` applies at is one `outer` applies at. */
+function coversCongestion(
+  outer: EnergyTariffRestrictions,
+  inner: EnergyTariffRestrictions,
+): boolean {
+  return (
+    (outer.minCongestionPct ?? 0) <= (inner.minCongestionPct ?? 0) &&
+    (outer.maxCongestionPct ?? Number.POSITIVE_INFINITY) >=
+      (inner.maxCongestionPct ?? Number.POSITIVE_INFINITY)
+  );
+}
+
+/** A battery level without float noise, so that a charge to 80% ends at 80%. */
+const socLevel = (pct: number): number => Math.round(pct * 1e6) / 1e6;
 
 /**
  * The part of a session an element's energy, duration and battery level
@@ -578,8 +613,10 @@ function shareSpan(
 ): [number, number] {
   const share = (value: number, total: number) =>
     total > 0 ? value / total : value > 0 ? Number.POSITIVE_INFINITY : 0;
-  const socShare = (pct: number) =>
-    share(pct - session.arriveSocPct, session.departSocPct - session.arriveSocPct);
+  const socShare = (pct: number) => {
+    const arrive = socLevel(session.arriveSocPct);
+    return share(pct - arrive, socLevel(session.departSocPct) - arrive);
+  };
   const from = Math.max(
     r?.minKwh !== undefined ? share(r.minKwh, session.addedKwh) : 0,
     r?.minDurationSec !== undefined ? share(r.minDurationSec, session.chargeSeconds) : 0,
@@ -684,8 +721,8 @@ function findComponent(
 
 function finalizeCost(
   tariff: EnergyTariff,
-  session: SessionFacts & { connector: ChargingConnector },
   charged: readonly { component: Component; amount: number }[],
+  mayAddCongestionFee: boolean,
 ): SessionCost | null {
   const firstCharged = charged[0];
   if (!firstCharged) return null;
@@ -726,7 +763,7 @@ function finalizeCost(
     tariffId: tariff.id,
     ...(tariff.type !== undefined ? { tariffType: tariff.type } : {}),
     price,
-    ...(mayPayCongestionFee(tariff, session) ? { mayAddCongestionFee: true as const } : {}),
+    ...(mayAddCongestionFee ? { mayAddCongestionFee } : {}),
   };
 }
 
@@ -809,7 +846,8 @@ function costOn(
             : component.price * quantityOf(component, 1, session) * gross(component);
         charged.push({ component, amount });
       }
-      return finalizeCost(tariff, session, charged);
+      const fee = findComponent(single.components, "congestion_time");
+      return finalizeCost(tariff, charged, chargeSeconds > 0 && (fee?.price ?? 0) > 0);
     }
   }
 
@@ -819,19 +857,11 @@ function costOn(
   let anyTime = false;
   let anyFlat = false;
   let anySession = false;
+  let anyCongestion = false;
   let anyClockEdge = false;
 
   const cutElements: { element: TariffElement; from: number; until: number }[] = [];
-  const elements: {
-    element: TariffElement;
-    from: number;
-    until: number;
-    clockRestricted: boolean;
-    energy: Component | undefined;
-    time: Component | undefined;
-    flat: Component | undefined;
-    session: Component | undefined;
-  }[] = [];
+  const elements: TariffEntry[] = [];
 
   for (const element of tariffElements) {
     const eligible = eligibleFor(element, session);
@@ -850,14 +880,24 @@ function costOn(
       if (!eligible) continue;
       const flat = findComponent(element.components, "flat");
       const sess = findComponent(element.components, "session");
-      if (dependsOnCongestion(element.restrictions) && (energy || time || flat || sess))
-        return null;
+      const congestion = findComponent(element.components, "congestion_time");
       const clockRestricted = hasClockRestriction(element.restrictions);
       if (energy) anyEnergy = true;
       if (time) anyTime = true;
       if (flat) anyFlat = true;
       if (sess) anySession = true;
-      elements.push({ element, from, until, clockRestricted, energy, time, flat, session: sess });
+      if (congestion) anyCongestion = true;
+      elements.push({
+        element,
+        from,
+        until,
+        clockRestricted,
+        energy,
+        time,
+        flat,
+        session: sess,
+        congestion,
+      });
     }
   }
 
@@ -929,6 +969,8 @@ function costOn(
           };
           if (!tariffMatches(entry.element, midSession)) continue;
         }
+        // Whether this element or a later one prices the stretch is not known.
+        if (dependsOnCongestion(entry.element.restrictions)) return null;
         if (wantEnergy) matchedEnergy = entry.energy;
         if (wantTime) matchedTime = entry.time;
         if (
@@ -989,10 +1031,14 @@ function costOn(
       const wantFlat = anyFlat && matchedFlat === undefined && entry.flat !== undefined;
       const wantSession = anySession && matchedSession === undefined && entry.session !== undefined;
       if (!wantFlat && !wantSession) continue;
+      const r = entry.element.restrictions;
+      const arriveSoc = socLevel(session.arriveSocPct);
+      if (!within(arriveSoc, r?.minVehicleSocPct, r?.maxVehicleSocPct)) continue;
       if (entry.clockRestricted) {
         startSession ??= { ...session, arrivalLocal: localAtSeconds(0) };
         if (!tariffMatches(entry.element, startSession)) continue;
       }
+      if (dependsOnCongestion(r)) return null;
       if (wantFlat) matchedFlat = entry.flat;
       if (wantSession) matchedSession = entry.session;
       if (
@@ -1013,7 +1059,19 @@ function costOn(
     }
   }
 
-  return finalizeCost(tariff, session, charged);
+  const appliesAt = (entry: TariffEntry, share: number): boolean =>
+    share >= entry.from &&
+    share < entry.until &&
+    (!entry.clockRestricted ||
+      tariffMatches(entry.element, {
+        ...session,
+        arrivalLocal: localAtSeconds(share * chargeSeconds),
+      }));
+  return finalizeCost(
+    tariff,
+    charged,
+    anyCongestion && chargeSeconds > 0 && mayPayCongestionFee(elements, cuts, appliesAt),
+  );
 }
 
 /** The tariff type anyone can pay without a contract. */

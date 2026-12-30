@@ -36,7 +36,8 @@ import {
 import strings from "./strings/en.json" with { type: "json" };
 
 type Row = [I18nToken, Translatable | Translatable[]];
-type Component = EnergyTariff["elements"][number]["components"][number];
+type TariffElement = EnergyTariff["elements"][number];
+type Component = TariffElement["components"][number];
 type Day = NonNullable<EnergyTariffRestrictions["days"]>[number];
 
 /** Every connector standard the strings label; any other is shown as it is written. */
@@ -545,14 +546,16 @@ function energyMixSection(site: ChargingSite): DataSourceDetailSection | null {
 
 /**
  * A component's price with its unit; the client formats the amount in the
- * reader's locale. Operators quote a congestion fee per minute.
+ * reader's locale. Operators quote a congestion fee per minute; the price
+ * names the fee unless the row's label does.
  */
-function priceToken(component: Component, currency: string): I18nToken {
-  const price =
-    component.type === "congestion_time"
-      ? Math.round((component.price / 60) * 10_000) / 10_000
-      : component.price;
-  return token(`price.${component.type}`, { amount: money(price, currency) });
+function priceToken(component: Component, currency: string, inLabel: boolean): I18nToken {
+  if (component.type === "congestion_time") {
+    const perMinute = Math.round((component.price / 60) * 10_000) / 10_000;
+    const amount = money(perMinute, currency);
+    return token(inLabel ? "price.congestion_time" : "price.congestion_time_named", { amount });
+  }
+  return token(`price.${component.type}`, { amount: money(component.price, currency) });
 }
 
 /** Days in week order, three or more in a row as a range: "Mon–Fri", "Sat, Sun". */
@@ -594,11 +597,13 @@ function bounds(
   return undefined;
 }
 
+/** Whether an element prices only congestion, which is paid on top of the charge. */
+const isSurcharge = ({ components }: TariffElement): boolean =>
+  components.length > 0 && components.every((c) => c.type === "congestion_time");
+
 /** When and for what a tariff element's prices apply, e.g. "Mon–Fri, 18:00–08:00, ≥50 kW". */
-function qualifierOf(
-  { restrictions: r, components }: EnergyTariff["elements"][number],
-  exclVat: boolean,
-): Translatable | undefined {
+function qualifierOf(element: TariffElement, exclVat: boolean): Translatable | undefined {
+  const r = element.restrictions;
   const parts: Translatable[] = [];
   if (r?.days?.length) {
     const days = daysToken(r.days);
@@ -633,8 +638,7 @@ function qualifierOf(
   const congestion = bounds(r?.minCongestionPct, r?.maxCongestionPct, "congestion");
   if (congestion) parts.push(congestion);
   // The operator applies the fee at busy times, whether or not it says how busy.
-  else if (components.some((c) => c.type === "congestion_time"))
-    parts.push(token("qualifier.busy"));
+  else if (isSurcharge(element)) parts.push(token("qualifier.busy"));
   if (r?.reservation === "reservation") parts.push(token("qualifier.reservation"));
   if (r?.reservation === "reservation_expires") parts.push(token("qualifier.reservationExpires"));
   if (r?.booking) {
@@ -759,10 +763,6 @@ function groupLabels(site: ChargingSite): {
   return { labels, repeats };
 }
 
-/** Whether an element prices only congestion, which is paid on top of the charge. */
-const isSurcharge = ({ components }: EnergyTariff["elements"][number]): boolean =>
-  components.length > 0 && components.every((c) => c.type === "congestion_time");
-
 /**
  * One row per tariff element: its prices, and when they apply beneath, under
  * its tariff's label, else the kind of its prices. Congestion fees follow the
@@ -783,7 +783,9 @@ function pricingRows(site: ChargingSite): PricingRow[] {
       const label = labels[index] ?? joinParts(kinds.map((kind) => token(`pricing.${kind}`))) ?? "";
       const price =
         joinParts(
-          element.components.map((c) => priceToken(c, tariff.currency)),
+          element.components.map((c) =>
+            priceToken(c, tariff.currency, !labels[index] && kinds.length === 1),
+          ),
           "pricing.plus",
         ) ?? "";
       const conditions = qualifierOf(element, tariff.priceIncludesVat === false);

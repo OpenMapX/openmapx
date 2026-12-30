@@ -235,6 +235,8 @@ function stopContributorFields(stop: PlannedStop, route: Route, vehicle: EvVehic
       tariff,
       contributorsForField(route, "duration"),
     );
+    if (stop.estimatedCost.mayAddCongestionFee)
+      fields.mayAddCongestionFee = snapshotContributors(fields.estimatedCost);
   }
   return fields;
 }

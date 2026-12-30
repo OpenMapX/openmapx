@@ -340,7 +340,10 @@ describe("runEvPlan", () => {
     const energyOnly = energyTariff("c", 0.59);
     const fee = { components: [{ type: "congestion_time" as const, price: 30 }] };
     const congested = await plan({ ...energyOnly, elements: [fee, ...energyOnly.elements] });
-    expect(nth(congested.stops, 0).mayAddCongestionFee).toBe(true);
+    const { mayAddCongestionFee, fieldContributors } = nth(congested.stops, 0);
+    expect(mayAddCongestionFee).toBe(true);
+    expect(fieldContributors?.mayAddCongestionFee).toBeDefined();
+    expect(fieldContributors?.mayAddCongestionFee).toEqual(fieldContributors?.estimatedCost);
     expect(nth(congested.stops, 0).estimatedCost).toEqual(nth(untyped.stops, 0).estimatedCost);
   });
 

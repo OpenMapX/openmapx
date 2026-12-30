@@ -507,6 +507,24 @@ describe("mapChargingSiteToDetail", () => {
     ]);
   });
 
+  it("names a congestion fee whose row is labelled by its tariff or prices energy too", () => {
+    const fee = { type: "congestion_time" as const, price: 30 };
+    const energy = { type: "energy" as const, price: 0.46 };
+    const rows = (...tariffs: EnergyTariff[]) =>
+      rowsOf(section(mapChargingSiteToDetail(makeSite({ tariffs })).sections, "Pricing"));
+    const elements = [{ components: [fee] }, { components: [energy] }];
+    expect(
+      rows(tariff({ id: "A", type: "ad_hoc", elements }), tariff({ id: "B", type: "member" })),
+    ).toEqual([
+      ["Ad hoc", "€0.46/kWh", ""],
+      ["", "€0.50/min congestion fee", "when the site is busy"],
+      ["Member", "€0.59/kWh", ""],
+    ]);
+    expect(rows(tariff({ elements: [{ components: [energy, fee] }] }))).toEqual([
+      ["Energy, Congestion fee", "€0.46/kWh + €0.50/min congestion fee", ""],
+    ]);
+  });
+
   it("labels the rows by connector group when the tariffs differ by connector", () => {
     const dc = tariff({
       id: "T-DC",

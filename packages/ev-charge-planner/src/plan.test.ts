@@ -1804,6 +1804,81 @@ describe("estimateSessionCost", () => {
     expect(at({ minCongestionPct: 90, minVehicleSocPct: 80 }, { departSocPct: 90 })).toBeNull();
   });
 
+  describe("a congestion fee", () => {
+    const fee = (price: number, restrictions?: EnergyTariffRestrictions) => ({
+      components: [{ type: "congestion_time" as const, price }],
+      ...(restrictions ? { restrictions } : {}),
+    });
+    const noted = (
+      elements: EnergyTariff["elements"],
+      over: Parameters<typeof facts>[0] = { arriveSocPct: 85, departSocPct: 95 },
+    ) => {
+      const s = site("s", 1, { tariffs: [tariff("t", [...elements, energy(0.5)])] });
+      return estimateSessionCost(s, pickOn(s), facts(over))?.mayAddCongestionFee ?? false;
+    };
+
+    it("is not noted for a charge within its free minutes", () => {
+      const french = [
+        fee(0, { minVehicleSocPct: 80, minCongestionPct: 90, maxDurationSec: 300 }),
+        fee(30, { minVehicleSocPct: 80, minCongestionPct: 90 }),
+      ];
+      const above = { arriveSocPct: 85, departSocPct: 88 };
+      expect(noted(french, { ...above, chargeSeconds: 240 })).toBe(false);
+      expect(noted(french, { ...above, chargeSeconds: 360 })).toBe(true);
+      expect(noted(french, { ...above, addedKwh: 0, chargeSeconds: 0 })).toBe(false);
+    });
+
+    it("is not noted outside its days and hours", () => {
+      expect(noted([fee(30, { days: ["TU"] })])).toBe(false);
+      const night = [fee(30, { startTime: "22:00", endTime: "06:00" })];
+      expect(noted(night)).toBe(false);
+      expect(noted(night, { arrivalLocal: monday("21:45"), chargeSeconds: 1800 })).toBe(true);
+    });
+
+    it("is ruled out by an earlier free price only where that one covers it", () => {
+      expect(noted([fee(0), fee(30)])).toBe(false);
+      expect(noted([fee(30), fee(0)])).toBe(true);
+      const busy = fee(30, { minCongestionPct: 90 });
+      expect(noted([fee(0, { minCongestionPct: 80 }), busy])).toBe(false);
+      expect(noted([fee(0, { maxCongestionPct: 90 }), busy])).toBe(true);
+    });
+  });
+
+  it("ignores a rate for busy times that an earlier one or its days rule out", () => {
+    const busy = (over: EnergyTariffRestrictions = {}) =>
+      energy(1, { minCongestionPct: 90, ...over });
+    const member = tariff("member", [energy(0.1)], { type: "member" });
+    for (const elements of [
+      [energy(0.5), busy()],
+      [busy({ days: ["WE"] }), energy(0.5)],
+    ]) {
+      const s = site("s", 1, { tariffs: [tariff("t", elements, { type: "ad_hoc" }), member] });
+      const cost = estimateSessionCost(s, pickOn(s), facts());
+      expect(cost).toMatchObject({ tariffId: "t" });
+      expect(cost?.amount).toBeCloseTo(10);
+    }
+  });
+
+  it("reads a charge to 80% as ending there, whatever the rounding of its energy", () => {
+    const departSocPct = ((82 * 0.8) / 82) * 100;
+    expect(departSocPct).toBeGreaterThan(80);
+    const below = site("s", 1, { tariffs: [tariff("t", [energy(0.5, { maxVehicleSocPct: 80 })])] });
+    expect(estimateSessionCost(below, pickOn(below), facts({ departSocPct }))?.amount).toBeCloseTo(
+      10,
+    );
+  });
+
+  it("charges a flat fee for a battery level only when the charge starts at it", () => {
+    const flat = { components: [{ type: "flat" as const, price: 5 }] };
+    const s = site("s", 1, {
+      tariffs: [tariff("t", [{ ...flat, restrictions: { minVehicleSocPct: 80 } }, energy(0.5)])],
+    });
+    const cost = (from: number) =>
+      estimateSessionCost(s, pickOn(s), facts({ arriveSocPct: from, departSocPct: 90 }))?.amount;
+    expect(cost(70)).toBeCloseTo(10);
+    expect(cost(80)).toBeCloseTo(15);
+  });
+
   it("uses the time rate when only booked drivers have an energy rate", () => {
     const s = site("s", 1, {
       tariffs: [

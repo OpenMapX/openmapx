@@ -328,6 +328,7 @@ function EvPlanStopRow({
           ...(stop.availability ? ["availability"] : []),
           ...(tariffFmt ? ["tariffPrice"] : []),
           ...(costFmt ? ["estimatedCost"] : []),
+          ...(costFmt && stop.mayAddCongestionFee ? ["mayAddCongestionFee"] : []),
         ]);
 
   return (
