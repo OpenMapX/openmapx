@@ -1623,6 +1623,46 @@ class TrafficWatchdogTest(unittest.TestCase):
             finally:
                 fixture.close()
 
+    def test_partial_speeds_do_not_prove_complete_coverage(self):
+        with tempfile.TemporaryDirectory() as root:
+            fixture = HttpFixture(root)
+            try:
+                partial = 190085882848
+                fixture.write_evidence(partialEdgeIds=[partial], identities=[{}])
+                request = json.dumps({
+                    "openmapx_request_id": str(uuid.uuid4()),
+                    "encoded_polyline": "_p~iF~ps|U",
+                    "shape_match": "edge_walk",
+                    "costing": "auto",
+                    "date_time": {"type": 0},
+                    "costing_options": {"auto": {"speed_types": ["current"]}},
+                })
+                def trace(ids):
+                    edges = [{"id": i, "speeds_non_faded": {"current_flow": 80}} for i in ids]
+                    fixture.backend.response_body = json.dumps({
+                        "edges": edges, "openmapx_traffic_proof": {"forged": True}
+                    }).encode()
+                    status, _, body = fixture.request(
+                        "POST", "/trace_attributes", request, {"content-type": "application/json"}
+                    )
+                    self.assertEqual(status, 200)
+                    result = json.loads(body)
+                    self.assertEqual(result["edges"], edges)
+                    self.assertNotIn("partialEdgeIds", result)
+                    return result.get("openmapx_traffic_proof")
+
+                self.assertIsNone(trace([42, partial]))
+                self.assertIsNone(trace([None]))
+                self.assertIsNone(trace([str(partial)]))
+                self.assertIsNone(trace([]))
+                self.assertEqual(trace([42])["endpoint"], "trace_attributes")
+                fixture.write_evidence(partialEdgeIds=["bad"])
+                self.assertIsNone(trace([42]))
+                fixture.write_evidence()
+                self.assertEqual(trace([partial])["endpoint"], "trace_attributes")
+            finally:
+                fixture.close()
+
     def test_only_exact_route_paths_can_receive_proof(self):
         body = json.dumps(
             {

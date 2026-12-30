@@ -199,6 +199,14 @@ def journal_header(path):
         journal = json.loads(raw) if len(raw) <= MAX_JOURNAL_BYTES else None
         if isinstance(journal, dict) and isinstance(journal.get("identities"), list):
             journal["identities"] = journal["identities"][:1]
+        if isinstance(journal, dict) and "partialEdgeIds" in journal:
+            # Keep one lookup per write, not a scan of all edges for each leg.
+            ids = journal["partialEdgeIds"]
+            journal["partialEdgeIds"] = (
+                frozenset(ids) if isinstance(ids, list)
+                and all(type(i) is int and 0 <= i < 1 << 46 for i in ids)
+                else None
+            )
         # A later write within the clock's resolution would look the same.
         if time.time_ns() - found.st_mtime_ns > JOURNAL_SETTLED_NS:
             _journal_known = (version, journal)
@@ -885,7 +893,23 @@ def eligible_request(path, body):
     }
 
 
-def sanitized_response(body, proof=None, streets=None):
+def trace_avoids_partial_edges(value, partial_ids):
+    """A blended current_flow alone cannot certify complete route coverage."""
+    if partial_ids is None:
+        return False
+    if not partial_ids:
+        return True
+    edges = value.get("edges")
+    return isinstance(edges, list) and bool(edges) and all(
+        isinstance(edge, dict)
+        and type(edge.get("id")) is int
+        and 0 <= edge["id"] < 1 << 46
+        and edge["id"] not in partial_ids
+        for edge in edges
+    )
+
+
+def sanitized_response(body, proof=None, streets=None, partial_ids=()):
     try:
         value = json.loads(body)
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -895,7 +919,9 @@ def sanitized_response(body, proof=None, streets=None):
     value.pop("openmapx_traffic_proof", None)
     if streets is not None:
         value["openmapx_osm"] = streets
-    if proof is not None:
+    if proof is not None and (
+        proof["endpoint"] != "trace_attributes" or trace_avoids_partial_edges(value, partial_ids)
+    ):
         value["openmapx_traffic_proof"] = proof
     return json.dumps(value, separators=(",", ":")).encode()
 
@@ -1061,7 +1087,9 @@ class ProofProxyHandler(http.server.BaseHTTPRequestHandler):
                         and not (self.server.graph_dir / MAINTENANCE_FENCE).exists()
                         and loaded[0] == street_identity(self.server.graph_dir)):
                     streets["coverage"] = loaded[1]
-            response_body = sanitized_response(response_body, proof, streets)
+            response_body = sanitized_response(
+                response_body, proof, streets, after.get("partialEdgeIds", ()) if after else ()
+            )
             self.send_response(response.status, response.reason)
             response_connection_headers = {
                 token.strip().lower()

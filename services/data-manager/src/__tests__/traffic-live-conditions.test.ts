@@ -836,7 +836,7 @@ it("reconciles conditions even when the flow request fails", async () => {
 it("reuses measured geometry across speed changes but never across graph generations", async () => {
   let generation = "before",
     speed = 30;
-  const edge = { forward: true, level: 0, tile: 1, index: 7 };
+  const edge = { forward: true, level: 0, tile: 1, index: 7, portion: { from: 0.33, to: 1 } };
   const trace = vi.fn(async () => (generation === "before" ? [edge] : null));
   const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
   const handles = setupCronWithSeams({

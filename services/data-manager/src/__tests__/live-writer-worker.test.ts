@@ -158,7 +158,7 @@ it.skipIf(process.env.OPENMAPX_RUN_BUILT_WORKER_TESTS !== "1")(
         statePath: join(dir, "state.json"),
         csv: "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape,speed_sites\n1,f,30,50,queuing,0.25,0.75,5.1225 52.12;5.1275 52.12,feed-a:1767225600000:1;2\n",
         waysToEdges: new Map([[1, [measured, { ...measured, index: 2 }]]]),
-        speedEdges: new Map([[key, [measured]]]),
+        speedEdges: new Map([[key, [{ ...measured, portion: { from: 0.1, to: 0.9 } }]]]),
       });
       expect(result.speedCoverage?.bySource).toEqual([
         {
@@ -172,7 +172,11 @@ it.skipIf(process.env.OPENMAPX_RUN_BUILT_WORKER_TESTS !== "1")(
         },
       ]);
       expect(result.written).toBe(1);
-      expect(Number(readFileSync(tarPath).readBigUInt64LE(1536 + 32 + 8) & 0x7fn)).toBe(15);
+      const record = readFileSync(tarPath).readBigUInt64LE(1536 + 32 + 8);
+      expect(record & 0x7fn).toBe(15n);
+      // The directed edge has different bounds from the OSM way in the CSV.
+      expect((record >> 28n) & 255n).toBe(26n);
+      expect((record >> 36n) & 255n).toBe(229n);
     } finally {
       await writer.close();
       rmSync(dir, { recursive: true, force: true });

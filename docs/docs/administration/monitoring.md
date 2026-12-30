@@ -232,11 +232,11 @@ Run `openmapx services logs data-manager --tail 100` and find `traffic-live: cyc
 
 Compare `received` with the source's routing count for the same `asOf` and access scope. Each station counts once per source. A missing report means the count is unknown. If `unattributedRows` is positive, some rows lack usable station evidence and the counts can be low.
 
-- **Matched** means at least one directed edge matched. Check `unmatched` for missing ways, direction mismatches or links without a verified full edge. A station with different failures across its rows counts once under `multiple`.
+- **Matched** means at least one directed edge matched. Check `unmatched` for missing ways, direction mismatches or links without a verified match. A station with different failures across its rows counts once under `multiple`.
 - **Resolved** means the traffic archive contained a writable record for a matched edge. A drop here can indicate a missing tile or an outdated edge map.
-- **Applied** counts stations whose measured speed determined at least one committed edge. Closures, lower caps and later writes can replace a speed. Valhalla treats speeds below 2 km/h as unknown in this feed.
+- **Applied** counts stations whose speeds contributed to a committed edge, even if they covered only part of it. Closures, lower caps and later writes can replace a speed. A short measurement can also disappear when Valhalla cannot represent its length. Valhalla treats speeds below 2 km/h as unknown in this feed.
 
-One station can account for several regular edges in `appliedEdges`. A graph write alone cannot tell you whether a particular trip used one of them.
+One station can account for several regular edges in `appliedEdges`. If several stations from the same source contribute to one edge, that edge counts once for the source. A graph write alone cannot tell you whether a particular trip used it. OpenMapX leaves route coverage unknown when a trace crosses a partly measured edge.
 
 ### Why a closure is not applied
 

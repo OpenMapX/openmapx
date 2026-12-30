@@ -2,10 +2,11 @@ type Miss = "invalid_row" | "missing_way" | "no_directed_edge" | "unverified_lin
 
 /** A station number exists only within this CSV. Keep it inside the worker. */
 export interface SpeedContribution {
+  source: string;
   sites: number[];
   miss: Miss | null;
   resolved: boolean;
-  appliedEdges: number;
+  applied: boolean;
 }
 
 export interface SpeedCoverage {
@@ -32,6 +33,7 @@ const SOURCE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export class SpeedCoverageTracker {
   private readonly sources = new Map<string, SpeedContribution[]>();
+  private readonly edges = new Map<string, number>();
   private remaining = MAX_SITE_REFERENCES;
   private refresh: number | undefined;
   private attributedRows = 0;
@@ -59,14 +61,23 @@ export class SpeedCoverageTracker {
     this.remaining -= ids.length;
     this.attributedRows++;
     const contribution: SpeedContribution = {
+      source,
       sites: ids.map(Number),
       miss: "invalid_row",
       resolved: false,
-      appliedEdges: 0,
+      applied: false,
     };
     if (existing) existing.push(contribution);
     else this.sources.set(source, [contribution]);
     return contribution;
+  }
+
+  /** A shared edge credits every contributing station but counts once per source. */
+  appliedEdge(row: SpeedContribution, seen?: Set<string>): void {
+    row.applied = true;
+    if (seen?.has(row.source)) return;
+    seen?.add(row.source);
+    this.edges.set(row.source, (this.edges.get(row.source) ?? 0) + 1);
   }
 
   /** Reduce once after commit, never once per (edge, station) pair. */
@@ -75,13 +86,8 @@ export class SpeedCoverageTracker {
     for (const [source, rows] of this.sources) {
       // A site may enter several rows. Count its furthest successful stage.
       const stages = new Map<number, Miss | "matched" | "resolved" | "applied">();
-      let appliedEdges = 0;
       for (const row of rows) {
-        const stage = row.appliedEdges
-          ? "applied"
-          : row.resolved
-            ? "resolved"
-            : (row.miss ?? "matched");
+        const stage = row.applied ? "applied" : row.resolved ? "resolved" : (row.miss ?? "matched");
         for (const site of row.sites) {
           const previous = stages.get(site);
           if (previous === "applied" || previous === stage) continue;
@@ -90,7 +96,6 @@ export class SpeedCoverageTracker {
             stages.set(site, stage === "matched" ? "matched" : "multiple");
           }
         }
-        appliedEdges += row.appliedEdges;
       }
       let matched = 0,
         resolved = 0,
@@ -109,7 +114,7 @@ export class SpeedCoverageTracker {
         unmatched,
         resolved,
         applied,
-        appliedEdges,
+        appliedEdges: this.edges.get(source) ?? 0,
       });
     }
     bySource.sort((a, b) => a.source.localeCompare(b.source));

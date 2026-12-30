@@ -87,3 +87,99 @@ export function encodeClosedTrafficSpeed(): Buffer {
   buf.writeBigUInt64LE(value, 0);
   return buf;
 }
+
+/** One verified measurement in travel order on a single directed edge. */
+export interface SpeedPiece {
+  from: number;
+  to: number;
+  kph: number;
+}
+
+export interface MeasuredSpeed<T> {
+  record: Buffer;
+  /** Speed over measured distance only, before Valhalla's 2 km/h quantization. */
+  kph: number;
+  /** Known length in Valhalla breakpoint units (out of 255). */
+  covered: number;
+  contributors: T[];
+}
+
+// Division can put an exact 30 km/h just below 30 and lose a whole 2 km/h step.
+function meanSpeed(length: number, time: number): number {
+  const speed = length / time;
+  const nearest = Math.round(speed);
+  return Math.abs(speed - nearest) <= Number.EPSILON * speed * 2 ? nearest : speed;
+}
+
+/**
+ * TrafficSpeed has two cuts and at most three sections. Unknown sections
+ * must be 127, never zero (a closure). Valhalla blends the overall speed
+ * with its own fallback in proportion to the length of the known sections.
+ * Combine touching measurements by travel time. Never fill gaps to fit.
+ */
+export function measuredSpeed<T extends SpeedPiece>(
+  readings: readonly T[],
+  cap = Infinity,
+): MeasuredSpeed<T> | null {
+  if (!(cap >= 2)) return null;
+  const pieces = readings.toSorted((a, b) => a.from - b.from);
+  const runs: { end: number; speed: number }[] = [];
+  const contributors: T[] = [];
+  let covered = 0,
+    time = 0,
+    cursor = 0;
+  for (let i = 0; i < pieces.length; ) {
+    const first = pieces[i];
+    if (!first || !(first.from >= 0 && first.from < first.to && first.to <= 1)) return null;
+    let j = i + 1,
+      end = first.to;
+    while (j < pieces.length) {
+      const next = pieces[j];
+      if (!next || next.from < end) return null;
+      if (next.from !== end) break;
+      if (!(next.to > next.from && next.to <= 1)) return null;
+      end = next.to;
+      j++;
+    }
+    // Round the outside of each continuous stretch inward, once. A
+    // sub-resolution gap still leaves at least one unknown unit.
+    const lo = Math.ceil(first.from * 255),
+      hi = Math.floor(end * 255);
+    let elapsed = 0;
+    for (; i < j; i++) {
+      const piece = pieces[i];
+      if (!piece) return null;
+      const length = Math.min(hi, piece.to * 255) - Math.max(lo, piece.from * 255);
+      if (length <= 0) continue;
+      if (representableTrafficSpeed(piece.kph) === null) return null;
+      elapsed += length / Math.min(piece.kph, cap, MAX_REAL_ENCODED_SPEED * 2);
+      if (piece.kph <= cap) contributors.push(piece);
+    }
+    if (hi <= lo) continue;
+    if (lo > cursor) runs.push({ end: lo, speed: UNKNOWN_TRAFFIC_SPEED_RAW });
+    const speed = representableTrafficSpeed(meanSpeed(hi - lo, elapsed));
+    if (speed === null) return null;
+    runs.push({ end: hi, speed: speed / 2 });
+    if (runs.length > 3) return null;
+    cursor = hi;
+    covered += hi - lo;
+    time += elapsed;
+  }
+  const firstRun = runs[0];
+  if (!firstRun) return null;
+  if (cursor < 255) runs.push({ end: 255, speed: UNKNOWN_TRAFFIC_SPEED_RAW });
+  if (runs.length > 3) return null;
+  const kph = meanSpeed(covered, time);
+  const overall = representableTrafficSpeed(kph);
+  if (overall === null) return null;
+  const record = Buffer.alloc(8);
+  record.writeBigUInt64LE(
+    BigInt(overall / 2) |
+      (BigInt(firstRun.speed) << 7n) |
+      (BigInt(runs[1]?.speed ?? UNKNOWN_TRAFFIC_SPEED_RAW) << 14n) |
+      (BigInt(runs[2]?.speed ?? UNKNOWN_TRAFFIC_SPEED_RAW) << 21n) |
+      (BigInt(firstRun.end) << 28n) |
+      (BigInt(runs[1]?.end ?? 255) << 36n),
+  );
+  return { record, kph, covered, contributors };
+}

@@ -43,7 +43,7 @@ Check that `openconditions-ingest` and `openconditions-contributions-api` start 
 
 Heavy ingestion and federation are optional. For traffic-flow tiles also configure [Martin](./map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
-A counter can report a speed without changing the route. Data Manager uses a [partial link](../developer/service-manifest.md#road-conditions-feeds) only on routing edges that lie entirely inside it and match its road and direction. A short queue can appear in traffic data without covering a complete routing edge.
+A point counter can report a speed without changing the route. A [measured stretch](../developer/service-manifest.md#road-conditions-feeds) can affect the ETA even when it covers only part of a routing edge. Valhalla blends the measured speed with its usual speed in proportion to the distance covered. It uses that blend across the edge, so a trip that starts or ends on the edge can still see the effect of a queue farther along it.
 
 ## Read public data from another server
 
