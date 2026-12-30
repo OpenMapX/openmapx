@@ -1,10 +1,10 @@
 import { createReadStream } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { readGraphGeneration } from "./graph-generation.js";
-import { graphDirectory, requestTrafficMaintenance } from "./maintenance.js";
+import { assertWayFileReady, graphDirectory, requestTrafficMaintenance } from "./maintenance.js";
 import {
   buildShortcutIndex,
   defaultShortcutIndexPath,
@@ -143,6 +143,8 @@ export async function filterWaysToEdges(
   const wayEdgesPath = defaultWayEdgesPath();
   const graphGeneration = deps.readGraphGeneration ?? (() => readGraphGeneration(graphDirectory()));
   const generation = await graphGeneration();
+  await assertWayFileReady(graphDirectory());
+  const before = await stat(wayEdgesPath, { bigint: true });
 
   const result: Record<number, WayEdge[]> = {};
   let edgeCount = 0;
@@ -153,8 +155,20 @@ export async function filterWaysToEdges(
     edgeCount += parsed.edges.length;
   }
 
+  const after = await stat(wayEdgesPath, { bigint: true });
+  await assertWayFileReady(graphDirectory());
+  if (
+    before.dev !== after.dev ||
+    before.ino !== after.ino ||
+    before.ctimeNs !== after.ctimeNs ||
+    before.size !== after.size
+  )
+    throw new Error("Valhalla way file changed during indexing");
   const outputPath = deps.outputPath ?? defaultOutputPath();
-  const json = JSON.stringify({ graphGeneration: generation, ways: result });
+  // Negative lookups belong to this filtered map and graph only. Do not
+  // create a fake edge or suppress a retry for an ID we never looked up.
+  const absentWayIds = [...coveredWayIds].filter((id) => !Object.hasOwn(result, id));
+  const json = JSON.stringify({ graphGeneration: generation, ways: result, absentWayIds });
 
   // The shortcut index goes first and names the map and the graph it belongs
   // to, so a reader never pairs a new map with the previous map's shortcuts:
@@ -198,14 +212,29 @@ export async function filterWaysToEdges(
   });
 
   const wayCount = Object.keys(result).length;
-  deps.logger?.info("ways-to-edges: refreshed", { wayCount, edgeCount, shortcutCount, outputPath });
+  deps.logger?.info("ways-to-edges: refreshed", {
+    wayCount,
+    absentWays: absentWayIds.length,
+    edgeCount,
+    shortcutCount,
+    outputPath,
+  });
   return { wayCount, edgeCount, shortcutCount };
 }
 
-function parseWaysToEdges(raw: string, generation: string): Map<number, WayEdge[]> {
-  const parsed = JSON.parse(raw) as { graphGeneration: string; ways: Record<string, WayEdge[]> };
+function parseWaysToEdges(raw: string, generation: string) {
+  const parsed = JSON.parse(raw) as {
+    graphGeneration: string;
+    ways: Record<string, WayEdge[]>;
+    absentWayIds?: number[];
+  };
   if (parsed.graphGeneration !== generation) throw Error("Way map belongs to a different graph");
-  return new Map(Object.entries(parsed.ways).map(([wayId, edges]) => [Number(wayId), edges]));
+  return {
+    waysToEdges: new Map(
+      Object.entries(parsed.ways).map(([wayId, edges]) => [Number(wayId), edges]),
+    ),
+    absentWayIds: new Set(parsed.absentWayIds),
+  };
 }
 
 /** Reads the JSON map written by `refreshWaysToEdges` back into a `Map`. */
@@ -215,7 +244,7 @@ export async function loadWaysToEdges(
   return parseWaysToEdges(
     await readFile(deps.path ?? defaultOutputPath(), "utf8"),
     await readGraphGeneration(graphDirectory()),
-  );
+  ).waysToEdges;
 }
 
 /**
@@ -226,10 +255,14 @@ export async function loadWaysToEdges(
  */
 export async function loadWaysToEdgesWithShortcuts(
   deps: { path?: string; shortcutIndexPath?: string; graphDirectory?: string } = {},
-): Promise<{ waysToEdges: Map<number, WayEdge[]>; shortcuts: ShortcutEdges[] | null }> {
+): Promise<{
+  waysToEdges: Map<number, WayEdge[]>;
+  absentWayIds: Set<number>;
+  shortcuts: ShortcutEdges[] | null;
+}> {
   const raw = await readFile(deps.path ?? defaultOutputPath(), "utf8");
   const generation = await readGraphGeneration(deps.graphDirectory ?? graphDirectory());
-  const waysToEdges = parseWaysToEdges(raw, generation);
+  const map = parseWaysToEdges(raw, generation);
   let shortcuts: ShortcutEdges[] | null = null;
   try {
     shortcuts = await loadShortcutIndex(deps.shortcutIndexPath ?? defaultShortcutIndexPath(), {
@@ -239,5 +272,5 @@ export async function loadWaysToEdgesWithShortcuts(
   } catch {
     // An unreadable index is no index; the map must still load.
   }
-  return { waysToEdges, shortcuts };
+  return { ...map, shortcuts };
 }

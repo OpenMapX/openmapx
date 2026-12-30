@@ -1,4 +1,9 @@
-import { readConditionsDocument, readProfiles, readSpeedCsv } from "./road-conditions-documents.js";
+import {
+  readConditionsDocument,
+  readProfiles,
+  readSpeedCsv,
+  readSpeedWays,
+} from "./road-conditions-documents.js";
 
 const COVERED_WAYS_FETCH_TIMEOUT_MS = 30_000;
 
@@ -82,24 +87,9 @@ export function parseConditionsWayIds(document: { conditions?: unknown } | null)
 }
 
 /**
- * Resolves the way-id key set for `refreshWaysToEdges` as the UNION of the
- * three feeds that consume the map: `/segments/speed.csv` (the live-traffic
- * writer's ways), `/segments/profiles.json` (the predicted bake's ways) and
- * `/segments/conditions.json` (the ways bound closures and caps sit on).
- *
- * The union buys almost no coverage on its own: measured on production, the
- * speed feed's ways already cover 2,560 of the 2,569 profile ways present in
- * the graph. It exists so the bake can safely re-derive the map from this set
- * immediately before reading it: keyed on profile ways alone, that refresh
- * would strip the live-only ways the every-2-minute writer needs.
- *
- * The profiles and conditions halves are best-effort: the live writer is
- * load-bearing and runs far more often, so a failing companion feed degrades
- * to the live set rather than leaving the map unwritten.
- *
- * Every read carries `roadConditionsFeedToken` as the operator token when set,
- * and each document is bounded and checked against its schema; a companion
- * read that fails is reported through `warn` and left out.
+ * Include quiet links on each rebuild, even for the predicted bake. A
+ * binding prepares an edge lookup only. The live writer still needs a
+ * current speed. Keep the live set if any companion read fails.
  */
 export async function fetchCoveredWayIds(
   roadConditionsFeedUrl: string,
@@ -128,6 +118,12 @@ export async function fetchCoveredWayIds(
   } catch (error) {
     // Best-effort: the live-speed half above is what the frequent writer needs.
     warn(`covered-ways: leaving out condition ways; ${(error as Error).message}`);
+  }
+
+  try {
+    for (const id of await readSpeedWays(read)) ids.add(id);
+  } catch (error) {
+    warn(`covered-ways: leaving out quiet links; ${(error as Error).message}`);
   }
 
   return ids;

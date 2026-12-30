@@ -375,6 +375,77 @@ describe("traffic-live conditions merge", () => {
     handles.stop();
   });
 
+  it("batches speed-only misses even without incidents or partial shapes", async () => {
+    const refreshWaysToEdges = vi.fn(async () => ({ wayCount: 0, edgeCount: 0 }));
+    const handles = setupCronWithSeams({
+      fetchConditionsJson: async () => conditionsBody([]),
+      fetchLiveTrafficCsv: async () =>
+        `${HEADER_ONLY_CSV}12,f,40,60,heavy,0,1,\n13,b,30,50,heavy,0,1,`,
+      getCoveredWayIds: async () => new Set([10, 12, 13]),
+      refreshWaysToEdges,
+    });
+    await handles.trafficLive.run();
+    await flush();
+    await handles.trafficLive.run();
+    await flush();
+    expect(refreshWaysToEdges).toHaveBeenCalledTimes(1);
+    expect(refreshWaysToEdges).toHaveBeenCalledWith(new Set([10, 12, 13]), expect.anything());
+    handles.stop();
+  });
+
+  it("limits the lease to the first retained speed deadline and clears it before renewal", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.parse("2026-09-06T00:00:00Z");
+    vi.setSystemTime(now);
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const handles = setupCronWithSeams({
+      fetchConditionsJson: async () => conditionsBody([]),
+      fetchLiveTrafficCsv: async () =>
+        [
+          `${HEADER_ONLY_CSV.trim()},valid_until_ms,speed_sites`,
+          `10,f,25,100,heavy,0,1,,${now + 90000},tt:${now}:1`,
+          `10,b,50,100,heavy,0,1,,,link:${now}:2`,
+          `10,f,13,100,heavy,0,1,,${now + 45000},tt:${now}:3`,
+          `10,f,12,100,heavy,0,1,,oops,tt:${now}:4`,
+          `truncated,${now + 60000},tt:${now}:5`,
+        ].join("\n"),
+      writeLiveTraffic: write,
+    });
+    await handles.trafficLive.run();
+    const first = write.mock.calls[0]?.[0];
+    expect(first?.validUntil).toBe(new Date(now + 90000).toISOString());
+    expect(first?.csv).toContain("10,f,25,");
+    expect(first?.csv).not.toContain("10,f,13,");
+    expect(first?.csv).not.toContain("10,f,12,");
+    vi.setSystemTime(now + 50000);
+    await handles.trafficLive.run();
+    expect(write.mock.calls[1]?.[0].csv).not.toContain("10,f,25,");
+    expect(write.mock.calls[1]?.[0].csv).toContain("10,b,50,");
+    expect(write.mock.calls[1]?.[0].validUntil).toBe(new Date(now + 350000).toISOString());
+    handles.stop();
+  });
+
+  it("drops the speed when tracing crosses its renewal margin", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.parse("2026-09-06T00:00:00Z");
+    vi.setSystemTime(now);
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const handles = setupCronWithSeams({
+      fetchConditionsJson: async () => conditionsBody([]),
+      fetchLiveTrafficCsv: async () =>
+        `${HEADER_ONLY_CSV.trim()},valid_until_ms,speed_sites\n10,f,40,,heavy,0.25,0.75,5.1225 52.12;5.1275 52.12,${now + 50000},tt:${now}:1`,
+      traceSpanEdges: async () => {
+        vi.setSystemTime(now + 7000);
+        return null;
+      },
+      writeLiveTraffic: write,
+    });
+    await handles.trafficLive.run();
+    expect(write.mock.calls[0]?.[0].csv).not.toContain("10,f,40,");
+    expect(write.mock.calls[0]?.[0].validUntil).toBe(new Date(now + 307000).toISOString());
+    handles.stop();
+  });
+
   it("triggers a ways-to-edges refresh at most once per hour when bound ways are missing from the map", async () => {
     const refreshWaysToEdges = vi.fn(async () => ({ wayCount: 0, edgeCount: 0 }));
     const handles = setupCronWithSeams({
@@ -831,6 +902,27 @@ it("reconciles conditions even when the flow request fails", async () => {
   expect(checks).toBe(1);
   expect(writes).toBe(1);
   cron.stop();
+});
+
+it("keeps a speed trace on unrelated index growth and drops it on remapping", async () => {
+  let ways = waysToEdgesWithTwoForwardEdges();
+  const trace = vi.fn(async () => null);
+  const handles = setupCronWithSeams({
+    fetchConditionsJson: async () => conditionsBody([]),
+    fetchLiveTrafficCsv: async () =>
+      `${HEADER_ONLY_CSV}10,f,40,,heavy,0.25,0.75,5.1225 52.12;5.1275 52.12`,
+    loadWaysToEdges: async () => ways,
+    traceSpanEdges: trace,
+  });
+  await handles.trafficLive.run();
+  ways = waysToEdgesWithTwoForwardEdges();
+  ways.set(20, ways.get(10) ?? []);
+  await handles.trafficLive.run();
+  expect(trace).toHaveBeenCalledTimes(1);
+  ways = waysToEdgesWithWay10();
+  await handles.trafficLive.run();
+  expect(trace).toHaveBeenCalledTimes(2);
+  handles.stop();
 });
 
 it("reuses measured geometry across speed changes but never across graph generations", async () => {

@@ -40,6 +40,7 @@ const provider = createServer((request, response) => {
     authorization: request.headers.authorization,
   });
   if (url.split("?")[0]?.endsWith("/segments/speed.csv")) response.end(HEADER_ONLY_CSV);
+  else if (url.endsWith("/segments/speed-ways.csv")) response.end("way_id");
   else if (url.endsWith("/segments/profiles.json")) response.end("[]");
   else response.end(JSON.stringify({ schema_version: 2, complete: true, conditions: [] }));
 });
@@ -140,12 +141,13 @@ describe("road-conditions feed token", () => {
     expect(seen.every((s) => s.authorization === undefined)).toBe(true);
   });
 
-  it("the covered-way read sends the operator token to all three feeds", async () => {
+  it("the covered-way read sends the operator token to all four feeds", async () => {
     const seen = recordProbeRequests();
     await fetchCoveredWayIds(ROAD_CONDITIONS_FEED_URL, TOKEN, () => {});
     expect(seen.map((s) => s.url.slice(ROAD_CONDITIONS_FEED_URL.length)).sort()).toEqual([
       "/segments/conditions.json",
       "/segments/profiles.json",
+      "/segments/speed-ways.csv",
       "/segments/speed.csv",
     ]);
     expect(seen.every((s) => s.authorization === `Bearer ${TOKEN}`)).toBe(true);

@@ -75,6 +75,7 @@ export const FEED_READS_IN_FLIGHT = 2;
 export const SPEED_CSV_HEADER =
   "way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape";
 
+export const SPEED_DEADLINE_HEADER = `${SPEED_CSV_HEADER},valid_until_ms,speed_sites`;
 export const SPEED_COVERAGE_HEADER = `${SPEED_CSV_HEADER},speed_sites`;
 
 let readsInFlight = 0;
@@ -229,9 +230,15 @@ export const speedCsvSchema = z.string().refine(
   (text) => {
     const end = text.indexOf("\n");
     const header = (end === -1 ? text : text.slice(0, end)).trim();
-    return header === SPEED_CSV_HEADER || header === SPEED_COVERAGE_HEADER;
+    return (
+      header === SPEED_CSV_HEADER ||
+      header === SPEED_COVERAGE_HEADER ||
+      header === SPEED_DEADLINE_HEADER
+    );
   },
-  { message: `expected "${SPEED_CSV_HEADER}" or "${SPEED_COVERAGE_HEADER}"` },
+  {
+    message: `expected "${SPEED_CSV_HEADER}" or "${SPEED_COVERAGE_HEADER}" or "${SPEED_DEADLINE_HEADER}"`,
+  },
 );
 
 export interface ConditionsDocument {
@@ -316,6 +323,44 @@ interface FeedRead {
   url: string;
   token?: string;
   timeoutMs: number;
+}
+
+// Count before collecting. Even a small body made entirely of newlines
+// would expand into millions of entries with an unbounded split.
+const speedWaysSchema = z.string().transform((text, ctx) => {
+  const maxWays = 250_000;
+  const lines = text.trimEnd().split(/\r?\n/, maxWays + 2);
+  const ways = new Set<number>();
+  if (lines[0] === "way_id" && lines.length <= maxWays + 1) {
+    for (let i = 1; i < lines.length; i++) {
+      const field = lines[i] ?? "";
+      if (!/^[1-9]\d{0,15}$/.test(field) || !Number.isSafeInteger(Number(field))) {
+        ctx.addIssue({ code: "custom", message: "invalid OSM way id" });
+        return z.NEVER;
+      }
+      ways.add(Number(field));
+    }
+    return ways;
+  }
+  ctx.addIssue({ code: "custom", message: "invalid or oversized way inventory" });
+  return z.NEVER;
+});
+
+export async function readSpeedWays({ url, token, timeoutMs }: FeedRead): Promise<Set<number>> {
+  const { document } = await withFeedReadSlot(() =>
+    readCapabilityDocument({
+      capability: ROAD_CONDITIONS_CAPABILITY,
+      endpoint: url,
+      path: "/segments/speed-ways.csv",
+      label: "speed way inventory",
+      token,
+      maxBytes: 5 * 1024 * 1024,
+      timeoutMs,
+      format: "text",
+      schema: speedWaysSchema,
+    }),
+  );
+  return document;
 }
 
 export async function readSpeedCsv({

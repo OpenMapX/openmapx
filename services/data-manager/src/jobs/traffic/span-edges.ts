@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { isRoutingRelevantBinding } from "@openmapx/core";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
 import {
@@ -288,18 +289,29 @@ export async function resolveSpanEdges(
 export async function resolveSpeedEdges(
   csv: string,
   cache: SpanEdgeCache,
-  deps: SpanEdgesDeps,
+  deps: SpanEdgesDeps & { visitWay?: (id: number) => void; previousMap?: Map<number, WayEdge[]> },
   trace: typeof traceSpanEdges = traceSpanEdges,
 ) {
   const spans = new Map<string, BoundSpan>();
-  // A shape needs both a coordinate space and a vertex separator.
-  // Station lists alone have semicolons and need no scheduler-side parse.
-  if (csv.includes(" ") && csv.includes(";"))
-    for (const row of parseSpeedCsv(csv, true).rows) {
+  // Check whole ways too when a refresh is due. Reuse the bounded
+  // partial-row pass instead of allocating a second copy of the snapshot.
+  if (deps.visitWay || (csv.includes(" ") && csv.includes(";")))
+    for (const row of parseSpeedCsv(csv, true, deps.visitWay).rows) {
       if (row.partial && deps.waysToEdges.has(row.wayId))
         spans.set(row.partial.key, row.partial.span);
     }
-  for (const key of cache.keys()) if (!spans.has(key)) cache.delete(key);
+  // Within an engine generation an index refresh can add unrelated ways.
+  // Keep a trace only when the edge mapping that proved it is identical.
+  for (const key of cache.keys()) {
+    const span = spans.get(key);
+    if (
+      !span ||
+      (deps.previousMap &&
+        deps.previousMap !== deps.waysToEdges &&
+        !isDeepStrictEqual(deps.previousMap.get(span.wayId), deps.waysToEdges.get(span.wayId)))
+    )
+      cache.delete(key);
+  }
   return resolveTraces(spans, cache, deps, (span, options) => trace(span, options, "speed"));
 }
 

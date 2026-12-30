@@ -28,6 +28,16 @@ export async function optionalStat(path: string) {
     throw error;
   }
 }
+/** Online way export writes in place. Its backup also survives a crash. */
+export async function assertWayFileReady(directory: string) {
+  if (
+    (await optionalStat(join(directory, WAY_MAP_BACKUP))) ||
+    (await optionalStat(join(directory, "traffic-generations.unverified.json")))
+  ) {
+    throw new Error("Cannot filter an unverified Valhalla way file");
+  }
+}
+
 async function read(path: string) {
   return (await optionalStat(path)) ? boundedJson(path) : null;
 }

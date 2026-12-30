@@ -117,18 +117,20 @@ describe("fetchCoveredWayIds", () => {
 
   type Answer = { status: number; body: string } | "drop";
   const ok = (body: string): Answer => ({ status: 200, body });
-  let answers: { speed: Answer; profiles: Answer; conditions: Answer };
+  let answers: { inventory: Answer; speed: Answer; profiles: Answer; conditions: Answer };
   let url = "";
   const warnings: string[] = [];
   const warn = (message: string) => warnings.push(message);
   // The real node:http read runs against this provider.
   const provider = createServer((request, response) => {
     const path = request.url ?? "";
-    const answer = path.endsWith("/segments/speed.csv")
-      ? answers.speed
-      : path.endsWith("/segments/conditions.json")
-        ? answers.conditions
-        : answers.profiles;
+    const answer = path.endsWith("/segments/speed-ways.csv")
+      ? answers.inventory
+      : path.endsWith("/segments/speed.csv")
+        ? answers.speed
+        : path.endsWith("/segments/conditions.json")
+          ? answers.conditions
+          : answers.profiles;
     if (answer === "drop") {
       request.socket.destroy();
       return;
@@ -157,9 +159,30 @@ describe("fetchCoveredWayIds", () => {
     profiles: Answer,
     conditions: Answer = ok(conditionsDocument([])),
   ) => {
-    answers = { speed, profiles, conditions };
+    answers = { speed, profiles, conditions, inventory: ok("way_id") };
   };
   const fetchIds = () => fetchCoveredWayIds(url, undefined, warn);
+
+  it("includes currently quiet roads without duplicating live ones", async () => {
+    stub(ok(SPEED_CSV), ok(PROFILES), ok(CONDITIONS));
+    answers.inventory = ok("way_id\n11\n40\n45");
+    expect(await fetchIds()).toEqual(new Set([11, 22, 33, 40, 45]));
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    "way_id\n40\n1.5",
+    "way_id\n40\n0",
+    "way_id\n9007199254740992",
+    "way_id\n-1",
+    "id\n44",
+    `way_id\n${"40\n".repeat(250_001)}`,
+  ])("rejects a malformed or excessive inventory as a whole (#%#)", async (body) => {
+    stub(ok(SPEED_CSV), ok(PROFILES));
+    answers.inventory = ok(body);
+    expect(await fetchIds()).toEqual(new Set([11, 22]));
+    expect(warnings).toHaveLength(1);
+  });
 
   it("returns the union of live-speed and profile ways", async () => {
     stub(ok(SPEED_CSV), ok(PROFILES));
