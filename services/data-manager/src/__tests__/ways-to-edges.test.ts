@@ -14,6 +14,7 @@ vi.mock("../jobs/traffic/maintenance.js", async (importOriginal) => ({
 
 import {
   decodeGraphId,
+  filterWaysToEdges,
   loadWaysToEdges,
   loadWaysToEdgesWithShortcuts,
   refreshWaysToEdges,
@@ -100,6 +101,16 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     ]);
     expect(loaded).toEqual(expected);
   });
+  it("remembers roads missing from this generation without assigning a graph edge", async () => {
+    await writeEdges(join(dataDir, "valhalla", "osm-pbf", "valhalla_tiles", "way_edges.txt"), [
+      "123,1,73160266",
+    ]);
+    await refreshWaysToEdges(new Set([123, 456]));
+    const loaded = await loadWaysToEdgesWithShortcuts();
+    expect(loaded.absentWayIds).toEqual(new Set([456]));
+    expect(loaded.waysToEdges.has(456)).toBe(false);
+  });
+
   it("reads the real default tile directory and the tile directory beside an overridden traffic.tar", async () => {
     await writeEdges(join(dataDir, "valhalla", "osm-pbf", "valhalla_tiles", "way_edges.txt"), [
       "1,1,73160266",
@@ -156,6 +167,20 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
       await writeEdges(join(tileDir(), "way_edges.txt"), [`500,1,${graphId(coveredPart)}`]);
       await writeGeneration("g1");
     };
+
+    it.each([".traffic-way-edges.previous", "traffic-generations.unverified.json"])(
+      "never refilters a raw way file while %s exists",
+      async (marker) => {
+        await writeGraph();
+        await filterWaysToEdges(new Set([500]));
+        expect(opsCalls).toEqual([]);
+        const before = await readFile(outputPath, "utf8");
+        await writeFile(join(dataDir, "valhalla", "osm-pbf", marker), "pending");
+        await expect(filterWaysToEdges(new Set([501]))).rejects.toThrow(/unverified/);
+        expect(await readFile(outputPath, "utf8")).toEqual(before);
+        expect((await loadWaysToEdgesWithShortcuts()).shortcuts).toHaveLength(1);
+      },
+    );
 
     it("refuses the old filtered map for live traffic and baking after a graph rebuild", async () => {
       await writeGraph();

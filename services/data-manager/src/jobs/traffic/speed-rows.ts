@@ -1,6 +1,45 @@
 import { type BoundSpan, spanKey } from "./conditions-to-edges.js";
-import { SPEED_COVERAGE_HEADER, SPEED_CSV_HEADER } from "./road-conditions-documents.js";
+import {
+  SPEED_COVERAGE_HEADER,
+  SPEED_CSV_HEADER,
+  SPEED_DEADLINE_HEADER,
+} from "./road-conditions-documents.js";
 import { type SpeedContribution, SpeedCoverageTracker } from "./speed-coverage.js";
+
+/**
+ * A graph write has one lease. Drop rows too close to expiry to renew and
+ * cap that lease at the earliest remaining deadline. Keep the eight speed
+ * fields intact for the same strict parser in the tracer and the writer.
+ */
+export function liveSpeedLease(csv: string, renewBy: number) {
+  let deadline = Infinity;
+  const first = csv.indexOf("\n");
+  if (csv.slice(0, first < 0 ? csv.length : first).trim() !== SPEED_DEADLINE_HEADER)
+    return { csv, deadline };
+  const lines = [SPEED_COVERAGE_HEADER];
+  for (let start = first + 1; first >= 0 && start < csv.length; ) {
+    const next = csv.indexOf("\n", start);
+    const line = csv.slice(start, next < 0 ? csv.length : next);
+    start = next < 0 ? csv.length : next + 1;
+    const sites = line.lastIndexOf(",");
+    const until = line.lastIndexOf(",", sites - 1);
+    // A truncated row cannot set the lease for unrelated traffic. Count
+    // separators without expanding an untrusted row into an array.
+    if (until < 7 || sites <= until) continue;
+    let fields = 1;
+    for (let i = 0; i < until && fields <= 8; i++) if (line.charCodeAt(i) === 44) fields++;
+    if (fields !== 8) continue;
+    const field = line.slice(until + 1, sites);
+    if (field !== "") {
+      if (!/^\d{1,16}$/.test(field)) continue;
+      const end = Number(field);
+      if (!Number.isSafeInteger(end) || end <= renewBy) continue;
+      deadline = Math.min(deadline, end);
+    }
+    lines.push(line.slice(0, until) + line.slice(sites));
+  }
+  return { csv: lines.join("\n"), deadline };
+}
 
 interface SpeedRow {
   wayId: number;
@@ -82,6 +121,7 @@ function readKph(csv: string, start: number, end: number): number | null {
 export function parseSpeedCsv(
   csv: string,
   partialOnly = false,
+  visitWay?: (id: number) => void,
 ): { rows: SpeedRow[]; total: number; coverage?: SpeedCoverageTracker } {
   const rows: SpeedRow[] = [];
   const firstBreak = csv.indexOf("\n");
@@ -130,8 +170,9 @@ export function parseSpeedCsv(
     if (losEnd === end) continue;
     // Whole-way rows from the publisher need no substring or coordinate arrays.
     if (end === losEnd + 5 && csv.startsWith(",0,1,", losEnd)) {
-      if (!partialOnly)
-        rows.push({ wayId, dir, contribution, currentKph: readKph(csv, dirEnd + 1, speedEnd) });
+      const currentKph = readKph(csv, dirEnd + 1, speedEnd);
+      if (currentKph !== null) visitWay?.(wayId);
+      if (!partialOnly) rows.push({ wayId, dir, contribution, currentKph });
       continue;
     }
     const fromEnd = nextComma(csv, losEnd + 1, end);
@@ -147,6 +188,7 @@ export function parseSpeedCsv(
     const currentKph = readKph(csv, dirEnd + 1, speedEnd);
     const shape = csv.slice(toEnd + 1, end).trimEnd();
     if (startFraction === 0 && endFraction === 1) {
+      if (!shape && currentKph !== null) visitWay?.(wayId);
       if (!partialOnly && !shape) rows.push({ wayId, dir, contribution, currentKph });
       continue;
     }
@@ -154,6 +196,7 @@ export function parseSpeedCsv(
     const geometry = shapeOf(shape);
     if (!geometry || geometry.length > remaining) continue;
     remaining -= geometry.length;
+    visitWay?.(wayId);
     const span = { wayId, dir, startFraction, endFraction, geometry } satisfies BoundSpan;
     rows.push({
       wayId,

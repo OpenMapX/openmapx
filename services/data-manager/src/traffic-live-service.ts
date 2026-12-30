@@ -45,6 +45,7 @@ import {
   type TracedEdge,
   traceSpanEdges as traceSpanEdgesDefault,
 } from "./jobs/traffic/span-edges.js";
+import { liveSpeedLease } from "./jobs/traffic/speed-rows.js";
 import {
   defaultOutputPath,
   loadWaysToEdgesWithShortcuts as loadWaysToEdgesWithShortcutsDefault,
@@ -77,6 +78,7 @@ interface CachedTrafficGraphData {
   waysStatKey: string;
   shortcutStatKey: string;
   waysToEdges: Map<number, WayEdge[]>;
+  absentWayIds: Set<number>;
   shortcuts: ShortcutEdges[] | null;
   hostGraphGeneration: string;
   graphDataKey: string;
@@ -286,6 +288,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   let spanEdgeCache: SpanEdgeCache | null = null;
   const speedCache: SpanEdgeCache = new Map();
   let speedGeneration: string | undefined;
+  let speedMap: Map<number, WayEdge[]> | undefined;
 
   // Never rejects: a conditions failure must degrade the closures, not the
   // live-speed write that shares this cycle.
@@ -410,6 +413,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         log.warn("traffic-live: policy authority unavailable; withholding road-event effects");
       }
       let waysToEdges = new Map<number, WayEdge[]>();
+      let absentWayIds = new Set<number>();
       // `null` while no shortcut index matches the map: shortcut edges then get
       // no record, and searches that travel them miss this cycle's traffic.
       let shortcuts: ShortcutEdges[] | null = [];
@@ -456,6 +460,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
             )
               throw new Error("Traffic graph changed while loading edge map");
             waysToEdges = cachedGraphData.waysToEdges;
+            absentWayIds = cachedGraphData.absentWayIds;
             shortcuts = cachedGraphData.shortcuts;
             hostGraphGeneration = cachedGraphData.hostGraphGeneration;
             graphDataKey = cachedGraphData.graphDataKey;
@@ -476,6 +481,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
             )
               throw new Error("Traffic graph changed while loading edge map");
             waysToEdges = loaded.waysToEdges;
+            absentWayIds = loaded.absentWayIds;
             shortcuts = loaded.shortcuts;
             engineGeneration = after.generation;
             engineBootId = after.engineBootId;
@@ -493,6 +499,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
                 waysStatKey,
                 shortcutStatKey,
                 waysToEdges,
+                absentWayIds,
                 shortcuts,
                 hostGraphGeneration,
                 graphDataKey: nextGraphDataKey,
@@ -537,10 +544,21 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
       }
       // Prioritise incidents within the same trace budget. Missing speed proof
       // must still reach reconciliation so an earlier write is cleared.
+      const sourceCsv = csv;
+      let lease = liveSpeedLease(sourceCsv, Date.now() + TRAFFIC_LEASE_RENEWAL_MS);
+      csv = lease.csv;
+      const canRefresh =
+        !graphUnattested &&
+        Date.now() - lastMissingWaysRefreshAt > MISSING_WAYS_REFRESH_MIN_INTERVAL_MS;
+      let speedMiss = false;
+      const visitWay = (id: number) => {
+        if (!speedMiss && !waysToEdges.has(id) && !absentWayIds.has(id)) speedMiss = true;
+      };
       let speedEdges: Map<string, TracedEdge[]> | undefined;
-      if (speedGeneration !== hostGraphGeneration) {
+      if (graphUnattested || speedGeneration !== engineGeneration) {
         speedCache.clear();
-        speedGeneration = hostGraphGeneration;
+        speedGeneration = engineGeneration;
+        speedMap = undefined;
       }
       try {
         const speeds = await resolveSpeedEdges(
@@ -550,12 +568,16 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
             valhallaUrl,
             waysToEdges,
             logger: log,
+            visitWay: canRefresh ? visitWay : undefined,
+            previousMap: speedMap,
             budgetMs: Math.max(0, SPAN_TRACE_BUDGET_MS - (Date.now() - traceStart)),
           },
           traceSpan,
         );
         speedEdges = speeds.resolved;
+        speedMap = waysToEdges;
       } catch (err) {
+        speedCache.clear();
         log.warn("traffic-live: measured link tracing failed; partial speeds withheld", {
           err: (err as Error).message,
         });
@@ -567,6 +589,11 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
       // Anything ending before a renewal could replace it is left out now, so
       // no lease this write grants can lapse before the next write.
       const renewBy = Date.now() + TRAFFIC_LEASE_RENEWAL_MS;
+      // Tracing can take long enough to cross the renewal margin.
+      if (lease.deadline <= renewBy) {
+        lease = liveSpeedLease(sourceCsv, renewBy);
+        csv = lease.csv;
+      }
       const lasting = conditions.filter((c) => {
         const until = conditionRoutingDecision(c).validUntil;
         return until === null || Date.parse(until) > renewBy;
@@ -596,20 +623,20 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
       }
       let refreshMap = false;
       if (
-        mapped.missingWayIds.size > 0 &&
-        Date.now() - lastMissingWaysRefreshAt > MISSING_WAYS_REFRESH_MIN_INTERVAL_MS
+        canRefresh &&
+        (speedMiss || [...mapped.missingWayIds].some((id) => !absentWayIds.has(id)))
       ) {
         lastMissingWaysRefreshAt = Date.now();
         log.info("traffic-live: bound ways missing from way→edge map, scheduling refresh", {
           missing: mapped.missingWayIds.size,
+          speedMiss,
         });
         refreshMap = true;
       }
       // The index is written by the same refresh as the map. A map from before
       // shortcut records existed, or one whose index could not be built, gets
       // another refresh: after an hour at first, then at doubling intervals up
-      // to a day, because each one runs `valhalla_ways_to_edges` over the
-      // whole graph and a refresh that keeps failing will fail again.
+      // to a day, because each attempt scans the whole raw way file.
       if (shortcuts !== null) {
         lastMissingShortcutsRefreshAt = 0;
         missingShortcutsRefreshIntervalMs = MISSING_WAYS_REFRESH_MIN_INTERVAL_MS;
@@ -629,12 +656,10 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         );
         refreshMap = true;
       }
-      // Fire-and-forget: a `valhalla_ways_to_edges` run is far slower than a
-      // 2-minute cycle, and this cycle's write must not wait on it.
+      // Do not block this write on a scan of the raw way file and tiles.
       if (refreshMap) void deps.refreshWaysToEdges();
-      // Live speeds alone hold the full lease. Written road-event overrides
-      // also hold it to the policy, the conditions set and each contributing
-      // effect's own deadline.
+      // Road-event overrides further limit the lease by policy, the age
+      // of the conditions snapshot and each contributing effect's deadline.
       const overrides = roadConditionsMode === "active" ? mapped.overrides : new Map();
       const contributors = new Set(
         [...overrides.values()].flatMap((o) => [o.observationId, ...(o.contributorIds ?? [])]),
@@ -658,7 +683,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
                 }),
             ];
       const validUntil = new Date(
-        Math.min(Date.now() + TRAFFIC_LEASE_MAX_MS, ...overrideDeadlines),
+        Math.min(Date.now() + TRAFFIC_LEASE_MAX_MS, lease.deadline, ...overrideDeadlines),
       ).toISOString();
       const writeId = randomUUID();
       const result = await writeLive({

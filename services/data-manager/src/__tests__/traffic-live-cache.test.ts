@@ -127,6 +127,7 @@ describe("traffic-live graph data caching", () => {
     tarPath: string,
     overrides: {
       writeLiveTraffic?: (deps: WriteLiveTrafficDeps) => Promise<WriteLiveTrafficResult>;
+      refresh?: () => Promise<void>;
       csv?: () => string;
       conditions?: () => string;
     } = {},
@@ -137,7 +138,7 @@ describe("traffic-live graph data caching", () => {
       roadConditionsFeedToken: "",
       nextScheduledRun: () => undefined,
       scheduleGraphMaintenanceCheck: () => {},
-      refreshWaysToEdges: async () => {},
+      refreshWaysToEdges: overrides.refresh ?? (async () => {}),
       log: { info: () => {}, warn: () => {}, error: () => {} },
       options: {
         trafficTarPath: tarPath,
@@ -159,6 +160,28 @@ describe("traffic-live graph data caching", () => {
     services.push(svc);
     return svc;
   }
+
+  it("distinguishes known graph misses from new speed ways on both cold and cached reads", async () => {
+    const { dataDir, graphDir, tarPath, waysPath, shortcutPath } = setupFixtureDir();
+    writeGraphMetadata(graphDir, "gen-1", "boot-1");
+    const raw = JSON.stringify({ graphGeneration: "gen-1", ways: {}, absentWayIds: [10] });
+    await atomicWriteFile(waysPath, raw, { durability: "visibility", createParentDirectory: true });
+    await writeShortcutsFile(shortcutPath, "gen-1", raw, []);
+    const refresh = vi.fn(async () => {});
+    let id = 10;
+    const svc = makeService(dataDir, tarPath, {
+      refresh,
+      writeLiveTraffic: async (d) => stubWriteResult(d),
+      csv: () =>
+        `way_id,dir,current_kph,free_flow_kph,los,from_fraction,to_fraction,shape\n${id},f,30,50,queuing,0,1,`,
+    });
+    await svc.run();
+    await svc.run();
+    expect(refresh).not.toHaveBeenCalled();
+    id = 11;
+    await svc.run();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 
   it("reuses cached waysToEdges, shortcuts, hostGraphGeneration, and graphDataKey across steady-state cycles without re-reading disk", async () => {
     const { dataDir, graphDir, tarPath, waysPath, shortcutPath } = setupFixtureDir();

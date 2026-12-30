@@ -40,6 +40,7 @@ import {
 } from "./jobs/traffic/bake-predicted.js";
 import { ensureTrafficExtract, isTrafficExtractStale } from "./jobs/traffic/ensure-extract.js";
 import {
+  filterWaysToEdges,
   loadWaysToEdges,
   type RefreshWaysToEdgesResult,
   refreshWaysToEdges as refreshWaysToEdgesDefault,
@@ -710,14 +711,19 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   // The way_id → GraphId map is refreshed from the current OpenConditions key
   // set so both traffic writers see ways added since the last graph rebuild.
   // It runs inside a traffic-maintenance execution.
-  const refreshWaysToEdgesMap = async (): Promise<void> => {
+  const refreshWaysToEdgesMap = async (refilter = false): Promise<void> => {
     if (!options.getCoveredWayIds) {
       log.info("ways-to-edges: refresh skipped (no covered-way-id source configured)");
       return;
     }
     try {
       const coveredWayIds = await options.getCoveredWayIds();
-      const result = await refreshWaysToEdges(coveredWayIds, { logger: log });
+      // Live misses need only the existing, generation-checked raw map.
+      // Keep watchdog regeneration for scheduled maintenance and the bake.
+      const refresh = refilter
+        ? (options.refreshWaysToEdges ?? filterWaysToEdges)
+        : refreshWaysToEdges;
+      const result = await refresh(coveredWayIds, { logger: log });
       log.info("ways-to-edges: refresh complete", {
         wayCount: result.wayCount,
         edgeCount: result.edgeCount,
@@ -759,8 +765,8 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     return true;
   };
 
-  const runWaysToEdgesRefresh = (): Promise<void> =>
-    trafficMaintenance("ways-to-edges", refreshWaysToEdgesMap);
+  const runWaysToEdgesRefresh = (refilter = false): Promise<void> =>
+    trafficMaintenance("ways-to-edges", () => refreshWaysToEdgesMap(refilter));
 
   const runTrafficExtractStartup = async (): Promise<void> => {
     if (trafficExtractUnused("startup check")) return;
@@ -837,7 +843,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     roadConditionsFeedToken,
     nextScheduledRun: () => crons.trafficLiveCron?.nextRun()?.getTime(),
     scheduleGraphMaintenanceCheck,
-    refreshWaysToEdges: runWaysToEdgesRefresh,
+    refreshWaysToEdges: () => runWaysToEdgesRefresh(true),
   });
 
   const bake = options.bakePredicted ?? bakePredictedDefault;
