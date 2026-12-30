@@ -61,6 +61,12 @@ export interface EnergyTariffRestrictions {
   maxPowerKw?: number;
   minDurationSec?: number;
   maxDurationSec?: number;
+  /** The battery levels, in percent, the element applies from and up to. */
+  minVehicleSocPct?: number;
+  maxVehicleSocPct?: number;
+  /** The percentages of the site in use the element applies from and up to. */
+  minCongestionPct?: number;
+  maxCongestionPct?: number;
   reservation?: string;
   /**
    * The booking made ahead of arrival the element prices: `booking`, its
@@ -104,6 +110,8 @@ export interface EnergyTariff extends ContributingRecord {
         | "time"
         | "flat"
         | "parking_time"
+        /** Per hour, on top of the other prices, while the operator counts the site as busy. */
+        | "congestion_time"
         | "session"
         | "idle"
         | "reservation"

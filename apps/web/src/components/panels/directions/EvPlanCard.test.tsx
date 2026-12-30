@@ -153,6 +153,23 @@ describe("EvPlanCard", () => {
     screen.getByText(/directions\.ev\.contractTariff/);
   });
 
+  it("says that a stop's cost and the trip's leave out a possible congestion fee", () => {
+    const stop = nth(baseResult.stops, 0);
+    const totals = {
+      ...baseResult.totals,
+      estimatedCost: { amount: 20, currency: "EUR", homeKwh: 10, publicKwh: 25 },
+    };
+    const { rerender } = render(<EvPlanCard result={{ ...baseResult, totals }} />, {
+      wrapper: createQueryWrapper(),
+    });
+    expect(screen.queryByText(/ongestion/)).toBeNull();
+
+    const stops = [{ ...stop, mayAddCongestionFee: true as const }];
+    rerender(<EvPlanCard result={{ ...baseResult, totals, stops }} />);
+    screen.getByText("directions.ev.mayAddCongestionFee");
+    screen.getByText("directions.ev.tripCostCongestion");
+  });
+
   it("says that a charger is for customers only", () => {
     const stop = nth(baseResult.stops, 0);
     const { rerender } = render(<EvPlanCard result={baseResult} />, {

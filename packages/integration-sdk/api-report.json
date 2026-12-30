@@ -6770,7 +6770,7 @@
             "signature": "string"
           },
           "elements": {
-            "signature": "{ components: { type: \"distance\" | \"energy\" | \"flat\" | \"idle\" | \"parking_time\" | \"reservation\" | \"session\" | \"time\"; price: number; vatPct?: number | undefined; stepSize?: number | undefined; }[]; restrictions?: EnergyTariffRestrictions | undefined; }[]"
+            "signature": "{ components: { type: \"congestion_time\" | \"distance\" | \"energy\" | \"flat\" | \"idle\" | \"parking_time\" | \"reservation\" | \"session\" | \"time\"; price: number; vatPct?: number | undefined; stepSize?: number | undefined; }[]; restrictions?: EnergyTariffRestrictions | undefined; }[]"
           },
           "energyMix?": {
             "signature": "EnergyMix | undefined"
@@ -6814,6 +6814,9 @@
           "endTime?": {
             "signature": "string | undefined"
           },
+          "maxCongestionPct?": {
+            "signature": "number | undefined"
+          },
           "maxCurrentA?": {
             "signature": "number | undefined"
           },
@@ -6826,6 +6829,12 @@
           "maxPowerKw?": {
             "signature": "number | undefined"
           },
+          "maxVehicleSocPct?": {
+            "signature": "number | undefined"
+          },
+          "minCongestionPct?": {
+            "signature": "number | undefined"
+          },
           "minCurrentA?": {
             "signature": "number | undefined"
           },
@@ -6836,6 +6845,9 @@
             "signature": "number | undefined"
           },
           "minPowerKw?": {
+            "signature": "number | undefined"
+          },
+          "minVehicleSocPct?": {
             "signature": "number | undefined"
           },
           "reservation?": {

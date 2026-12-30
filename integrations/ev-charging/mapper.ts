@@ -36,7 +36,8 @@ import {
 import strings from "./strings/en.json" with { type: "json" };
 
 type Row = [I18nToken, Translatable | Translatable[]];
-type Component = EnergyTariff["elements"][number]["components"][number];
+type TariffElement = EnergyTariff["elements"][number];
+type Component = TariffElement["components"][number];
 type Day = NonNullable<EnergyTariffRestrictions["days"]>[number];
 
 /** Every connector standard the strings label; any other is shown as it is written. */
@@ -543,8 +544,17 @@ function energyMixSection(site: ChargingSite): DataSourceDetailSection | null {
   return { title: token("section.energyMix"), type: "table", rows, sectionIcon: "eco" };
 }
 
-/** A component's price with its unit; the client formats the amount in the reader's locale. */
-function priceToken(component: Component, currency: string): I18nToken {
+/**
+ * A component's price with its unit; the client formats the amount in the
+ * reader's locale. Operators quote a congestion fee per minute; the price
+ * names the fee unless the row's label does.
+ */
+function priceToken(component: Component, currency: string, inLabel: boolean): I18nToken {
+  if (component.type === "congestion_time") {
+    const perMinute = Math.round((component.price / 60) * 10_000) / 10_000;
+    const amount = money(perMinute, currency);
+    return token(inLabel ? "price.congestion_time" : "price.congestion_time_named", { amount });
+  }
   return token(`price.${component.type}`, { amount: money(component.price, currency) });
 }
 
@@ -587,11 +597,13 @@ function bounds(
   return undefined;
 }
 
+/** Whether an element prices only congestion, which is paid on top of the charge. */
+const isSurcharge = ({ components }: TariffElement): boolean =>
+  components.length > 0 && components.every((c) => c.type === "congestion_time");
+
 /** When and for what a tariff element's prices apply, e.g. "Mon–Fri, 18:00–08:00, ≥50 kW". */
-function qualifierOf(
-  r: EnergyTariffRestrictions | undefined,
-  exclVat: boolean,
-): Translatable | undefined {
+function qualifierOf(element: TariffElement, exclVat: boolean): Translatable | undefined {
+  const r = element.restrictions;
   const parts: Translatable[] = [];
   if (r?.days?.length) {
     const days = daysToken(r.days);
@@ -621,6 +633,12 @@ function qualifierOf(
   const maxDuration = r?.maxDurationSec ? durationToken(r.maxDurationSec) : undefined;
   const duration = bounds(minDuration, maxDuration, "duration");
   if (duration) parts.push(duration);
+  const battery = bounds(r?.minVehicleSocPct, r?.maxVehicleSocPct, "battery");
+  if (battery) parts.push(battery);
+  const congestion = bounds(r?.minCongestionPct, r?.maxCongestionPct, "congestion");
+  if (congestion) parts.push(congestion);
+  // The operator applies the fee at busy times, whether or not it says how busy.
+  else if (isSurcharge(element)) parts.push(token("qualifier.busy"));
   if (r?.reservation === "reservation") parts.push(token("qualifier.reservation"));
   if (r?.reservation === "reservation_expires") parts.push(token("qualifier.reservationExpires"));
   if (r?.booking) {
@@ -747,7 +765,8 @@ function groupLabels(site: ChargingSite): {
 
 /**
  * One row per tariff element: its prices, and when they apply beneath, under
- * its tariff's label, else the kind of its prices. Identical rows (feeds that
+ * its tariff's label, else the kind of its prices. Congestion fees follow the
+ * tariff's other prices. Identical rows (feeds that
  * repeat a tariff) show once; a run of rows under the same label names it once.
  */
 function pricingRows(site: ChargingSite): PricingRow[] {
@@ -756,15 +775,20 @@ function pricingRows(site: ChargingSite): PricingRow[] {
   const seen = new Set<string>();
   for (const [index, tariff] of site.tariffs.entries()) {
     if (repeats.has(index)) continue;
-    for (const element of tariff.elements) {
+    const elements = tariff.elements.toSorted(
+      (a, b) => Number(isSurcharge(a)) - Number(isSurcharge(b)),
+    );
+    for (const element of elements) {
       const kinds = [...new Set(element.components.map((c) => c.type))];
       const label = labels[index] ?? joinParts(kinds.map((kind) => token(`pricing.${kind}`))) ?? "";
       const price =
         joinParts(
-          element.components.map((c) => priceToken(c, tariff.currency)),
+          element.components.map((c) =>
+            priceToken(c, tariff.currency, !labels[index] && kinds.length === 1),
+          ),
           "pricing.plus",
         ) ?? "";
-      const conditions = qualifierOf(element.restrictions, tariff.priceIncludesVat === false);
+      const conditions = qualifierOf(element, tariff.priceIncludesVat === false);
       const row: PricingRow = [label, price, conditions ?? ""];
       const key = JSON.stringify(row);
       if (seen.has(key)) continue;

@@ -151,6 +151,14 @@ export function EvPlanCard({
           {t("assumedTemperature", { temperature: temperature(ambientTempC) })}
         </Typography>
       )}
+      {estimatedCost && result.stops.some((stop) => stop.mayAddCongestionFee) && (
+        <Typography
+          variant="caption"
+          sx={{ color: "text.secondary", display: "block", px: 2, pb: 1 }}
+        >
+          {t("tripCostCongestion")}
+        </Typography>
+      )}
       <RoadConditionNotice impact={result.roadConditionImpact} sx={{ px: 2, pb: 1 }} />
 
       <AttributionStrip
@@ -320,6 +328,7 @@ function EvPlanStopRow({
           ...(stop.availability ? ["availability"] : []),
           ...(tariffFmt ? ["tariffPrice"] : []),
           ...(costFmt ? ["estimatedCost"] : []),
+          ...(costFmt && stop.mayAddCongestionFee ? ["mayAddCongestionFee"] : []),
         ]);
 
   return (
@@ -405,6 +414,11 @@ function EvPlanStopRow({
             sx={{ color: "text.secondary", display: "block", mt: 0.25 }}
           >
             {[costFmt, tariffFmt, contractFmt].filter(Boolean).join(", ")}
+          </Typography>
+        )}
+        {costFmt && stop.mayAddCongestionFee && (
+          <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+            {t("mayAddCongestionFee")}
           </Typography>
         )}
       </ButtonBase>

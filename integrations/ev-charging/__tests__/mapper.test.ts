@@ -10,6 +10,7 @@ import {
   type ChargingConnector,
   type ChargingSite,
   type EnergyTariff,
+  type EnergyTariffRestrictions,
   type Evse,
   type EvseStatus,
 } from "@openmapx/mobility-core/ev-charging";
@@ -465,6 +466,62 @@ describe("mapChargingSiteToDetail", () => {
         "Sat, Sun, 2026-12-24 – 2026-12-26, ≥50 kW, ≤30 kWh, ≤32 A, from 2 h, excl. VAT",
       ],
       ["Parking", "€0.10/h parking", "Mon, Wed, from 22:00, from 90 min, excl. VAT"],
+    ]);
+  });
+
+  it("shows a congestion fee per minute, with its free minutes and when it applies", () => {
+    const pricing = (restrictions: EnergyTariffRestrictions) => {
+      const fee = (price: number, over: EnergyTariffRestrictions = {}) => ({
+        components: [{ type: "congestion_time" as const, price, stepSize: 60 }],
+        restrictions: { ...restrictions, ...over },
+      });
+      const elements = [
+        fee(0, { maxDurationSec: 300 }),
+        fee(30),
+        { components: [{ type: "energy" as const, price: 0.46 }] },
+      ];
+      return section(
+        mapChargingSiteToDetail(makeSite({ tariffs: [tariff({ elements })] })).sections,
+        "Pricing",
+      );
+    };
+    const france = pricing({ minVehicleSocPct: 80, minCongestionPct: 90 });
+    expect(rowsOf(france)).toEqual([
+      ["Energy", "€0.46/kWh", ""],
+      [
+        "Congestion fee",
+        "€0.00/min",
+        "up to 5 min, from 80% battery, with at least 90% of the site in use",
+      ],
+      ["Congestion fee", "€0.50/min", "from 80% battery, with at least 90% of the site in use"],
+    ]);
+    expect(rowsOf(france, "de")[2]).toEqual([
+      "Überlastungsgebühr",
+      "0,50 €/Min.",
+      "ab 80 % Akkustand, ab 90 % Auslastung",
+    ]);
+    // Finland's tariff does not say when.
+    expect(rowsOf(pricing({})).slice(1)).toEqual([
+      ["Congestion fee", "€0.00/min", "up to 5 min, when the site is busy"],
+      ["Congestion fee", "€0.50/min", "when the site is busy"],
+    ]);
+  });
+
+  it("names a congestion fee whose row is labelled by its tariff or prices energy too", () => {
+    const fee = { type: "congestion_time" as const, price: 30 };
+    const energy = { type: "energy" as const, price: 0.46 };
+    const rows = (...tariffs: EnergyTariff[]) =>
+      rowsOf(section(mapChargingSiteToDetail(makeSite({ tariffs })).sections, "Pricing"));
+    const elements = [{ components: [fee] }, { components: [energy] }];
+    expect(
+      rows(tariff({ id: "A", type: "ad_hoc", elements }), tariff({ id: "B", type: "member" })),
+    ).toEqual([
+      ["Ad hoc", "€0.46/kWh", ""],
+      ["", "€0.50/min congestion fee", "when the site is busy"],
+      ["Member", "€0.59/kWh", ""],
+    ]);
+    expect(rows(tariff({ elements: [{ components: [energy, fee] }] }))).toEqual([
+      ["Energy, Congestion fee", "€0.46/kWh + €0.50/min congestion fee", ""],
     ]);
   });
 
