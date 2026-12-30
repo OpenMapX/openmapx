@@ -759,9 +759,14 @@ function groupLabels(site: ChargingSite): {
   return { labels, repeats };
 }
 
+/** Whether an element prices only congestion, which is paid on top of the charge. */
+const isSurcharge = ({ components }: EnergyTariff["elements"][number]): boolean =>
+  components.length > 0 && components.every((c) => c.type === "congestion_time");
+
 /**
  * One row per tariff element: its prices, and when they apply beneath, under
- * its tariff's label, else the kind of its prices. Identical rows (feeds that
+ * its tariff's label, else the kind of its prices. Congestion fees follow the
+ * tariff's other prices. Identical rows (feeds that
  * repeat a tariff) show once; a run of rows under the same label names it once.
  */
 function pricingRows(site: ChargingSite): PricingRow[] {
@@ -770,7 +775,10 @@ function pricingRows(site: ChargingSite): PricingRow[] {
   const seen = new Set<string>();
   for (const [index, tariff] of site.tariffs.entries()) {
     if (repeats.has(index)) continue;
-    for (const element of tariff.elements) {
+    const elements = tariff.elements.toSorted(
+      (a, b) => Number(isSurcharge(a)) - Number(isSurcharge(b)),
+    );
+    for (const element of elements) {
       const kinds = [...new Set(element.components.map((c) => c.type))];
       const label = labels[index] ?? joinParts(kinds.map((kind) => token(`pricing.${kind}`))) ?? "";
       const price =

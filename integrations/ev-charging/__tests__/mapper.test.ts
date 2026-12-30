@@ -486,21 +486,21 @@ describe("mapChargingSiteToDetail", () => {
     };
     const france = pricing({ minVehicleSocPct: 80, minCongestionPct: 90 });
     expect(rowsOf(france)).toEqual([
+      ["Energy", "€0.46/kWh", ""],
       [
         "Congestion fee",
         "€0.00/min",
         "up to 5 min, from 80% battery, with at least 90% of the site in use",
       ],
       ["Congestion fee", "€0.50/min", "from 80% battery, with at least 90% of the site in use"],
-      ["Energy", "€0.46/kWh", ""],
     ]);
-    expect(rowsOf(france, "de")[1]).toEqual([
+    expect(rowsOf(france, "de")[2]).toEqual([
       "Überlastungsgebühr",
       "0,50 €/Min.",
       "ab 80 % Akkustand, ab 90 % Auslastung",
     ]);
     // Finland's tariff does not say when.
-    expect(rowsOf(pricing({})).slice(0, 2)).toEqual([
+    expect(rowsOf(pricing({})).slice(1)).toEqual([
       ["Congestion fee", "€0.00/min", "up to 5 min, when the site is busy"],
       ["Congestion fee", "€0.50/min", "when the site is busy"],
     ]);
