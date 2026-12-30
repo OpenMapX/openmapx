@@ -15,6 +15,7 @@ import {
   FEED_READS_IN_FLIGHT,
   PROFILES_JSON_MAX_BYTES,
   PROFILES_MAX_ARRAY_VALUES,
+  PROFILES_MAX_CONTAINERS,
   PROFILES_MAX_MEMBERS,
   PROFILES_MAX_ROWS,
   readConditionsDocument,
@@ -459,12 +460,12 @@ describe("the profiles document", () => {
     expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
   }, 60_000);
 
-  it("accepts 13,000 partial profiles with two source receipts each", async () => {
+  it("accepts 13,000 partial profiles with 36 vertices and two source receipts each", async () => {
     const receipt = {
       id: "test",
       name: "agency",
       url: "https://example.org",
-      licence: "CC0",
+      licence: { id: "CC0", attribution: { name: "agency" } },
       version: 1,
       description: "traffic",
       provider: "agency",
@@ -476,10 +477,7 @@ describe("the profiles document", () => {
       ...profile(1),
       from_fraction: 0.1,
       to_fraction: 0.9,
-      geometry: [
-        [5, 52],
-        [5.01, 52],
-      ],
+      geometry: Array.from({ length: 36 }, (_, i) => [5 + i / 10000, 52]),
       contributors: [receipt, { ...receipt, id: "other" }],
       lineage_version: 1,
       native_sources: ["test", "other"],
@@ -490,6 +488,19 @@ describe("the profiles document", () => {
     );
     const document = await withServer((_request, response) => response.end(body), readProfilesFrom);
     expect(document).toHaveLength(13000);
+  });
+
+  it("bounds profile containers before parsing a single oversized geometry", async () => {
+    const body = `[{"geometry":[${"[],".repeat(PROFILES_MAX_CONTAINERS)}[]]}]`;
+    const parse = vi.spyOn(JSON, "parse");
+    await withServer(
+      (_request, response) => response.end(body),
+      (base) =>
+        expect(readProfilesFrom(base)).rejects.toThrow(
+          `profiles feed has more than ${PROFILES_MAX_CONTAINERS} objects and arrays`,
+        ),
+    );
+    expect(parse.mock.calls.some(([text]) => text === body)).toBe(false);
   });
 
   it("bounds distinct field names independently of total profile fields", async () => {

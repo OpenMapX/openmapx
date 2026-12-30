@@ -265,59 +265,102 @@ describe("bakePredicted", () => {
       });
       await expect(bakePredicted(deps)).rejects.toThrow("Incomplete predicted traffic trace pass");
       expect(opsCalls).toHaveLength(0);
-      deps.trace = async () => {
+      deps.trace = async (span) => {
         clock += 95;
-        return null;
+        return span.startFraction === 0 ? [edgeAt(1)] : null;
       };
-      expect(await bakePredicted(deps)).toMatchObject({ built: true, rows: 0 });
+      expect(await bakePredicted(deps)).toMatchObject({ built: true, rows: 1 });
     } finally {
       now.mockRestore();
     }
   });
 
-  it("isolates individual trace failures but stops a bake during an outage", async () => {
-    const a = {
-      ...profileFor("3001"),
-      from_fraction: 0.1,
-      to_fraction: 0.2,
-      geometry: [
-        [6, 50],
-        [6.1, 50],
-      ] as [number, number][],
-    };
-    const b = { ...a, from_fraction: 0.3, to_fraction: 0.4 };
-    const fetchProfiles = async () => [a, b];
-    await expect(
-      bakePredicted(makeDeps({ fetchProfiles, trace: async () => undefined })),
-    ).rejects.toThrow("Incomplete predicted traffic trace pass");
+  const stretch: ProfileSegment = {
+    ...profileFor("3001"),
+    from_fraction: 0.1,
+    to_fraction: 0.2,
+    geometry: [
+      [6, 50],
+      [6.1, 50],
+    ],
+  };
+  const fetchStretches = async () => [
+    stretch,
+    { ...stretch, from_fraction: 0.3, to_fraction: 0.4 },
+    { ...stretch, from_fraction: 0.5, to_fraction: 0.6 },
+  ];
+
+  it("retries only unanswered traces and keeps both matches and definitive mismatches", async () => {
+    const calls: number[] = [];
     const result = await bakePredicted(
       makeDeps({
-        fetchProfiles,
-        trace: async (span) => (span.startFraction === 0.3 ? [edgeAt(1)] : undefined),
+        fetchProfiles: fetchStretches,
+        trace: async ({ startFraction }) => {
+          calls.push(startFraction);
+          if (startFraction === 0.1) return null;
+          if (startFraction === 0.3) return [edgeAt(1)];
+          if (calls.length === 3) throw new Error("timeout");
+          return [edgeAt(2)];
+        },
       }),
     );
-    expect(result).toMatchObject({ rows: 1, matched: 1 });
+    expect(calls).toEqual([0.1, 0.3, 0.5, 0.5]);
+    expect(result).toMatchObject({ rows: 2, matched: 2 });
   });
 
-  it("never widens an untraceable stretch to the way", async () => {
-    const result = await bakePredicted(
-      makeDeps({
-        fetchProfiles: async () => [
-          {
-            ...profileFor("3001"),
-            from_fraction: 0.1,
-            to_fraction: 0.2,
-            geometry: [
-              [6, 50],
-              [6.1, 50],
-            ],
-          },
-        ],
-        trace: async () => null,
-      }),
-    );
-    expect(result).toMatchObject({ rows: 0, matched: 0, built: false });
+  it.each(["matched", "unmatched", "unanswered"])(
+    "keeps the previous bake when an unanswered trace persists beside a %s trace",
+    async (other) => {
+      const trace = vi.fn<NonNullable<BakePredictedDeps["trace"]>>(async (span) => {
+        if (span.startFraction !== 0.1 || other === "unanswered") return undefined;
+        return other === "matched" ? [edgeAt(1)] : null;
+      });
+      await expect(
+        bakePredicted(
+          makeDeps({
+            fetchProfiles: fetchStretches,
+            trace,
+            hasPredictions: async () => true,
+          }),
+        ),
+      ).rejects.toThrow("Incomplete predicted traffic trace pass");
+      expect(trace).toHaveBeenCalledTimes(other === "unanswered" ? 6 : 5);
+      expect(opsCalls).toEqual([]);
+      expect(readdirSync(csvDir)).toEqual([]);
+    },
+  );
+
+  it("does not grant a retry a new time budget", async () => {
+    let clock = Date.now();
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const trace = vi.fn(async () => {
+        clock += 120_001;
+        return undefined;
+      });
+      await expect(
+        bakePredicted(makeDeps({ fetchProfiles: async () => [stretch], trace })),
+      ).rejects.toThrow("Incomplete predicted traffic trace pass");
+      expect(trace).toHaveBeenCalledOnce();
+      expect(opsCalls).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
   });
+
+  it("never widens an untraceable stretch to the way or clears the old bake", async () => {
+    await expect(
+      bakePredicted(
+        makeDeps({
+          fetchProfiles: async () => [stretch],
+          trace: async () => null,
+          hasPredictions: async () => true,
+        }),
+      ),
+    ).rejects.toThrow("no rows matched");
+    expect(opsCalls).toEqual([]);
+  });
+
   it("uses free flow only on gaps and falls back by hour on overlaps, independent of order", () => {
     const partial = {
       ...profileFor("3001"),
@@ -397,12 +440,12 @@ describe("bakePredicted", () => {
       { way_id: "4002", dir: "f", free_flow_kph: 60, constrained_kph: 40, hourly: flatHourly(60) },
     ];
 
-    const result = await bakePredicted(
-      makeDeps({ fetchProfiles: async () => profiles, loadWaysToEdges: async () => waysToEdges }),
-    );
-
-    expect(result.rows).toBe(0);
-    expect(result.tiles).toBe(0);
+    await expect(
+      bakePredicted(
+        makeDeps({ fetchProfiles: async () => profiles, loadWaysToEdges: async () => waysToEdges }),
+      ),
+    ).rejects.toThrow("no rows matched");
+    expect(opsCalls).toEqual([]);
   });
 
   it("bakes through the typed watchdog request, naming no container or csv path", async () => {
@@ -651,24 +694,24 @@ describe("bakePredicted", () => {
     expect(opsCalls).toHaveLength(0);
   });
 
-  it("skips the bake tool and the extract rebuild when nothing matched, but keeps the refresh", async () => {
-    const warn = vi.fn();
-    const result = await bakePredicted(
-      makeDeps({
-        fetchProfiles: async () => [profileFor("999")],
-        loadWaysToEdges: async () => new Map<number, WayEdge[]>(),
-        logger: { info: () => {}, warn },
-      }),
-    );
-
-    expect(opsCalls).toHaveLength(0);
-    // The refresh must still have run: it is the only thing that can recover a
-    // stale map, so skipping it would make a zero-row bake permanent.
+  it("rejects a nonempty snapshot when the refreshed map resolves no ways", async () => {
+    await expect(
+      bakePredicted(
+        makeDeps({
+          fetchProfiles: async () => [profileFor("999")],
+          loadWaysToEdges: async () => new Map<number, WayEdge[]>(),
+          hasPredictions: async () => true,
+        }),
+      ),
+    ).rejects.toThrow("no rows matched");
     expect(refreshWaysCalls).toHaveLength(1);
-    expect(result.rows).toBe(0);
-    expect(result.tiles).toBe(0);
-    expect(result.built).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(opsCalls).toEqual([]);
+  });
+
+  it("skips an empty snapshot when the graph has no predictions", async () => {
+    const result = await bakePredicted(makeDeps({ fetchProfiles: async () => [] }));
+    expect(result).toMatchObject({ rows: 0, tiles: 0, built: false });
+    expect(opsCalls).toEqual([]);
   });
 
   it("yields to the event loop and preserves exact encoded CSV output on large bakes", async () => {

@@ -50,6 +50,8 @@ export const CONDITIONS_MAX_CONTAINERS = 1_000_000;
 export const CONDITIONS_MAX_MEMBERS = 2_000_000;
 export const CONDITIONS_MAX_FIELD_NAMES = 4_096;
 export const PROFILES_MAX_ROWS = 65_536;
+/** Each clipped line adds one array per vertex, in addition to source receipts. */
+export const PROFILES_MAX_CONTAINERS = 1_000_000;
 /** Eight profile fields plus room for two contributor receipts. The byte,
  * distinct-name, container and value limits apply independently. */
 export const PROFILES_MAX_MEMBERS = 40 * PROFILES_MAX_ROWS;
@@ -517,9 +519,7 @@ export async function readProfiles({
               rows: { topLevel: true },
               rowLabel: "profiles",
               maxRows: PROFILES_MAX_ROWS,
-              // Allow clipped lines and contributor receipts within the same
-              // document byte, field and array-value limits.
-              maxContainers: 524288,
+              maxContainers: PROFILES_MAX_CONTAINERS,
               maxFieldNames: CONDITIONS_MAX_FIELD_NAMES,
               maxMembers: PROFILES_MAX_MEMBERS,
               maxArrayValues: PROFILES_MAX_ARRAY_VALUES,

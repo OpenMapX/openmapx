@@ -331,14 +331,17 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   // it crosses a threshold.
   deps.logger?.info("bake-predicted: match counts", { ...counts, rows });
 
-  // Only an authoritative snapshot may withdraw the last prediction.
-  // Never infer an empty snapshot from a missing output directory.
+  // Zero output may indicate a bad map or an unsupported graph. Only an
+  // explicitly empty response authorizes withdrawing the last prediction.
+  if (rows === 0 && fetchedProfiles.length > 0) {
+    throw new Error("bake-predicted: no rows matched a nonempty profile snapshot");
+  }
   const hasPredictions =
     deps.hasPredictions ??
     (async () =>
       (await boundedJson(join(graphDirectory(), "traffic-generations.json"))).predicted === true);
-  if (rows === 0 && (malformed > 0 || !(await hasPredictions()))) {
-    deps.logger?.warn("bake-predicted: no rows matched, skipping bake and extract rebuild", counts);
+  if (rows === 0 && !(await hasPredictions())) {
+    deps.logger?.info("bake-predicted: no predictions to withdraw", counts);
     return {
       ...counts,
       rows: 0,

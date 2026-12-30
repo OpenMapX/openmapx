@@ -1238,6 +1238,13 @@ def optional_json(path):
         return None
 
 
+def discard_prepared_csv(graph, request):
+    prepared = request.get("preparedGeneration")
+    csv_root = graph / "predicted-csv"
+    if valid_uuid(prepared) and not csv_root.is_symlink():
+        shutil.rmtree(csv_root / prepared, ignore_errors=True)
+
+
 def pending_request(graph):
     try:
         request = optional_json(graph / ".traffic-request.json")
@@ -1278,6 +1285,16 @@ def pending_request(graph):
     if time.time() * 1000 >= deadline and fence is None:
         finish_request(graph, request, False)
         return None
+    # Reject unusable inputs while still serving. A confirmed fence must
+    # instead follow the recovery path, even after a partial publication.
+    if predicted and fence is None and not (graph / UNVERIFIED_GENERATIONS).exists():
+        try:
+            prediction_inputs(graph, request, optional_json(graph / GENERATIONS_MANIFEST))
+        except (ValueError, OSError) as error:
+            print(f"Rejected predicted traffic request: {error}", file=sys.stderr, flush=True)
+            finish_request(graph, request, False)
+            discard_prepared_csv(graph, request)
+            return None
     return request
 
 
@@ -1336,6 +1353,7 @@ def prepare_prediction(graph, stage, csv, empty):
         record = read_json(graph / STREET_COVERAGE, 2 * MAX_BOUNDARY)
         record["artifactDigest"] = file_digest(stage / "valhalla_tiles.tar")
         atomic_json(stage / STREET_COVERAGE, record)
+        hand_back(graph, stage / STREET_COVERAGE)
 
 
 def build_traffic_outputs(graph, work, config):
@@ -1381,28 +1399,35 @@ def replace_predictions(graph, previous, csv, empty, request):
     fsync_directory(graph)
 
 
+def prediction_inputs(graph, request, prior):
+    csv = graph / "predicted-csv" / request["preparedGeneration"]
+    if not csv.is_dir() or csv.is_symlink() or csv.parent.is_symlink():
+        raise ValueError("Missing prepared traffic")
+    marker = csv / ".empty"
+    empty = marker.is_file() and not marker.is_symlink()
+    if (empty and list(csv.iterdir()) != [marker]) or (not empty and not any(csv.rglob("*.csv"))):
+        raise ValueError("Invalid prepared traffic snapshot")
+    tiles, receipt = graph / CLEAN_TILES, graph / CLEAN_RECEIPT
+    if tiles.is_symlink() or not tiles.is_dir() or receipt.is_symlink() or not receipt.is_file():
+        raise ValueError("No verified clean tiles. Activate the street graph before baking.")
+    record = read_json(receipt)
+    clean = record.get("digest") if isinstance(record, dict) else None
+    if not isinstance(clean, str) or not SHA256_PATTERN.fullmatch(clean):
+        raise ValueError("Invalid clean tile receipt")
+    if not isinstance(prior, dict) or clean not in (request["expectedGeneration"], prior.get("baseGraphGeneration")):
+        raise ValueError("The clean tiles belong to a different street graph")
+    return csv, empty, clean
+
+
 def rebuild(graph, request, state_path):
     """Run offline. A retry of a partial bake always starts with the original tiles."""
     predicted = request["plan"] == "apply-predicted-and-rebuild"
     generation = request["expectedGeneration"]
-    prepared = request.get("preparedGeneration")
     prior = optional_json(graph / GENERATIONS_MANIFEST) or {}
-    base = prior.get("baseGraphGeneration")
     if predicted:
-        csv = graph / "predicted-csv" / prepared
-        if not csv.is_dir() or csv.is_symlink() or csv.parent.is_symlink():
-            raise ValueError("Missing prepared traffic")
-        marker = csv / ".empty"
-        empty = marker.is_file() and not marker.is_symlink()
-        if (empty and list(csv.iterdir()) != [marker]) or (not empty and not any(csv.rglob("*.csv"))):
-            raise ValueError("Invalid prepared traffic snapshot")
-        if ((graph / CLEAN_TILES).is_symlink() or not (graph / CLEAN_TILES).is_dir()
-                or not (graph / CLEAN_RECEIPT).is_file()):
-            raise ValueError("No verified clean tiles. Activate the street graph before baking.")
-        clean = read_json(graph / CLEAN_RECEIPT)["digest"]
-        if clean != generation and clean != base:
-            raise ValueError("The clean tiles belong to a different street graph")
-        base = clean
+        csv, empty, base = prediction_inputs(graph, request, prior)
+    else:
+        base = prior.get("baseGraphGeneration")
 
     fence = graph / MAINTENANCE_FENCE
     tiles, tar = graph / "valhalla_tiles", graph / "traffic.tar"
@@ -1615,10 +1640,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
             finish_request(graph_dir, maintenance, True, generation)
             fence.unlink(missing_ok=True)
             fsync_directory(graph_dir)
-            prepared = maintenance.get("preparedGeneration")
-            csv_root = graph_dir / "predicted-csv"
-            if valid_uuid(prepared) and not csv_root.is_symlink():
-                shutil.rmtree(csv_root / prepared, ignore_errors=True)
+            discard_prepared_csv(graph_dir, maintenance)
             shutil.rmtree(graph_dir / ".traffic-previous", ignore_errors=True)
 
         if proxy_address is not None:

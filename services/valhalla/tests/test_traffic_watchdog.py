@@ -1546,6 +1546,51 @@ class TrafficWatchdogTest(unittest.TestCase):
             self.assertFalse((graph / ".traffic-maintenance.json").exists())
             self.assertIsNone(watchdog.pending_request(graph))
 
+    def test_predicted_inputs_checked_before_stopping_the_engine(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            generation = watchdog.tile_generation(graph_tiles(graph))
+            watchdog.atomic_json(graph / watchdog.GENERATIONS_MANIFEST, manifest(generation))
+            prepared = str(uuid.uuid4())
+            csv = graph / "predicted-csv" / prepared
+            csv.mkdir(parents=True)
+            marker = csv / ".empty"
+            marker.touch()
+            request = {"plan": "apply-predicted-and-rebuild", "preparedGeneration": prepared,
+                       "expectedGeneration": generation, "deadlineAt": int(time.time()*1000)+60000}
+
+            def offer():
+                request["operationId"] = hashlib.sha256(os.urandom(8)).hexdigest()
+                watchdog.atomic_json(graph / ".traffic-request.json", request)
+                return watchdog.pending_request(graph)
+
+            def refused():
+                self.assertIsNone(offer())
+                result = watchdog.read_json(graph / ".traffic-result.json")
+                self.assertEqual(result["operationId"], request["operationId"])
+                self.assertIs(result["ok"], False)
+                self.assertFalse((graph / watchdog.MAINTENANCE_FENCE).exists())
+                self.assertFalse(csv.exists())
+                csv.mkdir()
+                marker.touch()
+
+            refused()
+            watchdog.retain_clean_tiles(graph, graph)
+            receipt = graph / watchdog.CLEAN_RECEIPT
+            watchdog.atomic_json(receipt, {})
+            refused()
+            watchdog.atomic_json(receipt, {"digest": "9"*64})
+            refused()
+            watchdog.atomic_json(receipt, {"digest": generation})
+            marker.unlink()
+            refused()
+            marker.touch()
+            self.assertEqual(offer(), request)
+            # Recheck after the stop in case the graph changed since admission.
+            receipt.unlink()
+            with self.assertRaisesRegex(ValueError, "clean"):
+                watchdog.rebuild(graph, request, graph / "state")
+
     def test_predicted_replacement_retry_and_withdrawal(self):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
@@ -1556,6 +1601,12 @@ class TrafficWatchdogTest(unittest.TestCase):
             watchdog.atomic_json(graph / "valhalla.json", {"mjolnir": {}})
             (graph / "traffic.tar").write_bytes(fixture())
             (graph / "valhalla_tiles.tar").write_bytes(b"clean")
+            (graph / "a.pbf").write_bytes(b"A")
+            inputs = watchdog.street_inputs(graph)
+            watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, inputs)
+            boundary = json.dumps([[hashlib.sha256(b"A").hexdigest()], [[]]])
+            (graph / watchdog.STREET_CANDIDATE).write_text(boundary)
+            watchdog.publish_street_coverage(graph, graph, inputs)
             prepared = str(uuid.uuid4())
             csv = graph / "predicted-csv" / prepared
             csv.mkdir(parents=True)
@@ -1594,7 +1645,10 @@ class TrafficWatchdogTest(unittest.TestCase):
                     bake()
                 self.assertFalse(fence.exists())
                 watchdog.retain_clean_tiles(graph, graph)
-                bake()
+                with patch.object(watchdog, "hand_back", wraps=watchdog.hand_back) as handed:
+                    bake()
+                self.assertIn(watchdog.STREET_COVERAGE, [c.args[1].name for c in handed.call_args_list])
+                self.assertIsNotNone(watchdog.confirm_street_archive(graph, watchdog.street_identity(graph)))
                 self.assertEqual(tile.read_bytes(), b"A")
                 receipt = graph / watchdog.CLEAN_RECEIPT
                 watchdog.atomic_json(receipt, {"digest": "9"*64})

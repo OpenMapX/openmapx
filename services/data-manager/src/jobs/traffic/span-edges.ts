@@ -320,6 +320,7 @@ export async function resolveTraces(
   cache: SpanEdgeCache,
   deps: SpanEdgesDeps,
   trace: typeof traceSpanEdges,
+  deadline = Date.now() + (deps.budgetMs ?? SPAN_TRACE_BUDGET_MS),
 ): Promise<ResolveSpanEdgesResult> {
   const resolved = new Map<string, TracedEdge[]>();
   const todo: Array<{ key: string; span: BoundSpan }> = [];
@@ -339,7 +340,6 @@ export async function resolveTraces(
   let cursor = 0;
   // Checked before DISPATCH only: a request already in flight keeps its own
   // per-request timeout rather than being cut mid-answer.
-  const deadline = Date.now() + (deps.budgetMs ?? SPAN_TRACE_BUDGET_MS);
   const worker = async (): Promise<void> => {
     while (cursor < todo.length) {
       if (Date.now() >= deadline) return;

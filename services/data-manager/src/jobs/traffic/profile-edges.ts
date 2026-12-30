@@ -3,6 +3,8 @@ import { HOURS_PER_WEEK } from "./predicted-encode.js";
 import type { PredictedProfile } from "./road-conditions-documents.js";
 import {
   resolveTraces,
+  SPAN_TRACE_BUDGET_MS,
+  type SpanEdgeCache,
   type SpanEdgesDeps,
   type TracedEdge,
   traceSpanEdges,
@@ -106,16 +108,30 @@ export async function profileEdges(
     }
   }
 
-  const traces = await resolveTraces(spans, new Map(), deps, (span, options) =>
-    trace(span, options, "speed"),
-  );
-  if (traces.skippedBudget || (traces.traced > 0 && traces.unanswered === traces.traced))
-    throw new Error("Incomplete predicted traffic trace pass");
-  if (traces.unanswered || traces.negative)
-    deps.logger?.warn("bake-predicted: skipped unresolved stretches", {
-      traced: traces.traced,
+  // Cache both matches and definitive mismatches. Only unanswered requests
+  // get a second attempt, sharing the original pass's dispatch deadline.
+  const cache: SpanEdgeCache = new Map();
+  const deadline = Date.now() + (deps.budgetMs ?? SPAN_TRACE_BUDGET_MS);
+  const resolve = () =>
+    resolveTraces(spans, cache, deps, (span, options) => trace(span, options, "speed"), deadline);
+  let traces = await resolve();
+  let unmatched = traces.negative;
+  if (traces.unanswered && !traces.skippedBudget && Date.now() < deadline) {
+    traces = await resolve();
+    unmatched += traces.negative;
+  }
+  if (traces.skippedBudget || traces.unanswered) {
+    deps.logger?.warn("bake-predicted: incomplete trace pass", {
+      stretches: spans.size,
       unanswered: traces.unanswered,
-      unmatched: traces.negative,
+      skippedBudget: traces.skippedBudget,
+    });
+    throw new Error("Incomplete predicted traffic trace pass");
+  }
+  if (unmatched)
+    deps.logger?.warn("bake-predicted: skipped unmatched stretches", {
+      stretches: spans.size,
+      unmatched,
     });
   const groups = new Map<string, { edge: WayEdge; pieces: Piece[] }>();
   for (const p of profiles) {
