@@ -1,11 +1,13 @@
 import {
   closesRoadForCars,
   effectInForceAt,
+  effectStatusInForce,
   haversineDistance,
   isLocalAccessClosure,
   isRoutingRelevantBinding,
   itemAt,
   type LngLat,
+  type RoadConditionEvent,
   type RoadConditionRightsPolicy,
 } from "@openmapx/core";
 import { type BoundCondition, conditionRoutingDecision } from "./conditions-to-edges.js";
@@ -33,6 +35,8 @@ export interface PlannedClosure {
   validUntil: string;
   /** In span order, each in its span's direction of travel. */
   samples: DirectedSample[];
+  /** Evaluate this window at each actual crossing when a range was requested. */
+  validity?: RoadConditionEvent["validity"];
 }
 
 export interface PlannedClosuresResult {
@@ -105,7 +109,7 @@ function sampleSpanInto(geometry: readonly LngLat[], out: DirectedSample[]): voi
     const a = itemAt(geometry, segment);
     const b = itemAt(geometry, segment + 1);
     if (segment !== headingSegment) {
-      cachedHeading = Math.round(bearing(a, b) * 10) / 10;
+      cachedHeading = (Math.round(bearing(a, b) * 10) / 10) % 360;
       headingSegment = segment;
     }
     const t = Math.min(1, Math.max(0, (offset - start) / len));
@@ -214,6 +218,7 @@ export function plannedClosures(
   options: {
     bbox: readonly [number, number, number, number];
     travelAt: number;
+    travelThrough?: number;
     evaluatedAt: number;
     disallowedSources?: ReadonlySet<string>;
     rightsPolicy?: RoadConditionRightsPolicy;
@@ -248,8 +253,6 @@ export function plannedClosures(
     const scheduled = validity?.periods?.length || validity?.exceptions?.length;
     if (!scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
       continue;
-    const decision = conditionRoutingDecision(condition, routingOptions);
-    if (!decision.eligible || decision.validUntil === null) continue;
     const e = condition.routingEvidence;
     const situation = {
       validity: {
@@ -258,7 +261,21 @@ export function plannedClosures(
         ...(e.valid_to ? { end: e.valid_to } : {}),
       },
     };
-    if (!effectInForceAt(situation, condition.effect, at, now)) continue;
+    // Check rights, lifecycle, source freshness and graph evidence once.
+    // The sample's time is known only to the routing consumer. Intersect
+    // both sets of absolute bounds and leave recurring periods intact.
+    const window = validity ?? situation.validity;
+    const start = Math.max(
+      ...[window.start, e.valid_from].map((v) => (v ? Date.parse(v) : -Infinity)),
+    );
+    const end = Math.min(...[window.end, e.valid_to].map((v) => (v ? Date.parse(v) : Infinity)));
+    const first = Math.max(options.travelAt, start);
+    if (!(first < end && first <= (options.travelThrough ?? options.travelAt))) continue;
+    const decision = conditionRoutingDecision(condition, { ...routingOptions, travelAt: first });
+    if (!decision.eligible || decision.validUntil === null) continue;
+    if (options.travelThrough === undefined) {
+      if (!effectInForceAt(situation, condition.effect, at, now)) continue;
+    } else if (!effectStatusInForce(situation, condition.effect, now)) continue;
     if (scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
       continue;
     let missingGeometry = false;
@@ -300,7 +317,20 @@ export function plannedClosures(
       id: condition.id,
       source: condition.source,
       localAccess: isLocalAccessClosure(condition.effect),
-      validUntil: decision.validUntil,
+      // An announced start may need fresh confirmation of implementation.
+      validUntil:
+        start > options.evaluatedAt && start < Date.parse(decision.validUntil)
+          ? new Date(start).toISOString()
+          : decision.validUntil,
+      ...(options.travelThrough !== undefined
+        ? {
+            validity: {
+              ...window,
+              ...(Number.isFinite(start) ? { start: new Date(start).toISOString() } : {}),
+              ...(Number.isFinite(end) ? { end: new Date(end).toISOString() } : {}),
+            },
+          }
+        : {}),
       samples,
     });
   }

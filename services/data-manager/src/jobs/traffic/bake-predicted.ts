@@ -4,11 +4,14 @@ import { dirname, join } from "node:path";
 import { envString } from "@openmapx/core/server-env";
 import pMap from "p-map";
 import { fetchCoveredWayIds } from "./covered-ways.js";
+import { readTrafficGraphGeneration } from "./graph-generation.js";
 import { tileSuffix } from "./graph-tiles.js";
-import { requestTrafficMaintenance } from "./maintenance.js";
+import { graphDirectory, requestTrafficMaintenance } from "./maintenance.js";
 import { encodeHourlyPredictedSpeeds, HOURS_PER_WEEK } from "./predicted-encode.js";
 import { PredictedTrafficInputError } from "./predicted-input-error.js";
-import { readProfiles } from "./road-conditions-documents.js";
+import { combineProfiles, profileEdges } from "./profile-edges.js";
+import { type PredictedProfile, readProfiles } from "./road-conditions-documents.js";
+import type { traceSpanEdges } from "./span-edges.js";
 import {
   filterWaysToEdges,
   loadWaysToEdges as loadWaysToEdgesDefault,
@@ -38,18 +41,7 @@ import {
 export { tileSuffix };
 
 /** One OpenConditions predicted-speed profile segment (`segments/profiles.json`). */
-export interface ProfileSegment {
-  /** OSM way id, transmitted as a string because it's a bigint on the wire. */
-  way_id: string;
-  dir: "f" | "b";
-  free_flow_kph: number;
-  constrained_kph: number;
-  /**
-   * 168 hourly speeds, Sunday-first (`hourly[24*day + hour]`); `null` falls back
-   * to `free_flow_kph`. The bake skips and counts a profile of any other length.
-   */
-  hourly: (number | null)[];
-}
+export type ProfileSegment = PredictedProfile;
 
 /**
  * The feed's schema accepts an `hourly` array of any length, so a short one
@@ -92,6 +84,8 @@ export interface BakePredictedDeps {
     deps?: { logger?: { info: (msg: string, extra?: Record<string, unknown>) => void } },
   ) => Promise<RefreshWaysToEdgesResult>;
   logger?: TrafficLogger;
+  trace?: typeof traceSpanEdges;
+  readGeneration?: () => Promise<string>;
 }
 
 export interface BakePredictedResult {
@@ -112,7 +106,7 @@ export interface BakePredictedResult {
    * from a key set containing every profile way immediately before it is read,
    * this is exactly "profile ways present in the graph". */
   resolvable: number;
-  /** Of those, the ones that also had an edge in the profile's direction. */
+  /** Profiles matched to at least one emitted directed edge. */
   matched: number;
   /**
    * `matched` as a percentage of `resolvable`. Catches direction-mapping and
@@ -190,7 +184,7 @@ function clampSpeedField(kph: number): number {
 
 /** Yield to the event loop periodically so large country-scale bakes never stall HTTP/health checks. */
 const YIELD_EVERY_ENCODED_PROFILES = 250;
-const YIELD_EVERY_SCANNED_PROFILES = 4096;
+
 /** Bounded parallel filesystem writes for per-tile predicted CSV output. */
 const TILE_WRITE_CONCURRENCY = 32;
 
@@ -201,7 +195,7 @@ interface TileGroup {
 }
 
 /**
- * Fetches OpenConditions' predicted-speed profiles, encodes each into
+ * Combines OpenConditions' profiles on each directed edge, encodes each into
  * Valhalla's DCT-II payload, groups the resulting rows into per-tile CSVs at
  * their `tileSuffix` paths, and hands the prepared generation to the watchdog.
  * The map is derived from this graph before preparing rows. The watchdog
@@ -218,12 +212,16 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
         url: deps.roadConditionsFeedUrl,
         token: deps.roadConditionsFeedToken,
         timeoutMs: PROFILES_FETCH_TIMEOUT_MS,
+        coverage: true,
       }));
   const resolveCoveredWayIds =
     deps.getCoveredWayIds ??
     (() =>
-      fetchCoveredWayIds(deps.roadConditionsFeedUrl, deps.roadConditionsFeedToken, (message) =>
-        deps.logger?.warn(message),
+      fetchCoveredWayIds(
+        deps.roadConditionsFeedUrl,
+        deps.roadConditionsFeedToken,
+        (message) => deps.logger?.warn(message),
+        { skipProfiles: true },
       ));
   const loadEdges = deps.loadWaysToEdges ?? (() => loadWaysToEdgesDefault());
   const refreshWays = deps.refreshWaysToEdges ?? refreshWaysToEdgesDefault;
@@ -261,75 +259,55 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
       malformed,
     });
   }
+  // Include all profiles from this exact snapshot, even if the ancillary
+  // covered-way read raced an update or omitted partial links.
+  for (const profile of profiles) {
+    const id = Number(profile.way_id);
+    if (Number.isSafeInteger(id) && id > 0) coveredWayIds.add(id);
+  }
   const waysResult = await refreshWays(coveredWayIds, { logger: deps.logger });
+  const generation = deps.readGeneration ?? (() => readTrafficGraphGeneration(graphDirectory()));
+  const epoch = profiles.some((p) => p.geometry) ? await generation() : undefined;
   const waysToEdges = await loadEdges();
 
   const tiles = new Map<string, TileGroup>();
   let rows = 0;
-  let matched = 0;
-  let resolvable = 0;
-  let encodedSinceYield = 0;
-  let scannedSinceYield = 0;
-
-  for (const profile of profiles) {
-    scannedSinceYield++;
-    const wayId = Number(profile.way_id);
-    if (!Number.isFinite(wayId)) {
-      if (scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES) {
-        scannedSinceYield = 0;
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
-      continue;
-    }
-
-    const edges = waysToEdges.get(wayId);
-    if (!edges || edges.length === 0) {
-      if (scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES) {
-        scannedSinceYield = 0;
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
-      continue;
-    }
-    resolvable++;
-
-    const forward = profile.dir === "f";
-    const matching = edges.filter((edge) => edge.forward === forward);
-    if (matching.length === 0) {
-      if (scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES) {
-        scannedSinceYield = 0;
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
-      continue;
-    }
-    matched++;
-
-    const base64 = encodeHourlyPredictedSpeeds(profile.hourly, profile.free_flow_kph);
-    const freeflow = clampSpeedField(profile.free_flow_kph);
-    const constrained = clampSpeedField(profile.constrained_kph);
-
-    for (const edge of matching) {
-      const key = `${edge.level}:${edge.tile}`;
-      let group = tiles.get(key);
-      if (!group) {
-        group = { level: edge.level, tile: edge.tile, lines: [] };
-        tiles.set(key, group);
-      }
-      group.lines.push(
-        `${edge.level}/${edge.tile}/${edge.index},${freeflow},${constrained},${base64}`,
-      );
-      rows++;
-    }
-
-    encodedSinceYield++;
-    if (
-      encodedSinceYield >= YIELD_EVERY_ENCODED_PROFILES ||
-      scannedSinceYield >= YIELD_EVERY_SCANNED_PROFILES
-    ) {
-      encodedSinceYield = 0;
-      scannedSinceYield = 0;
+  const { groups, resolvable } = await profileEdges(
+    profiles,
+    {
+      waysToEdges,
+      logger: deps.logger,
+      valhallaUrl: envString("TRAFFIC_VALHALLA_URL", "http://openmapx-valhalla:8002"),
+      budgetMs: 120_000,
+      concurrency: 2,
+    },
+    deps.trace,
+  );
+  const matchedProfiles = new Set<ProfileSegment>();
+  const encoded = new WeakMap<object, string>();
+  let scanned = 0;
+  for (const { edge, pieces } of groups.values()) {
+    if (++scanned % YIELD_EVERY_ENCODED_PROFILES === 0)
       await new Promise<void>((resolve) => setImmediate(resolve));
+    const profile = combineProfiles(pieces);
+    if (!profile) continue;
+    for (const piece of pieces) matchedProfiles.add(piece.profile);
+    let payload = encoded.get(profile);
+    if (!payload) {
+      const base64 = encodeHourlyPredictedSpeeds(profile.hourly, profile.free_flow_kph);
+      payload = `${clampSpeedField(profile.free_flow_kph)},${clampSpeedField(profile.constrained_kph)},${base64}`;
+      encoded.set(profile, payload);
     }
+    const key = `${edge.level}:${edge.tile}`;
+    let group = tiles.get(key);
+    if (!group) {
+      group = { level: edge.level, tile: edge.tile, lines: [] };
+      tiles.set(key, group);
+    }
+    group.lines.push(`${edge.level}/${edge.tile}/${edge.index},${payload}`);
+    rows++;
   }
+  const matched = matchedProfiles.size;
 
   const matchRatePct = resolvable === 0 ? 0 : Math.round((matched / resolvable) * 100);
   const coverageRatePct =
@@ -391,6 +369,8 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
       ({ filePath, lines }) => writeFile(filePath, `${lines.join("\n")}\n`, "utf8"),
       options,
     );
+    if (epoch !== undefined && (await generation()) !== epoch)
+      throw new Error("Valhalla changed during profile tracing");
   } catch (error) {
     await rm(csvDir, { recursive: true, force: true }).catch((cleanupError) => {
       deps.logger?.warn("bake-predicted: failed to remove incomplete CSVs", { cleanupError });

@@ -229,6 +229,39 @@ describe("traffic-live conditions merge", () => {
     handles.stop();
   });
 
+  it("checks upcoming closures in the planning window without closing live traffic", async () => {
+    const now = Date.now();
+    const start = new Date(now + 3600000).toISOString();
+    const upcoming = conditionRow("a:1", {
+      geometry: [
+        [6.81, 51.2],
+        [6.82, 51.2],
+      ],
+      evidence: {
+        source_checked_at: new Date(now - 60000).toISOString(),
+        fresh_until: new Date(now + 1200000).toISOString(),
+        valid_from: start,
+      },
+    });
+    const body = { ...JSON.parse(conditionsBody([])), scheduled_closures: [upcoming] };
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const { trafficLive } = setupCronWithSeams({
+      writeLiveTraffic: write,
+      fetchConditionsJson: async () => JSON.stringify(body),
+    });
+    await trafficLive.run();
+    expect(write.mock.calls[0]?.[0].overrides?.size ?? 0).toBe(0);
+    expect(trafficLive.conditionsApplied().observationIds).toEqual([]);
+    const box = [6.7, 51.1, 6.9, 51.3] as const;
+    expect(trafficLive.plannedClosures(box, now)?.closures).toHaveLength(0);
+    expect(trafficLive.plannedClosures(box, now, now + 7200000)?.closures).toMatchObject([
+      { id: A1, validity: { start } },
+    ]);
+    delete body.scheduled_closures;
+    await trafficLive.run();
+    expect(trafficLive.plannedClosures(box, now, now + 7200000)).toBeNull();
+  });
+
   it("passes closure overrides to the writer and exposes the applied set", async () => {
     const writeLive = vi.fn<(deps: WriteLiveTrafficDeps) => Promise<WriteLiveTrafficResult>>(
       async (deps) => writeResult(deps),

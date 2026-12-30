@@ -117,6 +117,7 @@ export interface ApiOptions {
   getPlannedClosures?: (
     bbox: readonly [number, number, number, number],
     travelAt: number,
+    travelThrough?: number,
   ) => PlannedTrafficClosures | null;
   /** Offline package generator initialized by the process entrypoint. */
   offlinePackages?: OfflinePackageGenerator;
@@ -942,8 +943,12 @@ export function registerApi(app: FastifyInstance, opts: ApiOptions = {}): void {
       reply.code(501);
       return { error: "live traffic not configured" };
     }
-    const { west, south, east, north, at } = req.query;
-    const planned = opts.getPlannedClosures([west, south, east, north], Date.parse(at));
+    const { west, south, east, north, at, through } = req.query;
+    const planned = opts.getPlannedClosures(
+      [west, south, east, north],
+      Date.parse(at),
+      through ? Date.parse(through) : undefined,
+    );
     reply.header("Cache-Control", "no-store");
     if (!planned) {
       reply.code(503);

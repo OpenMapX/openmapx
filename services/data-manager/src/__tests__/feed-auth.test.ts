@@ -41,7 +41,7 @@ const provider = createServer((request, response) => {
   });
   if (url.split("?")[0]?.endsWith("/segments/speed.csv")) response.end(HEADER_ONLY_CSV);
   else if (url.endsWith("/segments/speed-ways.csv")) response.end("way_id");
-  else if (url.endsWith("/segments/profiles.json")) response.end("[]");
+  else if (url.split("?")[0]?.endsWith("/segments/profiles.json")) response.end("[]");
   else response.end(JSON.stringify({ schema_version: 2, complete: true, conditions: [] }));
 });
 
@@ -123,7 +123,7 @@ describe("road-conditions feed token", () => {
       handles.stop();
     }
     expect(seen.map((s) => s.url).sort()).toEqual([
-      `${ROAD_CONDITIONS_FEED_URL}/segments/conditions.json`,
+      `${ROAD_CONDITIONS_FEED_URL}/segments/conditions.json?scheduled=1`,
       `${ROAD_CONDITIONS_FEED_URL}/segments/speed.csv?coverage=1`,
     ]);
     expect(seen.every((s) => s.authorization === `Bearer ${TOKEN}`)).toBe(true);
@@ -169,7 +169,7 @@ describe("road-conditions feed token", () => {
     expect(result).toMatchObject({ segments: 0, rows: 0, tiles: 0, built: false });
     expect(seen).toEqual([
       {
-        url: `${ROAD_CONDITIONS_FEED_URL}/segments/profiles.json`,
+        url: `${ROAD_CONDITIONS_FEED_URL}/segments/profiles.json?coverage=1`,
         authorization: `Bearer ${TOKEN}`,
       },
     ]);

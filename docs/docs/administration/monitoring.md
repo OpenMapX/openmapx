@@ -251,7 +251,9 @@ Check `openmapx services logs data-manager --tail 100` for `traffic-live: condit
 | `no shortcut index for the way→edge map` | Check access to Valhalla graph tiles and the next index refresh. A bypass through a shortcut edge can prevent confirmation of a written closure.                               |
 | `Traffic writer still paused`            | [Inspect graph maintenance](#graph-maintenance-pauses).                                                                                                                        |
 
-For planned car trips, check the departure or arrival time and closure avoidance. The router uses closures valid at the trip time. `planned_closure_on_route` indicates a remaining conflict. Missing geometry, stale data and shadow mode can prevent exclusion.
+With closure avoidance on, check when the driver would reach the road. A tunnel that closes at 22:00 can affect a trip starting at 21:30. The router estimates each crossing from maneuver times and distance along the route. If the maneuver shapes don't line up, it uses the leg or route duration. Arrival deadlines work backwards. A wait or charging stop delays the next leg. Each detour gets a fresh check.
+
+For a trip starting now, live traffic can already close an edge. A later reopening won't undo that live restriction. `planned_closure_on_route` means a conflict remains. Check the direction, access to the destination and whether a detour exists. For `planned_closures_unavailable`, check the feed's `scheduled_closures` list, the data age and route durations. Shadow mode records conflicts without rerouting.
 
 ### The applied set
 

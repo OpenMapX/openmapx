@@ -36,6 +36,7 @@ import {
   type ProfileSegment,
 } from "../jobs/traffic/bake-predicted.js";
 import { encodePredictedSpeeds, expandHourlyToBuckets } from "../jobs/traffic/predicted-encode.js";
+import { combineProfiles } from "../jobs/traffic/profile-edges.js";
 import type { WayEdge } from "../jobs/traffic/ways-to-edges.js";
 
 describe("tileSuffix", () => {
@@ -112,6 +113,7 @@ describe("bakePredicted", () => {
       csvDir,
       preparedGeneration: "22222222-2222-4222-8222-222222222222",
       getCoveredWayIds: async () => new Set([3001]),
+      readGeneration: async () => "epoch",
       fetchProfiles: async () => profiles,
       loadWaysToEdges: async () => waysToEdges,
       refreshWaysToEdges: async (coveredWayIds) => {
@@ -195,6 +197,136 @@ describe("bakePredicted", () => {
 
     await expect(bakePredicted(makeDeps())).rejects.toBe(failure);
     expect(siblingFinished).toBe(true);
+    expect(existsSync(csvDir)).toBe(false);
+    expect(opsCalls).toEqual([]);
+  });
+
+  it("combines adjacent measurements on their one proven edge by elapsed time", async () => {
+    const a = {
+      ...profileFor("3001"),
+      from_fraction: 0.1,
+      to_fraction: 0.2,
+      geometry: [
+        [6, 50],
+        [6.1, 50],
+      ] as [number, number][],
+      hourly: flatHourly(40),
+      constrained_kph: 40,
+    };
+    const b = {
+      ...a,
+      from_fraction: 0.2,
+      to_fraction: 0.3,
+      geometry: [
+        [6.1, 50],
+        [6.2, 50],
+      ] as [number, number][],
+      hourly: flatHourly(80),
+      constrained_kph: 80,
+    };
+    const result = await bakePredicted(
+      makeDeps({
+        fetchProfiles: async () => [b, a],
+        loadWaysToEdges: async () => new Map([[3001, [edgeAt(1), edgeAt(2), edgeAt(3, false)]]]),
+        trace: async (span) => [
+          {
+            ...edgeAt(2),
+            portion: span.startFraction === 0.1 ? { from: 0, to: 0.5 } : { from: 0.5, to: 1 },
+          },
+        ],
+      }),
+    );
+    expect(result).toMatchObject({ rows: 1, matched: 2 });
+    expect(readFileSync(join(csvDir, "0", "003", "196.csv"), "utf8").trim()).toBe(
+      `0/3196/2,100,53,${expectedBase64(160 / 3, 100)}`,
+    );
+  });
+  it("isolates individual trace failures but stops a bake during an outage", async () => {
+    const a = {
+      ...profileFor("3001"),
+      from_fraction: 0.1,
+      to_fraction: 0.2,
+      geometry: [
+        [6, 50],
+        [6.1, 50],
+      ] as [number, number][],
+    };
+    const b = { ...a, from_fraction: 0.3, to_fraction: 0.4 };
+    const fetchProfiles = async () => [a, b];
+    await expect(
+      bakePredicted(makeDeps({ fetchProfiles, trace: async () => undefined })),
+    ).rejects.toThrow("Incomplete predicted traffic trace pass");
+    const result = await bakePredicted(
+      makeDeps({
+        fetchProfiles,
+        trace: async (span) => (span.startFraction === 0.3 ? [edgeAt(1)] : undefined),
+      }),
+    );
+    expect(result).toMatchObject({ rows: 1, matched: 1 });
+  });
+
+  it("never widens an untraceable stretch to the way", async () => {
+    const result = await bakePredicted(
+      makeDeps({
+        fetchProfiles: async () => [
+          {
+            ...profileFor("3001"),
+            from_fraction: 0.1,
+            to_fraction: 0.2,
+            geometry: [
+              [6, 50],
+              [6.1, 50],
+            ],
+          },
+        ],
+        trace: async () => null,
+      }),
+    );
+    expect(result).toMatchObject({ rows: 0, matched: 0, built: false });
+  });
+  it("uses free flow only on gaps and falls back by hour on overlaps, independent of order", () => {
+    const partial = {
+      ...profileFor("3001"),
+      from_fraction: 0.1,
+      to_fraction: 0.2,
+      geometry: [
+        [6, 50],
+        [6.1, 50],
+      ] as [number, number][],
+      hourly: [null, ...flatHourly(20).slice(1)],
+    };
+    const local = { profile: partial, from: 0.2, to: 0.7 };
+    const wide = { profile: profileFor("3001"), from: 0, to: 1 };
+    const alone = combineProfiles([local]);
+    expect(alone?.hourly[0]).toBeNull();
+    expect(alone?.hourly[1]).toBeCloseTo(1 / (0.5 / 20 + 0.5 / 100));
+    const combined = combineProfiles([wide, local]);
+    expect(combined).toEqual(combineProfiles([local, wide]));
+    expect(combined?.hourly[0]).toBeCloseTo(80);
+    expect(combined?.hourly[1]).toBeCloseTo(32);
+  });
+
+  it("discards prepared profiles if the serving engine changes", async () => {
+    const readGeneration = vi.fn().mockResolvedValueOnce("before").mockResolvedValueOnce("after");
+    await expect(
+      bakePredicted(
+        makeDeps({
+          readGeneration,
+          fetchProfiles: async () => [
+            {
+              ...profileFor("3001"),
+              from_fraction: 0.1,
+              to_fraction: 0.2,
+              geometry: [
+                [6, 50],
+                [6.1, 50],
+              ],
+            },
+          ],
+          trace: async () => [edgeAt(1)],
+        }),
+      ),
+    ).rejects.toThrow("Valhalla changed");
     expect(existsSync(csvDir)).toBe(false);
     expect(opsCalls).toEqual([]);
   });

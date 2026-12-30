@@ -247,7 +247,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   const fetchConditionsJson = options.fetchConditionsJson;
   const fetchConditions = fetchConditionsJson
     ? async (): Promise<unknown> => JSON.parse(await fetchConditionsJson())
-    : () => readConditionsDocument(feedRead);
+    : () => readConditionsDocument({ ...feedRead, scheduled: true });
 
   // Last good conditions set, reused across a failing fetch for at most
   // `conditionsStaleMs` so one OpenConditions hiccup does not reopen every
@@ -255,6 +255,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   // applied set below empties, so routes make no claim of applied traffic.
   let lastConditions: {
     conditions: BoundCondition[];
+    scheduled?: BoundCondition[];
     resolverVersion: string | null;
     fetchedAt: number;
   } | null = null;
@@ -853,13 +854,21 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
     plannedClosures: (
       bbox: readonly [number, number, number, number],
       travelAt: number,
+      travelThrough?: number,
     ): PlannedTrafficClosures | null => {
       const now = Date.now();
       const conditionsUntil = lastConditions ? lastConditions.fetchedAt + conditionsStaleMs : 0;
       const policyUntil = lastPolicy ? Date.parse(lastPolicy.validUntil) : Number.NaN;
       if (!lastConditions || !lastPolicy || !(conditionsUntil > now) || !(policyUntil > now))
         return null;
-      const { closures, unrepresentable } = plannedClosures(lastConditions.conditions, {
+      // An active-only snapshot cannot establish that a future road is open.
+      // Keep upcoming rows strictly out of currentConditions and the live writer.
+      if (travelThrough !== undefined && !lastConditions.scheduled) return null;
+      const candidates = lastConditions.scheduled
+        ? [...lastConditions.conditions, ...lastConditions.scheduled]
+        : lastConditions.conditions;
+      const { closures, unrepresentable } = plannedClosures(candidates, {
+        travelThrough,
         bbox,
         travelAt,
         evaluatedAt: now,
@@ -876,6 +885,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         mode: roadConditionsMode,
         evaluatedAt: new Date(now).toISOString(),
         at: new Date(travelAt).toISOString(),
+        ...(travelThrough !== undefined ? { through: new Date(travelThrough).toISOString() } : {}),
         policyRevision: lastPolicy.revision,
         validUntil: new Date(validUntil).toISOString(),
         closures,

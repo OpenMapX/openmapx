@@ -315,7 +315,7 @@ export async function resolveSpeedEdges(
   return resolveTraces(spans, cache, deps, (span, options) => trace(span, options, "speed"));
 }
 
-async function resolveTraces(
+export async function resolveTraces(
   spans: Map<string, BoundSpan>,
   cache: SpanEdgeCache,
   deps: SpanEdgesDeps,

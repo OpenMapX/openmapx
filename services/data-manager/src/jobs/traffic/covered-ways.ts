@@ -95,6 +95,7 @@ export async function fetchCoveredWayIds(
   roadConditionsFeedUrl: string,
   roadConditionsFeedToken: string | undefined,
   warn: (message: string) => void,
+  options?: { skipProfiles?: boolean },
 ): Promise<Set<number>> {
   const read = {
     url: roadConditionsFeedUrl,
@@ -103,14 +104,17 @@ export async function fetchCoveredWayIds(
   };
   const ids = parseCoveredWayIds(await readSpeedCsv(read));
 
-  try {
-    for (const profile of await readProfiles(read)) {
-      const wayId = Number(profile.way_id);
-      if (Number.isInteger(wayId)) ids.add(wayId);
+  // The predicted bake adds its own measured coverage snapshot directly.
+  if (!options?.skipProfiles) {
+    try {
+      for (const profile of await readProfiles(read)) {
+        const wayId = Number(profile.way_id);
+        if (Number.isInteger(wayId)) ids.add(wayId);
+      }
+    } catch (error) {
+      // Best-effort: the live-speed half above is what the frequent writer needs.
+      warn(`covered-ways: leaving out profile ways; ${(error as Error).message}`);
     }
-  } catch (error) {
-    // Best-effort: the live-speed half above is what the frequent writer needs.
-    warn(`covered-ways: leaving out profile ways; ${(error as Error).message}`);
   }
 
   try {

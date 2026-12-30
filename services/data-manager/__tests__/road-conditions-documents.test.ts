@@ -73,6 +73,33 @@ async function peakHeapGrowth(work: () => Promise<unknown>): Promise<number> {
 
 afterEach(() => vi.restoreAllMocks());
 
+it("keeps live and whole-way reads available when a provider rejects optional queries", async () => {
+  const paths: string[] = [];
+  await withServer(
+    (req, res) => {
+      const path = req.url ?? "";
+      paths.push(path);
+      if (path.includes("?")) {
+        res.writeHead(422).end();
+        return;
+      }
+      res.end(path.endsWith("profiles.json") ? "[]" : documentOf("", 0));
+    },
+    async (url) => {
+      expect(
+        await readConditionsDocument({ url, timeoutMs: 5000, scheduled: true }),
+      ).not.toHaveProperty("scheduled_closures");
+      expect(await readProfiles({ url, timeoutMs: 5000, coverage: true })).toEqual([]);
+    },
+  );
+  expect(paths).toEqual([
+    "/segments/conditions.json?scheduled=1",
+    "/segments/conditions.json",
+    "/segments/profiles.json?coverage=1",
+    "/segments/profiles.json",
+  ]);
+});
+
 describe("the conditions document", () => {
   it("fits the row cap of the largest contract row inside its byte limit", () => {
     expect(CONDITIONS_MAX_ROWS * (largestRow.length + 1)).toBeLessThan(CONDITIONS_JSON_MAX_BYTES);
@@ -305,6 +332,34 @@ describe("the profiles document", () => {
     );
     expect(document).toEqual([profile(1), profile(2)]);
     expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(1);
+  });
+
+  it("rejects incomplete or point profile extents instead of treating them as whole ways", async () => {
+    const line = {
+      from_fraction: 0.1,
+      to_fraction: 0.2,
+      geometry: [
+        [5, 52],
+        [5.01, 52],
+      ],
+    };
+    for (const extent of [
+      { from_fraction: 0.1 },
+      { geometry: line.geometry },
+      { ...line, to_fraction: 0.1 },
+      {
+        ...line,
+        geometry: [
+          [5, 52],
+          [5, 91],
+        ],
+      },
+    ]) {
+      await withServer(
+        (_request, response) => response.end(JSON.stringify([{ ...profile(1), ...extent }])),
+        (base) => expect(readProfilesFrom(base)).rejects.toThrow("not a predicted profile"),
+      );
+    }
   });
 
   it("names the first malformed profile", async () => {
