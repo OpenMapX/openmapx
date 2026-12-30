@@ -1824,6 +1824,7 @@ describe("estimateSessionCost", () => {
       ];
       const above = { arriveSocPct: 85, departSocPct: 88 };
       expect(noted(french, { ...above, chargeSeconds: 240 })).toBe(false);
+      expect(noted(french, { ...above, chargeSeconds: 300.00000000000006 })).toBe(false);
       expect(noted(french, { ...above, chargeSeconds: 360 })).toBe(true);
       expect(noted(french, { ...above, addedKwh: 0, chargeSeconds: 0 })).toBe(false);
     });
@@ -1851,6 +1852,7 @@ describe("estimateSessionCost", () => {
     for (const elements of [
       [energy(0.5), busy()],
       [busy({ days: ["WE"] }), energy(0.5)],
+      [energy(1, { maxCongestionPct: 0 }), energy(0.5)],
     ]) {
       const s = site("s", 1, { tariffs: [tariff("t", elements, { type: "ad_hoc" }), member] });
       const cost = estimateSessionCost(s, pickOn(s), facts());
@@ -1866,6 +1868,23 @@ describe("estimateSessionCost", () => {
     expect(estimateSessionCost(below, pickOn(below), facts({ departSocPct }))?.amount).toBeCloseTo(
       10,
     );
+  });
+
+  it("bills whole steps on either side of a battery level", () => {
+    const step = (price: number, restrictions?: EnergyTariffRestrictions) => ({
+      components: [{ type: "energy" as const, price, stepSize: 1000 }],
+      ...(restrictions ? { restrictions } : {}),
+    });
+    const s = site("s", 1, {
+      tariffs: [tariff("t", [step(0.5, { maxVehicleSocPct: 80 }), step(1)])],
+    });
+    // 40 to 54 of 60 kWh: 8 kWh up to 80%, 6 kWh above.
+    const cost = estimateSessionCost(
+      s,
+      pickOn(s),
+      facts({ addedKwh: 14, arriveSocPct: (40 / 60) * 100, departSocPct: (54 / 60) * 100 }),
+    );
+    expect(cost?.amount).toBeCloseTo(10);
   });
 
   it("charges a flat fee for a battery level only when the charge starts at it", () => {

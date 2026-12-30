@@ -527,7 +527,7 @@ export function tariffMatches(
 
 /**
  * Whether an element can apply to a session at all, whenever it runs: not a
- * reservation or booking, and within its power and current (the current only
+ * reservation or booking, for some share of the site in use, and within its power and current (the current only
  * when the connector states its amperage).
  */
 function eligibleFor(
@@ -537,6 +537,7 @@ function eligibleFor(
   const r = element.restrictions;
   if (!r) return true;
   if (r.reservation || r.booking) return false;
+  if ((r.minCongestionPct ?? 0) >= (r.maxCongestionPct ?? Number.POSITIVE_INFINITY)) return false;
   if (!within(session.powerKw, r.minPowerKw, r.maxPowerKw)) return false;
   const amps = session.connector.maxAmperage;
   return amps === undefined || within(amps, r.minCurrentA, r.maxCurrentA);
@@ -573,7 +574,8 @@ function mayPayCongestionFee(
 ): boolean {
   return cuts.some((cut, i) => {
     const from = cuts[i - 1];
-    if (from === undefined) return false;
+    // A charge of just the free minutes can last a rounding error longer.
+    if (from === undefined || cut - from < 1e-9) return false;
     const free: EnergyTariffRestrictions[] = [];
     for (const entry of entries) {
       if (!entry.congestion || !appliesAt(entry, (from + cut) / 2)) continue;
@@ -597,8 +599,8 @@ function coversCongestion(
   );
 }
 
-/** A battery level without float noise, so that a charge to 80% ends at 80%. */
-const socLevel = (pct: number): number => Math.round(pct * 1e6) / 1e6;
+/** Whether two battery levels differ by no more than float noise: a charge to 80% ends at 80%. */
+const sameSoc = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
 
 /**
  * The part of a session an element's energy, duration and battery level
@@ -614,8 +616,9 @@ function shareSpan(
   const share = (value: number, total: number) =>
     total > 0 ? value / total : value > 0 ? Number.POSITIVE_INFINITY : 0;
   const socShare = (pct: number) => {
-    const arrive = socLevel(session.arriveSocPct);
-    return share(pct - arrive, socLevel(session.departSocPct) - arrive);
+    const { arriveSocPct: arrive, departSocPct: depart } = session;
+    if (sameSoc(pct, arrive)) return 0;
+    return sameSoc(pct, depart) ? 1 : share(pct - arrive, depart - arrive);
   };
   const from = Math.max(
     r?.minKwh !== undefined ? share(r.minKwh, session.addedKwh) : 0,
@@ -1032,8 +1035,11 @@ function costOn(
       const wantSession = anySession && matchedSession === undefined && entry.session !== undefined;
       if (!wantFlat && !wantSession) continue;
       const r = entry.element.restrictions;
-      const arriveSoc = socLevel(session.arriveSocPct);
-      if (!within(arriveSoc, r?.minVehicleSocPct, r?.maxVehicleSocPct)) continue;
+      const { minVehicleSocPct: minSoc, maxVehicleSocPct: maxSoc } = r ?? {};
+      const bound = [minSoc, maxSoc].find(
+        (b) => b !== undefined && sameSoc(b, session.arriveSocPct),
+      );
+      if (!within(bound ?? session.arriveSocPct, minSoc, maxSoc)) continue;
       if (entry.clockRestricted) {
         startSession ??= { ...session, arrivalLocal: localAtSeconds(0) };
         if (!tariffMatches(entry.element, startSession)) continue;
