@@ -290,6 +290,106 @@ describe("bakePredicted", () => {
     { ...stretch, from_fraction: 0.5, to_fraction: 0.6 },
   ];
 
+  // Exercise the HTTP adapter as well as the bake. Both requests go to
+  // Valhalla's trace_attributes endpoint, but only one shape can snap.
+  function bakeWithTraceError(status: number, errorCode: number) {
+    const warn = vi.fn();
+    const calls = { matched: 0, rejected: 0 };
+    const bake = withLoopbackServer(
+      async (req, res) => {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (JSON.parse(body).shape[0].lon === 7) {
+          calls.rejected++;
+          res.writeHead(status).end(JSON.stringify({ error_code: errorCode }));
+          return;
+        }
+        calls.matched++;
+        res.end(
+          JSON.stringify({
+            edges: [{ id: 5 * 2 ** 25 + 3198 * 8, way_id: 3001 }],
+            matched_points: [0.2, 0.6].map((distance) => ({
+              type: "matched",
+              edge_index: 0,
+              distance_along_edge: distance,
+              distance_from_trace_point: 0,
+            })),
+          }),
+        );
+      },
+      async (url) => {
+        vi.stubEnv("TRAFFIC_VALHALLA_URL", new URL(url).origin);
+        try {
+          return await bakePredicted(
+            makeDeps({
+              fetchProfiles: async () => [
+                stretch,
+                {
+                  ...stretch,
+                  from_fraction: 0.4,
+                  to_fraction: 0.5,
+                  geometry: [
+                    [7, 50],
+                    [7.1, 50],
+                  ],
+                },
+              ],
+              hasPredictions: async () => true,
+              logger: { info: () => {}, warn },
+            }),
+          );
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      },
+    );
+    return { bake, calls, warn };
+  }
+
+  it("bakes the proven portion beside a Valhalla map_snap mismatch", async () => {
+    const { bake, calls, warn } = bakeWithTraceError(400, 444);
+    await expect(bake).resolves.toMatchObject({ rows: 1, matched: 1, built: true });
+    expect(calls).toEqual({ matched: 1, rejected: 1 });
+    expect(opsCalls).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(
+      "bake-predicted: skipped unmatched stretches",
+      expect.objectContaining({ unmatched: 1 }),
+    );
+    const kph = 1 / (0.4 / 80 + 0.6 / 100);
+    expect(readFileSync(join(csvDir, "0/003/198.csv"), "utf8").trim()).toBe(
+      `0/3198/5,100,91,${expectedBase64(kph, 100)}`,
+    );
+  });
+
+  it.each([
+    [503, 444],
+    [429, 444],
+    [400, 158],
+  ])(
+    "preserves the previous bake on HTTP %i with Valhalla code %i beside a match",
+    async (status, errorCode) => {
+      const { bake, calls, warn } = bakeWithTraceError(status, errorCode);
+      await expect(bake).rejects.toThrow("Incomplete predicted traffic trace pass");
+      expect(calls).toEqual({ matched: 1, rejected: 2 });
+      expect(warn).toHaveBeenCalledWith(
+        "bake-predicted: incomplete trace pass",
+        expect.objectContaining({
+          examples: [expect.objectContaining({ wayId: 3001, status, code: errorCode })],
+        }),
+      );
+      expect(opsCalls).toEqual([]);
+      expect(readdirSync(csvDir)).toEqual([]);
+    },
+  );
+
+  it("does not accept an error payload delivered with HTTP 200 as a mismatch", async () => {
+    const { bake, calls } = bakeWithTraceError(200, 444);
+    await expect(bake).rejects.toThrow("Incomplete predicted traffic trace pass");
+    expect(calls).toEqual({ matched: 1, rejected: 2 });
+    expect(opsCalls).toEqual([]);
+  });
+
   it("retries only unanswered traces and keeps both matches and definitive mismatches", async () => {
     const calls: number[] = [];
     const result = await bakePredicted(

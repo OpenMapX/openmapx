@@ -150,6 +150,32 @@ describe("traceSpanEdges", () => {
     ).toBeNull();
   });
 
+  it.each(["condition", "speed"] as const)(
+    "never caches a 444 as a live %s verdict",
+    async (kind) => {
+      const fetch = async () => Response.json({ error_code: 444 }, { status: 400 });
+      expect(
+        await traceSpanEdges(span, { valhallaUrl: "http://v:8002", waysToEdges: W2E, fetch }, kind),
+      ).toBeUndefined();
+    },
+  );
+
+  it.each([
+    "not json",
+    '{"error_code":"444"}',
+    '{"error":"failed to snap"}',
+    JSON.stringify({ error_code: 444, detail: "x".repeat(4096) }),
+  ])("rejects ambiguous or oversized map matching errors for profiles (%#)", async (body) => {
+    const fetch = async () => new Response(body, { status: 400 });
+    expect(
+      await traceSpanEdges(
+        span,
+        { valhallaUrl: "http://v:8002", waysToEdges: W2E, fetch },
+        "profile",
+      ),
+    ).toBeUndefined();
+  });
+
   it("reports a transport failure (undefined) on HTTP error, on a throwing request, and on a non-JSON body", async () => {
     const deps = { valhallaUrl: "http://v:8002", waysToEdges: W2E };
     expect(

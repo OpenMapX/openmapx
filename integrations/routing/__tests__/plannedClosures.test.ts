@@ -681,6 +681,22 @@ describe("trips with several parts or with charging", () => {
     departAt: "2026-09-12T08:00",
   };
 
+  it("reports unchecked future legs after a visit or a charge even when leaving now", async () => {
+    const timed = timedEnvironment("active");
+    const ev = chargingEnvironment("active");
+    const unconfigured = Object.assign(new Error("not configured"), { status: 501 });
+    timed.httpGet.mockRejectedValue(unconfigured);
+    ev.httpGet.mockRejectedValue(unconfigured);
+    const visit = await plan(timed.env, "/directions/schedule", {
+      waypoints: [HOME, START, STOP],
+      schedules: [null, { dwellSeconds: 3600 }, null],
+    });
+    const charge = await plan(ev.env, "/directions/ev", { ...LONG_TRIP, departAt: undefined });
+    expect(charge.stops).toHaveLength(1);
+    expect(visit.roadConditionImpact.reasons).toContain("planned_closures_unavailable");
+    expect(charge.roadConditionImpact.reasons).toContain("planned_closures_unavailable");
+  });
+
   it("avoids a road that closes while the car is charging", async () => {
     // Closed from a minute after the car reaches the charger.
     let arrival: number | undefined;

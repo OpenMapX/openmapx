@@ -112,8 +112,26 @@ export async function profileEdges(
   // get a second attempt, sharing the original pass's dispatch deadline.
   const cache: SpanEdgeCache = new Map();
   const deadline = Date.now() + (deps.budgetMs ?? SPAN_TRACE_BUDGET_MS);
-  const resolve = () =>
-    resolveTraces(spans, cache, deps, (span, options) => trace(span, options, "speed"), deadline);
+  // Sample only the last pass. Omit response bodies and exception text.
+  const examples: Record<string, unknown>[] = [];
+  const resolve = () => {
+    examples.length = 0;
+    const logger = {
+      warn(message: string, detail?: Record<string, unknown>) {
+        if (examples.length < 3) {
+          const { wayId, status, code } = detail ?? {};
+          examples.push({ message, wayId, status, code });
+        }
+      },
+    };
+    return resolveTraces(
+      spans,
+      cache,
+      { ...deps, logger },
+      (span, options) => trace(span, options, "profile"),
+      deadline,
+    );
+  };
   let traces = await resolve();
   let unmatched = traces.negative;
   if (traces.unanswered && !traces.skippedBudget && Date.now() < deadline) {
@@ -125,6 +143,7 @@ export async function profileEdges(
       stretches: spans.size,
       unanswered: traces.unanswered,
       skippedBudget: traces.skippedBudget,
+      examples,
     });
     throw new Error("Incomplete predicted traffic trace pass");
   }
