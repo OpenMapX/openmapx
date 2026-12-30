@@ -229,6 +229,107 @@ describe("traffic-live conditions merge", () => {
     handles.stop();
   });
 
+  it("checks upcoming closures in the planning window without closing live traffic", async () => {
+    const now = Date.now();
+    const start = new Date(now + 3600000).toISOString();
+    const upcoming = conditionRow("a:1", {
+      geometry: [
+        [6.81, 51.2],
+        [6.82, 51.2],
+      ],
+      evidence: {
+        source_checked_at: new Date(now - 60000).toISOString(),
+        fresh_until: new Date(now + 1200000).toISOString(),
+        valid_from: start,
+      },
+    });
+    const body = { ...JSON.parse(conditionsBody([])), scheduled_closures: [upcoming] };
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const { trafficLive } = setupCronWithSeams({
+      writeLiveTraffic: write,
+      fetchConditionsJson: async () => JSON.stringify(body),
+    });
+    await trafficLive.run();
+    expect(write.mock.calls[0]?.[0].overrides?.size ?? 0).toBe(0);
+    expect(trafficLive.conditionsApplied().observationIds).toEqual([]);
+    const box = [6.7, 51.1, 6.9, 51.3] as const;
+    expect(trafficLive.plannedClosures(box, now)?.closures).toHaveLength(0);
+    expect(trafficLive.plannedClosures(box, now, now + 7200000)?.closures).toMatchObject([
+      { id: A1, validity: { start } },
+    ]);
+    delete body.scheduled_closures;
+    await trafficLive.run();
+    expect(trafficLive.plannedClosures(box, now, now + 7200000)).toMatchObject({
+      complete: false,
+      closures: [],
+    });
+  });
+
+  it("checks an inherited window without changing the open-ended live override", async () => {
+    const active = liveClosure("a:1", {
+      geometry: [
+        [6.81, 51.2],
+        [6.82, 51.2],
+      ],
+    });
+    const window = {
+      status: "active",
+      periods: [{ scheduleTimezone: "UTC", startTime: "00:00", duration: "PT24H" }],
+    };
+    const body = {
+      ...JSON.parse(conditionsBody([{ ...active, planning_validity: window }])),
+      scheduled_closures: [],
+    };
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const handles = setupCronWithSeams({
+      writeLiveTraffic: write,
+      fetchConditionsJson: async () => JSON.stringify(body),
+    });
+    try {
+      await handles.trafficLive.run();
+      expect(write.mock.calls[0]?.[0].overrides?.size).toBeGreaterThan(0);
+      expect(
+        handles.trafficLive.plannedClosures(
+          [6.7, 51.1, 6.9, 51.3],
+          Date.now(),
+          Date.now() + 3600000,
+        )?.closures,
+      ).toMatchObject([{ id: A1, validity: window }]);
+    } finally {
+      handles.stop();
+    }
+  });
+
+  it("falls back to known active closures when the optional document is malformed or too large", async () => {
+    const active = liveClosure("a:1", {
+      geometry: [
+        [6.81, 51.2],
+        [6.82, 51.2],
+      ],
+    });
+    const plain = conditionsBody([active]);
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(JSON.stringify({ ...JSON.parse(plain), scheduled_closures: [{}] }))
+      .mockResolvedValueOnce(plain)
+      .mockRejectedValueOnce(new Error("size limit"))
+      .mockResolvedValueOnce(plain);
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const handles = setupCronWithSeams({ writeLiveTraffic: write, fetchConditionsJson: read });
+    for (let i = 0; i < 2; i++) {
+      await handles.trafficLive.run();
+      expect(write.mock.calls[i]?.[0].overrides?.size).toBeGreaterThan(0);
+      expect(
+        handles.trafficLive.plannedClosures(
+          [6.7, 51.1, 6.9, 51.3],
+          Date.now(),
+          Date.now() + 3600000,
+        ),
+      ).toMatchObject({ complete: false, closures: [{ id: A1 }] });
+    }
+    handles.stop();
+  });
+
   it("passes closure overrides to the writer and exposes the applied set", async () => {
     const writeLive = vi.fn<(deps: WriteLiveTrafficDeps) => Promise<WriteLiveTrafficResult>>(
       async (deps) => writeResult(deps),

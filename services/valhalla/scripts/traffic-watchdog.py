@@ -300,6 +300,8 @@ STREET_RECEIPT = ".openmapx-pbf.json"
 
 
 STREET_CANDIDATE = ".openmapx-street-boundaries.json"
+CLEAN_TILES = ".traffic-clean-tiles"
+CLEAN_RECEIPT = ".traffic-clean.json"
 STREET_COVERAGE = ".openmapx-street-coverage.json"
 MAX_BOUNDARY = 5 * 1024 * 1024
 
@@ -493,6 +495,7 @@ def publish_street_graph(graph, stage, attempt, inputs):
         for key, value in config[group].items():
             if isinstance(value, str) and value.startswith(str(stage) + "/"):
                 config[group][key] = str(graph / Path(value).relative_to(stage))
+    retain_clean_tiles(stage, graph)
     # No receipt may survive a partial multi-file publication. The old traffic
     # manifest and live extract belong to the old tiles, even if names match.
     atomic_json(graph / STREET_ATTEMPT, dict(attempt, phase="publishing"))
@@ -500,7 +503,7 @@ def publish_street_graph(graph, stage, attempt, inputs):
     (graph / STREET_COVERAGE).unlink(missing_ok=True)
     old = stage / "retired"
     old.mkdir()
-    for name in (GENERATIONS_MANIFEST, UNVERIFIED_GENERATIONS, "traffic-engine.json",
+    for name in (CLEAN_RECEIPT, CLEAN_TILES, GENERATIONS_MANIFEST, UNVERIFIED_GENERATIONS, "traffic-engine.json",
                  "traffic.tar", ".traffic-way-edges.previous", "valhalla_tiles",
                  "valhalla_tiles.tar", "admins.sqlite", "timezones.sqlite",
                  "elevation_data", "default_speeds.json"):
@@ -711,17 +714,20 @@ def valid_generations(generations):
     return generation
 
 
-def tile_generation(tile_dir):
+def tile_generation(tile_dir, *, published_as=None):
     """The graph generation the maintenance authority computes, recomputed here.
 
     That authority runs ``find <tile_dir> -type f ! -name way_edges.txt -print0
     | sort -z | xargs -0 sha256sum | sha256sum``: one ``sha256sum`` line per
-    regular file, in byte order of its path, hashed again. A path ``sha256sum``
+    regular file, in byte order of its path, hashed again. Use the final
+    graph path to compare staged and retained copies before publication. A path ``sha256sum``
     would escape, or an empty directory, has no comparable generation.
     """
     root = os.fspath(tile_dir)
     paths = []
-    for directory, _directories, files in os.walk(root):
+    for directory, children, files in os.walk(root):
+        if published_as and any(os.path.islink(os.path.join(directory, name)) for name in children + files):
+            raise ValueError("Unexpected link in clean tiles")
         for name in files:
             path = os.path.join(directory, name)
             if name != "way_edges.txt" and stat.S_ISREG(os.lstat(path).st_mode):
@@ -736,6 +742,8 @@ def tile_generation(tile_dir):
         with open(path, "rb") as tile:
             while block := tile.read(1024 * 1024):
                 digest.update(block)
+        if published_as:
+            path = os.path.join(os.fsencode(published_as), os.path.relpath(path, os.fsencode(root)))
         listing.update(digest.hexdigest().encode() + b"  " + path + b"\n")
     return listing.hexdigest()
 
@@ -1230,6 +1238,13 @@ def optional_json(path):
         return None
 
 
+def discard_prepared_csv(graph, request):
+    prepared = request.get("preparedGeneration")
+    csv_root = graph / "predicted-csv"
+    if valid_uuid(prepared) and not csv_root.is_symlink():
+        shutil.rmtree(csv_root / prepared, ignore_errors=True)
+
+
 def pending_request(graph):
     try:
         request = optional_json(graph / ".traffic-request.json")
@@ -1270,6 +1285,16 @@ def pending_request(graph):
     if time.time() * 1000 >= deadline and fence is None:
         finish_request(graph, request, False)
         return None
+    # Reject unusable inputs while still serving. A confirmed fence must
+    # instead follow the recovery path, even after a partial publication.
+    if predicted and fence is None and not (graph / UNVERIFIED_GENERATIONS).exists():
+        try:
+            prediction_inputs(graph, request, optional_json(graph / GENERATIONS_MANIFEST))
+        except (ValueError, OSError) as error:
+            print(f"Rejected predicted traffic request: {error}", file=sys.stderr, flush=True)
+            finish_request(graph, request, False)
+            discard_prepared_csv(graph, request)
+            return None
     return request
 
 
@@ -1294,15 +1319,115 @@ def hand_back(graph, path):
         os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
 
 
+def retain_clean_tiles(stage, graph):
+    # Only the street builder can attest that a graph contains no predictions.
+    # Hard links share the initial files until the first bake. The importer
+    # always mutates an independent copy, never either of these directories.
+    clean = stage / CLEAN_TILES
+    shutil.copytree(stage / "valhalla_tiles", clean, copy_function=os.link,
+                    ignore=shutil.ignore_patterns("way_edges.txt"), symlinks=True)
+    digest = tile_generation(clean, published_as=graph / "valhalla_tiles")
+    atomic_json(stage / CLEAN_RECEIPT, {"digest": digest})
+
+
+def prepare_prediction(graph, stage, csv, empty):
+    clean, tiles = graph / CLEAN_TILES, stage / "valhalla_tiles"
+    if (shutil.which("cp") and
+            b"--reflink" in subprocess.run(["cp", "--help"], capture_output=True).stdout):
+        subprocess.run(["cp", "-a", "--reflink=auto", str(clean), str(tiles)], check=True)
+    else:
+        shutil.copytree(clean, tiles, symlinks=True)
+    if tile_generation(tiles, published_as=graph / "valhalla_tiles") != read_json(graph / CLEAN_RECEIPT)["digest"]:
+        raise ValueError("The clean traffic tiles changed")
+    config = read_config(graph)
+    config["mjolnir"].update(tile_dir=str(tiles), tile_extract=str(stage / "valhalla_tiles.tar"),
+                             traffic_extract=str(stage / "traffic.tar"))
+    atomic_json(stage / "valhalla.json", config)
+    args = ["-c", str(stage / "valhalla.json")]
+    if not empty:
+        subprocess.run(["valhalla_add_predicted_traffic", *args, str(csv)], check=True, timeout=1800)
+    build_traffic_outputs(graph, stage, args)
+    hand_back(graph, stage / "valhalla_tiles.tar")
+    check_tile_archive(stage / "valhalla_tiles.tar")
+    if confirm_street_archive(graph, street_identity(graph)):
+        record = read_json(graph / STREET_COVERAGE, 2 * MAX_BOUNDARY)
+        record["artifactDigest"] = file_digest(stage / "valhalla_tiles.tar")
+        atomic_json(stage / STREET_COVERAGE, record)
+        hand_back(graph, stage / STREET_COVERAGE)
+
+
+def build_traffic_outputs(graph, work, config):
+    tar = work / "traffic.tar"
+    subprocess.run(["valhalla_build_extract", *config, "-t", "-O"], check=True, timeout=1800)
+    hand_back(graph, tar)
+    clear_offline(tar)
+    subprocess.run(["valhalla_ways_to_edges", *config], check=True, timeout=1800)
+    hand_back(graph, work / "valhalla_tiles" / "way_edges.txt")
+    # Creating way_edges.txt advances the directory mtime.
+    os.utime(tar)
+
+
+def replace_predictions(graph, previous, csv, empty, request):
+    stage = graph / ".traffic-staged"
+    # A crash during publication can leave any prefix of this set replaced.
+    # Restore it under the fence before retrying against the same street graph.
+    names = ("valhalla_tiles", "valhalla_tiles.tar", "traffic.tar", STREET_COVERAGE)
+    for name in names:
+        if (previous / name).exists():
+            if name == "valhalla_tiles" and (graph / name).exists():
+                shutil.rmtree(graph / name)
+            os.replace(previous / name, graph / name)
+    try:
+        if stage.exists():
+            shutil.rmtree(stage)
+        stage.mkdir()
+        prepare_prediction(graph, stage, csv, empty)
+    except Exception:
+        # No serving file has changed. Settle the failed request before
+        # releasing the fence so a restart can serve the last good graph.
+        shutil.rmtree(stage, ignore_errors=True)
+        finish_request(graph, request, False)
+        (graph / MAINTENANCE_FENCE).unlink()
+        fsync_directory(graph)
+        raise
+    for name in names:
+        if (graph / name).exists():
+            (graph / name).rename(previous / name)
+        if (stage / name).exists():
+            (stage / name).rename(graph / name)
+    shutil.rmtree(stage)
+    fsync_directory(graph)
+
+
+def prediction_inputs(graph, request, prior):
+    csv = graph / "predicted-csv" / request["preparedGeneration"]
+    if not csv.is_dir() or csv.is_symlink() or csv.parent.is_symlink():
+        raise ValueError("Missing prepared traffic")
+    marker = csv / ".empty"
+    empty = marker.is_file() and not marker.is_symlink()
+    if (empty and list(csv.iterdir()) != [marker]) or (not empty and not any(csv.rglob("*.csv"))):
+        raise ValueError("Invalid prepared traffic snapshot")
+    tiles, receipt = graph / CLEAN_TILES, graph / CLEAN_RECEIPT
+    if tiles.is_symlink() or not tiles.is_dir() or receipt.is_symlink() or not receipt.is_file():
+        raise ValueError("No verified clean tiles. Activate the street graph before baking.")
+    record = read_json(receipt)
+    clean = record.get("digest") if isinstance(record, dict) else None
+    if not isinstance(clean, str) or not SHA256_PATTERN.fullmatch(clean):
+        raise ValueError("Invalid clean tile receipt")
+    if not isinstance(prior, dict) or clean not in (request["expectedGeneration"], prior.get("baseGraphGeneration")):
+        raise ValueError("The clean tiles belong to a different street graph")
+    return csv, empty, clean
+
+
 def rebuild(graph, request, state_path):
     """Run offline. A retry of a partial bake always starts with the original tiles."""
     predicted = request["plan"] == "apply-predicted-and-rebuild"
     generation = request["expectedGeneration"]
-    prepared = request.get("preparedGeneration")
+    prior = optional_json(graph / GENERATIONS_MANIFEST) or {}
     if predicted:
-        csv = graph / "predicted-csv" / prepared
-        if not csv.is_dir() or csv.is_symlink() or csv.parent.is_symlink():
-            raise ValueError("Missing prepared traffic")
+        csv, empty, base = prediction_inputs(graph, request, prior)
+    else:
+        base = prior.get("baseGraphGeneration")
 
     fence = graph / MAINTENANCE_FENCE
     tiles, tar = graph / "valhalla_tiles", graph / "traffic.tar"
@@ -1336,40 +1461,27 @@ def rebuild(graph, request, state_path):
     previous.mkdir(exist_ok=True)
     if previous.is_symlink() or tiles.is_symlink() or tar.is_symlink():
         raise ValueError("Unexpected maintenance link")
-    if tar.exists() and not (previous / tar.name).exists():
-        tar.rename(previous / tar.name)
-    if not predicted:
+    if predicted:
+        replace_predictions(graph, previous, csv, empty, request)
+        has_predictions = not empty
+    else:
+        has_predictions = prior.get("predicted") is True
+        if tar.exists() and not (previous / tar.name).exists():
+            tar.rename(previous / tar.name)
         ways = tiles / "way_edges.txt"
         if ways.exists() and not (previous / ways.name).exists():
             ways.rename(previous / ways.name)
-    config = ["-c", str(graph / "valhalla.json")]
-    if predicted:
-        original = previous / tiles.name
-        if not original.exists():
-            tiles.rename(original)
-        if tiles.exists():
-            shutil.rmtree(tiles)
-        if (shutil.which("cp") and
-                b"--reflink" in subprocess.run(["cp", "--help"], capture_output=True).stdout):
-            subprocess.run(["cp", "-a", "--reflink=auto", str(original), str(tiles)], check=True)
-        else:
-            shutil.copytree(original, tiles, symlinks=True)
-        if retry and tile_generation(tiles) != generation:
-            raise ValueError("Saved graph no longer matches the prepared traffic")
-        subprocess.run(["valhalla_add_predicted_traffic", *config, str(csv)],
-                       check=True, timeout=1800)
-    subprocess.run(["valhalla_build_extract", *config, "-t", "-O"], check=True, timeout=1800)
-    hand_back(graph, tar)
-    clear_offline(tar)
-    subprocess.run(["valhalla_ways_to_edges", *config], check=True, timeout=1800)
-    hand_back(graph, tiles / "way_edges.txt")
-    # Creating way_edges.txt advances the directory mtime. Mark the extract
-    # current only after both tools finish so the guard does not rebuild again.
-    os.utime(tar)
+        build_traffic_outputs(graph, graph, ["-c", str(graph / "valhalla.json")])
     generation = tile_generation(tiles)
+    if not predicted and generation != valid_generations(prior):
+        # Rebuilding an extract cannot establish the provenance of changed tiles.
+        base = None
+        has_predictions = False
     atomic_json(graph / GENERATIONS_MANIFEST, {
         "schemaVersion": 1,
         "graphGeneration": generation,
+        "predicted": has_predictions,
+        "baseGraphGeneration": base,
         "extractGeneration": generation,
         "waysToEdgesGeneration": generation,
         "completedAt": iso_timestamp(int(time.time() * 1000)),
@@ -1528,10 +1640,7 @@ def serve(command, graph_dir, state_dir, proxy_address, backend_address, mainten
             finish_request(graph_dir, maintenance, True, generation)
             fence.unlink(missing_ok=True)
             fsync_directory(graph_dir)
-            prepared = maintenance.get("preparedGeneration")
-            csv_root = graph_dir / "predicted-csv"
-            if valid_uuid(prepared) and not csv_root.is_symlink():
-                shutil.rmtree(csv_root / prepared, ignore_errors=True)
+            discard_prepared_csv(graph_dir, maintenance)
             shutil.rmtree(graph_dir / ".traffic-previous", ignore_errors=True)
 
         if proxy_address is not None:

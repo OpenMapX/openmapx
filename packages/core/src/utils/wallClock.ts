@@ -199,6 +199,20 @@ function getDayOffsetInfo(timeZone: string, utcDay: number): DayOffsetInfo {
  * the earliest valid instant at or after the requested wall clock.
  */
 export function zonedWallClockToInstant(timeZone: string, wallClock: string): Date | null {
+  return resolveWallClock(timeZone, wallClock, "earliest");
+}
+
+/** Recurring road restrictions follow the feed's offset correction
+ * convention when the local clock repeats or skips a time. */
+export function roadOccurrenceInstant(timeZone: string, wallClock: string): Date | null {
+  return resolveWallClock(timeZone, wallClock, "nominalUtcOffset");
+}
+
+function resolveWallClock(
+  timeZone: string,
+  wallClock: string,
+  disambiguation: "earliest" | "nominalUtcOffset",
+): Date | null {
   const match = wallClock.match(WALL_CLOCK_PATTERN);
   if (!match) return null;
 
@@ -234,6 +248,20 @@ export function zonedWallClockToInstant(timeZone: string, wallClock: string): Da
     const dayInfo = getDayOffsetInfo(timeZone, Math.floor(naiveMs / MS_PER_DAY));
     if (dayInfo.constant) {
       return new Date(naiveMs - dayInfo.offsetMinutes * MS_PER_MINUTE);
+    }
+
+    if (disambiguation === "nominalUtcOffset") {
+      // The publisher starts with the offset at the nominal UTC instant.
+      // During a fold this selects the corresponding occurrence. In a gap
+      // the correction alternates between two times, so take the later one.
+      let candidate = naiveMs;
+      for (let pass = 0; pass < 3; pass++) {
+        const { year, month, day, hour, minute, second } = partsAt(timeZone, candidate);
+        const delta = naiveMs - Date.UTC(year, month - 1, day, hour, minute, second);
+        if (!delta) break;
+        candidate += pass === 2 ? Math.max(delta, 0) : delta;
+      }
+      return new Date(candidate);
     }
 
     const offsets = new Set<number>();

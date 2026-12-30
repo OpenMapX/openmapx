@@ -6,7 +6,7 @@ import type {
   RoadConditionSchedule,
   RoadConditionValidity,
 } from "../types/roadConditions";
-import { localDateInZone, zonedWallClockToInstant } from "../utils/wallClock";
+import { localDateInZone, roadOccurrenceInstant } from "../utils/wallClock";
 
 /**
  * The host's mirror of the OpenConditions model `Effect`: what a situation
@@ -516,6 +516,9 @@ function addDaysLocal(localDate: string, delta: number): string {
 
 /** Elapsed duration -> milliseconds, retaining null for the schedule fallback. */
 function durationToMs(iso: string | undefined): number | null {
+  const weeks = /^P(\d+)W(\d+D)?(T.*)?$/.exec(iso ?? "");
+  if (weeks)
+    iso = `P${Number(weeks[1]) * 7 + Number(weeks[2]?.slice(0, -1) ?? 0)}D${weeks[3] ?? ""}`;
   const seconds = parseElapsedDurationSeconds(iso);
   if (seconds === undefined) return null;
   const milliseconds = seconds * 1000;
@@ -539,6 +542,9 @@ function occurrenceDurationMs(schedule: RoadConditionSchedule): number {
 
 /** Whether the recurrence has an occurrence STARTING on local date `d`. */
 function occurrenceStartsOn(schedule: RoadConditionSchedule, d: string): boolean {
+  if (schedule.byMonth?.length && !schedule.byMonth.includes(Number(d.slice(5, 7)))) return false;
+  if (schedule.byMonthDay?.length && !schedule.byMonthDay.includes(Number(d.slice(8, 10))))
+    return false;
   if (schedule.startDate && d < schedule.startDate.slice(0, 10)) return false;
   if (schedule.endDate && d > schedule.endDate.slice(0, 10)) return false;
   if (schedule.exceptDate?.some((x) => x.slice(0, 10) === d)) return false;
@@ -549,28 +555,122 @@ function occurrenceStartsOn(schedule: RoadConditionSchedule, d: string): boolean
   return true;
 }
 
+// A DATEX suffix describes the local wall clock at publication. The named
+// schedule zone determines the offset on the day the vehicle crosses.
+function wallTime(value: string) {
+  const match = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i.exec(
+    value.trim(),
+  );
+  if (!match?.[1] || Number(match[1]) > 23) return null;
+  return [match[1].padStart(2, "0"), match[2], match[3] ?? "00"].join(":");
+}
+
+function recurrenceDays(rule: RoadConditionSchedule) {
+  const frequency = rule.repeatFrequency ?? "P1D";
+  const ms = durationToMs(frequency);
+  if (!ms || !Number.isSafeInteger(ms) || ms % MS_PER_DAY !== 0) return null;
+  const interval = ms / MS_PER_DAY;
+  const weekly = /^P\d+W$/.test(frequency) && Boolean(rule.byDay?.length);
+  if ((interval === 1 || (weekly && interval === 7)) && rule.repeatCount === undefined)
+    return () => true;
+  const first = rule.startDate ? parseIsoCalendarDay(rule.startDate) : null;
+  if (first === null) return null;
+  // Day zero is Thursday. Start the first week on its preceding Monday.
+  const anchor = weekly ? first - ((((first + 3) % 7) + 7) % 7) : first;
+  const inCycle = (day: number) => day >= first && (day - anchor) % interval < (weekly ? 7 : 1);
+  let cursor = first;
+  let remaining = rule.repeatCount;
+  let last = Infinity;
+  return (day: number) => {
+    if (!inCycle(day) || day > last) return false;
+    if (remaining === undefined) return true;
+    // Count only starts surviving exclusions, even for an overnight period.
+    while (cursor <= day && remaining > 0) {
+      if (inCycle(cursor) && occurrenceStartsOn(rule, formatUtcDay(cursor)) && --remaining === 0)
+        last = cursor;
+      cursor++;
+    }
+    return day <= last;
+  };
+}
+
+// Calendar-filtered counts require a scan from the first possible start.
+// Bound work on untrusted input and flag longer counted windows as incomplete.
+const MAX_COUNT_DAYS = 3660;
+
+/** A one-off DATEX period names the same first and last local start date. */
+function singleStartDate(rule: RoadConditionSchedule) {
+  const first = rule.startDate?.slice(0, 10);
+  return first && first === rule.endDate?.slice(0, 10) && parseIsoCalendarDay(first) !== null
+    ? first
+    : undefined;
+}
+
+/** Reject unsupported planning windows before relying on any of their exclusions. */
+export function canEvaluateSchedule(rule: RoadConditionSchedule, through: Date): boolean {
+  if (
+    !wallTime(rule.startTime ?? "00:00") ||
+    (rule.duration === undefined &&
+      rule.endTime !== undefined &&
+      !wallTime(rule.endTime) &&
+      !/^24:00(?::00)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(rule.endTime)) ||
+    (rule.duration !== undefined && durationToMs(rule.duration) === null) ||
+    !recurrenceDays(rule)
+  )
+    return false;
+  try {
+    const day = parseIsoCalendarDay(localDateInZone(through, rule.scheduleTimezone));
+    if (singleStartDate(rule)) return true;
+    // Leave room for an offset change in the bounded recurrence search.
+    if (occurrenceDurationMs(rule) > 365 * MS_PER_DAY) return false;
+    const first = rule.startDate && parseIsoCalendarDay(rule.startDate);
+    return (
+      rule.repeatCount === undefined ||
+      (day !== null && typeof first === "number" && day - first <= MAX_COUNT_DAYS)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether the instant `at` falls inside an occurrence of a schema.org-shaped
  * `Schedule`, evaluated in the schedule's OWN `scheduleTimezone` (DST-correct).
  * Each occurrence starts at `startTime` (local) on a qualifying date and lasts
- * `occurrenceDurationMs`. The occurrence that could contain `at` starts on
- * `at`'s local date or up to its length in days before it (at most a year).
+ * `occurrenceDurationMs`. Check a single known start directly. The search
+ * for recurring starts looks back at most one year.
  */
 export function scheduleOccursAt(schedule: RoadConditionSchedule, at: Date): boolean {
   const tz = schedule.scheduleTimezone;
-  const startTime = schedule.startTime ?? "00:00";
+  const startTime = wallTime(schedule.startTime ?? "00:00");
+  const inCycle = recurrenceDays(schedule);
+  if (!startTime || !inCycle) return false;
   const durMs = occurrenceDurationMs(schedule);
   const atLocalDate = localDateInZone(at, tz);
-  // An occurrence longer than a day can have started that many days back, as
-  // a one-off period OpenConditions writes as one start day and its duration.
-  const lookbackDays = Math.min(366, Math.max(1, Math.ceil(durMs / MS_PER_DAY)));
+  const single = singleStartDate(schedule);
+  if (single) {
+    if (!occurrenceStartsOn(schedule, single) || !inCycle(Date.parse(single) / MS_PER_DAY))
+      return false;
+    const start = roadOccurrenceInstant(tz, `${single}T${startTime}`);
+    if (!start) return false;
+    const elapsed = at.getTime() - start.getTime();
+    return elapsed >= 0 && elapsed < durMs;
+  }
+  const lookbackDays = Math.min(366, Math.ceil(durMs / MS_PER_DAY) + 1);
   const atMs = at.getTime();
   const atDay = parseIsoCalendarDay(atLocalDate);
+  if (
+    schedule.repeatCount !== undefined &&
+    atDay !== null &&
+    atDay - (parseIsoCalendarDay(schedule.startDate ?? "") ?? atDay) > MAX_COUNT_DAYS
+  )
+    return false;
   if (atDay === null || atDay - lookbackDays < MIN_ISO_YEAR_DAY) {
     for (let back = 0; back <= lookbackDays; back++) {
       const startDate = addDaysLocal(atLocalDate, -back);
-      if (!occurrenceStartsOn(schedule, startDate)) continue;
-      const start = zonedWallClockToInstant(tz, `${startDate}T${startTime}`);
+      if (!occurrenceStartsOn(schedule, startDate) || !inCycle(Date.parse(startDate) / MS_PER_DAY))
+        continue;
+      const start = roadOccurrenceInstant(tz, `${startDate}T${startTime}`);
       if (!start) continue;
       const startMs = start.getTime();
       if (atMs >= startMs && atMs < startMs + durMs) return true;
@@ -635,10 +735,18 @@ export function scheduleOccursAt(schedule: RoadConditionSchedule, at: Date): boo
     if (exceptDaySet?.has(day)) continue;
 
     const startDate = formatUtcDay(day);
+    if (!inCycle(day)) continue;
+    if (schedule.byMonth?.length && !schedule.byMonth.includes(Number(startDate.slice(5, 7))))
+      continue;
+    if (
+      schedule.byMonthDay?.length &&
+      !schedule.byMonthDay.includes(Number(startDate.slice(8, 10)))
+    )
+      continue;
     if (startFallbackPrefix !== null && startDate < startFallbackPrefix) continue;
     if (endFallbackPrefix !== null && startDate > endFallbackPrefix) continue;
 
-    const start = zonedWallClockToInstant(tz, `${startDate}T${startTime}`);
+    const start = roadOccurrenceInstant(tz, `${startDate}T${startTime}`);
     if (!start) continue;
     const startMs = start.getTime();
     if (atMs >= startMs && atMs < startMs + durMs) return true;

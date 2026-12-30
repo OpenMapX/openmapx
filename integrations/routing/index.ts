@@ -571,14 +571,19 @@ export function setup(ctx: HostIntegrationContext): void {
           ttl,
           () => planWith(resolvedChain, routingOptions),
         );
+        const anchor = closureRefTime ?? new Date();
         const planned =
-          wantClosureAvoidance &&
-          closureRefTime &&
-          (travelMode === "driving" || travelMode === "motorcycle")
+          wantClosureAvoidance && (travelMode === "driving" || travelMode === "motorcycle")
             ? await avoidPlannedClosures(ctx, {
                 first: result,
                 waypoints,
-                parts: ({ routes }) => [{ paths: routes, at: closureRefTime }],
+                parts: ({ routes }) => [
+                  {
+                    paths: routes,
+                    at: anchor,
+                    departNow: !closureRefTime,
+                  },
+                ],
                 options: routingOptions,
                 plan: (options) =>
                   planWith(

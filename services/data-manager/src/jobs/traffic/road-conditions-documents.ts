@@ -6,9 +6,9 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
 
 /**
  * Size limits per document. Partial speed rows also carry the clipped path.
- * Limit expanded coordinates in the row parser as well as bytes here. A predicted profile carries 168 hourly speeds, about 1 KiB
- * of JSON; the multi-country feed serves roughly 13,000 profiles (about 13 MiB),
- * so 64 MiB leaves room for the feed to grow fourfold.
+ * Limit expanded coordinates in the row parser as well as bytes here.
+ * Each profile carries 168 hourly speeds. Credits and clipped geometry
+ * can put a feed of 13,000 profiles above 20 MiB.
  *
  * A conditions row is one bound effect of a road situation. The rows of the
  * contract fixtures are 2 to 3 KiB, and a national feed binds a few hundred
@@ -29,8 +29,8 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
  * at most 111 fields, a geometry point one array per 20 bytes, so 1,000,000 and
  * 2,000,000 leave room for every legitimate snapshot; the field names come from
  * the contract's fixed vocabulary, 103 across its fixtures, so 4,096 names is
- * forty times that. A profile holds exactly two objects or arrays, five fields
- * and 168 hourly speeds. What a parse can then cost is bounded by those counts
+ * forty times that. A profile has 168 hourly speeds and may also carry a clipped line
+ * and contributor receipts. What a parse can then cost is bounded by those counts
  * and the byte limit.
  *
  * Measured on Node 24, the costliest documents that pass the text check
@@ -50,8 +50,11 @@ export const CONDITIONS_MAX_CONTAINERS = 1_000_000;
 export const CONDITIONS_MAX_MEMBERS = 2_000_000;
 export const CONDITIONS_MAX_FIELD_NAMES = 4_096;
 export const PROFILES_MAX_ROWS = 65_536;
-/** The five fields of each profile. */
-export const PROFILES_MAX_MEMBERS = 5 * PROFILES_MAX_ROWS;
+/** Each clipped line adds one array per vertex, in addition to source receipts. */
+export const PROFILES_MAX_CONTAINERS = 1_000_000;
+/** Eight profile fields plus room for two contributor receipts. The byte,
+ * distinct-name, container and value limits apply independently. */
+export const PROFILES_MAX_MEMBERS = 40 * PROFILES_MAX_ROWS;
 /** Each profile in the list, and its 168 hourly speeds. */
 export const PROFILES_MAX_ARRAY_VALUES = PROFILES_MAX_ROWS * (1 + 168);
 export const FEED_READ_MAX_HEAP_BYTES = 384 * 1024 * 1024;
@@ -246,6 +249,7 @@ export interface ConditionsDocument {
   complete: true;
   resolver_version?: string | null;
   conditions: unknown[];
+  scheduled_closures?: unknown[];
 }
 
 /**
@@ -262,12 +266,17 @@ export const conditionsDocumentSchema = z.unknown().transform((value, ctx) => {
     document.schema_version !== 2 ||
     document.complete !== true ||
     (document.resolver_version != null && typeof document.resolver_version !== "string") ||
+    (document.scheduled_closures !== undefined && !Array.isArray(document.scheduled_closures)) ||
     !Array.isArray(document.conditions)
   ) {
     ctx.addIssue({ code: "custom", message: "not a complete schema version 2 snapshot" });
     return z.NEVER;
   }
-  if (document.conditions.length > CONDITIONS_MAX_ROWS) {
+  if (
+    document.conditions.length +
+      (Array.isArray(document.scheduled_closures) ? document.scheduled_closures.length : 0) >
+    CONDITIONS_MAX_ROWS
+  ) {
     ctx.addIssue({
       code: "custom",
       message: `more than ${CONDITIONS_MAX_ROWS} conditions`,
@@ -278,18 +287,47 @@ export const conditionsDocumentSchema = z.unknown().transform((value, ctx) => {
   return document as ConditionsDocument;
 });
 
-export interface PredictedProfile {
+export type PredictedProfile = {
   way_id: string;
   dir: "f" | "b";
   free_flow_kph: number;
   constrained_kph: number;
   hourly: Array<number | null>;
+} & (
+  | { from_fraction?: never; to_fraction?: never; geometry?: never }
+  | { from_fraction: number; to_fraction: number; geometry: [number, number][] }
+);
+
+function validProfileExtent(row: Record<string, unknown>): boolean {
+  const { from_fraction: from, to_fraction: to, geometry } = row;
+  if (!("from_fraction" in row || "to_fraction" in row || "geometry" in row)) return true;
+  return (
+    typeof from === "number" &&
+    typeof to === "number" &&
+    0 <= from &&
+    from < to &&
+    to <= 1 &&
+    (from > 0 || to < 1) &&
+    Array.isArray(geometry) &&
+    geometry.length >= 2 &&
+    geometry.length <= 2048 &&
+    geometry.every(
+      (p) =>
+        Array.isArray(p) &&
+        p.length === 2 &&
+        typeof p[0] === "number" &&
+        Math.abs(p[0]) <= 180 &&
+        typeof p[1] === "number" &&
+        Math.abs(p[1]) <= 90,
+    )
+  );
 }
 
 function isPredictedProfile(value: unknown): value is PredictedProfile {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   return (
+    validProfileExtent(row) &&
     typeof row.way_id === "string" &&
     /^[0-9]{1,20}$/.test(row.way_id) &&
     (row.dir === "f" || row.dir === "b") &&
@@ -363,6 +401,30 @@ export async function readSpeedWays({ url, token, timeoutMs }: FeedRead): Promis
   return document;
 }
 
+async function readOptionalQuery<T>(
+  path: `/${string}`,
+  query: "coverage=1" | "scheduled=1" | undefined,
+  timeoutMs: number,
+  read: (path: `/${string}`, budget: number) => Promise<T>,
+): Promise<T> {
+  if (!query) return read(path, timeoutMs);
+  // Strict providers can reject an unknown query or route. Retry only
+  // those responses, on the same origin and within the original budget.
+  const deadline = performance.now() + timeoutMs;
+  try {
+    return await read(`${path}?${query}`, timeoutMs);
+  } catch (error) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (
+      !(error instanceof CapabilityReadError) ||
+      (error.status !== 400 && error.status !== 404 && error.status !== 422) ||
+      remaining <= 0
+    )
+      throw error;
+    return read(path, remaining);
+  }
+}
+
 export async function readSpeedCsv({
   url,
   token,
@@ -382,23 +444,12 @@ export async function readSpeedCsv({
         format: "text",
         schema: speedCsvSchema,
       });
-    const path = "/segments/speed.csv";
-    if (!coverage) return read(path, timeoutMs);
-    // Strict providers can reject an unknown query or route. Retry only
-    // those responses, on the same origin and within the original budget.
-    const deadline = performance.now() + timeoutMs;
-    try {
-      return await read(`${path}?coverage=1`, timeoutMs);
-    } catch (error) {
-      const remaining = Math.floor(deadline - performance.now());
-      if (
-        !(error instanceof CapabilityReadError) ||
-        (error.status !== 400 && error.status !== 404 && error.status !== 422) ||
-        remaining <= 0
-      )
-        throw error;
-      return read(path, remaining);
-    }
+    return readOptionalQuery(
+      "/segments/speed.csv",
+      coverage ? "coverage=1" : undefined,
+      timeoutMs,
+      read,
+    );
   });
   return text;
 }
@@ -408,28 +459,35 @@ export async function readConditionsDocument({
   url,
   token,
   timeoutMs,
-}: FeedRead): Promise<ConditionsDocument> {
+  scheduled,
+}: FeedRead & { scheduled?: boolean }): Promise<ConditionsDocument> {
   const { document } = await withFeedReadSlot(() =>
-    readCapabilityDocument({
-      capability: ROAD_CONDITIONS_CAPABILITY,
-      endpoint: url,
-      path: "/segments/conditions.json",
-      label: "conditions feed",
-      token,
-      maxBytes: CONDITIONS_JSON_MAX_BYTES,
+    readOptionalQuery(
+      "/segments/conditions.json",
+      scheduled ? "scheduled=1" : undefined,
       timeoutMs,
-      format: "json",
-      precheck: (text) =>
-        documentShapeProblem(text, {
-          rows: { field: "conditions" },
-          rowLabel: "conditions",
-          maxRows: CONDITIONS_MAX_ROWS,
-          maxContainers: CONDITIONS_MAX_CONTAINERS,
-          maxMembers: CONDITIONS_MAX_MEMBERS,
-          maxFieldNames: CONDITIONS_MAX_FIELD_NAMES,
+      (path, budget) =>
+        readCapabilityDocument({
+          capability: ROAD_CONDITIONS_CAPABILITY,
+          endpoint: url,
+          path,
+          label: "conditions feed",
+          token,
+          maxBytes: CONDITIONS_JSON_MAX_BYTES,
+          timeoutMs: budget,
+          format: "json",
+          precheck: (text) =>
+            documentShapeProblem(text, {
+              rows: { field: "conditions" },
+              rowLabel: "conditions",
+              maxRows: CONDITIONS_MAX_ROWS,
+              maxContainers: CONDITIONS_MAX_CONTAINERS,
+              maxMembers: CONDITIONS_MAX_MEMBERS,
+              maxFieldNames: CONDITIONS_MAX_FIELD_NAMES,
+            }),
+          schema: conditionsDocumentSchema,
         }),
-      schema: conditionsDocumentSchema,
-    }),
+    ),
   );
   return document;
 }
@@ -439,29 +497,36 @@ export async function readProfiles({
   url,
   token,
   timeoutMs,
-}: FeedRead): Promise<PredictedProfile[]> {
+  coverage,
+}: FeedRead & { coverage?: boolean }): Promise<PredictedProfile[]> {
   const { document } = await withFeedReadSlot(() =>
-    readCapabilityDocument({
-      capability: ROAD_CONDITIONS_CAPABILITY,
-      endpoint: url,
-      path: "/segments/profiles.json",
-      label: "profiles feed",
-      token,
-      maxBytes: PROFILES_JSON_MAX_BYTES,
+    readOptionalQuery(
+      "/segments/profiles.json",
+      coverage ? "coverage=1" : undefined,
       timeoutMs,
-      format: "json",
-      precheck: (text) =>
-        documentShapeProblem(text, {
-          rows: { topLevel: true },
-          rowLabel: "profiles",
-          maxRows: PROFILES_MAX_ROWS,
-          // The list, and per profile itself and its hourly speeds.
-          maxContainers: 1 + 2 * PROFILES_MAX_ROWS,
-          maxMembers: PROFILES_MAX_MEMBERS,
-          maxArrayValues: PROFILES_MAX_ARRAY_VALUES,
+      (path, budget) =>
+        readCapabilityDocument({
+          capability: ROAD_CONDITIONS_CAPABILITY,
+          endpoint: url,
+          path,
+          label: "profiles feed",
+          token,
+          maxBytes: PROFILES_JSON_MAX_BYTES,
+          timeoutMs: budget,
+          format: "json",
+          precheck: (text) =>
+            documentShapeProblem(text, {
+              rows: { topLevel: true },
+              rowLabel: "profiles",
+              maxRows: PROFILES_MAX_ROWS,
+              maxContainers: PROFILES_MAX_CONTAINERS,
+              maxFieldNames: CONDITIONS_MAX_FIELD_NAMES,
+              maxMembers: PROFILES_MAX_MEMBERS,
+              maxArrayValues: PROFILES_MAX_ARRAY_VALUES,
+            }),
+          schema: profilesDocumentSchema,
         }),
-      schema: profilesDocumentSchema,
-    }),
+    ),
   );
   return document;
 }

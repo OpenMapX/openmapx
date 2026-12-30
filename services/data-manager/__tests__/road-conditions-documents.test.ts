@@ -15,6 +15,7 @@ import {
   FEED_READS_IN_FLIGHT,
   PROFILES_JSON_MAX_BYTES,
   PROFILES_MAX_ARRAY_VALUES,
+  PROFILES_MAX_CONTAINERS,
   PROFILES_MAX_MEMBERS,
   PROFILES_MAX_ROWS,
   readConditionsDocument,
@@ -72,6 +73,33 @@ async function peakHeapGrowth(work: () => Promise<unknown>): Promise<number> {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+it("keeps live and whole-way reads available when a provider rejects optional queries", async () => {
+  const paths: string[] = [];
+  await withServer(
+    (req, res) => {
+      const path = req.url ?? "";
+      paths.push(path);
+      if (path.includes("?")) {
+        res.writeHead(422).end();
+        return;
+      }
+      res.end(path.endsWith("profiles.json") ? "[]" : documentOf("", 0));
+    },
+    async (url) => {
+      expect(
+        await readConditionsDocument({ url, timeoutMs: 5000, scheduled: true }),
+      ).not.toHaveProperty("scheduled_closures");
+      expect(await readProfiles({ url, timeoutMs: 5000, coverage: true })).toEqual([]);
+    },
+  );
+  expect(paths).toEqual([
+    "/segments/conditions.json?scheduled=1",
+    "/segments/conditions.json",
+    "/segments/profiles.json?coverage=1",
+    "/segments/profiles.json",
+  ]);
+});
 
 describe("the conditions document", () => {
   it("fits the row cap of the largest contract row inside its byte limit", () => {
@@ -307,6 +335,34 @@ describe("the profiles document", () => {
     expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(1);
   });
 
+  it("rejects incomplete or point profile extents instead of treating them as whole ways", async () => {
+    const line = {
+      from_fraction: 0.1,
+      to_fraction: 0.2,
+      geometry: [
+        [5, 52],
+        [5.01, 52],
+      ],
+    };
+    for (const extent of [
+      { from_fraction: 0.1 },
+      { geometry: line.geometry },
+      { ...line, to_fraction: 0.1 },
+      {
+        ...line,
+        geometry: [
+          [5, 52],
+          [5, 91],
+        ],
+      },
+    ]) {
+      await withServer(
+        (_request, response) => response.end(JSON.stringify([{ ...profile(1), ...extent }])),
+        (base) => expect(readProfilesFrom(base)).rejects.toThrow("not a predicted profile"),
+      );
+    }
+  });
+
   it("names the first malformed profile", async () => {
     const body = JSON.stringify([profile(1), { ...profile(2), dir: "x" }, {}]);
     await withServer(
@@ -404,30 +460,71 @@ describe("the profiles document", () => {
     expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
   }, 60_000);
 
-  it("refuses a profile of more fields than the document may hold, before it parses the text", async () => {
-    // Unique keys make V8 build a dictionary per object: the costliest shape
-    // per byte the text check would otherwise let through.
-    const keys: string[] = [];
-    let length = 2;
-    for (let key = 0; length < PROFILES_JSON_MAX_BYTES - 32; key += 1) {
-      const member = `"${key.toString(36)}":0`;
-      keys.push(member);
-      length += member.length + 1;
-    }
-    const body = `[{${keys.join(",")}}]`;
+  it("accepts 13,000 partial profiles with 36 vertices and two source receipts each", async () => {
+    const receipt = {
+      id: "test",
+      name: "agency",
+      url: "https://example.org",
+      licence: { id: "CC0", attribution: { name: "agency" } },
+      version: 1,
+      description: "traffic",
+      provider: "agency",
+      source: "observed",
+      attribution: "agency",
+      public: true,
+    };
+    const row = {
+      ...profile(1),
+      from_fraction: 0.1,
+      to_fraction: 0.9,
+      geometry: Array.from({ length: 36 }, (_, i) => [5 + i / 10000, 52]),
+      contributors: [receipt, { ...receipt, id: "other" }],
+      lineage_version: 1,
+      native_sources: ["test", "other"],
+      lineage_complete: true,
+    };
+    const body = JSON.stringify(
+      Array.from({ length: 13000 }, (_, i) => ({ ...row, way_id: String(i + 1) })),
+    );
+    const document = await withServer((_request, response) => response.end(body), readProfilesFrom);
+    expect(document).toHaveLength(13000);
+  });
+
+  it("bounds profile containers before parsing a single oversized geometry", async () => {
+    const body = `[{"geometry":[${"[],".repeat(PROFILES_MAX_CONTAINERS)}[]]}]`;
     const parse = vi.spyOn(JSON, "parse");
-    const growth = await withServer(
+    await withServer(
       (_request, response) => response.end(body),
       (base) =>
-        peakHeapGrowth(() =>
-          expect(readProfilesFrom(base)).rejects.toThrow(
-            `profiles feed has more than ${PROFILES_MAX_MEMBERS} object fields`,
-          ),
+        expect(readProfilesFrom(base)).rejects.toThrow(
+          `profiles feed has more than ${PROFILES_MAX_CONTAINERS} objects and arrays`,
+        ),
+    );
+    expect(parse.mock.calls.some(([text]) => text === body)).toBe(false);
+  });
+
+  it("bounds distinct field names independently of total profile fields", async () => {
+    const body = JSON.stringify([
+      Object.fromEntries(Array.from({ length: CONDITIONS_MAX_FIELD_NAMES + 1 }, (_, i) => [i, 0])),
+    ]);
+    await withServer(
+      (_request, response) => response.end(body),
+      (base) => expect(readProfilesFrom(base)).rejects.toThrow("distinct field names"),
+    );
+  });
+
+  it("refuses excess profile fields before parsing even with repeated names", async () => {
+    const body = `[{${'"a":0,'.repeat(PROFILES_MAX_MEMBERS)}"a":0}]`;
+    const parse = vi.spyOn(JSON, "parse");
+    await withServer(
+      (_request, response) => response.end(body),
+      (base) =>
+        expect(readProfilesFrom(base)).rejects.toThrow(
+          `profiles feed has more than ${PROFILES_MAX_MEMBERS} object fields`,
         ),
     );
     expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
-    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
-  }, 60_000);
+  });
 
   it("refuses more hourly speeds than the document may hold, before it parses the text", async () => {
     const speeds = Math.floor((PROFILES_JSON_MAX_BYTES - 128) / 4);

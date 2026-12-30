@@ -83,6 +83,29 @@ describe("sampleSpan", () => {
 });
 
 describe("plannedClosures", () => {
+  it("includes known closures and reports unsupported recurrence separately", () => {
+    const current = closure({
+      planningValidity: {
+        status: "active",
+        periods: [{ scheduleTimezone: "UTC", startTime: "00:00", endTime: "24:00" }],
+      },
+    });
+    const unsupported = closure({
+      planningValidity: {
+        status: "active",
+        periods: [{ scheduleTimezone: "UTC", repeatFrequency: "PT3H" }],
+      },
+    });
+    const answer = plannedClosures([current, unsupported], {
+      bbox: BOX,
+      travelAt: NOW,
+      travelThrough: NOW + 3600000,
+      evaluatedAt: NOW,
+    });
+    expect(answer.incomplete).toBe(true);
+    expect(answer.closures.map((c) => c.validity)).toEqual([current.planningValidity]);
+  });
+
   it("returns a bound feed closure in force at the travel instant", () => {
     const { closures, unrepresentable } = plan([closure()]);
     expect(unrepresentable).toBe(0);
@@ -94,6 +117,29 @@ describe("plannedClosures", () => {
       validUntil: "2026-09-11T12:10:00.000Z",
     });
     expect(closures[0]?.samples.length).toBe(4);
+  });
+
+  it("carries an upcoming window without admitting it to the point-in-time answer", () => {
+    const later = closure({
+      routingEvidence: evidence({
+        valid_from: "2026-09-11T13:30:00Z",
+        valid_to: "2026-09-11T14:00:00Z",
+      }),
+    });
+    const options = {
+      bbox: BOX,
+      travelAt: NOW + 3600000,
+      travelThrough: NOW + 7200000,
+      evaluatedAt: NOW,
+    };
+    expect(plan([later]).closures).toHaveLength(0);
+    expect(plannedClosures([later], options).closures[0]?.validity).toMatchObject({
+      start: "2026-09-11T13:30:00.000Z",
+      end: "2026-09-11T14:00:00.000Z",
+    });
+    expect(
+      plannedClosures([later], { ...options, disallowedSources: new Set(["fr"]) }).closures,
+    ).toHaveLength(0);
   });
 
   it("leaves out a closure whose window has not begun or has ended at the travel instant", () => {

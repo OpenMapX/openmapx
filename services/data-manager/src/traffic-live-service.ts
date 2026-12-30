@@ -133,7 +133,7 @@ export interface TrafficLiveOptions {
   /** Test seam: invoked instead of the bounded read of `${roadConditionsFeedUrl}/segments/speed.csv`. */
   fetchLiveTrafficCsv?: () => Promise<string>;
   /** Test seam: the document's text, invoked instead of the bounded read of `${roadConditionsFeedUrl}/segments/conditions.json`. */
-  fetchConditionsJson?: () => Promise<string>;
+  fetchConditionsJson?: (scheduled: boolean) => Promise<string>;
   fetchTrafficPolicy?: () => Promise<TrafficPolicy>;
   /**
    * How long the last successfully-fetched condition set stays usable after a
@@ -245,9 +245,12 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   const conditionsStaleMs =
     options.trafficConditionsStaleMs ?? envInt("TRAFFIC_CONDITIONS_STALE_MS", 600_000);
   const fetchConditionsJson = options.fetchConditionsJson;
-  const fetchConditions = fetchConditionsJson
-    ? async (): Promise<unknown> => JSON.parse(await fetchConditionsJson())
-    : () => readConditionsDocument(feedRead);
+  const fetchConditions = async (scheduled: boolean) =>
+    parseConditionsDocument(
+      fetchConditionsJson
+        ? JSON.parse(await fetchConditionsJson(scheduled))
+        : await readConditionsDocument({ ...feedRead, scheduled }),
+    );
 
   // Last good conditions set, reused across a failing fetch for at most
   // `conditionsStaleMs` so one OpenConditions hiccup does not reopen every
@@ -255,6 +258,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   // applied set below empties, so routes make no claim of applied traffic.
   let lastConditions: {
     conditions: BoundCondition[];
+    scheduled?: BoundCondition[];
     resolverVersion: string | null;
     fetchedAt: number;
   } | null = null;
@@ -294,7 +298,14 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   // live-speed write that shares this cycle.
   const currentConditions = async (): Promise<BoundCondition[]> => {
     try {
-      const parsed = parseConditionsDocument(await fetchConditions());
+      // Upcoming closures are optional. Even a transport limit or malformed
+      // span in that list must not age out the independently available live set.
+      const parsed = await fetchConditions(true).catch((err: unknown) => {
+        log.warn("traffic-live: planning snapshot unavailable, fetching active conditions", {
+          err: (err as Error).message,
+        });
+        return fetchConditions(false);
+      });
       lastConditions = { ...parsed, fetchedAt: Date.now() };
       try {
         await recordTrafficConditionsSuccess(trafficEvidenceFile);
@@ -853,13 +864,21 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
     plannedClosures: (
       bbox: readonly [number, number, number, number],
       travelAt: number,
+      travelThrough?: number,
     ): PlannedTrafficClosures | null => {
       const now = Date.now();
       const conditionsUntil = lastConditions ? lastConditions.fetchedAt + conditionsStaleMs : 0;
       const policyUntil = lastPolicy ? Date.parse(lastPolicy.validUntil) : Number.NaN;
       if (!lastConditions || !lastPolicy || !(conditionsUntil > now) || !(policyUntil > now))
         return null;
-      const { closures, unrepresentable } = plannedClosures(lastConditions.conditions, {
+      // An active-only snapshot cannot establish that a future road is open.
+      // Keep upcoming rows strictly out of currentConditions and the live writer.
+
+      const candidates = lastConditions.scheduled
+        ? [...lastConditions.conditions, ...lastConditions.scheduled]
+        : lastConditions.conditions;
+      const { closures, unrepresentable, incomplete } = plannedClosures(candidates, {
+        travelThrough,
         bbox,
         travelAt,
         evaluatedAt: now,
@@ -876,9 +895,13 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         mode: roadConditionsMode,
         evaluatedAt: new Date(now).toISOString(),
         at: new Date(travelAt).toISOString(),
+        ...(travelThrough !== undefined ? { through: new Date(travelThrough).toISOString() } : {}),
         policyRevision: lastPolicy.revision,
         validUntil: new Date(validUntil).toISOString(),
         closures,
+        ...(incomplete || (travelThrough !== undefined && !lastConditions.scheduled)
+          ? { complete: false }
+          : {}),
         unrepresentable,
       };
     },

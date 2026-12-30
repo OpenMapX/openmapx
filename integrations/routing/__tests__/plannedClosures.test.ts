@@ -10,7 +10,8 @@ import {
   type RoutingProviderFixture,
 } from "./support/routing-handler-contract.js";
 
-const route = (geometry: LngLat[]): Route => ({ geometry, mode: "driving" }) as unknown as Route;
+const route = (geometry: LngLat[]): Route =>
+  ({ geometry, duration: 600, mode: "driving" }) as unknown as Route;
 /** Straight north through the closed carriageway. */
 const THROUGH = route([
   [6.8, 51.19],
@@ -24,12 +25,14 @@ const AROUND = route([
   [6.8, 51.22],
 ]);
 
-function planned(mode: "active" | "shadow") {
+function planned(mode: "active" | "shadow", url: string) {
+  const query = new URL(url).searchParams;
   return {
     schemaVersion: 1,
     mode,
     evaluatedAt: "2026-09-11T12:00:00.000Z",
-    at: "2026-09-12T06:00:00.000Z",
+    at: query.get("at"),
+    through: query.get("through"),
     policyRevision: "p1",
     validUntil: "2099-01-01T00:00:00.000Z",
     closures: [
@@ -37,7 +40,8 @@ function planned(mode: "active" | "shadow") {
         id: "oc:situation:fr:1#fr1/closure",
         source: "fr",
         localAccess: false,
-        validUntil: "2026-09-11T12:10:00.000Z",
+        validity: { status: "active" as const },
+        validUntil: "2099-01-01T00:00:00.000Z",
         samples: [
           { lon: 6.8, lat: 51.2, heading: 0 },
           { lon: 6.8, lat: 51.2009, heading: 0 },
@@ -101,7 +105,7 @@ function environment(
   const httpGet = vi.fn(async (url: string) => {
     if (mode === "down") throw new Error("data-manager unreachable");
     expect(url).toContain("/traffic/conditions/closures?");
-    return planned(mode);
+    return planned(mode, url);
   });
   const env = createRoutingHandlerEnvironment({
     routingProviders: [
@@ -192,7 +196,7 @@ describe("/directions: a planned car trip and the closures in force then", () =>
       createRoutingTestReply(),
     );
     expect(httpGet).toHaveBeenCalledOnce();
-    expect(httpGet.mock.calls[0]?.[0]).toContain("at=2026-09-11T23%3A05");
+    expect(httpGet.mock.calls[0]?.[0]).toContain("through=2026-09-11T23%3A05");
   });
 
   it("only evaluates closures in shadow mode", async () => {
@@ -216,15 +220,86 @@ describe("/directions: a planned car trip and the closures in force then", () =>
     expect(body.roadConditionImpact.reasons).toContain("planned_closures_unavailable");
   });
 
-  it("leaves a depart-now trip to the live-traffic closures", async () => {
+  it("checks an upcoming closure even when leaving now", async () => {
+    const { env, getRoute, httpGet } = environment("active");
+    httpGet.mockImplementation(async (url) => {
+      const response = planned("active", url);
+      const start = new Date(Date.parse(response.at ?? "") + 60000).toISOString();
+      return {
+        ...response,
+        closures: response.closures.map((c) => ({ ...c, validity: { ...c.validity, start } })),
+      };
+    });
+    await env.getHandler("/directions")(
+      { query: { waypoints: query.waypoints, avoidClosures: "true" } },
+      createRoutingTestReply(),
+    );
+    expect(getRoute).toHaveBeenCalledTimes(2);
+  });
+
+  it("distinguishes an unconfigured feed from a failed read when leaving now", async () => {
+    for (const status of [501, 503]) {
+      const { env, httpGet } = environment("active");
+      httpGet.mockRejectedValue(Object.assign(new Error("not available"), { status }));
+      const reply = createRoutingTestReply();
+      await env.getHandler("/directions")(
+        { query: { waypoints: query.waypoints, avoidClosures: "true" } },
+        reply,
+      );
+      const body = reply.body as { roadConditionImpact?: { reasons: string[] } };
+      expect(
+        body.roadConditionImpact?.reasons.includes("planned_closures_unavailable") ?? false,
+      ).toBe(status === 503);
+    }
+  });
+
+  it("distinguishes no feed from partial coverage on a wide depart-now trip", async () => {
+    const wide = route([
+      [-9.1, 38.7],
+      [13.4, 52.5],
+    ]);
+    for (const status of [501, 503, 200]) {
+      const { env, httpGet, getRoute } = environment("active");
+      getRoute.mockResolvedValue(createDirectionsResult([wide]));
+      if (status !== 200)
+        httpGet.mockRejectedValue(Object.assign(new Error("not available"), { status }));
+      const reply = createRoutingTestReply();
+      await env.getHandler("/directions")(
+        { query: { waypoints: "-9.1,38.7;13.4,52.5", avoidClosures: "true" } },
+        reply,
+      );
+      expect(httpGet).toHaveBeenCalledOnce();
+      const bounds = new URL(httpGet.mock.calls[0]?.[0] ?? "").searchParams;
+      expect(Number(bounds.get("east")) - Number(bounds.get("west"))).toBeLessThanOrEqual(20);
+      expect(Number(bounds.get("west"))).toBeLessThan(-9.1);
+      expect(Number(bounds.get("east"))).toBeGreaterThan(-9.1);
+      const body = reply.body as { roadConditionImpact?: { reasons: string[] } };
+      expect(
+        body.roadConditionImpact?.reasons.includes("planned_closures_unavailable") ?? false,
+      ).toBe(status !== 501);
+    }
+  });
+
+  it("avoids a known closure even if the answer is incomplete", async () => {
+    const { env, getRoute, httpGet } = environment("active");
+    httpGet.mockImplementation(async (url) => ({ ...planned("active", url), complete: false }));
+    const reply = createRoutingTestReply();
+    await env.getHandler("/directions")({ query }, reply);
+    expect(getRoute).toHaveBeenCalledTimes(2);
+    expect(
+      (reply.body as { roadConditionImpact: { reasons: string[] } }).roadConditionImpact.reasons,
+    ).toContain("planned_closures_unavailable");
+  });
+
+  it("rechecks active closures when a live route still crosses them", async () => {
     const { env, getRoute, httpGet } = environment("active");
     const reply = createRoutingTestReply();
     await env.getHandler("/directions")(
       { query: { waypoints: query.waypoints, avoidClosures: "true" } },
       reply,
     );
-    expect(httpGet).not.toHaveBeenCalled();
-    expect(getRoute).toHaveBeenCalledOnce();
+    expect(httpGet).toHaveBeenCalledOnce();
+    expect(getRoute).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -280,7 +355,7 @@ describe("trips with several parts or with charging", () => {
     });
     if (mode === "active")
       setup.httpGet.mockImplementation(async (url) => {
-        const evidence = planned("active");
+        const evidence = planned("active", url);
         return closed(instantOf(url)) ? evidence : { ...evidence, closures: [] };
       });
     return setup;
@@ -318,19 +393,20 @@ describe("trips with several parts or with charging", () => {
     expect(body.roadConditionImpact.reasons).toContain("planned_closures_avoided");
   });
 
-  it("leaves a first leg that starts now to live traffic", async () => {
+  it("checks a first leg that starts now before planning the later leg", async () => {
     const { env, getRoute, httpGet } = timedEnvironment("active");
     await plan(env, "/directions/schedule", {
       waypoints: [START, STOP, END],
       schedules: [null, { departAfter: "2099-06-01T12:00" }, null],
     });
 
-    expect(getRoute).toHaveBeenCalledTimes(2);
-    const [first, second] = getRoute.mock.calls.map(([, , options]) => options);
+    expect(getRoute).toHaveBeenCalledTimes(3);
+    const [first, detour, second] = getRoute.mock.calls.map(([, , options]) => options);
     expect(first).toMatchObject({ useLiveTraffic: true });
     expect(first).not.toHaveProperty("departAt");
+    expect(detour?.directedExclusions?.length).toBeGreaterThan(0);
     expect(second).toMatchObject({ departAt: "2099-06-01T12:00" });
-    expect(askedAt(httpGet)).toEqual(["2099-06-01T10:00:00.000Z"]);
+    expect(askedAt(httpGet)).toEqual([expect.any(String), "2099-06-01T10:00:00.000Z"]);
   });
 
   it.each([
@@ -362,8 +438,8 @@ describe("trips with several parts or with charging", () => {
   ])("keeps a local-access road open only for the trip's ends, not for $place", async (trip) => {
     const NEAR: LngLat = [6.8, 51.2015];
     const { env, getRoute, httpGet } = timedEnvironment("active");
-    httpGet.mockImplementation(async () => {
-      const evidence = planned("active");
+    httpGet.mockImplementation(async (url) => {
+      const evidence = planned("active", url);
       return {
         ...evidence,
         closures: evidence.closures.map((closure) => ({ ...closure, localAccess: true })),
@@ -384,7 +460,7 @@ describe("trips with several parts or with charging", () => {
   it("does not call closures avoided when another part of the trip was not checked", async () => {
     const { env, httpGet } = timedEnvironment("active");
     httpGet
-      .mockResolvedValueOnce(planned("active"))
+      .mockImplementationOnce(async (url) => planned("active", url))
       .mockRejectedValueOnce(new Error("data-manager unreachable"));
     const body = await plan(env, "/directions/schedule", {
       waypoints: [START, STOP, END],
@@ -405,11 +481,11 @@ describe("trips with several parts or with charging", () => {
       times: { departAt: "2026-09-12T08:00" },
       asked: ["2026-09-12T06:00:00.000Z", "2026-09-12T07:10:00.000Z"],
     },
-    { leaves: "now", times: {}, asked: ["2026-09-12T07:10:00.000Z"] },
+    { leaves: "now", times: {}, asked: ["2026-09-12T06:00:00.000Z", "2026-09-12T07:10:00.000Z"] },
     {
       leaves: "to arrive by a chosen time",
       times: { arriveBy: "2026-09-12T09:20" },
-      asked: ["2026-09-12T06:10:00.000Z", "2026-09-12T07:20:00.000Z"],
+      asked: ["2026-09-12T06:00:00.000Z", "2026-09-12T07:10:00.000Z"],
     },
   ])("avoids a road that closes before a later part when leaving $leaves", async (trip) => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-09-12T06:00:00Z") });
@@ -458,7 +534,7 @@ describe("trips with several parts or with charging", () => {
       ]);
     });
     httpGet.mockImplementation(async (url) => {
-      const evidence = planned("active");
+      const evidence = planned("active", url);
       const [closure] = evidence.closures;
       const later = {
         ...closure,
@@ -477,6 +553,9 @@ describe("trips with several parts or with charging", () => {
     expect(askedAt(httpGet)).toEqual([
       "2026-09-12T06:00:00.000Z",
       "2026-09-12T06:20:00.000Z",
+      // Each detour extends its leg beyond the original time range.
+      "2026-09-12T06:00:00.000Z",
+      "2026-09-12T06:40:00.000Z",
       "2026-09-12T06:40:00.000Z",
     ]);
     expect(getRoute.mock.calls.map(([, , options]) => options.directedExclusions?.length)).toEqual([
@@ -584,7 +663,7 @@ describe("trips with several parts or with charging", () => {
     });
     if (mode === "active")
       setup.httpGet.mockImplementation(async (url) => {
-        const evidence = planned("active");
+        const evidence = planned("active", url);
         const samples = [{ lon: 2, lat: 50, heading: 90 }];
         const inForce = closed?.(instantOf(url)) ? evidence.closures : [];
         return { ...evidence, closures: inForce.map((closure) => ({ ...closure, samples })) };
@@ -601,6 +680,22 @@ describe("trips with several parts or with charging", () => {
     socStartPct: 40,
     departAt: "2026-09-12T08:00",
   };
+
+  it("reports unchecked future legs after a visit or a charge even when leaving now", async () => {
+    const timed = timedEnvironment("active");
+    const ev = chargingEnvironment("active");
+    const unconfigured = Object.assign(new Error("not configured"), { status: 501 });
+    timed.httpGet.mockRejectedValue(unconfigured);
+    ev.httpGet.mockRejectedValue(unconfigured);
+    const visit = await plan(timed.env, "/directions/schedule", {
+      waypoints: [HOME, START, STOP],
+      schedules: [null, { dwellSeconds: 3600 }, null],
+    });
+    const charge = await plan(ev.env, "/directions/ev", { ...LONG_TRIP, departAt: undefined });
+    expect(charge.stops).toHaveLength(1);
+    expect(visit.roadConditionImpact.reasons).toContain("planned_closures_unavailable");
+    expect(charge.roadConditionImpact.reasons).toContain("planned_closures_unavailable");
+  });
 
   it("avoids a road that closes while the car is charging", async () => {
     // Closed from a minute after the car reaches the charger.
@@ -692,8 +787,8 @@ describe("trips with several parts or with charging", () => {
     const direct = { ...LONG_TRIP, socStartPct: 45 };
     const setup = chargingEnvironment("active", () => true);
     withDetours(setup, [[[0, 51.5]], [[2, 49.9]]]);
-    setup.httpGet.mockImplementation(async () => {
-      const { closures, ...evidence } = planned("active");
+    setup.httpGet.mockImplementation(async (url) => {
+      const { closures, ...evidence } = planned("active", url);
       // On the way behind the charger, where no detour leads around it.
       const samples = [{ lon: 1.675, lat: 49.95, heading: 103 }];
       return { ...evidence, closures: closures.map((closure) => ({ ...closure, samples })) };

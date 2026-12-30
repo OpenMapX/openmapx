@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
-import { isRoutingRelevantBinding } from "@openmapx/core";
+import { isRoutingRelevantBinding, readBoundedResponseText } from "@openmapx/core";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
 import {
   type BoundCondition,
@@ -106,6 +106,23 @@ export interface ResolveSpanEdgesResult {
   cacheHits: number;
 }
 
+// Valhalla 3.9.3 trace_attributes_action.cc reports a failed map_snap
+// as HTTP 400 with this code. Never infer it from status or prose alone.
+const MAP_MATCH_FAILED = 444;
+
+async function traceErrorCode(response: Response): Promise<number | undefined> {
+  try {
+    const problem = JSON.parse(await readBoundedResponseText(response, 4096)) as {
+      error_code?: unknown;
+    } | null;
+    const code = problem?.error_code;
+    if (typeof code === "number" && Number.isSafeInteger(code)) return code;
+  } catch {
+    // An unreadable or oversized error body gives no verdict on the span.
+  }
+  return undefined;
+}
+
 /**
  * Asks Valhalla which edges the complete span geometry covers. Every returned
  * edge must match the bound way and direction; accepting a subset would hide
@@ -119,7 +136,7 @@ export interface ResolveSpanEdgesResult {
 export async function traceSpanEdges(
   span: BoundSpan,
   deps: SpanEdgesDeps,
-  kind: "condition" | "speed" = "condition",
+  kind: "condition" | "speed" | "profile" = "condition",
 ): Promise<TracedEdge[] | null | undefined> {
   if (!span.geometry || span.geometry.length < 2) return null;
   const wayEdges = deps.waysToEdges.get(span.wayId);
@@ -127,13 +144,14 @@ export async function traceSpanEdges(
   // not spend a routing request to learn that.
   if (!wayEdges || wayEdges.length === 0) return null;
 
+  const needsPortions = kind !== "condition";
   const doFetch = deps.fetch ?? fetch;
   const body = {
     shape: span.geometry.map(([lon, lat]) => ({ lat, lon })),
     costing: "auto",
     shape_match: "map_snap",
     trace_options: { search_radius: 30, gps_accuracy: 5 },
-    filters: { attributes: kind === "speed" ? SPEED_FILTER : TRACE_FILTER, action: "include" },
+    filters: { attributes: needsPortions ? SPEED_FILTER : TRACE_FILTER, action: "include" },
   };
   const url = `${deps.valhallaUrl.replace(/\/+$/, "")}/trace_attributes`;
 
@@ -145,11 +163,34 @@ export async function traceSpanEdges(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
-    // Every non-2xx is treated as "no answer": a 503 is plainly transient, and
-    // even a 400 can come from a container that has not finished loading its
-    // tiles. Caching either as a verdict would leave the span unapplied for as long as the condition lives.
-    if (!res.ok) return undefined;
+    if (!res.ok) {
+      // A weekly bake discards its cache at the end of the pass. Live
+      // caches persist across cycles and must retry even HTTP 400s, which
+      // can also occur while the engine is still loading its tiles.
+      if (kind === "profile") {
+        const code = await traceErrorCode(res);
+        if (res.status === 400 && code === MAP_MATCH_FAILED) return null;
+        deps.logger?.warn("span-edges: trace HTTP error", {
+          wayId: span.wayId,
+          status: res.status,
+          code,
+        });
+      } else {
+        await res.body?.cancel();
+      }
+      return undefined;
+    }
     data = (await res.json()) as TraceResponse;
+    if (
+      kind === "profile" &&
+      (!Array.isArray(data?.matched_points) || !Array.isArray(data?.edges))
+    ) {
+      deps.logger?.warn("span-edges: incomplete trace response", {
+        wayId: span.wayId,
+        status: res.status,
+      });
+      return undefined;
+    }
   } catch (err) {
     deps.logger?.warn("span-edges: trace request failed", {
       wayId: span.wayId,
@@ -168,7 +209,7 @@ export async function traceSpanEdges(
 
   // Only a continuous, ordered match proves the measured portion of each edge.
   const edges = data.edges ?? [];
-  if (kind === "speed") {
+  if (needsPortions) {
     let prior = -1,
       previousAlong = 0;
     for (const point of points) {
@@ -223,11 +264,11 @@ export async function traceSpanEdges(
     if (!match) return null;
     const key = `${decoded.level}:${decoded.tile}:${decoded.index}`;
     if (seen.has(key)) {
-      if (kind === "speed") return null;
+      if (needsPortions) return null;
       continue;
     }
     seen.add(key);
-    if (kind === "speed") {
+    if (needsPortions) {
       const from = index === 0 ? points[0]?.distance_along_edge : 0;
       const to = index === edges.length - 1 ? points.at(-1)?.distance_along_edge : 1;
       // Valhalla serializes edge bounds to three decimals, matched points
@@ -315,11 +356,12 @@ export async function resolveSpeedEdges(
   return resolveTraces(spans, cache, deps, (span, options) => trace(span, options, "speed"));
 }
 
-async function resolveTraces(
+export async function resolveTraces(
   spans: Map<string, BoundSpan>,
   cache: SpanEdgeCache,
   deps: SpanEdgesDeps,
   trace: typeof traceSpanEdges,
+  deadline = Date.now() + (deps.budgetMs ?? SPAN_TRACE_BUDGET_MS),
 ): Promise<ResolveSpanEdgesResult> {
   const resolved = new Map<string, TracedEdge[]>();
   const todo: Array<{ key: string; span: BoundSpan }> = [];
@@ -339,7 +381,6 @@ async function resolveTraces(
   let cursor = 0;
   // Checked before DISPATCH only: a request already in flight keeps its own
   // per-request timeout rather than being cut mid-answer.
-  const deadline = Date.now() + (deps.budgetMs ?? SPAN_TRACE_BUDGET_MS);
   const worker = async (): Promise<void> => {
     while (cursor < todo.length) {
       if (Date.now() >= deadline) return;

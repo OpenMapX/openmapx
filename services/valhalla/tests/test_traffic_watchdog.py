@@ -908,6 +908,8 @@ class TrafficWatchdogTest(unittest.TestCase):
             with patch.object(watchdog, "build_staged_graph", side_effect=build):
                 watchdog.activate_streets(graph, graph / "state", {}, "a", preview["approval"], deadline)
             self.assertEqual(watchdog.street_status(graph)["state"], "current")
+            self.assertEqual(watchdog.read_json(graph / watchdog.CLEAN_RECEIPT)["digest"],
+                             watchdog.tile_generation(graph / "valhalla_tiles"))
             self.assertEqual(json.loads((graph / "valhalla.json").read_text()), finished)
 
     def test_external_tiles_do_not_claim_a_managed_graph_or_authorize_its_replacement(self):
@@ -1544,53 +1546,140 @@ class TrafficWatchdogTest(unittest.TestCase):
             self.assertFalse((graph / ".traffic-maintenance.json").exists())
             self.assertIsNone(watchdog.pending_request(graph))
 
-    def test_predicted_retry_starts_from_the_previous_tiles(self):
+    def test_predicted_inputs_checked_before_stopping_the_engine(self):
+        with tempfile.TemporaryDirectory() as root:
+            graph = pathlib.Path(root)
+            generation = watchdog.tile_generation(graph_tiles(graph))
+            watchdog.atomic_json(graph / watchdog.GENERATIONS_MANIFEST, manifest(generation))
+            prepared = str(uuid.uuid4())
+            csv = graph / "predicted-csv" / prepared
+            csv.mkdir(parents=True)
+            marker = csv / ".empty"
+            marker.touch()
+            request = {"plan": "apply-predicted-and-rebuild", "preparedGeneration": prepared,
+                       "expectedGeneration": generation, "deadlineAt": int(time.time()*1000)+60000}
+
+            def offer():
+                request["operationId"] = hashlib.sha256(os.urandom(8)).hexdigest()
+                watchdog.atomic_json(graph / ".traffic-request.json", request)
+                return watchdog.pending_request(graph)
+
+            def refused():
+                self.assertIsNone(offer())
+                result = watchdog.read_json(graph / ".traffic-result.json")
+                self.assertEqual(result["operationId"], request["operationId"])
+                self.assertIs(result["ok"], False)
+                self.assertFalse((graph / watchdog.MAINTENANCE_FENCE).exists())
+                self.assertFalse(csv.exists())
+                csv.mkdir()
+                marker.touch()
+
+            refused()
+            watchdog.retain_clean_tiles(graph, graph)
+            receipt = graph / watchdog.CLEAN_RECEIPT
+            watchdog.atomic_json(receipt, {})
+            refused()
+            watchdog.atomic_json(receipt, {"digest": "9"*64})
+            refused()
+            watchdog.atomic_json(receipt, {"digest": generation})
+            marker.unlink()
+            refused()
+            marker.touch()
+            self.assertEqual(offer(), request)
+            # Recheck after the stop in case the graph changed since admission.
+            receipt.unlink()
+            with self.assertRaisesRegex(ValueError, "clean"):
+                watchdog.rebuild(graph, request, graph / "state")
+
+    def test_predicted_replacement_retry_and_withdrawal(self):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
             tiles = graph_tiles(graph)
             tile = tiles / "0/003/196.gph"
             generation = watchdog.tile_generation(tiles)
             watchdog.atomic_json(graph / watchdog.GENERATIONS_MANIFEST, manifest(generation))
-            prepared = str(uuid.uuid4())
-            (graph / "predicted-csv" / prepared).mkdir(parents=True)
-            request = {"operationId": "b" * 64, "plan": "apply-predicted-and-rebuild",
-                       "preparedGeneration": prepared, "expectedGeneration": generation, "deadlineAt": int(time.time()*1000)+60000}
+            watchdog.atomic_json(graph / "valhalla.json", {"mjolnir": {}})
             (graph / "traffic.tar").write_bytes(fixture())
+            (graph / "valhalla_tiles.tar").write_bytes(b"clean")
+            (graph / "a.pbf").write_bytes(b"A")
+            inputs = watchdog.street_inputs(graph)
+            watchdog.atomic_json(graph / watchdog.STREET_RECEIPT, inputs)
+            boundary = json.dumps([[hashlib.sha256(b"A").hexdigest()], [[]]])
+            (graph / watchdog.STREET_CANDIDATE).write_text(boundary)
+            watchdog.publish_street_coverage(graph, graph, inputs)
+            prepared = str(uuid.uuid4())
+            csv = graph / "predicted-csv" / prepared
+            csv.mkdir(parents=True)
+            data = csv / "196.csv"
+            data.write_text("A")
+            request = {"operationId": "b" * 64, "plan": "apply-predicted-and-rebuild",
+                       "preparedGeneration": prepared, "expectedGeneration": generation,
+                       "deadlineAt": int(time.time()*1000)+60000}
+            fence = graph / watchdog.MAINTENANCE_FENCE
 
-            watchdog.atomic_json(graph / ".traffic-request.json", request)
-            copies = []
+            def bake():
+                watchdog.atomic_json(graph / ".traffic-request.json", request)
+                watchdog.rebuild(graph, request, graph / "state")
+                request["expectedGeneration"] = watchdog.tile_generation(tiles)
+                self.assertEqual(watchdog.current_generation(graph), request["expectedGeneration"])
+                self.assertEqual((graph / "valhalla_tiles.tar").read_bytes(), fixture() + tile.read_bytes())
+                fence.unlink()
+                shutil.rmtree(graph / ".traffic-previous")
+                request["operationId"] = hashlib.sha256(request["operationId"].encode()).hexdigest()
 
             def tool(argv, **kwargs):
-                if argv == ["cp", "--help"]:
-                    return subprocess.CompletedProcess(argv, 0, stdout=b"--reflink")
-                if argv[0] == "cp":
-                    copies.append(argv)
-                    shutil.copytree(argv[-2], argv[-1])
-                    return
+                paths = watchdog.read_json(pathlib.Path(argv[2]))["mjolnir"]
+                work = pathlib.Path(paths["tile_dir"])
+                target = work / "0/003/196.gph"
                 if argv[0] == "valhalla_add_predicted_traffic":
-                    self.assertEqual(tile.read_bytes(), b"level zero")
-                    tile.write_bytes(b"updated")
+                    self.assertEqual(target.read_bytes(), b"level zero")
+                    target.write_bytes(data.read_bytes())
                 elif argv[0] == "valhalla_build_extract":
-                    (graph / "traffic.tar").write_bytes(fixture())
+                    pathlib.Path(paths["traffic_extract"]).write_bytes(fixture())
+                    pathlib.Path(paths["tile_extract"]).write_bytes(fixture() + target.read_bytes())
                 else:
-                    (tiles / "way_edges.txt").write_text("1,2\n")
+                    (work / "way_edges.txt").write_text("1,2\\n")
 
-            with patch.object(subprocess, "run", tool):
-                with self.assertRaises(ValueError):
-                    watchdog.rebuild(graph, dict(request, expectedGeneration="f"*64), graph / "state")
-                self.assertFalse((graph / watchdog.MAINTENANCE_FENCE).exists())
+            with patch.object(subprocess, "run", tool), patch.object(shutil, "which", return_value=None):
+                with self.assertRaisesRegex(ValueError, "clean"):
+                    bake()
+                self.assertFalse(fence.exists())
+                watchdog.retain_clean_tiles(graph, graph)
+                with patch.object(watchdog, "hand_back", wraps=watchdog.hand_back) as handed:
+                    bake()
+                self.assertIn(watchdog.STREET_COVERAGE, [c.args[1].name for c in handed.call_args_list])
+                self.assertIsNotNone(watchdog.confirm_street_archive(graph, watchdog.street_identity(graph)))
+                self.assertEqual(tile.read_bytes(), b"A")
+                receipt = graph / watchdog.CLEAN_RECEIPT
+                watchdog.atomic_json(receipt, {"digest": "9"*64})
+                with self.assertRaisesRegex(ValueError, "different street graph"):
+                    bake()
+                watchdog.atomic_json(receipt, {"digest": generation})
+                data.write_text("B")
                 with patch.object(watchdog, "clear_offline", side_effect=ValueError):
                     with self.assertRaises(ValueError):
-                        watchdog.rebuild(graph, request, graph / "state")
-                self.assertTrue((graph / watchdog.MAINTENANCE_FENCE).exists())
-                self.assertEqual(copies, [["cp", "-a", "--reflink=auto",
-                                           str(graph / ".traffic-previous/valhalla_tiles"), str(tiles)]])
-                with patch.object(shutil, "which", return_value=None):
-                    watchdog.rebuild(graph, request, graph / "state")
-                self.assertEqual(len(copies), 1)
-                self.assertEqual(tile.read_bytes(), b"updated")
-                self.assertEqual(watchdog.valid_generations(watchdog.read_json(
-                    graph / watchdog.GENERATIONS_MANIFEST)), watchdog.tile_generation(tiles))
+                        bake()
+                self.assertFalse(fence.exists())
+                self.assertEqual(tile.read_bytes(), b"A")
+                self.assertEqual((graph / "valhalla_tiles.tar").read_bytes(), fixture() + b"A")
+                # Interrupted during publication after swapping only the tiles.
+                previous = graph / ".traffic-previous"
+                tiles.rename(previous / tiles.name)
+                graph_tiles(graph)
+                watchdog.atomic_json(fence, request)
+                bake()
+                self.assertEqual(tile.read_bytes(), b"B")
+                data.unlink()
+                with self.assertRaisesRegex(ValueError, "prepared"):
+                    bake()
+                (csv / ".empty").touch()
+                bake()
+                self.assertEqual(tile.read_bytes(), b"level zero")
+                self.assertEqual(watchdog.current_generation(graph), generation)
+                (graph / watchdog.CLEAN_TILES / "0/003/196.gph").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "clean"):
+                    bake()
+                self.assertFalse(fence.exists())
 
     def test_proxy_proves_a_trace_of_a_route_shape_like_the_route(self):
         with tempfile.TemporaryDirectory() as root:

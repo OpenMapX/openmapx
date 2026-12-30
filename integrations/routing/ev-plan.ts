@@ -407,8 +407,13 @@ export async function runEvPlan(
           return legs.flatMap((leg, index) => {
             const at = new Date(departureMs);
             departureMs += (leg.duration + (charge?.stops[index]?.chargeSeconds ?? 0)) * 1000;
-            // Live traffic already keeps a leg that starts now off closed roads.
-            return index === 0 && !closureAt ? [] : [{ paths: [leg], at }];
+            return [
+              {
+                paths: [leg],
+                at,
+                departNow: index === 0 && !closureAt,
+              },
+            ];
           });
         },
         options: routingOpts,

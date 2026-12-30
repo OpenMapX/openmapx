@@ -7,6 +7,7 @@ import {
   type RoadConditionRouteImpact,
   type Route,
   type RoutingOptions,
+  validityWindowHoldsAt,
 } from "@openmapx/core";
 import {
   dataManagerOperations,
@@ -20,11 +21,12 @@ import { envString } from "@openmapx/core/server-env";
 import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import type { IntegrationContext } from "@openmapx/integration-framework";
 import { clearOfEndpoints } from "./local-access.js";
+import { type Path, passageTimes } from "./passage-times.js";
 
 /**
- * Closures for a trip at a later instant. The live-traffic write closes
+ * Closures encountered while driving. The live-traffic write closes
  * edges only for a depart-now trip, so a planned trip excludes the bound
- * closures in force at its travel instant per request: each as points on the
+ * closures in force when reached per request: each as points on the
  * closed carriageway with the direction closed there, which the engine
  * applies to that direction alone. Only closures the returned route actually
  * travels are excluded, then the route is planned again, so a long trip
@@ -62,14 +64,15 @@ const END_CLEARANCE_M = 150;
 /** The box asked about grows by this much around the routes, in degrees. */
 const BOX_MARGIN_DEG = 0.02;
 
-/** A route, or one leg of it. */
-type Path = Pick<Route, "geometry">;
-
-/** The paths driven from, or reached at, one instant. Closures are checked for that moment, not for the whole drive. */
+/** Each alternative starts or ends at the anchor, with its own duration. */
 export interface TravelledPart {
   paths: readonly Path[];
   at: Date;
+  /** Only implicit departures can omit an unconfigured planning service. */
+  departNow?: boolean;
 }
+
+type Anchor = { at: Date; arriveBy: boolean };
 
 /** What one trip has read about closures, and what it may still spend on them. */
 export interface TripClosures {
@@ -79,6 +82,7 @@ export interface TripClosures {
   budgetMs: number;
   /** The closures did not answer: the rest of the trip does not wait for them. */
   outage: boolean;
+  unconfigured?: boolean;
   answers: { box: Box; at: number; planned: PlannedTrafficClosures }[];
 }
 
@@ -93,15 +97,33 @@ export const tripClosures = (plans = MAX_TRIP_CLOSURE_PLANS): TripClosures => ({
 async function readPlannedClosures(
   ctx: IntegrationContext,
   trip: TripClosures,
-  { paths, at }: TravelledPart,
+  { paths, at, departNow }: TravelledPart,
+  arriveBy: boolean,
 ): Promise<PlannedTrafficClosures | null> {
+  if (
+    !paths.length ||
+    paths.some(
+      (p) =>
+        p.duration === undefined ||
+        !Number.isFinite(p.duration) ||
+        p.duration < 0 ||
+        p.geometry.length < 2,
+    )
+  )
+    return null;
+  const duration = Math.round(Math.max(...paths.map((p) => p.duration ?? 0)) * 1000);
+  const start = arriveBy ? at.getTime() - duration : at.getTime();
+  const end = arriveBy ? at.getTime() : at.getTime() + duration;
+  if (!Number.isFinite(new Date(start).getTime()) || !Number.isFinite(new Date(end).getTime()))
+    return null;
   const box = routesBox(paths);
   // A detour well inside an area already asked about needs no new question.
   const near = routesBox(paths, BOX_MARGIN_DEG / 2);
   if (!box || !near) return null;
   const known = trip.answers.find(
     (answer) =>
-      answer.at === at.getTime() &&
+      answer.at <= start &&
+      Date.parse(answer.planned.through ?? "") >= end &&
       answer.box[0] <= near[0] &&
       answer.box[1] <= near[1] &&
       answer.box[2] >= near[2] &&
@@ -110,11 +132,32 @@ async function readPlannedClosures(
   );
   if (known) return known.planned;
   const operation = dataManagerOperations.getPlannedTrafficClosures;
+  // For a wide depart-now trip, the live provider may not be configured
+  // at all. Check the departure area within the same one-request budget.
+  // Its closures are useful, but they cannot attest the rest of the trip.
   const [west, south, east, north] = box;
-  const query = { west, south, east, north, at: at.toISOString() };
-  // A part too wide for one question stays unchecked. That is no outage.
-  if (!operation.request.query.safeParse(query).success) return null;
-  if (trip.outage || trip.budgetMs <= 0) return null;
+  const query = {
+    west,
+    south,
+    east,
+    north,
+    at: new Date(start).toISOString(),
+    through: new Date(end).toISOString(),
+  };
+  const partial = !operation.request.query.safeParse(query).success;
+  if (partial) {
+    const origin = paths[0]?.geometry[0];
+    if (!departNow || !origin) return null;
+    // Integer bounds keep the span within the API's 20 degree limit.
+    const lon = Math.round(origin[0]);
+    const lat = Math.round(origin[1]);
+    query.west = Math.max(west, lon - 10, -180);
+    query.east = Math.min(east, lon + 10, 180);
+    query.south = Math.max(south, lat - 10, -90);
+    query.north = Math.min(north, lat + 10, 90);
+    if (!operation.request.query.safeParse(query).success) return null;
+  }
+  if (trip.outage || trip.unconfigured || trip.budgetMs <= 0) return null;
   try {
     const token = readDataManagerToken();
     if (!token) throw new Error("No data manager token");
@@ -132,9 +175,33 @@ async function readPlannedClosures(
       },
     );
     const planned = operation.responses[200].schema.parse(response);
-    trip.answers.push({ box, at: at.getTime(), planned });
-    return planned;
+    const until = Date.parse(planned.validUntil);
+    if (
+      planned.at !== query.at ||
+      planned.through !== query.through ||
+      !(until > Date.now()) ||
+      planned.closures.some((c) => !c.validity || Date.parse(c.validUntil) < until)
+    )
+      throw new Error("Missing closure coverage for the requested interval");
+    // Reject invalid IANA zones here, before evaluating any of the routes.
+    const zones = new Set<string>();
+    for (const { validity } of planned.closures) {
+      for (const period of [...(validity?.periods ?? []), ...(validity?.exceptions ?? [])]) {
+        zones.add(period.scheduleTimezone);
+      }
+    }
+    for (const timeZone of zones) new Intl.DateTimeFormat("en", { timeZone }).resolvedOptions();
+    trip.answers.push({
+      box: [query.west, query.south, query.east, query.north],
+      at: start,
+      planned,
+    });
+    return partial ? { ...planned, complete: false } : planned;
   } catch (err) {
+    if (err instanceof Error && "status" in err && err.status === 501) {
+      trip.unconfigured = true;
+      return null;
+    }
     ctx.log.warn("[routing] planned closures unavailable", err as Error);
     trip.outage = true;
     return null;
@@ -294,15 +361,18 @@ function segmentIndex(geometry: readonly LngLat[]): RouteSegmentIndex {
   };
 }
 
-/** Distance in metres from `p` to the segment from `a` to `b`, on a local flat projection. */
-function distanceToSegment(p: LngLat, a: LngLat, b: LngLat): number {
+/** Fraction at the closest point, or null outside the road tolerance. */
+function passageFraction(p: LngLat, a: LngLat, b: LngLat): number | null {
   const k = Math.cos((p[1] * Math.PI) / 180);
   const dx = (b[0] - a[0]) * k;
   const dy = b[1] - a[1];
   const len2 = dx * dx + dy * dy;
   const t =
     len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * k * dx + (p[1] - a[1]) * dy) / len2));
-  return haversineDistance(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  return haversineDistance(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]) <=
+    ON_ROUTE_DISTANCE_M
+    ? t
+    : null;
 }
 
 function testSegment(
@@ -314,6 +384,7 @@ function testSegment(
   useLngPad: boolean,
   sampleLngPad: number,
   p: LngLat,
+  active?: (i: number, t: number) => boolean,
 ): boolean {
   // The index holds only segments that start below the last vertex.
   const a = geometry[i];
@@ -336,12 +407,21 @@ function testSegment(
       return false;
     }
   }
-  if (distanceToSegment(p, a, b) > ON_ROUTE_DISTANCE_M) return false;
-  return angularDifference(bearingBetween(a, b), sampleHeading) <= ON_ROUTE_HEADING_DEG;
+  const t = passageFraction(p, a, b);
+  return (
+    t !== null &&
+    angularDifference(bearingBetween(a, b), sampleHeading) <= ON_ROUTE_HEADING_DEG &&
+    (!active || active(i, t))
+  );
 }
 
 /** Whether a route of `geometry`, indexed by `index`, passes `sample` in the direction it closes. */
-function travels(geometry: readonly LngLat[], index: RouteSegmentIndex, sample: Sample): boolean {
+function travels(
+  geometry: readonly LngLat[],
+  index: RouteSegmentIndex,
+  sample: Sample,
+  active?: (i: number, t: number) => boolean,
+): boolean {
   if (geometry.length < 2) return false;
   const sampleLon = sample.lon;
   const sampleLat = sample.lat;
@@ -400,6 +480,7 @@ function travels(geometry: readonly LngLat[], index: RouteSegmentIndex, sample: 
               useLngPad,
               sampleLngPad,
               p,
+              active,
             )
           ) {
             return true;
@@ -428,6 +509,7 @@ function travels(geometry: readonly LngLat[], index: RouteSegmentIndex, sample: 
           useLngPad,
           sampleLngPad,
           p,
+          active,
         )
       ) {
         return true;
@@ -445,16 +527,36 @@ function travels(geometry: readonly LngLat[], index: RouteSegmentIndex, sample: 
 export function closuresOnRoutes(
   routes: readonly Path[],
   closures: readonly PlannedClosure[],
+  anchor?: Anchor,
 ): Map<string, Sample[]> {
   const hits = new Map<string, Sample[]>();
   if (closures.length === 0) return hits;
   for (const route of routes) {
     if (route.geometry.length < 2) continue;
     const index = segmentIndex(route.geometry);
+    const times = anchor
+      ? passageTimes(
+          route,
+          anchor.at.getTime() - (anchor.arriveBy ? Math.round((route.duration ?? 0) * 1000) : 0),
+        )
+      : undefined;
     for (const closure of closures) {
+      const window = closure.validity;
+      const active =
+        times && window
+          ? (i: number, t: number) => {
+              const start = times[i],
+                end = times[i + 1];
+              return (
+                start !== undefined &&
+                end !== undefined &&
+                validityWindowHoldsAt(window, new Date(Math.round(start + (end - start) * t)))
+              );
+            }
+          : undefined;
       let known = hits.get(closure.id);
       for (const s of closure.samples) {
-        if (!travels(route.geometry, index, s)) continue;
+        if (!travels(route.geometry, index, s, active)) continue;
         if (!known) {
           known = [];
           hits.set(closure.id, known);
@@ -552,8 +654,7 @@ export interface PlannedClosureInput<T extends { routes: Route[] }> {
   tripWaypoints?: readonly LngLat[];
   /**
    * When each part of a result starts or is reached; null where it does not
-   * say. A part that starts now is left out: live traffic keeps it off closed
-   * roads.
+   * say.
    */
   parts: (result: T) => TravelledPart[] | null;
   options: RoutingOptions;
@@ -563,8 +664,8 @@ export interface PlannedClosureInput<T extends { routes: Route[] }> {
 }
 
 /**
- * Checks the route of `first` for the closures in force at the moment each
- * part starts or is reached and plans again around all it met so far, until a
+ * Checks the route of `first` for the closures in force at each
+ * directed crossing and plans again around all it met so far, until a
  * route meets none or the trip's plans or time are spent. The samples a route
  * passed become directed exclusions; a closure entered past an excluded point
  * is met again and excluded there too. Stops at the directed-exclusion budget
@@ -608,17 +709,18 @@ export async function avoidPlannedClosures<T extends { routes: Route[] }>(
   let route = { result: input.first, parts: input.parts(input.first) };
   for (;;) {
     const parts = route.parts ?? [];
+    const arriveBy = Boolean(input.options.arriveBy);
     const answers = await spend(() =>
-      Promise.all(parts.map((part) => readPlannedClosures(ctx, trip, part))),
+      Promise.all(parts.map((part) => readPlannedClosures(ctx, trip, part, arriveBy))),
     );
 
     const known = answers.filter((answer) => answer !== null);
     const shadow = known.some(({ mode }) => mode !== "active");
     const onRoute = new Set<string>();
     const added: DirectedExclusion[] = [];
-    for (const [index, { paths }] of parts.entries()) {
+    for (const [index, { paths, at }] of parts.entries()) {
       const closures = answers[index]?.closures ?? [];
-      const travelled = closuresOnRoutes(paths, closures);
+      const travelled = closuresOnRoutes(paths, closures, { at, arriveBy });
       for (const closure of closures) {
         // A local-access road an end lies on is the trip's own way in or out.
         if (
@@ -654,7 +756,13 @@ export async function avoidPlannedClosures<T extends { routes: Route[] }>(
           avoided: [...excluded].filter((id) => !onRoute.has(id)).length,
           onRoute: onRoute.size,
           unrepresentable: Math.max(0, ...known.map(({ unrepresentable }) => unrepresentable)),
-          complete: route.parts !== null && known.length === parts.length,
+          complete:
+            route.parts !== null &&
+            parts.every((part, index) =>
+              answers[index]
+                ? answers[index]?.complete !== false
+                : Boolean(part.departNow && trip.unconfigured),
+            ),
           validUntil: earliest(known.map(({ validUntil }) => validUntil)),
         },
       };

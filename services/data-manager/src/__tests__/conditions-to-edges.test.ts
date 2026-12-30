@@ -47,6 +47,18 @@ function cond(over: Partial<BoundCondition> = {}, fx = effect(), recordId = "a:1
 }
 
 describe("parseConditionsJson", () => {
+  it("rejects duplicated live and scheduled effects or schedules without a window", () => {
+    const row = conditionRow("a:1", { geometry: GEOM, evidence: { valid_from: null } });
+    const parse = (live: boolean) =>
+      parseConditionsJson(
+        JSON.stringify({
+          ...JSON.parse(conditionsBody(live ? [row] : [])),
+          scheduled_closures: [row],
+        }),
+      );
+    expect(() => parse(true)).toThrow("Duplicate scheduled closure");
+    expect(() => parse(false)).toThrow("without a time window");
+  });
   it("parses a v2 row into one bound effect", () => {
     const out = parseConditionsJson(
       conditionsBody([conditionRow("a:1", { startFraction: 0.3, geometry: GEOM })], "2.0.0"),

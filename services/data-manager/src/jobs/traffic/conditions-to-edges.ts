@@ -9,6 +9,7 @@ import {
   type RoadConditionRightsPolicy,
   type RoadConditionRoutingEvidence,
   readRoadConditionEffects,
+  roadConditionValiditySchema,
   speedCapKph,
 } from "@openmapx/core";
 import {
@@ -36,6 +37,7 @@ export interface BoundCondition {
   source: string;
   cacheGeneration?: string;
   effect: RoadConditionEffect;
+  planningValidity?: RoadConditionEvent["validity"];
   routingEvidence: RoadConditionRoutingEvidence;
   origin: RoadConditionEvent["origin"];
   routingEligible: boolean;
@@ -192,6 +194,7 @@ const ORIGINS: ReadonlySet<string> = new Set(["feed", "crowd", "federation", "de
  */
 export function parseConditionsDocument(document: unknown): {
   conditions: BoundCondition[];
+  scheduled?: BoundCondition[];
   resolverVersion: string | null;
 } {
   const parsed = document as {
@@ -199,6 +202,7 @@ export function parseConditionsDocument(document: unknown): {
     complete?: unknown;
     resolver_version?: unknown;
     conditions?: unknown;
+    scheduled_closures?: unknown;
   } | null;
   if (
     parsed?.schema_version !== 2 ||
@@ -207,8 +211,38 @@ export function parseConditionsDocument(document: unknown): {
     parsed.conditions.length > CONDITIONS_MAX_ROWS
   )
     throw new Error("Invalid or incomplete road conditions snapshot");
+  const scheduled = parsed.scheduled_closures;
+  if (
+    scheduled !== undefined &&
+    (!Array.isArray(scheduled) || scheduled.length + parsed.conditions.length > CONDITIONS_MAX_ROWS)
+  )
+    throw new Error("Invalid scheduled closures");
+  const conditions = parseBoundConditions(parsed.conditions);
+  const upcoming = scheduled === undefined ? undefined : parseBoundConditions(scheduled);
+  if (upcoming) {
+    const ids = new Set(conditions.map((c) => c.id));
+    for (const row of upcoming) {
+      if (ids.has(row.id)) throw new Error("Duplicate scheduled closure");
+      ids.add(row.id);
+      if (
+        !row.routingEvidence.valid_from &&
+        !row.effect.validity?.start &&
+        !row.effect.validity?.periods?.length &&
+        !row.effect.validity?.exceptions?.length
+      )
+        throw new Error("Scheduled closure without a time window");
+    }
+  }
+  return {
+    conditions,
+    ...(upcoming ? { scheduled: upcoming } : {}),
+    resolverVersion: str(parsed.resolver_version),
+  };
+}
+
+function parseBoundConditions(rows: unknown[]): BoundCondition[] {
   const conditions: BoundCondition[] = [];
-  for (const raw of parsed.conditions as unknown[]) {
+  for (const raw of rows) {
     if (!raw || typeof raw !== "object") throw new Error("Invalid condition row");
     const row = raw as Record<string, unknown>;
     const id = str(row.id);
@@ -256,6 +290,9 @@ export function parseConditionsDocument(document: unknown): {
       recordId,
       source,
       effect,
+      ...(row.planning_validity !== undefined && !effect.validity
+        ? { planningValidity: roadConditionValiditySchema.parse(row.planning_validity) }
+        : {}),
       routingEvidence: evidence,
       // Defaults to the strict side: a row without a known origin must not
       // slip past the routing-eligibility gate as if it came from a feed.
@@ -265,7 +302,7 @@ export function parseConditionsDocument(document: unknown): {
       segments,
     });
   }
-  return { conditions, resolverVersion: str(parsed.resolver_version) };
+  return conditions;
 }
 
 /** {@link parseConditionsDocument} of a document's text, for fixtures. */

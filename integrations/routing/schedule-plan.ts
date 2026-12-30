@@ -260,7 +260,13 @@ export async function runSchedulePlan(
       pair,
       // A later leg starts at a stop, which no exception for local access covers.
       { ...request.routingOptions, ...(startsNow ? {} : { ...time, localAccess: undefined }) },
-      (route) => (startsNow ? [] : [{ paths: [route], at: new Date(instantMs) }]),
+      (route) => [
+        {
+          paths: [route],
+          at: new Date(instantMs),
+          departNow: startsNow,
+        },
+      ],
     );
     // No route between the leg's ends: the walk reports it unreachable. A
     // failure to answer rejects instead and fails the plan, so an outage is
@@ -335,9 +341,14 @@ async function trySingleCall(
       const seconds = legSecondsOf(route);
       if (!seconds) return null;
       return scheduleOf(resolved, seconds).legs.flatMap((leg, index) => {
-        if (index === 0 && anchor.kind === "now") return [];
         const at = new Date(resolved.direction === "backward" ? leg.arrival : leg.departure);
-        return [{ paths: [itemAt(route.legs, index, "scheduled route leg")], at }];
+        return [
+          {
+            paths: [itemAt(route.legs, index, "scheduled route leg")],
+            at,
+            departNow: index === 0 && anchor.kind === "now",
+          },
+        ];
       });
     },
   );

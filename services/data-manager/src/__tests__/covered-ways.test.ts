@@ -163,6 +163,14 @@ describe("fetchCoveredWayIds", () => {
   };
   const fetchIds = () => fetchCoveredWayIds(url, undefined, warn);
 
+  it("leaves profiles to the bake when it already has a measured snapshot", async () => {
+    stub(ok(SPEED_CSV), "drop", ok(CONDITIONS));
+    expect(await fetchCoveredWayIds(url, undefined, warn, { skipProfiles: true })).toEqual(
+      new Set([11, 33]),
+    );
+    expect(warnings).toEqual([]);
+  });
+
   it("includes currently quiet roads without duplicating live ones", async () => {
     stub(ok(SPEED_CSV), ok(PROFILES), ok(CONDITIONS));
     answers.inventory = ok("way_id\n11\n40\n45");

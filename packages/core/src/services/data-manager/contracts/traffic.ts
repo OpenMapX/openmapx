@@ -1,4 +1,5 @@
 import z from "zod/v4";
+import { roadConditionValiditySchema } from "../../../road-conditions/roadConditionEffects";
 import { timestampSchema } from "./common";
 
 const receipt = z.strictObject({
@@ -43,7 +44,7 @@ export type TrafficApplicationSnapshot = z.infer<typeof trafficApplicationSnapsh
 const coordinate = (limit: number) => z.coerce.number().finite().min(-limit).max(limit);
 
 /**
- * A trip's bounding box and travel instant. A box wider than 20 degrees is
+ * A trip's bounding box and travel instant or inclusive time range. A box wider than 20 degrees is
  * refused: a longer trip asks per leg or accepts a fallback.
  */
 export const plannedTrafficClosuresQuerySchema = z
@@ -53,7 +54,12 @@ export const plannedTrafficClosuresQuerySchema = z
     east: coordinate(180),
     north: coordinate(90),
     at: timestampSchema,
+    through: timestampSchema.optional(),
   })
+  .refine(
+    (q) => !q.through || Date.parse(q.through) >= Date.parse(q.at),
+    "the travel window must not be inverted",
+  )
   .refine((q) => q.west <= q.east && q.south <= q.north, "the box must not be inverted")
   .refine((q) => q.east - q.west <= 20 && q.north - q.south <= 20, "the box is too large");
 
@@ -73,6 +79,8 @@ export const plannedTrafficClosuresSchema = z.strictObject({
   mode: z.enum(["shadow", "active"]),
   evaluatedAt: timestampSchema,
   at: timestampSchema,
+  through: timestampSchema.optional(),
+  complete: z.boolean().optional(),
   policyRevision: z.string(),
   validUntil: timestampSchema,
   closures: z.array(
@@ -81,6 +89,9 @@ export const plannedTrafficClosuresSchema = z.strictObject({
       source: z.string(),
       localAccess: z.boolean(),
       validUntil: timestampSchema,
+      validity: roadConditionValiditySchema
+        .extend({ start: timestampSchema.optional(), end: timestampSchema.optional() })
+        .optional(),
       samples: z.array(directedSample).min(1),
     }),
   ),

@@ -26,8 +26,9 @@ import {
 const northbound = (id: string, from = 51.2, count = 3, localAccess = false) => ({
   id,
   source: "fr",
+  validity: { status: "active" as const },
   localAccess,
-  validUntil: "2026-09-11T12:10:00.000Z",
+  validUntil: "2099-01-01T00:00:00.000Z",
   samples: Array.from({ length: count }, (_, i) => ({
     lon: 6.8,
     lat: from + i * 0.0009,
@@ -35,7 +36,7 @@ const northbound = (id: string, from = 51.2, count = 3, localAccess = false) => 
   })),
 });
 
-const route = (geometry: LngLat[]): Route => ({ geometry }) as unknown as Route;
+const route = (geometry: LngLat[]): Route => ({ geometry, duration: 600 }) as unknown as Route;
 const NORTH = route([
   [6.8, 51.199],
   [6.8, 51.21],
@@ -78,7 +79,9 @@ describe("avoidPlannedClosures", () => {
   const options: RoutingOptions = { departAt: "2026-09-12T08:00" };
   const AT = new Date("2026-09-12T06:00:00.000Z");
   const FAR = "2099-01-01T00:00:00.000Z";
-  type Closure = ReturnType<typeof northbound>;
+  type Closure = ReturnType<typeof northbound> & {
+    validity?: { status: "active"; start?: string; end?: string };
+  };
 
   beforeEach(() => vi.stubEnv("DATA_MANAGER_TOKEN_FILE", dataManagerTokenFile("token")));
   afterEach(() => {
@@ -106,6 +109,7 @@ describe("avoidPlannedClosures", () => {
         mode: "active",
         evaluatedAt: "2026-09-11T12:00:00.000Z",
         at: query.get("at"),
+        through: query.get("through"),
         policyRevision: "p1",
         validUntil,
         closures: input.closures.filter((c) =>
@@ -133,6 +137,128 @@ describe("avoidPlannedClosures", () => {
     );
     return Object.assign(outcome, { get });
   }
+
+  it("uses the time at the sample, including the start and excluding the end, in either time direction", async () => {
+    const first = { routes: [{ ...NORTH, duration: 3600 }] };
+    const sample = northbound("tunnel", 51.2045, 1);
+    for (const arriveBy of [false, true]) {
+      const options = arriveBy
+        ? { arriveBy: "2026-09-12T08:00" }
+        : { departAt: "2026-09-12T08:00" };
+      const crossing = new Date(AT.getTime() + (arriveBy ? -1 : 1) * 1800000).toISOString();
+      for (const field of ["start", "end"]) {
+        const plan = vi.fn(async () => ({ routes: [DETOUR] }));
+        await weigh({
+          first,
+          options,
+          closures: [{ ...sample, validity: { status: "active", [field]: crossing } }],
+          plan,
+        });
+        expect(plan).toHaveBeenCalledTimes(field === "start" ? 1 : 0);
+      }
+    }
+  });
+
+  it("uses maneuver time on a slow approach and rechecks the longer detour", async () => {
+    const geometry: LngLat[] = [
+      [6.8, 51.19],
+      [6.8, 51.2],
+      [6.8, 51.21],
+    ];
+    const approach = {
+      ...NORTH,
+      geometry,
+      duration: 3600,
+      steps: [
+        { duration: 2700, coordinates: geometry.slice(0, 2) },
+        { duration: 900, coordinates: geometry.slice(1) },
+      ],
+    } as Route;
+    const plan = vi.fn(async () => ({ routes: [{ ...DETOUR, duration: 4000 }] }));
+    const checked = weigh({
+      first: { routes: [approach] },
+      closures: [
+        {
+          ...northbound("tunnel", 51.2, 1),
+          validity: { status: "active", start: "2026-09-12T06:40:00Z" },
+        },
+      ],
+      plan,
+    });
+    await checked;
+    expect(plan).toHaveBeenCalledOnce();
+    expect(checked.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("detects a later crossing of the same road, even after an open pass", async () => {
+    const loop = {
+      ...route([...NORTH.geometry, ...SOUTH.geometry, ...NORTH.geometry]),
+      duration: 3600,
+    };
+    const plan = vi.fn(async () => ({ routes: [DETOUR] }));
+    await weigh({
+      first: { routes: [loop] },
+      closures: [
+        {
+          ...northbound("loop", 51.2045, 1),
+          validity: { status: "active", start: "2026-09-12T06:40:00Z" },
+        },
+      ],
+      plan,
+    });
+    expect(plan).toHaveBeenCalledOnce();
+  });
+
+  it("checks each alternative against the same deadline at its own passage time", async () => {
+    const sample = {
+      ...northbound("bridge", 51.2045, 1),
+      validity: { status: "active" as const, start: "2026-09-12T06:20:00Z" },
+    };
+    const slow = { ...NORTH, duration: 3600 };
+    const anchor = { at: AT, arriveBy: false };
+    expect(closuresOnRoutes([NORTH], [sample], anchor).size).toBe(0);
+    expect(closuresOnRoutes([NORTH, slow], [sample], anchor).size).toBe(1);
+    expect(closuresOnRoutes([SOUTH], [sample], anchor).size).toBe(0);
+  });
+
+  it("evaluates recurring periods and exceptions in local time at the crossing", () => {
+    const route = { ...NORTH, duration: 3600 };
+    const period = {
+      repeatFrequency: "P1D",
+      startTime: "08:15",
+      duration: "PT1H",
+      scheduleTimezone: "Europe/Amsterdam",
+    };
+    const closure = {
+      ...northbound("recurring", 51.2045, 1),
+      validity: { status: "active" as const, periods: [period] },
+    };
+    const anchor = { at: AT, arriveBy: false };
+    expect(closuresOnRoutes([route], [closure], anchor).size).toBe(1);
+    expect(
+      closuresOnRoutes(
+        [route],
+        [{ ...closure, validity: { ...closure.validity, exceptions: [period] } }],
+        anchor,
+      ).size,
+    ).toBe(0);
+  });
+
+  it("does not exclude using a lapsed response or a missing duration", async () => {
+    for (const invalid of [true, false]) {
+      const plan = vi.fn();
+      const { outcome } = await weigh(
+        {
+          first: { routes: [invalid ? { ...NORTH, duration: NaN } : NORTH] },
+          closures: [northbound("bad")],
+          plan,
+        },
+        { validUntil: invalid ? FAR : new Date(Date.now() - 1).toISOString() },
+      );
+      expect(plan).not.toHaveBeenCalled();
+      expect(outcome.complete).toBe(false);
+    }
+  });
 
   it("plans again with the passed samples as directed exclusions", async () => {
     const plan = vi.fn(async (_: RoutingOptions) => ({ routes: [DETOUR] }));
@@ -430,7 +556,7 @@ describe("routesBox", () => {
 // Unmodified origin/main reference implementation for differential parity tests.
 function closuresOnRoutesReference(
   routes: readonly Pick<Route, "geometry">[],
-  closures: readonly ReturnType<typeof northbound>[],
+  closures: readonly Omit<ReturnType<typeof northbound>, "validity">[],
 ) {
   const CELL_DEG = 0.005;
   const ON_ROUTE_DISTANCE_M = 12;
