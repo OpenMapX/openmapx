@@ -6,9 +6,9 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
 
 /**
  * Size limits per document. Partial speed rows also carry the clipped path.
- * Limit expanded coordinates in the row parser as well as bytes here. A predicted profile carries 168 hourly speeds, about 1 KiB
- * of JSON; the multi-country feed serves roughly 13,000 profiles (about 13 MiB),
- * so 64 MiB leaves room for the feed to grow fourfold.
+ * Limit expanded coordinates in the row parser as well as bytes here.
+ * Each profile carries 168 hourly speeds. Credits and clipped geometry
+ * can put a feed of 13,000 profiles above 20 MiB.
  *
  * A conditions row is one bound effect of a road situation. The rows of the
  * contract fixtures are 2 to 3 KiB, and a national feed binds a few hundred
@@ -50,8 +50,9 @@ export const CONDITIONS_MAX_CONTAINERS = 1_000_000;
 export const CONDITIONS_MAX_MEMBERS = 2_000_000;
 export const CONDITIONS_MAX_FIELD_NAMES = 4_096;
 export const PROFILES_MAX_ROWS = 65_536;
-/** The five fields of each profile. */
-export const PROFILES_MAX_MEMBERS = 5 * PROFILES_MAX_ROWS;
+/** Eight profile fields plus room for two contributor receipts. The byte,
+ * distinct-name, container and value limits apply independently. */
+export const PROFILES_MAX_MEMBERS = 40 * PROFILES_MAX_ROWS;
 /** Each profile in the list, and its 168 hourly speeds. */
 export const PROFILES_MAX_ARRAY_VALUES = PROFILES_MAX_ROWS * (1 + 168);
 export const FEED_READ_MAX_HEAP_BYTES = 384 * 1024 * 1024;

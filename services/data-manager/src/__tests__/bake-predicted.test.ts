@@ -114,6 +114,7 @@ describe("bakePredicted", () => {
       preparedGeneration: "22222222-2222-4222-8222-222222222222",
       getCoveredWayIds: async () => new Set([3001]),
       readGeneration: async () => "epoch",
+      hasPredictions: async () => false,
       fetchProfiles: async () => profiles,
       loadWaysToEdges: async () => waysToEdges,
       refreshWaysToEdges: async (coveredWayIds) => {
@@ -241,6 +242,39 @@ describe("bakePredicted", () => {
       `0/3196/2,100,53,${expectedBase64(160 / 3, 100)}`,
     );
   });
+  it("gives a larger trace pass more than two minutes but never publishes a timed-out prefix", async () => {
+    const profiles = Array.from({ length: 1300 }, (_, i) => ({
+      ...profileFor("3001"),
+      from_fraction: i / 1300,
+      to_fraction: (i + 1) / 1300,
+      geometry: [
+        [6, 50],
+        [6.1, 50],
+      ] as [number, number][],
+    }));
+    let clock = Date.now();
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const deps = makeDeps({
+        fetchProfiles: async () => profiles,
+        hasPredictions: async () => true,
+        trace: async () => {
+          clock += 101;
+          return null;
+        },
+      });
+      await expect(bakePredicted(deps)).rejects.toThrow("Incomplete predicted traffic trace pass");
+      expect(opsCalls).toHaveLength(0);
+      deps.trace = async () => {
+        clock += 95;
+        return null;
+      };
+      expect(await bakePredicted(deps)).toMatchObject({ built: true, rows: 0 });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("isolates individual trace failures but stops a bake during an outage", async () => {
     const a = {
       ...profileFor("3001"),
@@ -589,6 +623,32 @@ describe("bakePredicted", () => {
     expect(result.coverageRatePct).toBe(2);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toContain("covers too little");
+  });
+
+  it("explicitly withdraws the last prediction after a successful empty snapshot", async () => {
+    const result = await bakePredicted(
+      makeDeps({
+        fetchProfiles: async () => [],
+        hasPredictions: async () => true,
+      }),
+    );
+    expect(result).toMatchObject({ rows: 0, tiles: 0, built: true });
+    expect(opsCalls).toHaveLength(1);
+    expect(readdirSync(csvDir)).toEqual([".empty"]);
+  });
+
+  it("does not interpret a failed feed read as a withdrawal", async () => {
+    await expect(
+      bakePredicted(
+        makeDeps({
+          fetchProfiles: async () => {
+            throw new Error("offline");
+          },
+          hasPredictions: async () => true,
+        }),
+      ),
+    ).rejects.toThrow();
+    expect(opsCalls).toHaveLength(0);
   });
 
   it("skips the bake tool and the extract rebuild when nothing matched, but keeps the refresh", async () => {

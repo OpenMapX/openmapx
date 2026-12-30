@@ -162,6 +162,8 @@ describe("road-conditions feed token", () => {
       roadConditionsFeedToken: TOKEN,
       csvDir: scratch,
       preparedGeneration: "22222222-2222-4222-8222-222222222222",
+      readGeneration: async () => "epoch",
+      hasPredictions: async () => false,
       getCoveredWayIds: async () => new Set(),
       loadWaysToEdges: async () => new Map(),
       refreshWaysToEdges: async () => ({ wayCount: 0, edgeCount: 0 }),

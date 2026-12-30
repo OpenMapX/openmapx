@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { envString } from "@openmapx/core/server-env";
 import pMap from "p-map";
 import { fetchCoveredWayIds } from "./covered-ways.js";
-import { readTrafficGraphGeneration } from "./graph-generation.js";
+import { boundedJson, readTrafficGraphGeneration } from "./graph-generation.js";
 import { tileSuffix } from "./graph-tiles.js";
 import { graphDirectory, requestTrafficMaintenance } from "./maintenance.js";
 import { encodeHourlyPredictedSpeeds, HOURS_PER_WEEK } from "./predicted-encode.js";
@@ -86,6 +86,7 @@ export interface BakePredictedDeps {
   logger?: TrafficLogger;
   trace?: typeof traceSpanEdges;
   readGeneration?: () => Promise<string>;
+  hasPredictions?: () => Promise<boolean>;
 }
 
 export interface BakePredictedResult {
@@ -100,7 +101,7 @@ export interface BakePredictedResult {
   rows: number;
   /** Number of distinct tiles (CSV files) touched. */
   tiles: number;
-  /** Whether the watchdog rebuilt `traffic.tar`. False when the bake was skipped for having no rows. */
+  /** Whether the watchdog rebuilt `traffic.tar`. An empty snapshot can withdraw the previous bake. */
   built: boolean;
   /** Profiles whose way appears in the way→edge map. Because the map is derived
    * from a key set containing every profile way immediately before it is read,
@@ -267,7 +268,7 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   }
   const waysResult = await refreshWays(coveredWayIds, { logger: deps.logger });
   const generation = deps.readGeneration ?? (() => readTrafficGraphGeneration(graphDirectory()));
-  const epoch = profiles.some((p) => p.geometry) ? await generation() : undefined;
+  const epoch = await generation();
   const waysToEdges = await loadEdges();
 
   const tiles = new Map<string, TileGroup>();
@@ -278,7 +279,12 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
       waysToEdges,
       logger: deps.logger,
       valhallaUrl: envString("TRAFFIC_VALHALLA_URL", "http://openmapx-valhalla:8002"),
-      budgetMs: 120_000,
+      // Two trace workers share up to 100 ms per measured stretch.
+      // Keep the existing minimum and cap a national pass at 15 minutes.
+      budgetMs: Math.min(
+        900_000,
+        Math.max(120_000, profiles.filter((p) => p.geometry).length * 100),
+      ),
       concurrency: 2,
     },
     deps.trace,
@@ -325,11 +331,13 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   // it crosses a threshold.
   deps.logger?.info("bake-predicted: match counts", { ...counts, rows });
 
-  // Rebuilding the tiles and bouncing Valhalla to apply nothing is pure
-  // downtime, so a bake with no rows stops here. The map refresh at the top of
-  // this function has already run, so this is not a state the next bake is
-  // stuck in.
-  if (rows === 0) {
+  // Only an authoritative snapshot may withdraw the last prediction.
+  // Never infer an empty snapshot from a missing output directory.
+  const hasPredictions =
+    deps.hasPredictions ??
+    (async () =>
+      (await boundedJson(join(graphDirectory(), "traffic-generations.json"))).predicted === true);
+  if (rows === 0 && (malformed > 0 || !(await hasPredictions()))) {
     deps.logger?.warn("bake-predicted: no rows matched, skipping bake and extract rebuild", counts);
     return {
       ...counts,
@@ -363,14 +371,17 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   // Drain each batch before cleanup so no sibling can recreate a failed generation.
   const options = { concurrency: TILE_WRITE_CONCURRENCY, stopOnError: false } as const;
   try {
+    if (rows === 0) {
+      await mkdir(csvDir, { recursive: true });
+      await writeFile(join(csvDir, ".empty"), "", "utf8");
+    }
     await pMap(parentDirs, (dir) => mkdir(dir, { recursive: true }), options);
     await pMap(
       tileWrites,
       ({ filePath, lines }) => writeFile(filePath, `${lines.join("\n")}\n`, "utf8"),
       options,
     );
-    if (epoch !== undefined && (await generation()) !== epoch)
-      throw new Error("Valhalla changed during profile tracing");
+    if ((await generation()) !== epoch) throw new Error("Valhalla changed during profile tracing");
   } catch (error) {
     await rm(csvDir, { recursive: true, force: true }).catch((cleanupError) => {
       deps.logger?.warn("bake-predicted: failed to remove incomplete CSVs", { cleanupError });

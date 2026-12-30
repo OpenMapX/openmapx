@@ -459,30 +459,61 @@ describe("the profiles document", () => {
     expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
   }, 60_000);
 
-  it("refuses a profile of more fields than the document may hold, before it parses the text", async () => {
-    // Unique keys make V8 build a dictionary per object: the costliest shape
-    // per byte the text check would otherwise let through.
-    const keys: string[] = [];
-    let length = 2;
-    for (let key = 0; length < PROFILES_JSON_MAX_BYTES - 32; key += 1) {
-      const member = `"${key.toString(36)}":0`;
-      keys.push(member);
-      length += member.length + 1;
-    }
-    const body = `[{${keys.join(",")}}]`;
+  it("accepts 13,000 partial profiles with two source receipts each", async () => {
+    const receipt = {
+      id: "test",
+      name: "agency",
+      url: "https://example.org",
+      licence: "CC0",
+      version: 1,
+      description: "traffic",
+      provider: "agency",
+      source: "observed",
+      attribution: "agency",
+      public: true,
+    };
+    const row = {
+      ...profile(1),
+      from_fraction: 0.1,
+      to_fraction: 0.9,
+      geometry: [
+        [5, 52],
+        [5.01, 52],
+      ],
+      contributors: [receipt, { ...receipt, id: "other" }],
+      lineage_version: 1,
+      native_sources: ["test", "other"],
+      lineage_complete: true,
+    };
+    const body = JSON.stringify(
+      Array.from({ length: 13000 }, (_, i) => ({ ...row, way_id: String(i + 1) })),
+    );
+    const document = await withServer((_request, response) => response.end(body), readProfilesFrom);
+    expect(document).toHaveLength(13000);
+  });
+
+  it("bounds distinct field names independently of total profile fields", async () => {
+    const body = JSON.stringify([
+      Object.fromEntries(Array.from({ length: CONDITIONS_MAX_FIELD_NAMES + 1 }, (_, i) => [i, 0])),
+    ]);
+    await withServer(
+      (_request, response) => response.end(body),
+      (base) => expect(readProfilesFrom(base)).rejects.toThrow("distinct field names"),
+    );
+  });
+
+  it("refuses excess profile fields before parsing even with repeated names", async () => {
+    const body = `[{${'"a":0,'.repeat(PROFILES_MAX_MEMBERS)}"a":0}]`;
     const parse = vi.spyOn(JSON, "parse");
-    const growth = await withServer(
+    await withServer(
       (_request, response) => response.end(body),
       (base) =>
-        peakHeapGrowth(() =>
-          expect(readProfilesFrom(base)).rejects.toThrow(
-            `profiles feed has more than ${PROFILES_MAX_MEMBERS} object fields`,
-          ),
+        expect(readProfilesFrom(base)).rejects.toThrow(
+          `profiles feed has more than ${PROFILES_MAX_MEMBERS} object fields`,
         ),
     );
     expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
-    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
-  }, 60_000);
+  });
 
   it("refuses more hourly speeds than the document may hold, before it parses the text", async () => {
     const speeds = Math.floor((PROFILES_JSON_MAX_BYTES - 128) / 4);
