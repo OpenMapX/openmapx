@@ -10,6 +10,7 @@ import {
   type ChargingConnector,
   type ChargingSite,
   type EnergyTariff,
+  type EnergyTariffRestrictions,
   type Evse,
   type EvseStatus,
 } from "@openmapx/mobility-core/ev-charging";
@@ -497,7 +498,7 @@ describe("mapChargingSiteToDetail", () => {
     expect(rowsOf(france, "de")[2]).toEqual([
       "Überlastungsgebühr",
       "0,50 €/Min.",
-      "ab 80 % Akkustand, ab 90 % Auslastung",
+      "ab 80 % Akkustand, ab 90 % Auslastung",
     ]);
     // Finland's tariff does not say when.
     expect(rowsOf(pricing({})).slice(1)).toEqual([
