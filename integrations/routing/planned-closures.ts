@@ -68,11 +68,11 @@ const BOX_MARGIN_DEG = 0.02;
 export interface TravelledPart {
   paths: readonly Path[];
   at: Date;
-  /** The current closure set is already applied to this leg by live traffic. */
-  live?: boolean;
+  /** Only implicit departures can omit an unconfigured planning service. */
+  departNow?: boolean;
 }
 
-type Anchor = { at: Date; arriveBy: boolean; live?: boolean };
+type Anchor = { at: Date; arriveBy: boolean };
 
 /** What one trip has read about closures, and what it may still spend on them. */
 export interface TripClosures {
@@ -82,6 +82,7 @@ export interface TripClosures {
   budgetMs: number;
   /** The closures did not answer: the rest of the trip does not wait for them. */
   outage: boolean;
+  unconfigured?: boolean;
   answers: { box: Box; at: number; planned: PlannedTrafficClosures }[];
 }
 
@@ -142,7 +143,7 @@ async function readPlannedClosures(
   };
   // A part too wide for one question stays unchecked. That is no outage.
   if (!operation.request.query.safeParse(query).success) return null;
-  if (trip.outage || trip.budgetMs <= 0) return null;
+  if (trip.outage || trip.unconfigured || trip.budgetMs <= 0) return null;
   try {
     const token = readDataManagerToken();
     if (!token) throw new Error("No data manager token");
@@ -179,6 +180,10 @@ async function readPlannedClosures(
     trip.answers.push({ box, at: start, planned });
     return planned;
   } catch (err) {
+    if (err instanceof Error && "status" in err && err.status === 501) {
+      trip.unconfigured = true;
+      return null;
+    }
     ctx.log.warn("[routing] planned closures unavailable", err as Error);
     trip.outage = true;
     return null;
@@ -519,7 +524,6 @@ export function closuresOnRoutes(
       : undefined;
     for (const closure of closures) {
       const window = closure.validity;
-      if (window && anchor?.live && validityWindowHoldsAt(window, anchor.at)) continue;
       const active =
         times && window
           ? (i: number, t: number) => {
@@ -696,9 +700,9 @@ export async function avoidPlannedClosures<T extends { routes: Route[] }>(
     const shadow = known.some(({ mode }) => mode !== "active");
     const onRoute = new Set<string>();
     const added: DirectedExclusion[] = [];
-    for (const [index, { paths, at, live }] of parts.entries()) {
+    for (const [index, { paths, at }] of parts.entries()) {
       const closures = answers[index]?.closures ?? [];
-      const travelled = closuresOnRoutes(paths, closures, { at, arriveBy, live });
+      const travelled = closuresOnRoutes(paths, closures, { at, arriveBy });
       for (const closure of closures) {
         // A local-access road an end lies on is the trip's own way in or out.
         if (
@@ -734,7 +738,13 @@ export async function avoidPlannedClosures<T extends { routes: Route[] }>(
           avoided: [...excluded].filter((id) => !onRoute.has(id)).length,
           onRoute: onRoute.size,
           unrepresentable: Math.max(0, ...known.map(({ unrepresentable }) => unrepresentable)),
-          complete: route.parts !== null && known.length === parts.length,
+          complete:
+            route.parts !== null &&
+            parts.every((part, index) =>
+              answers[index]
+                ? answers[index]?.complete !== false
+                : Boolean(part.departNow && trip.unconfigured),
+            ),
           validUntil: earliest(known.map(({ validUntil }) => validUntil)),
         },
       };

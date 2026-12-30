@@ -133,7 +133,7 @@ export interface TrafficLiveOptions {
   /** Test seam: invoked instead of the bounded read of `${roadConditionsFeedUrl}/segments/speed.csv`. */
   fetchLiveTrafficCsv?: () => Promise<string>;
   /** Test seam: the document's text, invoked instead of the bounded read of `${roadConditionsFeedUrl}/segments/conditions.json`. */
-  fetchConditionsJson?: () => Promise<string>;
+  fetchConditionsJson?: (scheduled: boolean) => Promise<string>;
   fetchTrafficPolicy?: () => Promise<TrafficPolicy>;
   /**
    * How long the last successfully-fetched condition set stays usable after a
@@ -245,9 +245,12 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   const conditionsStaleMs =
     options.trafficConditionsStaleMs ?? envInt("TRAFFIC_CONDITIONS_STALE_MS", 600_000);
   const fetchConditionsJson = options.fetchConditionsJson;
-  const fetchConditions = fetchConditionsJson
-    ? async (): Promise<unknown> => JSON.parse(await fetchConditionsJson())
-    : () => readConditionsDocument({ ...feedRead, scheduled: true });
+  const fetchConditions = async (scheduled: boolean) =>
+    parseConditionsDocument(
+      fetchConditionsJson
+        ? JSON.parse(await fetchConditionsJson(scheduled))
+        : await readConditionsDocument({ ...feedRead, scheduled }),
+    );
 
   // Last good conditions set, reused across a failing fetch for at most
   // `conditionsStaleMs` so one OpenConditions hiccup does not reopen every
@@ -295,7 +298,14 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   // live-speed write that shares this cycle.
   const currentConditions = async (): Promise<BoundCondition[]> => {
     try {
-      const parsed = parseConditionsDocument(await fetchConditions());
+      // Upcoming closures are optional. Even a transport limit or malformed
+      // span in that list must not age out the independently available live set.
+      const parsed = await fetchConditions(true).catch((err: unknown) => {
+        log.warn("traffic-live: planning snapshot unavailable, fetching active conditions", {
+          err: (err as Error).message,
+        });
+        return fetchConditions(false);
+      });
       lastConditions = { ...parsed, fetchedAt: Date.now() };
       try {
         await recordTrafficConditionsSuccess(trafficEvidenceFile);
@@ -863,11 +873,11 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         return null;
       // An active-only snapshot cannot establish that a future road is open.
       // Keep upcoming rows strictly out of currentConditions and the live writer.
-      if (travelThrough !== undefined && !lastConditions.scheduled) return null;
+
       const candidates = lastConditions.scheduled
         ? [...lastConditions.conditions, ...lastConditions.scheduled]
         : lastConditions.conditions;
-      const { closures, unrepresentable } = plannedClosures(candidates, {
+      const { closures, unrepresentable, incomplete } = plannedClosures(candidates, {
         travelThrough,
         bbox,
         travelAt,
@@ -889,6 +899,9 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         policyRevision: lastPolicy.revision,
         validUntil: new Date(validUntil).toISOString(),
         closures,
+        ...(incomplete || (travelThrough !== undefined && !lastConditions.scheduled)
+          ? { complete: false }
+          : {}),
         unrepresentable,
       };
     },

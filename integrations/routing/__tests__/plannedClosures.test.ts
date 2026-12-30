@@ -237,7 +237,34 @@ describe("/directions: a planned car trip and the closures in force then", () =>
     expect(getRoute).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves currently active closures to live traffic when departing now", async () => {
+  it("distinguishes an unconfigured feed from a failed read when leaving now", async () => {
+    for (const status of [501, 503]) {
+      const { env, httpGet } = environment("active");
+      httpGet.mockRejectedValue(Object.assign(new Error("not available"), { status }));
+      const reply = createRoutingTestReply();
+      await env.getHandler("/directions")(
+        { query: { waypoints: query.waypoints, avoidClosures: "true" } },
+        reply,
+      );
+      const body = reply.body as { roadConditionImpact?: { reasons: string[] } };
+      expect(
+        body.roadConditionImpact?.reasons.includes("planned_closures_unavailable") ?? false,
+      ).toBe(status === 503);
+    }
+  });
+
+  it("avoids a known closure even if the answer is incomplete", async () => {
+    const { env, getRoute, httpGet } = environment("active");
+    httpGet.mockImplementation(async (url) => ({ ...planned("active", url), complete: false }));
+    const reply = createRoutingTestReply();
+    await env.getHandler("/directions")({ query }, reply);
+    expect(getRoute).toHaveBeenCalledTimes(2);
+    expect(
+      (reply.body as { roadConditionImpact: { reasons: string[] } }).roadConditionImpact.reasons,
+    ).toContain("planned_closures_unavailable");
+  });
+
+  it("rechecks active closures when a live route still crosses them", async () => {
     const { env, getRoute, httpGet } = environment("active");
     const reply = createRoutingTestReply();
     await env.getHandler("/directions")(
@@ -245,7 +272,7 @@ describe("/directions: a planned car trip and the closures in force then", () =>
       reply,
     );
     expect(httpGet).toHaveBeenCalledOnce();
-    expect(getRoute).toHaveBeenCalledOnce();
+    expect(getRoute).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -339,17 +366,18 @@ describe("trips with several parts or with charging", () => {
     expect(body.roadConditionImpact.reasons).toContain("planned_closures_avoided");
   });
 
-  it("leaves a first leg that starts now to live traffic", async () => {
+  it("checks a first leg that starts now before planning the later leg", async () => {
     const { env, getRoute, httpGet } = timedEnvironment("active");
     await plan(env, "/directions/schedule", {
       waypoints: [START, STOP, END],
       schedules: [null, { departAfter: "2099-06-01T12:00" }, null],
     });
 
-    expect(getRoute).toHaveBeenCalledTimes(2);
-    const [first, second] = getRoute.mock.calls.map(([, , options]) => options);
+    expect(getRoute).toHaveBeenCalledTimes(3);
+    const [first, detour, second] = getRoute.mock.calls.map(([, , options]) => options);
     expect(first).toMatchObject({ useLiveTraffic: true });
     expect(first).not.toHaveProperty("departAt");
+    expect(detour?.directedExclusions?.length).toBeGreaterThan(0);
     expect(second).toMatchObject({ departAt: "2099-06-01T12:00" });
     expect(askedAt(httpGet)).toEqual([expect.any(String), "2099-06-01T10:00:00.000Z"]);
   });

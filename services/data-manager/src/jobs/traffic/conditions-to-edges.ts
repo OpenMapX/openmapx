@@ -9,6 +9,7 @@ import {
   type RoadConditionRightsPolicy,
   type RoadConditionRoutingEvidence,
   readRoadConditionEffects,
+  roadConditionValiditySchema,
   speedCapKph,
 } from "@openmapx/core";
 import {
@@ -36,6 +37,7 @@ export interface BoundCondition {
   source: string;
   cacheGeneration?: string;
   effect: RoadConditionEffect;
+  planningValidity?: RoadConditionEvent["validity"];
   routingEvidence: RoadConditionRoutingEvidence;
   origin: RoadConditionEvent["origin"];
   routingEligible: boolean;
@@ -288,6 +290,9 @@ function parseBoundConditions(rows: unknown[]): BoundCondition[] {
       recordId,
       source,
       effect,
+      ...(row.planning_validity !== undefined && !effect.validity
+        ? { planningValidity: roadConditionValiditySchema.parse(row.planning_validity) }
+        : {}),
       routingEvidence: evidence,
       // Defaults to the strict side: a row without a known origin must not
       // slip past the routing-eligibility gate as if it came from a feed.

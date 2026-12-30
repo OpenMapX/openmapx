@@ -80,6 +80,7 @@ export const plannedTrafficClosuresSchema = z.strictObject({
   evaluatedAt: timestampSchema,
   at: timestampSchema,
   through: timestampSchema.optional(),
+  complete: z.boolean().optional(),
   policyRevision: z.string(),
   validUntil: timestampSchema,
   closures: z.array(

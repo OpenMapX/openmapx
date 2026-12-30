@@ -403,3 +403,39 @@ describe("localizedTextFor", () => {
     expect(localizedTextFor(undefined, "de")).toBeUndefined();
   });
 });
+
+describe("OpenConditions calendar rules at the crossing", () => {
+  const base = {
+    scheduleTimezone: "Europe/Amsterdam",
+    startDate: "2027-01-01",
+    startTime: "22:00",
+    endTime: "05:00",
+  };
+  const at = new Date("2027-01-03T22:00:00Z");
+  it.each<[Partial<Parameters<typeof scheduleOccursAt>[0]>, boolean]>([
+    [{ startTime: "22:00:00+01:00" }, true],
+    [{ startTime: "22:00:00.0Z" }, true],
+    [{ byMonth: [6] }, false],
+    [{ byMonthDay: [4] }, false],
+    [{ repeatCount: 1 }, false],
+    [{ repeatCount: 1, exceptDate: ["2027-01-01", "2027-01-02"] }, true],
+    [{ repeatFrequency: "P3D" }, false],
+    [{ repeatFrequency: "P2D" }, true],
+    [{ repeatFrequency: "P2W", byDay: ["SU"] }, true],
+  ])("checks %j", (over, expected) => {
+    expect(scheduleOccursAt({ ...base, ...over }, at)).toBe(expected);
+  });
+  it("counts weeks from Monday, including a partial first week", () => {
+    const schedule = { ...base, repeatFrequency: "P2W", byDay: ["MO", "SU"] };
+    expect(scheduleOccursAt(schedule, new Date("2027-01-04T22:00:00Z"))).toBe(false);
+    expect(scheduleOccursAt(schedule, new Date("2027-01-11T22:00:00Z"))).toBe(true);
+  });
+});
+
+it("uses the publisher's occurrence through Amsterdam's repeated and missing hours", () => {
+  const rule = { scheduleTimezone: "Europe/Amsterdam", startTime: "02:30", duration: "PT1H" };
+  expect(scheduleOccursAt(rule, new Date("2027-10-31T00:30Z"))).toBe(false);
+  expect(scheduleOccursAt(rule, new Date("2027-10-31T01:30Z"))).toBe(true);
+  expect(scheduleOccursAt(rule, new Date("2027-03-28T01:15Z"))).toBe(false);
+  expect(scheduleOccursAt(rule, new Date("2027-03-28T01:30Z"))).toBe(true);
+});

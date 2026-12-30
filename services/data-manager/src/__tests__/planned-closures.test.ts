@@ -83,6 +83,29 @@ describe("sampleSpan", () => {
 });
 
 describe("plannedClosures", () => {
+  it("includes known closures and reports unsupported recurrence separately", () => {
+    const current = closure({
+      planningValidity: {
+        status: "active",
+        periods: [{ scheduleTimezone: "UTC", startTime: "00:00", endTime: "24:00" }],
+      },
+    });
+    const unsupported = closure({
+      planningValidity: {
+        status: "active",
+        periods: [{ scheduleTimezone: "UTC", repeatFrequency: "PT3H" }],
+      },
+    });
+    const answer = plannedClosures([current, unsupported], {
+      bbox: BOX,
+      travelAt: NOW,
+      travelThrough: NOW + 3600000,
+      evaluatedAt: NOW,
+    });
+    expect(answer.incomplete).toBe(true);
+    expect(answer.closures.map((c) => c.validity)).toEqual([current.planningValidity]);
+  });
+
   it("returns a bound feed closure in force at the travel instant", () => {
     const { closures, unrepresentable } = plan([closure()]);
     expect(unrepresentable).toBe(0);

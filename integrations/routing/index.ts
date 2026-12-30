@@ -581,7 +581,7 @@ export function setup(ctx: HostIntegrationContext): void {
                   {
                     paths: routes,
                     at: anchor,
-                    live: !closureRefTime && Boolean(routingOptions.useLiveTraffic),
+                    departNow: !closureRefTime,
                   },
                 ],
                 options: routingOptions,

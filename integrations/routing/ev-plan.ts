@@ -411,7 +411,7 @@ export async function runEvPlan(
               {
                 paths: [leg],
                 at,
-                live: index === 0 && !closureAt && Boolean(routingOpts.useLiveTraffic),
+                departNow: index === 0 && !closureAt,
               },
             ];
           });

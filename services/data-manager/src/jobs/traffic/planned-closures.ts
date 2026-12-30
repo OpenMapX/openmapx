@@ -1,4 +1,5 @@
 import {
+  canEvaluateSchedule,
   closesRoadForCars,
   effectInForceAt,
   effectStatusInForce,
@@ -41,6 +42,7 @@ export interface PlannedClosure {
 
 export interface PlannedClosuresResult {
   closures: PlannedClosure[];
+  incomplete?: boolean;
   /**
    * Closures in force at the travel instant, anywhere in the snapshot, whose
    * spans carry no geometry: no point can stand for them, so a route may cross
@@ -226,6 +228,7 @@ export function plannedClosures(
 ): PlannedClosuresResult {
   const closures: PlannedClosure[] = [];
   let unrepresentable = 0;
+  let incomplete = false;
   const [west, south, east, north] = options.bbox;
   const bboxValid =
     Number.isFinite(west) &&
@@ -248,14 +251,19 @@ export function plannedClosures(
     if (!condition) continue;
     if (!isRoutingRelevantBinding(condition.bindingStatus)) continue;
     if (!closesRoadForCars(condition.effect)) continue;
-    // Evaluate schedules before pruning so invalid timezones still surface.
-    const validity = condition.effect.validity;
+    // A range only needs schedules on roads near the trip. The instant query
+    // also surfaces invalid timezones before pruning scheduled rows.
+    const validity = condition.effect.validity ?? condition.planningValidity;
     const scheduled = validity?.periods?.length || validity?.exceptions?.length;
-    if (!scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
+    if (
+      (!scheduled || options.travelThrough !== undefined) &&
+      bboxValid &&
+      canSkipOutsideBox(condition.segments, west, south, east, north)
+    )
       continue;
     const e = condition.routingEvidence;
     const situation = {
-      validity: {
+      validity: condition.planningValidity ?? {
         status: "active" as const,
         ...(e.valid_from ? { start: e.valid_from } : {}),
         ...(e.valid_to ? { end: e.valid_to } : {}),
@@ -272,11 +280,29 @@ export function plannedClosures(
     const first = Math.max(options.travelAt, start);
     if (!(first < end && first <= (options.travelThrough ?? options.travelAt))) continue;
     const decision = conditionRoutingDecision(condition, { ...routingOptions, travelAt: first });
-    if (!decision.eligible || decision.validUntil === null) continue;
+    if (!decision.eligible || decision.validUntil === null) {
+      if (decision.reasons.includes("unsupported_schedule")) incomplete = true;
+      continue;
+    }
+    if (
+      options.travelThrough !== undefined &&
+      scheduled &&
+      [...(validity?.periods ?? []), ...(validity?.exceptions ?? [])].some(
+        (rule) => !canEvaluateSchedule(rule, new Date(options.travelThrough ?? options.travelAt)),
+      )
+    ) {
+      incomplete = true;
+      continue;
+    }
     if (options.travelThrough === undefined) {
       if (!effectInForceAt(situation, condition.effect, at, now)) continue;
     } else if (!effectStatusInForce(situation, condition.effect, now)) continue;
-    if (scheduled && bboxValid && canSkipOutsideBox(condition.segments, west, south, east, north))
+    if (
+      options.travelThrough === undefined &&
+      scheduled &&
+      bboxValid &&
+      canSkipOutsideBox(condition.segments, west, south, east, north)
+    )
       continue;
     let missingGeometry = false;
     for (let s = 0; s < condition.segments.length; s++) {
@@ -334,5 +360,5 @@ export function plannedClosures(
       samples,
     });
   }
-  return { closures, unrepresentable };
+  return { closures, unrepresentable, ...(incomplete ? { incomplete } : {}) };
 }

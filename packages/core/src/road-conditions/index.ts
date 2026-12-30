@@ -2,6 +2,7 @@ export {
   actionInForce,
   actionInPlace,
   bindsEveryCar,
+  canEvaluateSchedule,
   closesRoadForCars,
   effectInForceAt,
   effectStatusInForce,

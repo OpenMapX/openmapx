@@ -264,7 +264,7 @@ export async function runSchedulePlan(
         {
           paths: [route],
           at: new Date(instantMs),
-          live: startsNow && Boolean(request.routingOptions.useLiveTraffic),
+          departNow: startsNow,
         },
       ],
     );
@@ -346,10 +346,7 @@ async function trySingleCall(
           {
             paths: [itemAt(route.legs, index, "scheduled route leg")],
             at,
-            live:
-              index === 0 &&
-              anchor.kind === "now" &&
-              Boolean(request.routingOptions.useLiveTraffic),
+            departNow: index === 0 && anchor.kind === "now",
           },
         ];
       });
