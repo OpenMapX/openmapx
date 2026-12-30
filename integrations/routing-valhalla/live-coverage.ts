@@ -4,10 +4,14 @@ import { encodePolyline } from "@openmapx/core";
 import { readTrafficProof } from "./traffic-proof.js";
 
 /**
- * What a coverage trace asks the engine for: each traversed edge's length and,
- * where the live write gave it one, its current speed.
+ * The proof proxy checks edge IDs against partly measured records in the
+ * committed write. Valhalla returns a current speed for those edges too.
  */
-export const COVERAGE_TRACE_ATTRIBUTES = ["edge.length", "edge.speeds_non_faded"] as const;
+export const COVERAGE_TRACE_ATTRIBUTES = [
+  "edge.id",
+  "edge.length",
+  "edge.speeds_non_faded",
+] as const;
 
 /** Traces per route answer; a longer multi-stop trip keeps unknown coverage. */
 export const MAX_COVERAGE_TRACES = 12;

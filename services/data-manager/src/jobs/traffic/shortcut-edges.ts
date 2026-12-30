@@ -289,7 +289,8 @@ export async function buildShortcutIndex(
 }
 
 /** The live state of one regular edge, as the shortcut above it sees it. */
-export type PartLiveState = { closed: true } | { closed: false; kph: number | null } | undefined;
+export type PartLiveState =
+  { closed: true } | { closed: false; kph: number | null; covered?: number } | undefined;
 
 /**
  * The live value of a shortcut from its parts' values this cycle; `null` when
@@ -297,11 +298,9 @@ export type PartLiveState = { closed: true } | { closed: false; kph: number | nu
  *
  * - Closed when any part is closed: the chain has no way round a closed edge.
  * - Otherwise the speed that makes the shortcut take as long as its parts do:
- *   total length over the sum of each part's travel time, with a measured part
- *   at the speed its own record holds (rounded down to the record's 2 km/h
- *   steps, as Valhalla reads it) and an unmeasured one at its own graph speed.
- *   A plain average of speeds would let a short crawl vanish in a long free
- *   stretch.
+ *   total length over the sum of each part's travel time. Blend the speed
+ *   its record holds (in 2 km/h steps) with the graph speed for any
+ *   unmeasured distance before adding the part's travel time.
  *
  * This matches the parts exactly only where Valhalla takes a live speed in
  * full. It fades live speeds out over the first hour of a trip and blends in
@@ -321,7 +320,17 @@ export function shortcutLiveValue(
     const live = state ? representableTrafficSpeed(state.kph) : null;
     if (part.length === 0) continue;
     if (live !== null) measured = true;
-    const kph = live ?? part.speed;
+    // GraphTile::GetSpeed blends the measured fraction with the fallback
+    // speed before costing a regular edge. Do not spread a short queue
+    // across the entire part when deriving the shortcut above it.
+    let kph = live ?? part.speed;
+    if (live !== null && state?.covered !== undefined && state.covered < 255) {
+      if (!(part.speed > 0)) {
+        unknownTime = true;
+        continue;
+      }
+      kph = Math.floor((live * state.covered + (255 - state.covered) * part.speed) / 255);
+    }
     if (!(kph > 0)) {
       unknownTime = true;
       continue;

@@ -42,6 +42,7 @@ import {
   type SpanEdgeCache,
   type SpanEdgesDeps,
   saveSpanEdgeCache,
+  type TracedEdge,
   traceSpanEdges as traceSpanEdgesDefault,
 } from "./jobs/traffic/span-edges.js";
 import {
@@ -536,7 +537,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
       }
       // Prioritise incidents within the same trace budget. Missing speed proof
       // must still reach reconciliation so an earlier write is cleared.
-      let speedEdges: Map<string, WayEdge[]> | undefined;
+      let speedEdges: Map<string, TracedEdge[]> | undefined;
       if (speedGeneration !== hostGraphGeneration) {
         speedCache.clear();
         speedGeneration = hostGraphGeneration;

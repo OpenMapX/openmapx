@@ -27,8 +27,14 @@ export interface SpanEdgesDeps {
   logger?: { warn: (m: string, extra?: Record<string, unknown>) => void };
 }
 
+/** Fractions on this directed Valhalla edge, never fractions on the OSM way.
+ * Only speed traces carry a portion. They have their own in-memory cache. */
+export interface TracedEdge extends WayEdge {
+  portion?: { from: number; to: number };
+}
+
 /** `spanKey` → accepted edges; `null` = trace cannot prove the complete span. */
-export type SpanEdgeCache = Map<string, WayEdge[] | null>;
+export type SpanEdgeCache = Map<string, TracedEdge[] | null>;
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_CONCURRENCY = 4;
@@ -72,8 +78,18 @@ interface TraceResponse {
   }>;
 }
 
+function consistentBound(bound: number | undefined, point: number, endpoint: boolean): boolean {
+  if (bound === undefined) return true;
+  return (
+    typeof bound === "number" &&
+    bound >= 0 &&
+    bound <= 1 &&
+    (endpoint && point > 0 && point < 1 ? Math.abs(bound - point) <= 0.001001 : bound === point)
+  );
+}
+
 export interface ResolveSpanEdgesResult {
-  resolved: Map<string, WayEdge[]>;
+  resolved: Map<string, TracedEdge[]>;
   /** Spans a trace was dispatched for this pass. */
   traced: number;
   /**
@@ -103,7 +119,7 @@ export async function traceSpanEdges(
   span: BoundSpan,
   deps: SpanEdgesDeps,
   kind: "condition" | "speed" = "condition",
-): Promise<WayEdge[] | null | undefined> {
+): Promise<TracedEdge[] | null | undefined> {
   if (!span.geometry || span.geometry.length < 2) return null;
   const wayEdges = deps.waysToEdges.get(span.wayId);
   // Nothing to cross-check against, so nothing could be accepted anyway. Do
@@ -149,8 +165,7 @@ export async function traceSpanEdges(
   )
     return null;
 
-  // A trace proves which edges a line touches. A speed record covers the
-  // *entire* edge, so also require continuous, ordered endpoint evidence.
+  // Only a continuous, ordered match proves the measured portion of each edge.
   const edges = data.edges ?? [];
   if (kind === "speed") {
     let prior = -1,
@@ -180,13 +195,20 @@ export async function traceSpanEdges(
     if (points[0]?.edge_index !== 0 || prior !== edges.length - 1) return null;
   }
   const forward = span.dir === "f";
-  const accepted: WayEdge[] = [];
+  const accepted: TracedEdge[] = [];
   const seen = new Set<string>();
   for (const [index, edge] of edges.entries()) {
     if (edge.id == null || Number(edge.way_id) !== span.wayId) return null;
     let decoded: { level: number; tile: number; index: number };
     try {
-      decoded = decodeGraphId(BigInt(edge.id));
+      if (
+        typeof edge.id !== "number" &&
+        (typeof edge.id !== "string" || !/^\d{1,14}$/.test(edge.id))
+      )
+        return null;
+      const raw = BigInt(edge.id);
+      if (raw < 0n || raw >= 1n << 46n) return null;
+      decoded = decodeGraphId(raw);
     } catch {
       return null;
     }
@@ -204,14 +226,24 @@ export async function traceSpanEdges(
       continue;
     }
     seen.add(key);
-    if (
-      kind === "speed" &&
-      ((index === 0 && points[0]?.distance_along_edge !== 0) ||
-        (index === edges.length - 1 && points.at(-1)?.distance_along_edge !== 1) ||
-        (edge.source_percent_along !== undefined && edge.source_percent_along !== 0) ||
-        (edge.target_percent_along !== undefined && edge.target_percent_along !== 1))
-    )
-      continue;
+    if (kind === "speed") {
+      const from = index === 0 ? points[0]?.distance_along_edge : 0;
+      const to = index === edges.length - 1 ? points.at(-1)?.distance_along_edge : 1;
+      // Valhalla serializes edge bounds to three decimals, matched points
+      // to six. Use the latter. An interior cut would leave an unproven gap.
+      if (
+        from === undefined ||
+        to === undefined ||
+        !consistentBound(edge.source_percent_along, from, index === 0) ||
+        !consistentBound(edge.target_percent_along, to, index === edges.length - 1)
+      )
+        return null;
+      if (from === to) continue; // An endpoint can sit exactly at a junction.
+      if (from !== 0 || to !== 1) {
+        accepted.push({ ...match, portion: { from, to } });
+        continue;
+      }
+    }
     accepted.push(match);
   }
   return accepted.length > 0 ? accepted : null;
@@ -251,8 +283,8 @@ export async function resolveSpanEdges(
   return resolveTraces(spans, cache, deps, trace);
 }
 
-/** A separate, graph-scoped cache: incident matches may include partially
- * covered edges and must never serve as proof for live speeds. */
+/** A separate, graph-scoped cache: incident matches omit endpoint
+ * fractions and must never serve as proof for live speeds. */
 export async function resolveSpeedEdges(
   csv: string,
   cache: SpanEdgeCache,
@@ -277,7 +309,7 @@ async function resolveTraces(
   deps: SpanEdgesDeps,
   trace: typeof traceSpanEdges,
 ): Promise<ResolveSpanEdgesResult> {
-  const resolved = new Map<string, WayEdge[]>();
+  const resolved = new Map<string, TracedEdge[]>();
   const todo: Array<{ key: string; span: BoundSpan }> = [];
   let cacheHits = 0;
   for (const [key, span] of spans) {
@@ -302,7 +334,7 @@ async function resolveTraces(
       const item = todo[cursor++];
       if (!item) break;
       traced++;
-      let edges: WayEdge[] | null | undefined;
+      let edges: TracedEdge[] | null | undefined;
       try {
         edges = await trace(item.span, deps);
       } catch (err) {
@@ -330,13 +362,14 @@ async function resolveTraces(
   return { resolved, traced, unanswered, negative, skippedBudget: todo.length - traced, cacheHits };
 }
 
-function parseCachedEdges(value: unknown): WayEdge[] | null {
+function parseCachedEdges(value: unknown): TracedEdge[] | null {
   if (!Array.isArray(value)) return null;
-  const edges: WayEdge[] = [];
+  const edges: TracedEdge[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== "object") return null;
     const edge = entry as Record<string, unknown>;
     if (
+      "portion" in edge ||
       typeof edge.forward !== "boolean" ||
       !Number.isInteger(edge.level) ||
       !Number.isInteger(edge.tile) ||
@@ -379,7 +412,7 @@ export async function saveSpanEdgeCache(
   cache: SpanEdgeCache,
   keepKeys: Iterable<string>,
 ): Promise<void> {
-  const out: Record<string, WayEdge[] | null> = {};
+  const out: Record<string, TracedEdge[] | null> = {};
   for (const key of keepKeys) {
     if (cache.has(key)) out[key] = cache.get(key) ?? null;
   }

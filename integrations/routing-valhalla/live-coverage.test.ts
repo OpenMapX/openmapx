@@ -128,6 +128,7 @@ describe("traceRouteCoverage", () => {
     expect(bodies).toHaveLength(1);
     const body = nth(bodies, 0);
     expect(body).toMatchObject({
+      filters: { attributes: expect.arrayContaining(["edge.id"]) },
       shape_match: "edge_walk",
       costing: "auto",
       costing_options: {

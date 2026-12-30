@@ -316,6 +316,20 @@ describe("shortcutLiveValue", () => {
     expect(fast).toEqual({ closed: false, kph: 252 });
   });
 
+  it("requires a fallback for the uncovered distance but still propagates closures", () => {
+    const parts = [
+      { level: 0, tile: 1, index: 1, length: 300, speed: 0 },
+      { level: 0, tile: 1, index: 2, length: 200, speed: 100 },
+    ];
+    const partial = { closed: false as const, kph: 42, covered: 254 };
+    expect(shortcutLiveValue({ ...shortcut, parts }, () => partial)).toBeNull();
+    expect(
+      shortcutLiveValue({ ...shortcut, parts }, (p) =>
+        p.index === 1 ? partial : { closed: true },
+      ),
+    ).toEqual({ closed: true });
+  });
+
   it("uses every measured part at its live speed", () => {
     const value = shortcutLiveValue(
       shortcut,

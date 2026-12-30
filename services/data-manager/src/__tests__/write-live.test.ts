@@ -445,6 +445,100 @@ describe("writeLiveTraffic", () => {
     ).toBe(2);
   });
 
+  it("preserves a partial measurement through caps and shortcuts, then clears it", async () => {
+    const csv = `${SPEED_CSV_HEADER},speed_sites\n700,f,20,,heavy,0.2,0.7,1 2;3 4,feed:123:1`;
+    const key = parseSpeedCsv(csv).rows[0]?.partial?.key;
+    if (!key) throw new Error("Missing partial link");
+    const edge = FORWARD_EDGE;
+    const deps = {
+      tarPath,
+      statePath,
+      csv,
+      waysToEdges: new Map([[700, [edge, BACKWARD_EDGE]]]),
+      speedEdges: new Map([[key, [{ ...edge, portion: { from: 0, to: 0.5 } }]]]),
+      shortcuts: [
+        {
+          ...edge,
+          index: 1,
+          parts: [
+            { ...edge, speed: 100, length: 300 },
+            { ...edge, index: 4, speed: 100, length: 300 },
+          ],
+        },
+      ],
+    };
+    const journal = () => JSON.parse(readFileSync(`${statePath}.journal.json`, "utf8"));
+    const first = await writeLiveTraffic(deps);
+    expect(first).toMatchObject({ written: 1, matched: 1, shortcutEdges: 1 });
+    expect(first.speedCoverage?.bySource[0]).toMatchObject({ applied: 1, appliedEdges: 1 });
+    expect(journal().partialEdgeIds.sort()).toEqual(
+      [1, 2].map((i) => i * 2 ** 25 + TILE * 8 + LEVEL).sort(),
+    );
+    const read = () => readRecordBytes(tarPath, forwardRecordOffset()).readBigUInt64LE();
+    expect((read() >> 28n) & 255n).toBe(127n);
+    expect((read() >> 14n) & 127n).toBe(127n);
+    expect(readRecordBytes(tarPath, backwardRecordOffset())).toEqual(Buffer.alloc(8));
+    // 127/255 at 20 blends to 60 on the first part, the second is 100.
+    expect(readRecordBytes(tarPath, forwardRecordOffset() - 8)).toEqual(encodeTrafficSpeed(75));
+    const cap = await writeLiveTraffic({
+      ...deps,
+      overrides: overrideMap({ edge, closed: false, capKph: 10, observationId: "cap" }),
+    });
+    expect(cap).toMatchObject({ appliedObservationIds: [], overridesUnresolved: 1 });
+    expect(cap.speedCoverage?.bySource[0]?.applied).toBe(0);
+    expect(read() & 127n).toBe(5n);
+    expect((read() >> 14n) & 127n).toBe(127n);
+    const closure = await writeLiveTraffic({
+      ...deps,
+      overrides: overrideMap({ edge, closed: true, observationId: "closed" }),
+    });
+    expect(closure.appliedObservationIds).toEqual(["closed"]);
+    expect(closure.speedCoverage?.bySource[0]?.applied).toBe(0);
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeClosedTrafficSpeed());
+    expect(journal().partialEdgeIds).toBeUndefined();
+    await writeLiveTraffic(deps);
+    await writeLiveTraffic({ ...deps, speedEdges: new Map() });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(null));
+    expect(readRecordBytes(tarPath, forwardRecordOffset() - 8)).toEqual(encodeTrafficSpeed(null));
+    expect(journal().partialEdgeIds).toBeUndefined();
+  });
+
+  it("credits each contributing station once and never lets row order bridge a gap", async () => {
+    const header = `${SPEED_CSV_HEADER},speed_sites\n`;
+    const rows = [
+      "700,b,80,,heavy,0,0.6,1 2;3 4,feed:123:1",
+      "700,b,20,,heavy,0.61,1,3 4;5 6,feed:123:2",
+    ];
+    const [a, b] = parseSpeedCsv(header + rows.join("\n")).rows.map((r) => r.partial?.key);
+    if (!a || !b) throw new Error("Missing partial links");
+    const edge = BACKWARD_EDGE;
+    const deps = {
+      tarPath,
+      statePath,
+      waysToEdges: new Map([[700, [FORWARD_EDGE, edge]]]),
+      speedEdges: new Map([
+        [a, [{ ...edge, portion: { from: 0, to: 0.6 } }]],
+        [b, [{ ...edge, portion: { from: 0.61, to: 1 } }]],
+      ]),
+    };
+    const bytes = () => readRecordBytes(tarPath, backwardRecordOffset());
+    for (const data of [rows, [...rows].reverse()]) {
+      const res = await writeLiveTraffic({ ...deps, csv: header + data.join("\n") });
+      expect(res.speedCoverage?.bySource[0]).toMatchObject({ applied: 2, appliedEdges: 1 });
+      expect((bytes().readBigUInt64LE() >> 14n) & 127n).toBe(127n);
+      expect(bytes().readBigUInt64LE() & 127n).toBe(
+        BigInt(Math.floor(252 / (153 / 80 + 99 / 20) / 2)),
+      );
+      const full = "700,b,52,,heavy,0,1,,other:123:3";
+      const r = await writeLiveTraffic({
+        ...deps,
+        csv: header + (data === rows ? [full, ...data] : [...data, full]).join("\n"),
+      });
+      expect(bytes()).toEqual(encodeTrafficSpeed(52));
+      expect(r.speedCoverage?.bySource.map((x) => x.applied)).toEqual([0, 1]);
+    }
+  });
+
   it("writes the CSV row's speed to the matching edge's record offset", async () => {
     const wayId = 5001;
     const waysToEdges = new Map<number, WayEdge[]>([

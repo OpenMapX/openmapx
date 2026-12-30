@@ -439,9 +439,11 @@ describe("measured speed boundaries", () => {
       },
       "speed",
     );
-  it("uses only completely covered edges and checks both endpoints", async () => {
+  it("keeps verified travel-order fractions on both ends and whole interior edges", async () => {
     expect(await trace(edges, [first, last])).toEqual([
+      { level: 0, tile: 1, index: 5, forward: true, portion: { from: 0.7, to: 1 } },
       { level: 0, tile: 1, index: 6, forward: true },
+      { level: 0, tile: 1, index: 7, forward: true, portion: { from: 0, to: 0.5 } },
     ]);
     expect(
       await trace(edges, [
@@ -454,7 +456,27 @@ describe("measured speed boundaries", () => {
     ).toBeNull();
     expect(
       await trace(edges.slice(0, 1), [first, { ...last, edge_index: 0, distance_along_edge: 0.8 }]),
+    ).toEqual([{ level: 0, tile: 1, index: 5, forward: true, portion: { from: 0.7, to: 0.8 } }]);
+  });
+  it("uses the precise matched position and rejects conflicting or empty intervals", async () => {
+    const edge = { ...edges[0], source_percent_along: 0.384 };
+    const a = { ...first, distance_along_edge: 0.384799 };
+    const b = { ...last, edge_index: 0, distance_along_edge: 1 };
+    expect(await trace([edge], [a, b])).toMatchObject([{ portion: { from: 0.384799, to: 1 } }]);
+    for (const source of [0.35, 1.1, NaN])
+      expect(await trace([{ ...edge, source_percent_along: source }], [a, b])).toBeNull();
+    expect(await trace([{ ...edge, target_percent_along: 0.999 }], [a, b])).toBeNull();
+    expect(
+      await trace([{ ...edge, id: String(BigInt(gid(0, 1, 5)) + (1n << 46n)) }], [a, b]),
     ).toBeNull();
+    expect(await trace([edge], [a, a])).toBeNull();
+    expect(await trace([edge], [b, a])).toBeNull();
+    expect(
+      await trace(edges, [
+        { ...first, distance_along_edge: 1 },
+        { ...last, distance_along_edge: 0 },
+      ]),
+    ).toEqual([waysToEdges.get(10)?.[1]]);
   });
   it("rejects incomplete or disconnected traces and never accepts a wrong-way edge", async () => {
     for (const override of [

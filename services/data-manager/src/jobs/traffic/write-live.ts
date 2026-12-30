@@ -22,12 +22,16 @@ import {
   type ShortcutPart,
   shortcutLiveValue,
 } from "./shortcut-edges.js";
+import type { TracedEdge } from "./span-edges.js";
 import type { SpeedContribution, SpeedCoverage } from "./speed-coverage.js";
 import { parseSpeedCsv } from "./speed-rows.js";
 import {
   encodeClosedTrafficSpeed,
   encodeTrafficSpeed,
+  type MeasuredSpeed,
+  measuredSpeed,
   representableTrafficSpeed,
+  type SpeedPiece,
 } from "./traffic-speed.js";
 import type { WayEdge } from "./ways-to-edges.js";
 
@@ -203,8 +207,8 @@ export interface WriteLiveTrafficDeps {
   expectedGraphGeneration?: string;
   /** Speed CSV with directed bounds and clipped shapes. */
   csv: string;
-  /** Only completely covered directed edges, keyed by the measured geometry. */
-  speedEdges?: Map<string, WayEdge[]>;
+  /** Verified directed edges and endpoint fractions, keyed by the clipped geometry. */
+  speedEdges?: Map<string, TracedEdge[]>;
   waysToEdges: Map<number, WayEdge[]>;
   /**
    * Per-directed-edge closures and speed caps from bound road conditions,
@@ -330,10 +334,13 @@ interface ResolvedOffset {
   identity: EdgeIdentity;
 }
 
+type Piece = SpeedPiece & { contribution?: SpeedContribution };
+
 /** One edge's merged outcome for this cycle: the live speed after overrides. */
 interface PlannedWrite {
   /** Survives only while the measured speed determines this regular edge. */
   contribution?: SpeedContribution;
+  measured?: MeasuredSpeed<Piece>;
   offset: ResolvedOffset;
   /** Speed to encode; `null` writes the "unknown" sentinel. Ignored when `closed`. */
   kph: number | null;
@@ -349,6 +356,7 @@ interface PlannedWrite {
   contributorIds: string[];
   /** A shortcut record, derived from the regular edges beneath it. */
   shortcut?: true;
+  partialShortcut?: boolean;
 }
 
 function numericTileKey(level: number, tile: number): number {
@@ -783,6 +791,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     // the state file persists, which is what lets the two sources merge instead
     // of racing.
     const planned = new EdgeMap<PlannedWrite>();
+    const portions = new EdgeMap<{ offset: ResolvedOffset; pieces: Piece[] }>();
 
     for (const row of rows) {
       const edges = deps.waysToEdges.get(row.wayId);
@@ -793,13 +802,13 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       if (row.contribution)
         row.contribution.miss = row.partial ? "unverified_link" : "no_directed_edge";
       const forward = row.dir === "f";
-      let covered: EdgeSet | undefined;
+      let covered: EdgeMap<TracedEdge> | undefined;
       if (row.partial) {
         const proof = deps.speedEdges?.get(row.partial.key);
         if (!proof?.length) continue;
-        covered = new EdgeSet();
+        covered = new EdgeMap<TracedEdge>();
         for (const edge of proof) {
-          if (edge.forward === forward) covered.add(edge);
+          if (edge.forward === forward) covered.set(edge, edge);
         }
       }
 
@@ -808,11 +817,26 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       let matchedRow = false;
       for (let i = 0; i < edges.length; i++) {
         const edge = edges[i] as WayEdge;
-        if (edge.forward !== forward || (covered && !covered.has(edge))) continue;
+        const proof = covered?.get(edge);
+        if (edge.forward !== forward || (covered && !proof)) continue;
         matchedRow = true;
         const offset = resolveIdentityOffset(idxMap, edge, noteOutOfBounds);
         if (offset === null) continue;
         if (row.contribution) row.contribution.resolved = true;
+        if (proof?.portion) {
+          if (row.currentKph === null) continue;
+          let group = portions.get(edge);
+          if (!group) {
+            group = { offset, pieces: [] };
+            portions.set(edge, group);
+          }
+          group.pieces.push({
+            ...proof.portion,
+            kph: row.currentKph,
+            contribution: row.contribution,
+          });
+          continue;
+        }
         planned.set(offset.identity, {
           offset,
           contribution: row.contribution,
@@ -827,6 +851,23 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
         matched++;
         if (row.contribution) row.contribution.miss = null;
       }
+    }
+
+    // A verified whole edge wins regardless of row order. Partial readings
+    // are combined only with one another, never added on top of it.
+    for (const { offset, pieces } of portions.values()) {
+      if (planned.has(offset.identity)) continue;
+      const measured = measuredSpeed(pieces);
+      if (!measured) continue;
+      planned.set(offset.identity, {
+        offset,
+        measured,
+        kph: measured.kph,
+        closed: false,
+        capped: false,
+        observationId: null,
+        contributorIds: [],
+      });
     }
 
     for (const override of deps.overrides?.values() ?? []) {
@@ -868,6 +909,25 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
           unresolvedObservationIds.add(id);
         continue;
       }
+      if (previous?.measured) {
+        // Cap individual measurements before combining them. A partial
+        // live record cannot enforce a limit on the unmeasured remainder.
+        const group = portions.get(override.edge);
+        const capped = group && measuredSpeed(group.pieces, override.capKph);
+        if (!capped || capped.covered < 255) {
+          overridesUnresolved++;
+          for (const id of override.contributorIds ?? [override.observationId])
+            unresolvedObservationIds.add(id);
+        }
+        if (capped) {
+          previous.measured = capped;
+          previous.kph = capped.kph;
+          previous.capped = true;
+          previous.observationId = override.observationId;
+          previous.contributorIds = override.contributorIds ?? [override.observationId];
+        }
+        continue;
+      }
       // `closed` survives the merge so a cap can never revive an edge a closure
       // already took, without the writer having to trust the caller's map.
       const closed = previous?.closed ?? false;
@@ -900,12 +960,13 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     let lastTileMap: Map<number, PlannedWrite> | undefined;
     const hitWrites: Array<PlannedWrite | undefined> = [];
     const hitIndices: number[] = [];
-    const reusablePartState: { closed: false; kph: number | null } = { closed: false, kph: null };
+    const reusablePartState = { closed: false as const, kph: null as number | null, covered: 255 };
     let partCursor = 0;
-    const readCachedPartState = (): { closed: false; kph: number | null } | undefined => {
+    const readCachedPartState = () => {
       const below = hitWrites[partCursor++];
       if (below === undefined) return undefined;
       reusablePartState.kph = below.kph;
+      reusablePartState.covered = below.measured?.covered ?? 255;
       return reusablePartState;
     };
 
@@ -914,6 +975,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       const partCount = parts.length;
       let anyHit = false;
       let hasClosedPart = false;
+      let partialShortcut = false;
       let closing: Set<string> | null = null;
 
       for (let i = 0; i < partCount; i++) {
@@ -930,6 +992,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
           below = planned.getOverflow(part);
         }
         if (below === undefined) continue;
+        if (below.measured && below.measured.covered < 255) partialShortcut = true;
         anyHit = true;
         hitWrites[i] = below;
         hitIndices.push(i);
@@ -984,6 +1047,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
           observationId: null,
           contributorIds: value.closed && closing !== null ? [...closing] : [],
           shortcut: true,
+          partialShortcut,
         });
         lastTileKey = -1;
         lastTileMap = undefined;
@@ -1063,6 +1127,9 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       }
     }
     if (validUntil <= Date.now()) planned.clear();
+    // The engine reports a current speed even for a partly measured edge.
+    // Bind these exceptions to the same committed write as the route proof.
+    const partialEdgeIds: number[] = [];
     const updatesByTile = new Map<number, TileRecordUpdate[]>();
     const queueTileUpdate = (dataOffset: number, index: number, record: Buffer): void => {
       let tileUpdates = updatesByTile.get(dataOffset);
@@ -1081,8 +1148,16 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       contributorIds,
       shortcut,
       contribution,
+      measured,
+      partialShortcut,
     } of planned.values()) {
-      const record = closed ? CLOSED_SPEED_RECORD : cachedTrafficSpeedRecord(kph);
+      if (!closed && (partialShortcut || (measured && measured.covered < 255))) {
+        const { index, tile, level } = offset.identity;
+        partialEdgeIds.push(index * 2 ** 25 + tile * 8 + level);
+      }
+      const record = closed
+        ? CLOSED_SPEED_RECORD
+        : (measured?.record ?? cachedTrafficSpeedRecord(kph));
       queueTileUpdate(offset.dataOffset, offset.identity.index, record);
       if (shortcut) {
         shortcutEdges++;
@@ -1090,7 +1165,12 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       } else {
         written++;
         if (contribution && !closed && representableTrafficSpeed(kph) !== null)
-          contribution.appliedEdges++;
+          coverage?.appliedEdge(contribution);
+        if (measured && coverage && !closed) {
+          const seen = new Set<string>();
+          for (const part of measured.contributors)
+            if (part.contribution) coverage.appliedEdge(part.contribution, seen);
+        }
         if (closed) closedEdges++;
         if (capped) cappedEdges++;
       }
@@ -1142,6 +1222,7 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       ...journal,
       phase: "committed",
       identities: committedIdentities,
+      ...(partialEdgeIds.length ? { partialEdgeIds } : {}),
       uncertain: false,
     });
 
@@ -1190,6 +1271,7 @@ interface TrafficJournal {
   phase: "pending" | "committed";
   validUntil: number;
   identities: EdgeIdentity[];
+  partialEdgeIds?: number[];
   uncertain?: boolean;
 }
 
