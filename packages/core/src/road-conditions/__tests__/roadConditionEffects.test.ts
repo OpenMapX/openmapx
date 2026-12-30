@@ -3,6 +3,7 @@ import {
   actionInForce,
   actionInPlace,
   bindsEveryCar,
+  canEvaluateSchedule,
   closesRoadForCars,
   effectInForceAt,
   effectStatusInForce,
@@ -213,6 +214,25 @@ describe("when an effect is in force", () => {
     };
     expect(validityHoldsAt(sundaysOff, new Date("2026-09-12T21:30:00Z"))).toBe(true);
     expect(validityHoldsAt(sundaysOff, new Date("2026-09-13T21:30:00Z"))).toBe(false);
+  });
+
+  it("evaluates one-off closures beyond a year without claiming coverage of unbounded searches", () => {
+    const works = {
+      scheduleTimezone: "Europe/Berlin",
+      startDate: "2026-10-05",
+      endDate: "2026-10-05",
+      startTime: "20:00",
+      duration: "P900D",
+    };
+    const at = new Date("2028-05-10T12:00Z");
+    const end = Date.parse("2026-10-05T18:00Z") + 900 * 86_400_000;
+    expect(canEvaluateSchedule(works, at)).toBe(true);
+    expect(scheduleOccursAt(works, at)).toBe(true);
+    expect(scheduleOccursAt(works, new Date(end - 1))).toBe(true);
+    expect(scheduleOccursAt(works, new Date(end))).toBe(false);
+    expect(scheduleOccursAt({ ...works, exceptDate: [works.startDate] }, at)).toBe(false);
+    expect(scheduleOccursAt({ ...works, byDay: ["WE"] }, at)).toBe(false);
+    expect(canEvaluateSchedule({ ...works, endDate: "2026-12-01" }, at)).toBe(false);
   });
 
   it("holds a one-off window longer than a day throughout, and not after it ends", () => {

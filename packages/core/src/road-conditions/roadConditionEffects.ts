@@ -598,6 +598,14 @@ function recurrenceDays(rule: RoadConditionSchedule) {
 // Bound work on untrusted input and flag longer counted windows as incomplete.
 const MAX_COUNT_DAYS = 3660;
 
+/** A one-off DATEX period names the same first and last local start date. */
+function singleStartDate(rule: RoadConditionSchedule) {
+  const first = rule.startDate?.slice(0, 10);
+  return first && first === rule.endDate?.slice(0, 10) && parseIsoCalendarDay(first) !== null
+    ? first
+    : undefined;
+}
+
 /** Reject unsupported planning windows before relying on any of their exclusions. */
 export function canEvaluateSchedule(rule: RoadConditionSchedule, through: Date): boolean {
   if (
@@ -612,6 +620,9 @@ export function canEvaluateSchedule(rule: RoadConditionSchedule, through: Date):
     return false;
   try {
     const day = parseIsoCalendarDay(localDateInZone(through, rule.scheduleTimezone));
+    if (singleStartDate(rule)) return true;
+    // Leave room for an offset change in the bounded recurrence search.
+    if (occurrenceDurationMs(rule) > 365 * MS_PER_DAY) return false;
     const first = rule.startDate && parseIsoCalendarDay(rule.startDate);
     return (
       rule.repeatCount === undefined ||
@@ -626,8 +637,8 @@ export function canEvaluateSchedule(rule: RoadConditionSchedule, through: Date):
  * Whether the instant `at` falls inside an occurrence of a schema.org-shaped
  * `Schedule`, evaluated in the schedule's OWN `scheduleTimezone` (DST-correct).
  * Each occurrence starts at `startTime` (local) on a qualifying date and lasts
- * `occurrenceDurationMs`. The occurrence that could contain `at` starts on
- * `at`'s local date or up to its length in days before it (at most a year).
+ * `occurrenceDurationMs`. Check a single known start directly. The search
+ * for recurring starts looks back at most one year.
  */
 export function scheduleOccursAt(schedule: RoadConditionSchedule, at: Date): boolean {
   const tz = schedule.scheduleTimezone;
@@ -636,8 +647,15 @@ export function scheduleOccursAt(schedule: RoadConditionSchedule, at: Date): boo
   if (!startTime || !inCycle) return false;
   const durMs = occurrenceDurationMs(schedule);
   const atLocalDate = localDateInZone(at, tz);
-  // An occurrence longer than a day can have started that many days back, as
-  // a one-off period OpenConditions writes as one start day and its duration.
+  const single = singleStartDate(schedule);
+  if (single) {
+    if (!occurrenceStartsOn(schedule, single) || !inCycle(Date.parse(single) / MS_PER_DAY))
+      return false;
+    const start = roadOccurrenceInstant(tz, `${single}T${startTime}`);
+    if (!start) return false;
+    const elapsed = at.getTime() - start.getTime();
+    return elapsed >= 0 && elapsed < durMs;
+  }
   const lookbackDays = Math.min(366, Math.ceil(durMs / MS_PER_DAY) + 1);
   const atMs = at.getTime();
   const atDay = parseIsoCalendarDay(atLocalDate);

@@ -97,7 +97,7 @@ export const tripClosures = (plans = MAX_TRIP_CLOSURE_PLANS): TripClosures => ({
 async function readPlannedClosures(
   ctx: IntegrationContext,
   trip: TripClosures,
-  { paths, at }: TravelledPart,
+  { paths, at, departNow }: TravelledPart,
   arriveBy: boolean,
 ): Promise<PlannedTrafficClosures | null> {
   if (
@@ -132,6 +132,9 @@ async function readPlannedClosures(
   );
   if (known) return known.planned;
   const operation = dataManagerOperations.getPlannedTrafficClosures;
+  // For a wide depart-now trip, the live provider may not be configured
+  // at all. Check the departure area within the same one-request budget.
+  // Its closures are useful, but they cannot attest the rest of the trip.
   const [west, south, east, north] = box;
   const query = {
     west,
@@ -141,8 +144,19 @@ async function readPlannedClosures(
     at: new Date(start).toISOString(),
     through: new Date(end).toISOString(),
   };
-  // A part too wide for one question stays unchecked. That is no outage.
-  if (!operation.request.query.safeParse(query).success) return null;
+  const partial = !operation.request.query.safeParse(query).success;
+  if (partial) {
+    const origin = paths[0]?.geometry[0];
+    if (!departNow || !origin) return null;
+    // Integer bounds keep the span within the API's 20 degree limit.
+    const lon = Math.round(origin[0]);
+    const lat = Math.round(origin[1]);
+    query.west = Math.max(west, lon - 10, -180);
+    query.east = Math.min(east, lon + 10, 180);
+    query.south = Math.max(south, lat - 10, -90);
+    query.north = Math.min(north, lat + 10, 90);
+    if (!operation.request.query.safeParse(query).success) return null;
+  }
   if (trip.outage || trip.unconfigured || trip.budgetMs <= 0) return null;
   try {
     const token = readDataManagerToken();
@@ -177,8 +191,12 @@ async function readPlannedClosures(
       }
     }
     for (const timeZone of zones) new Intl.DateTimeFormat("en", { timeZone }).resolvedOptions();
-    trip.answers.push({ box, at: start, planned });
-    return planned;
+    trip.answers.push({
+      box: [query.west, query.south, query.east, query.north],
+      at: start,
+      planned,
+    });
+    return partial ? { ...planned, complete: false } : planned;
   } catch (err) {
     if (err instanceof Error && "status" in err && err.status === 501) {
       trip.unconfigured = true;

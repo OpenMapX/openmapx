@@ -253,6 +253,33 @@ describe("/directions: a planned car trip and the closures in force then", () =>
     }
   });
 
+  it("distinguishes no feed from partial coverage on a wide depart-now trip", async () => {
+    const wide = route([
+      [-9.1, 38.7],
+      [13.4, 52.5],
+    ]);
+    for (const status of [501, 503, 200]) {
+      const { env, httpGet, getRoute } = environment("active");
+      getRoute.mockResolvedValue(createDirectionsResult([wide]));
+      if (status !== 200)
+        httpGet.mockRejectedValue(Object.assign(new Error("not available"), { status }));
+      const reply = createRoutingTestReply();
+      await env.getHandler("/directions")(
+        { query: { waypoints: "-9.1,38.7;13.4,52.5", avoidClosures: "true" } },
+        reply,
+      );
+      expect(httpGet).toHaveBeenCalledOnce();
+      const bounds = new URL(httpGet.mock.calls[0]?.[0] ?? "").searchParams;
+      expect(Number(bounds.get("east")) - Number(bounds.get("west"))).toBeLessThanOrEqual(20);
+      expect(Number(bounds.get("west"))).toBeLessThan(-9.1);
+      expect(Number(bounds.get("east"))).toBeGreaterThan(-9.1);
+      const body = reply.body as { roadConditionImpact?: { reasons: string[] } };
+      expect(
+        body.roadConditionImpact?.reasons.includes("planned_closures_unavailable") ?? false,
+      ).toBe(status !== 501);
+    }
+  });
+
   it("avoids a known closure even if the answer is incomplete", async () => {
     const { env, getRoute, httpGet } = environment("active");
     httpGet.mockImplementation(async (url) => ({ ...planned("active", url), complete: false }));
