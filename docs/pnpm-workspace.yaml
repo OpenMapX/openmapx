@@ -68,9 +68,9 @@ overrides:
   "http-cache-semantics": "^4.3.0"
   "katex": "^0.19.0"
   "postcss-selector-parser": "^7.1.8" # GHSA-67xj-gfww-g738
-  # css-select, cheerio-select and SVGO still request css-what 6. The fixes for
+  # css-select, cheerio-select and SVGO request css-what 6 or 7. The fixes for
   # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff start at 8.1.
-  "css-what@6": "^8.1.0"
+  "css-what@<8": "^8.1.0"
   "source-map-js": "^1.2.2"
   "tinypool": "^2.2.0"
   # Docusaurus 3.10.2 still depends on webpack-dev-server 5, whose compatible
@@ -90,8 +90,13 @@ overrides:
   "websocket-driver": "^0.8.1" # GHSA-v36f-rjg3-3v46, GHSA-c4gv-fww2-jp3r, GHSA-9g4r-f5gq-qjrr, GHSA-7487-9gcw-9w8w, GHSA-v674-7268-hvqh
   # GHSA-42h4-gpjh-8xhf has no fix on the 2.x or 3.x lines requested by the docs tooling.
   "domutils@<4": "4.1.2"
+  # Both Docusaurus and html-webpack-plugin need the fixed HTML Minifier.
+  # html-minifier-terser has no release fixing GHSA-8hjf-fpv2-qp3w and GHSA-fqqw-8w82-9whr.
+  "html-minifier-terser": "npm:html-minifier@5.6.5"
 
 # css-select 4/5 and cheerio-select 2 use domutils as their selector adapter.
 # Restore its isTag export until those consumers support domutils 4.
 patchedDependencies:
   domutils@4.1.2: patches/domutils@4.1.2.patch
+  # The callers use require(). Node 26 can load the same ESM entry point.
+  html-minifier@5.6.5: patches/html-minifier@5.6.5.patch
