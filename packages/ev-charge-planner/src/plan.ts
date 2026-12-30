@@ -120,7 +120,9 @@ const NOT_IN_SERVICE: ReadonlySet<string> = new Set([
  * The component types a charging stop pays for, in the order the summary
  * prefers them. Idle, reservation and distance components are not part of a
  * planned stop, and neither is parking time: it is the time plugged in but
- * not charging, and a planned stop leaves when the charge ends.
+ * not charging, and a planned stop leaves when the charge ends. Congestion
+ * time cannot be costed, as nobody knows ahead how busy the site will be; a
+ * stop that could pay it says so (see `mayPayCongestionFee`).
  */
 const COSTED: readonly Component["type"][] = ["energy", "time", "flat", "session"];
 
@@ -160,6 +162,9 @@ export interface SessionFacts {
   arrivalLocal: LocalArrival;
   addedKwh: number;
   chargeSeconds: number;
+  /** The battery level the session starts and ends at, in percent. */
+  arriveSocPct: number;
+  departSocPct: number;
 }
 
 /**
@@ -362,6 +367,8 @@ function sessionAt(
     arrivalLocal: localArrival(site, arrivalMs, chargeSeconds, clockCache),
     addedKwh: departKwh - arriveKwh,
     chargeSeconds,
+    arriveSocPct: (arriveKwh / vehicle.batteryKwh) * 100,
+    departSocPct: (departKwh / vehicle.batteryKwh) * 100,
   });
   return { chargeSeconds, cost };
 }
@@ -493,8 +500,9 @@ function dayBefore(day: Day): Day {
  * session arriving at `arrivalLocal`: weekday, daily window, validity dates,
  * power, and current (only when the connector states its amperage). The
  * after-midnight part of a window that crosses midnight belongs to the day
- * it started. Energy and duration bounds say where within a session an
- * element applies, not whether it does (see `shareSpan`). Planned stops
+ * it started. Energy, duration and battery level bounds say where within a
+ * session an element applies, not whether it does (see `shareSpan`), and how
+ * busy the site will be is unknown (see `dependsOnCongestion`). Planned stops
  * have neither a reservation nor a booking.
  */
 export function tariffMatches(
@@ -534,13 +542,35 @@ function eligibleFor(
   return amps === undefined || within(amps, r.minCurrentA, r.maxCurrentA);
 }
 
+/** Whether it takes knowing how much of the site is in use to say if an element applies. */
+function dependsOnCongestion(r: EnergyTariffRestrictions | undefined): boolean {
+  return (r?.minCongestionPct ?? 0) > 0 || r?.maxCongestionPct !== undefined;
+}
+
 /**
- * The part of a session an element's energy and duration bounds cover, as
- * shares of the session from 0 at plug-in to 1 at the end: OCPI's min/max kWh
- * and duration say from and until when within a session an element applies.
- * The plan knows only the session's totals, so it assumes energy is
- * delivered evenly over the charge time; that puts a kWh bound and a
- * duration bound on one axis.
+ * Whether the session could pay a congestion fee of the tariff on a busy day:
+ * it charges at a battery level the fee applies at. Free first minutes do not
+ * rule the fee out, as they may count from that battery level.
+ */
+function mayPayCongestionFee(
+  tariff: EnergyTariff,
+  session: SessionFacts & { connector: ChargingConnector },
+): boolean {
+  return tariff.elements.some((element) => {
+    const fee = findComponent(element.components, "congestion_time");
+    if (!fee || fee.price <= 0 || !eligibleFor(element, session)) return false;
+    const [from, until] = shareSpan(element.restrictions, session);
+    // A charge to 80% may end a rounding error above it.
+    return until - from > 1e-6;
+  });
+}
+
+/**
+ * The part of a session an element's energy, duration and battery level
+ * bounds cover, as shares of the session from 0 at plug-in to 1 at the end:
+ * they say from and until when within a session an element applies. The plan
+ * knows only the session's totals, so it assumes energy is delivered evenly
+ * over the charge time; that puts all three bounds on one axis.
  */
 function shareSpan(
   r: EnergyTariffRestrictions | undefined,
@@ -548,13 +578,17 @@ function shareSpan(
 ): [number, number] {
   const share = (value: number, total: number) =>
     total > 0 ? value / total : value > 0 ? Number.POSITIVE_INFINITY : 0;
+  const socShare = (pct: number) =>
+    share(pct - session.arriveSocPct, session.departSocPct - session.arriveSocPct);
   const from = Math.max(
     r?.minKwh !== undefined ? share(r.minKwh, session.addedKwh) : 0,
     r?.minDurationSec !== undefined ? share(r.minDurationSec, session.chargeSeconds) : 0,
+    r?.minVehicleSocPct !== undefined ? socShare(r.minVehicleSocPct) : 0,
   );
   const until = Math.min(
     r?.maxKwh !== undefined ? share(r.maxKwh, session.addedKwh) : 1,
     r?.maxDurationSec !== undefined ? share(r.maxDurationSec, session.chargeSeconds) : 1,
+    r?.maxVehicleSocPct !== undefined ? socShare(r.maxVehicleSocPct) : 1,
     1,
   );
   return [from, until];
@@ -650,6 +684,7 @@ function findComponent(
 
 function finalizeCost(
   tariff: EnergyTariff,
+  session: SessionFacts & { connector: ChargingConnector },
   charged: readonly { component: Component; amount: number }[],
 ): SessionCost | null {
   const firstCharged = charged[0];
@@ -691,6 +726,7 @@ function finalizeCost(
     tariffId: tariff.id,
     ...(tariff.type !== undefined ? { tariffType: tariff.type } : {}),
     price,
+    ...(mayPayCongestionFee(tariff, session) ? { mayAddCongestionFee: true as const } : {}),
   };
 }
 
@@ -744,7 +780,8 @@ function hasClockRestriction(r: EnergyTariffRestrictions | undefined): boolean {
  * first element applying at arrival that has one. A tariff whose base price
  * (energy, else time for a time-only tariff) covers only part of the session
  * prices none of it (null); other types are paid where their elements apply.
- * The total is held within the tariff's min and max price.
+ * So does one whose price for some of the session depends on how busy the
+ * site is. A congestion fee on top is left out and noted. The total is held within the tariff's min and max price.
  */
 function costOn(
   tariff: EnergyTariff,
@@ -772,7 +809,7 @@ function costOn(
             : component.price * quantityOf(component, 1, session) * gross(component);
         charged.push({ component, amount });
       }
-      return finalizeCost(tariff, charged);
+      return finalizeCost(tariff, session, charged);
     }
   }
 
@@ -813,6 +850,8 @@ function costOn(
       if (!eligible) continue;
       const flat = findComponent(element.components, "flat");
       const sess = findComponent(element.components, "session");
+      if (dependsOnCongestion(element.restrictions) && (energy || time || flat || sess))
+        return null;
       const clockRestricted = hasClockRestriction(element.restrictions);
       if (energy) anyEnergy = true;
       if (time) anyTime = true;
@@ -974,7 +1013,7 @@ function costOn(
     }
   }
 
-  return finalizeCost(tariff, charged);
+  return finalizeCost(tariff, session, charged);
 }
 
 /** The tariff type anyone can pay without a contract. */

@@ -72,7 +72,7 @@ When you switch to **EV**, OpenMapX asks before removing intermediate stops or c
 
 **Range.** A plan may ask you to charge past your target or warn that you'll arrive below your reserve. Review any straight-line estimates and allow extra charge for uncertain distances. If you cannot complete a leg, the plan cannot start.
 
-**Cost.** Enter **Home electricity price** to include energy from home. When every price is known, the plan totals each currency separately. A changing rate appears as a range. Mixed currencies within one charge prevent estimates for that stop and the trip. Estimates exclude parking after charging.
+**Cost.** Enter **Home electricity price** to include energy from home. When every price is known, the plan totals each currency separately. A changing rate appears as a range. Mixed currencies within one charge prevent estimates for that stop and the trip. Estimates exclude parking after charging. They also exclude congestion fees, which some operators charge at busy sites. The plan marks each stop where one could apply. Select the station to see the fee and its conditions.
 
 ### Follow charging stops
 

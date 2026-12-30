@@ -555,6 +555,8 @@ export interface EvChargeStop extends ContributingRecord {
   contractTariff?: true;
   /** Modelled cost of this charging session. */
   estimatedCost?: { amount: number; currency: string };
+  /** True when the operator can add a congestion fee, not in `estimatedCost`, if the site is busy. */
+  mayAddCongestionFee?: true;
   attributions: Attribution[];
 }
 

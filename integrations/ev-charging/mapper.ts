@@ -543,9 +543,16 @@ function energyMixSection(site: ChargingSite): DataSourceDetailSection | null {
   return { title: token("section.energyMix"), type: "table", rows, sectionIcon: "eco" };
 }
 
-/** A component's price with its unit; the client formats the amount in the reader's locale. */
+/**
+ * A component's price with its unit; the client formats the amount in the
+ * reader's locale. Operators quote a congestion fee per minute.
+ */
 function priceToken(component: Component, currency: string): I18nToken {
-  return token(`price.${component.type}`, { amount: money(component.price, currency) });
+  const price =
+    component.type === "congestion_time"
+      ? Math.round((component.price / 60) * 10_000) / 10_000
+      : component.price;
+  return token(`price.${component.type}`, { amount: money(price, currency) });
 }
 
 /** Days in week order, three or more in a row as a range: "Mon–Fri", "Sat, Sun". */
@@ -589,7 +596,7 @@ function bounds(
 
 /** When and for what a tariff element's prices apply, e.g. "Mon–Fri, 18:00–08:00, ≥50 kW". */
 function qualifierOf(
-  r: EnergyTariffRestrictions | undefined,
+  { restrictions: r, components }: EnergyTariff["elements"][number],
   exclVat: boolean,
 ): Translatable | undefined {
   const parts: Translatable[] = [];
@@ -621,6 +628,13 @@ function qualifierOf(
   const maxDuration = r?.maxDurationSec ? durationToken(r.maxDurationSec) : undefined;
   const duration = bounds(minDuration, maxDuration, "duration");
   if (duration) parts.push(duration);
+  const battery = bounds(r?.minVehicleSocPct, r?.maxVehicleSocPct, "battery");
+  if (battery) parts.push(battery);
+  const congestion = bounds(r?.minCongestionPct, r?.maxCongestionPct, "congestion");
+  if (congestion) parts.push(congestion);
+  // The operator applies the fee at busy times, whether or not it says how busy.
+  else if (components.some((c) => c.type === "congestion_time"))
+    parts.push(token("qualifier.busy"));
   if (r?.reservation === "reservation") parts.push(token("qualifier.reservation"));
   if (r?.reservation === "reservation_expires") parts.push(token("qualifier.reservationExpires"));
   if (r?.booking) {
@@ -764,7 +778,7 @@ function pricingRows(site: ChargingSite): PricingRow[] {
           element.components.map((c) => priceToken(c, tariff.currency)),
           "pricing.plus",
         ) ?? "";
-      const conditions = qualifierOf(element.restrictions, tariff.priceIncludesVat === false);
+      const conditions = qualifierOf(element, tariff.priceIncludesVat === false);
       const row: PricingRow = [label, price, conditions ?? ""];
       const key = JSON.stringify(row);
       if (seen.has(key)) continue;

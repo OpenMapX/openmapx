@@ -310,7 +310,7 @@ describe("runEvPlan", () => {
     expect(result.warnings.some((w) => w.kind === "straight-line-distances")).toBe(false);
   });
 
-  it("marks a stop costed on a member or roaming tariff, and not one costed ad hoc", async () => {
+  it("marks a stop costed on a member or roaming tariff, or one with a congestion fee", async () => {
     const plan = async (tariff: EnergyTariff) => {
       const ctx = fakeCtx({
         getIntegrationsByDomain: chargingDomain(
@@ -336,6 +336,12 @@ describe("runEvPlan", () => {
     expect(adHoc.stops[0]).not.toHaveProperty("contractTariff");
     const untyped = await plan(energyTariff("u", 0.59));
     expect(untyped.stops[0]).not.toHaveProperty("contractTariff");
+    expect(untyped.stops[0]).not.toHaveProperty("mayAddCongestionFee");
+    const energyOnly = energyTariff("c", 0.59);
+    const fee = { components: [{ type: "congestion_time" as const, price: 30 }] };
+    const congested = await plan({ ...energyOnly, elements: [fee, ...energyOnly.elements] });
+    expect(nth(congested.stops, 0).mayAddCongestionFee).toBe(true);
+    expect(nth(congested.stops, 0).estimatedCost).toEqual(nth(untyped.stops, 0).estimatedCost);
   });
 
   it("marks a stop that only customers may use", async () => {

@@ -75,6 +75,8 @@ export interface SessionCost {
   tariffType?: string;
   /** The costed tariff's main price, e.g. 0.39 EUR per kWh; the client formats it in its locale. */
   price: TariffPrice;
+  /** Whether the tariff can add a congestion fee, which `amount` leaves out, if the site is busy. */
+  mayAddCongestionFee?: true;
 }
 
 export interface PlannedStop {

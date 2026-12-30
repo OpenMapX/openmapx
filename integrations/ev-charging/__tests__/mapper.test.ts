@@ -468,6 +468,44 @@ describe("mapChargingSiteToDetail", () => {
     ]);
   });
 
+  it("shows a congestion fee per minute, with its free minutes and when it applies", () => {
+    const pricing = (restrictions: EnergyTariffRestrictions) => {
+      const fee = (price: number, over: EnergyTariffRestrictions = {}) => ({
+        components: [{ type: "congestion_time" as const, price, stepSize: 60 }],
+        restrictions: { ...restrictions, ...over },
+      });
+      const elements = [
+        fee(0, { maxDurationSec: 300 }),
+        fee(30),
+        { components: [{ type: "energy" as const, price: 0.46 }] },
+      ];
+      return section(
+        mapChargingSiteToDetail(makeSite({ tariffs: [tariff({ elements })] })).sections,
+        "Pricing",
+      );
+    };
+    const france = pricing({ minVehicleSocPct: 80, minCongestionPct: 90 });
+    expect(rowsOf(france)).toEqual([
+      [
+        "Congestion fee",
+        "€0.00/min",
+        "up to 5 min, from 80% battery, with at least 90% of the site in use",
+      ],
+      ["Congestion fee", "€0.50/min", "from 80% battery, with at least 90% of the site in use"],
+      ["Energy", "€0.46/kWh", ""],
+    ]);
+    expect(rowsOf(france, "de")[1]).toEqual([
+      "Überlastungsgebühr",
+      "0,50 €/Min.",
+      "ab 80 % Akkustand, ab 90 % Auslastung",
+    ]);
+    // Finland's tariff does not say when.
+    expect(rowsOf(pricing({})).slice(0, 2)).toEqual([
+      ["Congestion fee", "€0.00/min", "up to 5 min, when the site is busy"],
+      ["Congestion fee", "€0.50/min", "when the site is busy"],
+    ]);
+  });
+
   it("labels the rows by connector group when the tariffs differ by connector", () => {
     const dc = tariff({
       id: "T-DC",

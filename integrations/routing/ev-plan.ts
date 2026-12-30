@@ -612,6 +612,7 @@ export async function runEvPlan(
             amount: roundToMinorUnit(s.estimatedCost.amount, s.estimatedCost.currency),
             currency: s.estimatedCost.currency,
           },
+          ...(s.estimatedCost?.mayAddCongestionFee ? { mayAddCongestionFee: true as const } : {}),
           attributions: stopCredits(s.site),
         };
       }),

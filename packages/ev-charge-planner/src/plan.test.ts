@@ -3,6 +3,7 @@ import type {
   ChargingConnector,
   ChargingSite,
   EnergyTariff,
+  EnergyTariffRestrictions,
   Evse,
   EvseStatus,
 } from "@openmapx/mobility-core/ev-charging";
@@ -1603,6 +1604,8 @@ describe("tariffMatches", () => {
     arrivalLocal: monday("10:00"),
     addedKwh: 30,
     chargeSeconds: 1200,
+    arriveSocPct: 20,
+    departSocPct: 70,
     ...over,
   });
 
@@ -1672,6 +1675,8 @@ describe("estimateSessionCost", () => {
     arrivalLocal: monday("10:00"),
     addedKwh: 20,
     chargeSeconds: 1800,
+    arriveSocPct: 20,
+    departSocPct: 60,
     ...over,
   });
   const pickOn = (s: ChargingSite) => {
@@ -1723,6 +1728,80 @@ describe("estimateSessionCost", () => {
       ],
     });
     expect(estimateSessionCost(s, pickOn(s), facts())?.amount).toBeCloseTo(10);
+  });
+
+  /** Tesla's French tariff: the fee is free for five minutes, then €30/h. */
+  const congested = (over: EnergyTariffRestrictions = {}) =>
+    site("s", 1, {
+      tariffs: [
+        tariff("t", [
+          {
+            components: [{ type: "congestion_time", price: 0, stepSize: 60 }],
+            restrictions: { ...over, maxDurationSec: 300 },
+          },
+          {
+            components: [{ type: "congestion_time", price: 30, stepSize: 60 }],
+            restrictions: over,
+          },
+          energy(0.5),
+        ]),
+      ],
+    });
+
+  it.each([
+    ["ends below the fee's battery level", 20, 79, false],
+    ["ends at the fee's battery level, but for rounding", 20, 80 + 1e-9, false],
+    ["passes the fee's battery level", 20, 90, true],
+    ["starts above the fee's battery level", 85, 95, true],
+  ])("leaves out a congestion fee and notes it when the charge %s", (_, from, to, noted) => {
+    const s = congested({ minVehicleSocPct: 80, minCongestionPct: 90 });
+    const cost = estimateSessionCost(s, pickOn(s), facts({ arriveSocPct: from, departSocPct: to }));
+    expect(cost?.amount).toBeCloseTo(10);
+    expect(cost?.mayAddCongestionFee).toBe(noted ? true : undefined);
+  });
+
+  it("notes a congestion fee whose operator does not say when it applies", () => {
+    const s = congested();
+    expect(estimateSessionCost(s, pickOn(s), facts())).toMatchObject({ mayAddCongestionFee: true });
+  });
+
+  it("does not note a congestion fee that is free or for booked drivers", () => {
+    for (const element of [
+      { components: [{ type: "congestion_time" as const, price: 0 }] },
+      {
+        components: [{ type: "congestion_time" as const, price: 30 }],
+        restrictions: { booking: "booking" },
+      },
+    ]) {
+      const s = site("s", 1, { tariffs: [tariff("t", [element, energy(0.5)])] });
+      expect(estimateSessionCost(s, pickOn(s), facts())).not.toHaveProperty("mayAddCongestionFee");
+    }
+  });
+
+  it("prices the part of a charge above a battery level at its own rate", () => {
+    const s = site("s", 1, {
+      tariffs: [tariff("t", [energy(1, { minVehicleSocPct: 80 }), energy(0.5)])],
+    });
+    // Half of the 20 kWh are charged above 80%.
+    const cost = estimateSessionCost(s, pickOn(s), facts({ arriveSocPct: 70, departSocPct: 90 }));
+    expect(cost?.amount).toBeCloseTo(15);
+    expect(estimateSessionCost(s, pickOn(s), facts())?.amount).toBeCloseTo(10);
+    const below = site("s", 1, { tariffs: [tariff("t", [energy(0.5, { maxVehicleSocPct: 80 })])] });
+    expect(estimateSessionCost(below, pickOn(below), facts())?.amount).toBeCloseTo(10);
+    expect(estimateSessionCost(below, pickOn(below), facts({ departSocPct: 90 }))).toBeNull();
+  });
+
+  it("gives no price when the charge's own rate depends on how busy the site is", () => {
+    const at = (restrictions: EnergyTariffRestrictions, over = {}) => {
+      const s = site("s", 1, { tariffs: [tariff("t", [energy(1, restrictions), energy(0.5)])] });
+      return estimateSessionCost(s, pickOn(s), facts(over));
+    };
+    expect(at({ minCongestionPct: 90 })).toBeNull();
+    expect(at({ maxCongestionPct: 50 })).toBeNull();
+    expect(at({ minCongestionPct: 0 })?.amount).toBeCloseTo(20);
+    // The charge never reaches the battery level that rate starts at.
+    expect(at({ minCongestionPct: 90, minVehicleSocPct: 80 })?.amount).toBeCloseTo(10);
+    expect(at({ minCongestionPct: 90, minVehicleSocPct: 80 }, { departSocPct: 90 })).toBeNull();
   });
 
   it("uses the time rate when only booked drivers have an energy rate", () => {
@@ -2227,6 +2306,8 @@ describe("parity and edge cases for planner optimizations", () => {
       arrivalLocal: { date: "2026-10-05", time: "23:56", day: "MO", second: 0 },
       addedKwh: 1,
       chargeSeconds: 600,
+      arriveSocPct: 20,
+      departSocPct: 60,
     });
     expect(midnightCost?.amount).toBe(5);
 
@@ -2251,6 +2332,8 @@ describe("parity and edge cases for planner optimizations", () => {
       arrivalLocal: { date: "2026-10-05", time: "12:00", day: "MO", second: 0 },
       addedKwh: 1,
       chargeSeconds: 600,
+      arriveSocPct: 20,
+      departSocPct: 60,
     });
     expect(ineligibleCutCost?.amount).toBe(5);
   });
@@ -2287,6 +2370,8 @@ describe("parity and edge cases for planner optimizations", () => {
       arrivalLocal: { date: "2026-10-05", time: "23:30", day: "MO", second: 0 },
       addedKwh: 20,
       chargeSeconds: 3600,
+      arriveSocPct: 20,
+      departSocPct: 60,
     });
     expect(cost).not.toBeNull();
     // 20 kWh * 0.30 * 1.2 + 1.0 * 1.2 = 7.2 + 1.2 = 8.4
