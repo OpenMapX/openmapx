@@ -132,30 +132,33 @@ export function RecoveryState({ recovery, serviceId }: { recovery: Recovery; ser
           </div>
         )}
         {products.length > 0 && (
-          <List>
-            {products.map(({ product, state: how, current, rebuilding, waiting }) => (
-              <li key={product}>
-                <span lang="en">{product}</span>
-                {": "}
-                {t("recovery.product", {
-                  state: how,
-                  current: current.length,
-                  rebuilding: rebuilding.length,
-                  waiting: waiting.length,
-                })}
-                {waiting.length > 0 && (
-                  <List>
-                    {waiting.map(({ id, why }) => (
-                      <li key={id}>
-                        {`${id}: `}
-                        <span lang="en">{why}</span>
-                      </li>
-                    ))}
-                  </List>
-                )}
-              </li>
-            ))}
-          </List>
+          <div>
+            {t("recovery.products")}
+            <List>
+              {products.map(({ product, state: how, current, rebuilding, waiting }) => (
+                <li key={product}>
+                  <span lang="en">{product}</span>
+                  {": "}
+                  {t("recovery.product", {
+                    state: how,
+                    current: current.length,
+                    rebuilding: rebuilding.length,
+                    waiting: waiting.length,
+                  })}
+                  {waiting.length > 0 && (
+                    <List>
+                      {waiting.map(({ id, why }) => (
+                        <li key={id}>
+                          {`${id}: `}
+                          <span lang="en">{why}</span>
+                        </li>
+                      ))}
+                    </List>
+                  )}
+                </li>
+              ))}
+            </List>
+          </div>
         )}
         {lost.length > 0 && (
           <div>

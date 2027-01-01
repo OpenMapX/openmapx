@@ -5571,13 +5571,14 @@
       "until": "bis {date}",
       "holds": "Sie wartet auf",
       "hold": "{hold, select, release {eine Importer-Version, die dieser Dienst ausführen kann} previous_stopped {deine Bestätigung, dass von der früheren Installation nichts mehr läuft} restrictions_current {deine Bestätigung, dass alle späteren Sperrungen, widerrufenen Zugangsdaten und Löschungen wiederholt sind} other {{hold}}}",
-      "resume": "Wiederhole spätere Sperrungen und Widerrufe hier, Löschungen und gesperrte Partner auf dem Host. Bestätige danach beides auf dem Host:",
+      "resume": "Wiederhole spätere Sperrungen und Widerrufe auf dieser Seite, Löschungen und gesperrte Partner auf dem Host. Bestätige danach beides auf dem Host:",
       "needs": "Das musst du erneut bereitstellen",
       "login": "Anmeldung bei {account}",
       "credential": "Vom Host bereitgestellte Zugangsdaten: {name}",
       "setting": "Einstellung des Hosts {name}, zuvor {value}",
       "peers": "Die Föderationspartner {peers}",
-      "issuerKeys": "{count, plural, one {# Ausstellerschlüssel für Meldungen} other {# Ausstellerschlüssel für Meldungen}}"
+      "issuerKeys": "{count, plural, one {# Ausstellerschlüssel für Meldungen} other {# Ausstellerschlüssel für Meldungen}}",
+      "products": "So weit sind die einzelnen Datenarten"
     },
     "repair": {
       "action": "Reparieren",

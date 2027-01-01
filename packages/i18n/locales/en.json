@@ -5571,13 +5571,14 @@
       "until": "until {date}",
       "holds": "It waits for",
       "hold": "{hold, select, release {an importer release this service can run} previous_stopped {your word that nothing of the earlier installation still runs} restrictions_current {your word that every later denial, revoked credential, erasure and block has been repeated} other {{hold}}}",
-      "resume": "Repeat what was denied or revoked since here. Repeat erasures and blocks on the host. Then confirm both on the host:",
+      "resume": "Repeat later denials and revocations on this page, and erasures and blocks on the host. Then confirm both on the host:",
       "needs": "It has to be given again",
       "login": "Log in to {account}",
       "credential": "The host’s credential {name}",
       "setting": "The host’s setting {name}, which was {value}",
       "peers": "The federation peers {peers}",
-      "issuerKeys": "{count, plural, one {# issuer key for crowd reports} other {# issuer keys for crowd reports}}"
+      "issuerKeys": "{count, plural, one {# issuer key for crowd reports} other {# issuer keys for crowd reports}}",
+      "products": "How far each kind of data is"
     },
     "repair": {
       "action": "Repair",
@@ -5698,7 +5699,7 @@
       "pins": "The release stays installed when a newer image starts.",
       "unpins": "The release follows newer images again.",
       "feeds": "{count, plural, one {# feed changes} other {# feeds change}}",
-      "action": "{action, select, approve {approved} end {approval ends} wait {waits for a review} pause {paused} resume {resumed} assign {moves to the other process} reschedule {interval changes} replace {read in another way} select {another part is kept} other {{action}}}",
+      "action": "{action, select, approve {gets approved} end {approval ends} wait {waits for a review} pause {gets paused} resume {goes on} assign {moves to the other process} reschedule {interval changes} replace {read in another way} select {another part is kept} other {{action}}}",
       "noAction": "Settings only",
       "interval": "Interval",
       "fromTo": "{from} → {to}",
