@@ -797,6 +797,8 @@ export interface IncidentAlert extends RoadAlert, ContributingRecord {
   delaySeconds?: number;
   /** An effect in force at the evaluation instant closes the road to cars. */
   closesRoad: boolean;
+  /** Somebody reported it and nobody confirmed it: show it as a report, never as a fact. */
+  unconfirmed?: true;
   geometry: Geometry;
   approach: { leadSec: number; minM: number; maxM: number };
 }
