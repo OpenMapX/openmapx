@@ -60,7 +60,7 @@ export default function StreetLevelViewerInner() {
   const reachableProviders = useMemo(
     () => [
       ...new Set([
-        ...acceptedProviders,
+        ...acceptedProviders.filter((id) => providers.some((p) => p.id === id)),
         ...providers.filter((p) => p.endUserExposure === "server-only").map((p) => p.id),
       ]),
     ],
@@ -176,6 +176,8 @@ export default function StreetLevelViewerInner() {
               getNode: async (nodeId: string) => {
                 const ref = parseStreetLevelRef(nodeId);
                 if (!ref) throw new Error(`Malformed street-level-imagery node id: ${nodeId}`);
+                if (!acceptedProvidersRef.current.includes(ref.providerId))
+                  throw new Error("Street-level provider unavailable");
                 const target = await fetchStreetLevelNode(apiUrl, ref);
 
                 return {

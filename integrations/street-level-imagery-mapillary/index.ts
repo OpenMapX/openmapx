@@ -130,7 +130,7 @@ export function setup(ctx: IntegrationContext): void {
     reply.send(found.value);
   });
 
-  // Searchable surface for the navigation photo prefetch. Mapillary's /images
+  // Spatial search for browsing only. Mapillary's /images
   // has no heading parameter, so the route applies the heading filter itself.
   ctx.registerRoute("GET", "/search", async (req, reply) => {
     if (!token) {

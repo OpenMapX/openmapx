@@ -5,6 +5,7 @@ import PlaceIcon from "@mui/icons-material/Place";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
+import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
 import {
   buildLicensingHtml,
@@ -14,6 +15,7 @@ import {
   PANEL,
   type StreetLevelCapabilities,
   type StreetLevelImage,
+  safeHref,
   usePlaceStore,
   useReverseGeocoding,
   useSearchStore,
@@ -99,6 +101,7 @@ export function StreetLevelInfoCard({
     );
   const showAuthor =
     image.author && !visible.some((html) => parseAttributionHtml(html).text === image.author);
+  const sourcePage = safeHref(image.pageUrl);
   const captureDate = formatCaptureDate(image.capturedAt, locale);
 
   const showOnMap = () => {
@@ -221,7 +224,15 @@ export function StreetLevelInfoCard({
             flexShrink: 0,
           }}
         />
-        <Typography variant="body2">{provider.name}</Typography>
+        <Typography variant="body2">
+          {sourcePage ? (
+            <Link color="inherit" href={sourcePage} target="_blank" rel="noopener noreferrer">
+              {provider.name}
+            </Link>
+          ) : (
+            provider.name
+          )}
+        </Typography>
       </Box>
 
       <AttributionStrip
@@ -237,6 +248,7 @@ export function StreetLevelInfoCard({
           variant="caption"
           sx={{
             color: OVER_PHOTO.textSecondary,
+            overflowWrap: "anywhere",
             mt: 0.5,
           }}
         >

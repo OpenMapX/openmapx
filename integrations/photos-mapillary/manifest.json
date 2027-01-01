@@ -13,7 +13,8 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false,
+        "description": "Review Mapillary’s navigation and commercial use restrictions before enabling nearby photos."
       },
       "accessToken": {
         "type": "string",
@@ -50,7 +51,7 @@
       "providerCountry": "IE",
       "providerPrivacyUrl": "https://www.mapillary.com/privacy",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {
