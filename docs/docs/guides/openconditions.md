@@ -8,7 +8,7 @@ description: Choose local feeds or a remote server for road events, traffic and 
 
 [OpenConditions](https://github.com/OpenConditions/openconditions) is an optional extension. It can supply road closures, traffic and other observations where feeds are available. You can route without it. Without a road conditions provider, routes cannot account for reported closures.
 
-- [Run local services](#installing-openconditions) to import feeds, accept reports, federate or supply traffic data to Data Manager and Martin.
+- [Run local services](#installing-openconditions) to choose and import feeds, accept reports, federate or supply traffic data to Data Manager and Martin.
 - [Read public data from another server](#read-public-data-from-another-server) to display observations without running local services. Its operator can see requested areas, filters and record IDs.
 
 Check [data-use permissions](../administration/integrations-administration.md#data-use-policy) for each feed. A feed that forbids display stays hidden. A feed that forbids derived use or retention cannot supply routing, even if you can display it.
@@ -19,27 +19,50 @@ Both options install [third-party code](../administration/community-extensions.m
 
 Leave `remoteEndpoint` empty. A fresh install starts ingest and contributions by default.
 
-**Choose feeds before starting ingest.** Leaving **Feeds this process polls** empty selects every feed, even outside the OpenMapX street region. To restrict imports, set `SERVICE_OPENCONDITIONS_INGEST_OPENCONDITIONS_INGEST_FEEDS` in the private `infra/docker/.env` file. Use comma-separated feed IDs from the installed version. An unknown ID prevents startup.
+A new installation contacts no publisher. You choose each feed on the administration page after reading its terms. This needs an OpenConditions release after 0.12.0. Version 0.12.0 polls every feed it can from the start and the page says that it can't be administered.
 
 ```bash
 openmapx ext preview openconditions
 ```
 
-Read the review. Set `FINGERPRINT` to the value shown after **Confirmation**. Replace `example-maps` with a stable identifier and **keep it unchanged**. OpenMapX manages shared secrets and database access.
+Read the review. Set `FINGERPRINT` to the value shown after **Confirmation**. Replace `maps.example.org` with your own lower-case DNS name. It marks every record this instance creates and **can never change**. OpenMapX manages shared secrets and database access.
 
 ```bash
 openmapx ext install openconditions \
   --confirmation "${FINGERPRINT:?Set the reviewed fingerprint}" \
-  --set instanceId=example-maps
+  --set instanceId=maps.example.org
 ```
 
 Check that `openconditions-ingest` and `openconditions-contributions-api` start and the `openconditions` and `crowd-reports` integrations load. The host refreshes a running Data Manager when a road conditions endpoint or credential changes. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](../administration/community-extensions.md#preview-admission-and-failures).
 
-### Check the feeds
+### Choose feeds {/* #check-the-feeds */}
 
-1. Open **Admin → System → Services → openconditions-ingest**. Find the variables for feed keys under **Credentials** and other options under **Configuration**.
-2. Run `chmod 600 infra/docker/.env` and set the variables in [the private file](../install/managing-services.md#configuring-a-service). Run `openmapx services update openconditions-ingest` on the host.
-3. Check `openmapx services logs openconditions-ingest --tail 100` and look for a known observation in the feed's coverage. Verify [OSM query access](./osm-data-queries.md#openconditions) if the feed needs map data.
+Sign in as an administrator and open **Admin → Data → OpenConditions**. The page controls the service installed on this server. If it can't, it says why and what to do.
+
+1. In **Feeds**, search for a name, ID or operator, or filter by kind and country. Open a feed to read its licence, permitted uses, required notice, request limits and the servers it contacts. `fi-digitraffic-events` supplies Finnish road events without a key.
+2. Under **Settings**, choose which parts to keep and whether to collect for display, routing or both. Traffic feeds can be large, so check the expected load in the review.
+3. Choose **Review and approve**. The review shows what is taken away first, then the terms, the requests and the load, and contacts no publisher. Confirm the terms, enter a reason and choose **Apply**. Polling starts within seconds.
+4. If the feed needs a key, open **Credentials** and choose **Enter** for its account. The service stores the values encrypted and uses them without a restart. Nobody can read them back. Some providers ask for a login on their own page instead. A few feeds also need an option such as a subscription ID, which stays under **Admin → System → Services → openconditions-ingest → Configuration**.
+5. In **Status**, check that the feed is taken up and isn't listed under **Feeds that stand still**. Then look for a known observation in its coverage. Verify [OSM query access](./osm-data-queries.md#openconditions) if the feed needs map data.
+
+If something else changed since the preview, nothing is applied and you get the current one to read. If the answer is lost, choose **Look up the result**. Applying the same preview again repeats the decision and changes nothing twice.
+
+You can also set an account's credentials as variables of the service in the [private environment file](../install/managing-services.md#configuring-a-service). Use one of the two ways for an account. If both supply values, the service uses neither.
+
+### Keep feeds running
+
+| To                                         | Open                              | What happens                                                                                                                         |
+| ------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Stop a feed for a while                    | **Feeds → Pause**                 | The approval stays. **Resume** lets the feed go on.                                                                                  |
+| Withdraw a feed at once                    | **Feeds → Deny at once**          | Polling stops and its records leave the public API, exports and federation, without a preview.                                       |
+| Keep a large feed from delaying the others | **Feeds → To the second process** | `openconditions-ingest-heavy` polls it. [Enable that service](../install/managing-services.md) first, or nothing does.               |
+| See or limit what the selection takes      | **Costs and limits**              | The service refuses a change that would pass a limit. Each figure says whether it was measured here or comes from a definition.      |
+| Update or go back to other importers       | **Importers**                     | Importers are code, so a publisher or importer you haven't accepted yet needs its own confirmation. Nothing is installed until then. |
+| See who decided what                       | **Decisions**                     | Lists decisions made here and on the host with their reasons.                                                                        |
+
+A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Data → Coverage & freshness** shows how current the data is.
+
+Only signed-in administrators can use this page. OpenMapX creates the service's administration token itself and keeps it on the server. Never expose port 4101 of the ingest container outside the Docker network. The [`instance` command](https://github.com/OpenConditions/openconditions/blob/main/docs/feeds.md#approve-feeds) in that container makes the same decisions from the host, for example while the API is down. Some tasks are only available there, such as [saving the setup](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#save-the-setup) and resuming a restored instance.
 
 Heavy ingestion and federation are optional. For traffic-flow tiles also configure [Martin](./map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
@@ -47,7 +70,7 @@ A point counter can report a speed without changing the route. A [measured stret
 
 ## Read public data from another server
 
-Choose a trusted HTTPS API and review its terms. Keep the path prefix, such as `/api`, and omit credentials, query parameters and fragments. The extension keeps the local operator token private.
+Choose a trusted HTTPS API and review its terms. Keep the path prefix, such as `/api`, and omit credentials, query parameters and fragments. The extension keeps the local operator token private. Its operator chooses the feeds. **Admin → Data → OpenConditions** has no control over a remote server.
 
 For a private network or a server that requires a token, [set up a proxy](#authenticate-a-remote-endpoint) first. Use its HTTPS URL for `remoteEndpoint`, for example `https://conditions.internal:8443/api`. The server still supplies only public observations.
 
@@ -201,10 +224,12 @@ If requests fail, check the last connection error, DNS answers, certificate chai
 
 ## Update or reinstall OpenConditions
 
-Keep your database and instance ID when updating from 0.11.0 to 0.12.0. Ingest runs the migrations at startup. Allow time for the review queue index to build, as writes to situations wait until it finishes.
+Keep your database and instance ID. Read the [release notes](https://github.com/OpenConditions/openconditions/releases) for each version you pass and [back up the host](../administration/backup-and-restore.md) first. Ingest runs the migrations at startup.
 
-If you run federation, remove any `protocolVersion` or `protocolVersions` settings in the actor capabilities that conflict with protocol 0.3 before updating. Conflicting settings prevent startup. If you use a registry, [back up its cache separately](https://github.com/OpenConditions/openconditions/blob/v0.12.0/docs/federation-onboarding.md#restoring-or-moving-the-database). Before connecting peers, [check for records whose IDs changed](https://github.com/OpenConditions/openconditions/blob/v0.12.0/docs/release-notes/federation-identity.md#check-changed-ids-after-ingest). Partial feeds can retain duplicates.
+Approvals, feed settings and entered credentials stay. Afterwards open **Admin → Data → OpenConditions → Status**. A feed whose terms or requests changed waits for your review. A new image brings its own importers unless you chose **Keep this release** under **Importers**.
+
+If you run federation, compare the protocol version in the release notes with your peers' versions before updating. Remove any `protocolVersion` or `protocolVersions` setting in the actor capabilities. A value that conflicts with the new version prevents startup.
 
 An update keeps your service selections and secrets. Both contributions and federation require a healthy primary ingest service. A reinstall applies the defaults again. For a remote-only reinstall, repeat both skip flags on both commands.
 
-See [Using OpenConditions with OpenMapX](https://github.com/OpenConditions/openconditions#using-openconditions-with-openmapx) for feed selection, licensing, regional graph coverage, reporting and federation.
+See [Using OpenConditions with OpenMapX](https://github.com/OpenConditions/openconditions#using-openconditions-with-openmapx) for licensing, regional graph coverage, reporting and federation.

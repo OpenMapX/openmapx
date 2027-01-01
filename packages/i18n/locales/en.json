@@ -5710,7 +5710,7 @@
       "unknown": "Unknown",
       "atLeast": "At least {low}",
       "upTo": "Up to {high}",
-      "range": "{low}–{high}",
+      "range": "{low} to {high}",
       "memory": "Memory for importers",
       "perFeed": "Load by feed",
       "age": "Age of the data",

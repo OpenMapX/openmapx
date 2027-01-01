@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import type { ConditionsDecision } from "@openmapx/core/api-contracts";
 import type { ConditionsAdministrationTarget } from "@openmapx/core/conditions-administration";
@@ -24,7 +25,8 @@ import { mockAdminSession } from "../../test/auth";
 const baseUrl = process.env.CONDITIONS_SERVICE_TEST_URL ?? "";
 const token = process.env.CONDITIONS_SERVICE_TEST_TOKEN ?? "";
 const target: ConditionsAdministrationTarget = { baseUrl, token, instanceId: "maps.example.org" };
-const SECRET = "not-a-real-key-7f3c";
+// A revoked key is not taken again, so each run on the same database brings its own.
+const SECRET = `not-a-real-key-${randomUUID()}`;
 const mocks = vi.hoisted(() => ({ administration: vi.fn() }));
 vi.mock("../../auth", () => ({
   auth: { api: { getSession: async () => mockAdminSession() } },
@@ -120,7 +122,10 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
     });
     expect(preview.feeds).toHaveLength(2);
     expect(preview.feeds[0]).toMatchObject({ actions: ["approve"], role: "primary" });
-    expect(preview.feeds[1]).toMatchObject({ credentials: { reason: "missing" }, role: "heavy" });
+    expect(preview.feeds[1]).toMatchObject({
+      credentials: { reason: expect.stringMatching(/^(missing|revoked)$/) },
+      role: "heavy",
+    });
     expect(preview.capacity.totals.requestsPerDay.parts).toEqual({ declared: 2 });
     expect((await call("GET", "/status")).body.revision).toBe(before);
   });
@@ -185,11 +190,11 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
 
   it("denies, repairs and passes on why something cannot be done", async () => {
     const reason = "test";
-    expect(
-      (await call("POST", "/deny", { ids: ["fi-digitraffic-events"], reason })).body,
-    ).toMatchObject({ revision: expect.any(Number) });
+    expect((await call("POST", "/deny", { ids: ["nl-ndw-events"], reason })).body).toMatchObject({
+      revision: expect.any(Number),
+    });
     expect((await call("POST", "/repair", { reason })).body.outcome).toBe("committed");
-    expect(await call("POST", "/pause", { ids: ["fi-digitraffic-events"], reason })).toMatchObject({
+    expect(await call("POST", "/pause", { ids: ["nl-ndw-events"], reason })).toMatchObject({
       status: 422,
       body: { error: expect.stringContaining("not selected") },
     });

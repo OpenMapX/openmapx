@@ -5710,7 +5710,7 @@
       "unknown": "Unbekannt",
       "atLeast": "Mindestens {low}",
       "upTo": "Bis zu {high}",
-      "range": "{low}–{high}",
+      "range": "{low} bis {high}",
       "memory": "Arbeitsspeicher für Importer",
       "perFeed": "Aufwand je Feed",
       "age": "Alter der Daten",

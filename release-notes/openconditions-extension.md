@@ -52,11 +52,8 @@ If you are moving from the built-in integrations, follow these steps.
    `infra/docker/.env`. Do not delete `SERVICE_OPENCONDITIONS_INGEST_<KEY>`
    entries blindly: review them and keep any deployment overrides you still
    want applied to the installed `openconditions-ingest` service.
-3. Install OpenConditions `0.10.0` from the extension store (Admin ->
-   Extensions, or via the CLI preview and `--confirmation` flow in
-   [Installing OpenConditions](../docs/docs/administration/community-extensions.md#installing-openconditions)),
-   review and confirm its requested grants, and enter only the required
-   `instanceId`. After the install, enter feed credentials as settings of the
-   `openconditions-ingest` service in Admin -> Services (they are not install
-   settings), and enable the optional heavy-ingest and federation services
-   there as needed.
+3. [Install OpenConditions](../docs/docs/guides/openconditions.md) from the
+   extension store, review and confirm its requested grants, and enter only the
+   required `instanceId`. Then approve feeds and enter their credentials under
+   **Admin → Data → OpenConditions**. Enable the optional second ingest process
+   and federation under **System → Services** as needed.

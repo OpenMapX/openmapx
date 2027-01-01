@@ -135,6 +135,6 @@ Check for a `candidates` array in the first result and an unset or false `unavai
 
 For [OpenConditions](./openconditions.md), the `platform-service:overpass` grant gives ingest workers only the enabled built-in engines in order. This overrides worker settings and excludes the API's custom URL and community engines. With no permitted engine, `OVERPASS_URLS` contains `http://127.0.0.1:1` to prevent an implicit public default.
 
-After changing selection or order, run `openmapx services start openconditions-ingest` on the host, adding any enabled `openconditions-ingest-heavy` worker. A restart keeps the previous addresses and networks. Check a feed such as `osm-parking` inside the extract.
+After changing selection or order, run `openmapx services start openconditions-ingest` on the host, adding any enabled `openconditions-ingest-heavy` worker. A restart keeps the previous addresses and networks. Check an [approved feed](./openconditions.md#check-the-feeds) such as `osm-parking` inside the extract.
 
 On upgrades from a single-URL worker, use OpenConditions 0.10.0 or later for ordered fallback. Run `openmapx services start regol-server` on the host so existing containers join the engine network. Remove any `openmapx-regol-server` or `openmapx-overpass` entries added to `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` solely for interpreter access. A broad hostname exception trusts the host for every feed.
