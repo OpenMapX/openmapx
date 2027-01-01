@@ -33,14 +33,27 @@ function Intake({ intake }: { intake: ConditionsIntake }) {
   const t = useTranslations("adminConditions");
   const newest = intake.offered[0];
   return (
-    <Alert severity={intake.unsupported ? "warning" : intake.release ? "success" : "info"}>
-      <AlertTitle>
-        {intake.unsupported
-          ? t("importers.unsupported")
+    <Alert
+      severity={
+        intake.stagingFailure || intake.unsupported
+          ? "warning"
           : intake.release
-            ? t("importers.received", { sequence: String(intake.release.sequence) })
-            : t("importers.nothingNew", { sequence: String(newest?.sequence ?? "—") })}
+            ? "success"
+            : "info"
+      }
+    >
+      <AlertTitle>
+        {intake.stagingFailure
+          ? t("importers.stageFailed", { failure: intake.stagingFailure })
+          : intake.unsupported
+            ? t("importers.unsupported")
+            : intake.release
+              ? t("importers.received", { sequence: String(intake.release.sequence) })
+              : t("importers.nothingNew", { sequence: String(newest?.sequence ?? "—") })}
       </AlertTitle>
+      {intake.decision && (
+        <div>{t("importers.inForce", { revision: String(intake.decision.revision) })}</div>
+      )}
       {intake.unsupported && <span lang="en">{intake.unsupported}</span>}
       {intake.withdrawn.length > 0 && (
         <div>
@@ -70,9 +83,19 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
   const publisherOf = (known: { origin?: string; publisher?: string }) =>
     known.publisher ?? (known.origin === "image" ? t("release.thisImage") : "—");
 
-  /** A check or a bundle leaves a record only where the publisher took something back. */
-  const withdrew = ({ revision }: ConditionsDecision) =>
-    t("importers.withdrawalFound", { revision: String(revision ?? "—") });
+  const downgrade = staged && release && staged.sequence < release.sequence;
+  const received = (answer: ConditionsIntake, success: string) => {
+    setIntake(answer);
+    return answer.stagingFailure
+      ? t("importers.stageFailed", { failure: answer.stagingFailure })
+      : success;
+  };
+  const recovered = ({ action, revision, result }: ConditionsDecision) => {
+    if (action === "intake" && result.intake)
+      return received(result.intake, t("importers.checked"));
+    const message = t("importers.withdrawalFound", { revision: String(revision ?? "—") });
+    return result.intake ? received(result.intake, message) : message;
+  };
   const upload = (file: File | undefined) => {
     setTooLarge(false);
     if (!file) return;
@@ -85,11 +108,12 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
       message: t("importers.uploadNote", { file: file.name, size: format.bytes(file.size) }),
       confirmLabel: t("importers.upload"),
       run: async (admin, given) => {
-        setIntake(unwrapAdminResponse(await importConditionsRelease(file, given, admin.write)));
-        return t("importers.uploaded");
+        return received(
+          unwrapAdminResponse(await importConditionsRelease(file, given, admin.write)),
+          t("importers.uploaded"),
+        );
       },
-      found: withdrew,
-      recorded: false,
+      found: recovered,
     });
   };
   const goBack = async () => {
@@ -109,12 +133,22 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
           size="small"
           variant="contained"
           onClick={() =>
-            review(t("importers.install", { sequence: String(staged.sequence) }), {
-              change: { release: { digest: staged.digest } },
-            })
+            review(
+              t(downgrade ? "importers.downgrade" : "importers.install", {
+                sequence: String(staged.sequence),
+              }),
+              {
+                change: {
+                  release: {
+                    digest: staged.digest,
+                    ...(downgrade ? { downgrade: true as const } : {}),
+                  },
+                },
+              },
+            )
           }
         >
-          {t("importers.reviewInstall")}
+          {t(downgrade ? "importers.reviewDowngrade" : "importers.reviewInstall")}
         </Button>
       ) : null,
     ],
@@ -182,13 +216,12 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
                   message: t("importers.checkNote"),
                   confirmLabel: t("importers.check"),
                   run: async (admin, given) => {
-                    setIntake(
+                    return received(
                       unwrapAdminResponse(await checkConditionsRelease(given, admin.write)),
+                      t("importers.checked"),
                     );
-                    return t("importers.checked");
                   },
-                  found: withdrew,
-                  recorded: false,
+                  found: recovered,
                 })
               }
             >

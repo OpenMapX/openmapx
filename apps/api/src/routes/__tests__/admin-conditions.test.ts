@@ -560,7 +560,7 @@ describe("changes", () => {
       answer = json(200, {
         ...sample.decisions[0],
         action: "credentials",
-        reason: "entered " + secret,
+        reason: `entered ${secret}`,
       });
       const response = await send({
         ...at("setConditionsCredentials"),
@@ -637,6 +637,79 @@ describe("changes", () => {
         400,
       ]);
     expect(received).toHaveLength(0);
+  });
+
+  it.each([true, false])(
+    "audits a committed withdrawal when staging fails (lost response: %s)",
+    async (lost) => {
+      const intake = {
+        request: ATTEMPT,
+        publisher: "OpenConditions",
+        currentUntil: "2027-02-01T00:00:00.000Z",
+        offered: [],
+        decision: { id: 12, revision: 12 },
+        stagingFailure: "invalid_content",
+        withdrawn: [sample.DIGESTS.staged],
+        blocked: ["nl-ndw-events"],
+      };
+      const decision = {
+        ...sample.decisions[0],
+        action: "withdraw",
+        request: ATTEMPT,
+        outcome: "restricted",
+        result: { intake },
+      };
+      answer = (request, body, response) => {
+        if (lost && request.method !== "GET") return void response.destroy();
+        json(200, lost ? { state: "decided", decision } : intake)(request, body, response);
+      };
+      const response = await send({
+        ...at("checkConditionsRelease"),
+        payload: { reason: "update", request: ATTEMPT },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject(intake);
+      expect(mocks.audit).toHaveBeenCalledOnce();
+      expect(mocks.audit.mock.calls[0]?.[0].details).toMatchObject({
+        decision: 12,
+        revision: 12,
+        outcome: "restricted",
+        stagingFailure: "invalid_content",
+        feeds: ["nl-ndw-events"],
+        count: 1,
+      });
+    },
+  );
+
+  it("recovers a successful release check without claiming a withdrawal", async () => {
+    const intake = {
+      request: ATTEMPT,
+      publisher: "OpenConditions",
+      currentUntil: "2027-02-01T00:00:00.000Z",
+      offered: [],
+      withdrawn: [],
+      blocked: [],
+    };
+    const decision = {
+      ...sample.decisions[0],
+      action: "intake",
+      request: ATTEMPT,
+      result: { intake },
+    };
+    answer = (request, body, response) =>
+      request.method === "GET"
+        ? json(200, { state: "decided", decision })(request, body, response)
+        : response.destroy();
+    const response = await send({
+      ...at("checkConditionsRelease"),
+      payload: { reason: "update", request: ATTEMPT },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject(intake);
+    expect(mocks.audit.mock.calls[0]?.[0].details).toEqual({
+      request: ATTEMPT,
+      outcome: "received",
+    });
   });
 
   it("streams a release bundle on with the reason and the administrator", async () => {

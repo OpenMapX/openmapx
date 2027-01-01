@@ -115,6 +115,12 @@ async function reviewFeed(user: ReturnType<typeof userEvent.setup>) {
   await user.click(button("Review and approve (1)"));
   return screen.findByRole("dialog", { name: "Review and approve feeds" });
 }
+const withReason = async (user: ReturnType<typeof userEvent.setup>, confirm: string) => {
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.type(dialog.getByRole("textbox", { name: /Reason/ }), "why");
+  await user.click(dialog.getByRole("button", { name: confirm }));
+};
+
 async function accept(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
   await user.click(await within(dialog).findByRole("checkbox", { name: /I have read the terms/ }));
   const reason = within(dialog).getByRole("textbox", { name: /Reason/ });
@@ -694,6 +700,40 @@ describe("the review of a change", () => {
     expect(requests("POST", "/apply")).toHaveLength(1);
   });
 
+  it("shows a committed withdrawal and failed staging together", async () => {
+    const user = userEvent.setup();
+    replies["POST /release/check"] = () =>
+      Response.json({
+        publisher: "OpenConditions",
+        currentUntil: "2027-02-01T00:00:00.000Z",
+        offered: [],
+        decision: { id: 12, revision: 12 },
+        stagingFailure: "invalid_content",
+        withdrawn: [sample.DIGESTS.staged],
+        blocked: ["nl-ndw-events"],
+      });
+    open("?tab=importers");
+    await user.click(await screen.findByRole("button", { name: "Check for updates" }));
+    await withReason(user, "Check for updates");
+    expect(await screen.findByText(/Withdrawal in force at revision 12/)).toBeVisible();
+    expect(screen.getByText(/The release content was invalid/)).toBeVisible();
+    expect(screen.getByText(/Stopped.*nl-ndw-events/)).toBeVisible();
+    expect(screen.queryByText(/Nothing new/)).toBeNull();
+  });
+
+  it("requires a deliberate review of an older staged release", async () => {
+    const user = userEvent.setup();
+    replies["GET /status"] = () =>
+      Response.json({ ...sample.status, staged: { ...sample.status.staged, sequence: 10 } });
+    open("?tab=importers");
+    await user.click(await screen.findByRole("button", { name: "Review downgrade" }));
+    await waitFor(() => expect(requests("POST", "/preview")).toHaveLength(1));
+    expect(requests("POST", "/preview")[0]?.body).toEqual({
+      change: { release: { digest: sample.DIGESTS.staged, downgrade: true } },
+    });
+    expect(requests("POST", "/apply")).toHaveLength(0);
+  });
+
   it("shows what is taken away first, and asks for approval of new code by its publisher", async () => {
     const user = userEvent.setup();
     replies["POST /preview"] = () => Response.json(sample.releasePreview);
@@ -1068,11 +1108,6 @@ describe("an answer that is lost", () => {
     await user.type(await screen.findByRole("textbox", { name: "Search feeds" }), "traffic");
     await user.click(await screen.findByRole("checkbox", { name: select }));
     await user.click(button(action));
-  };
-  const withReason = async (user: User, confirm: string) => {
-    const dialog = within(await screen.findByRole("dialog"));
-    await user.type(dialog.getByRole("textbox", { name: /Reason/ }), "why");
-    await user.click(dialog.getByRole("button", { name: confirm }));
   };
   const MUTATIONS: readonly {
     sends: readonly [method: string, path: string];

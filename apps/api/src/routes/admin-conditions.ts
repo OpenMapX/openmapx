@@ -178,7 +178,7 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
       details?: Record<string, unknown>;
       outcome: (answer: T) => Record<string, unknown>;
       /** The answer as the decision on record gives it; absent where it does not. */
-      fromDecision?: (decision: ConditionsDecision) => T;
+      fromDecision?: (decision: ConditionsDecision) => T | undefined;
       /** What the service finds the attempt by, where that is not the attempt's own name. */
       key?: string;
       shown?: (answer: T) => Promise<T>;
@@ -206,8 +206,10 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
             if (!(error instanceof ConditionsAdministrationError) || error.failure !== "uncertain")
               throw error;
             const found = await conditions.getAttempt(key ?? attempt, options).catch(() => null);
-            if (fromDecision && found?.state === "decided" && found.decision)
-              return fromDecision(found.decision);
+            if (fromDecision && found?.state === "decided" && found.decision) {
+              const recovered = fromDecision(found.decision);
+              if (recovered !== undefined) return recovered;
+            }
             await record({ outcome: "uncertain" });
             throw error;
           },
@@ -238,10 +240,41 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
     targetId: account,
     target: ({ review }: ConditionsDecision) => review.account ?? account,
   });
-  const taken = (intake: ConditionsIntake) => ({
-    outcome: intake.unsupported === undefined ? "received" : "unsupported",
-    ...(intake.release ? { release: intake.release.sequence } : {}),
-  });
+  const intakeAudit = {
+    outcome: (intake: ConditionsIntake) => ({
+      outcome: intake.decision ? "restricted" : intake.unsupported ? "unsupported" : "received",
+      ...(intake.decision
+        ? {
+            decision: intake.decision.id,
+            revision: intake.decision.revision,
+            ...feedDetails(intake.blocked),
+          }
+        : {}),
+      ...(intake.stagingFailure ? { stagingFailure: intake.stagingFailure } : {}),
+      ...(intake.release ? { release: intake.release.sequence } : {}),
+    }),
+    fromDecision: ({ action, id, revision, request, outcome, result }: ConditionsDecision) => {
+      const { intake } = result;
+      if (
+        action === "intake" &&
+        outcome === "committed" &&
+        intake &&
+        !intake.decision &&
+        intake.request === request
+      )
+        return intake;
+      if (
+        action !== "withdraw" ||
+        outcome !== "restricted" ||
+        !intake?.decision ||
+        intake.decision.id !== id ||
+        intake.decision.revision !== revision ||
+        intake.request !== request
+      )
+        return undefined;
+      return intake;
+    },
+  };
   /** A list in an audit entry names the first feeds and counts the rest. */
   const feedDetails = (ids: readonly string[]) => ({ feeds: ids.slice(0, 20), count: ids.length });
 
@@ -288,7 +321,7 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
   );
 
   register(app, "checkConditionsRelease", (request, reply) =>
-    change(request, reply, { action: "conditions.release.check", outcome: taken }, (options, who) =>
+    change(request, reply, { action: "conditions.release.check", ...intakeAudit }, (options, who) =>
       conditions.checkRelease({ ...request.body, ...who }, { ...options, timeoutMs: SLOW_MS }),
     ),
   );
@@ -308,7 +341,7 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
       return change<ConditionsIntake>(
         request,
         reply,
-        { action: "conditions.release.import", outcome: taken },
+        { action: "conditions.release.import", ...intakeAudit },
         (options, who) =>
           conditions.conditionsAdministrationRequest(
             conditions.getImportReleaseUrl({ ...request.query, ...who }),
