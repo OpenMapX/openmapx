@@ -649,6 +649,24 @@ run_acceptance_phase() {
     --phase "$phase" || fail "acceptance program failed during phase $phase"
 }
 
+# Refuses before anything is installed when the pinned release of an extension is
+# older than the administration this checkout expects of it: its acceptance
+# program then knows no --configuration, and its service would take none. That is
+# so from the change that needs it until the lock names a newer release, and no
+# run can pass meanwhile.
+require_configurable_release() {
+  local program="$1" ext="$2" pinned output
+  pinned="$(node -e '
+    const pin = require(process.argv[2]).extensions[process.argv[1]];
+    if (pin?.configurationService) console.log(pin.version ?? "of an unknown version");
+  ' "$ext" "$root/scripts/ci/extension-acceptance.json")" ||
+    fail "the acceptance lock could not be read"
+  [[ -n "$pinned" ]] || return 0
+  output="$(node "$program" --configuration 2>&1)" && return 0
+  [[ "$output" == *"Unknown option '--configuration'"* ]] || return 0
+  fail "this cannot pass yet: scripts/ci/extension-acceptance.json pins $ext $pinned, which this checkout can no longer administer or check. Wait for the next release of $ext, then update its entry there and in the extension catalogue snapshot. Nothing in this run is broken"
+}
+
 # Some extensions decide what they fetch inside their own service, by a
 # configuration an operator previews and applies there, never by an extension
 # setting. The lock names that service as configurationService; the program
@@ -1157,6 +1175,7 @@ case_store_extension() {
   step "Download the extension acceptance program"
   local acceptance_script="$work/acceptance/openmapx-acceptance.mjs"
   download_acceptance_program "$ext" "$acceptance_script"
+  require_configurable_release "$acceptance_script" "$ext"
 
   step "Collect store extension settings"
   local settings_pairs=() input_pairs=() program_settings line

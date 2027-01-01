@@ -680,6 +680,8 @@ configure_environment
     configurationService?: string;
     /** How often the service refuses the preview before it is ready. */
     refusedPreviews?: number;
+    /** Whether the program is from before extensions had a configuration to apply. */
+    olderProgram?: boolean;
     applyFails?: boolean;
   }) {
     const dir = mkdtempSync(join(tmpdir(), "store-ext-smoke-test-"));
@@ -705,7 +707,7 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({
   options: {
     settings: { type: "boolean" },
-    configuration: { type: "boolean" },
+    ${options.olderProgram ? "" : 'configuration: { type: "boolean" },'}
     api: { type: "string" },
     "admin-cookie-file": { type: "string" },
     "compose-file": { type: "string" },
@@ -755,6 +757,7 @@ appendFileSync(${JSON.stringify(phasesLog)}, values.phase + "\\n");
       JSON.stringify({
         extensions: {
           "demo-ext": {
+            version: "1.0.0",
             manifest: "https://releases.example.org/v1.0.0/extension.json",
             manifestSha256: "a".repeat(64),
             acceptanceSha256: digest,
@@ -992,6 +995,22 @@ case_store_extension
     });
     expect(run.result.status).not.toBe(0);
     expect(run.result.stderr).toContain(options.error);
+    expect(run.phases).toEqual([]);
+  });
+
+  it("says that a pinned release from before the administration cannot pass, and installs nothing", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      settings: "instanceId=smoke.example.org",
+      configurationService: "demo-svc",
+      olderProgram: true,
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toMatch(
+      /cannot pass yet: scripts\/ci\/extension-acceptance\.json pins demo-ext 1\.0\.0/,
+    );
+    expect(run.result.stderr).toContain("Wait for the next release of demo-ext");
+    expect(run.cli).not.toContain("ext install");
     expect(run.phases).toEqual([]);
   });
 
