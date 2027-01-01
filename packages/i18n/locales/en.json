@@ -5531,7 +5531,7 @@
       "noRelease": "No importer release is installed",
       "withdrawn": "The publisher withdrew {digest}",
       "mapReadsRemote": "You administer the local service here, but the map reads {endpoint}. Clear the remote endpoint in the extension’s settings to show what this service collects.",
-      "setupSaved": "{current, select, true {Made on {date}, up to date} other {Made on {date}, outdated}}",
+      "setupSaved": "{current, select, true {Replay from {date}. Revision matches.} other {Replay from {date}. Revision has changed.}} Check the off-host copy and separate log of restrictions.",
       "taken": "Taken up",
       "adoption": "{count, number} {adoption, select, taken_up {taken up} behind {still with earlier settings} refused {not accepted by the process} absent {without a running process} none {not to be polled} other {{adoption}}}",
       "working": "Being fetched now",
@@ -5747,7 +5747,7 @@
     "costs": {
       "memoryBasis": "The service’s own limits",
       "title": "What the selection takes",
-      "about": "Measured figures come from the last seven days here. Unknown ones turn a total into a lower bound.",
+      "about": "The local share counts current features, situations, offers and the latest reading of each series. It is unknown if a location is missing. A trial covers the sampled data or bulletin window. It cannot confirm coverage of a whole country. Peer traffic counts payload bytes since midnight UTC.",
       "none": "No feed is approved. Nothing is fetched or written.",
       "noFeeds": "No feeds",
       "totals": "Totals",
@@ -5956,13 +5956,14 @@
       "nothing": "{setting, select, outputs {Everything} uses {Everything} cadence {The feed’s own} perMinute {The publisher’s limit} databaseBytes {No limit} databaseWritesPerDay {No limit} deviceWritesPerDay {No limit} downloadPerDay {No limit} reserveBytes {A tenth of the database size} area {No area} digest {None} previous {None} definition {None} other {Not set}}"
     },
     "lost": {
-      "title": "{state, select, running {The service is still working on it} none {No decision is visible yet} other {The outcome is unknown}}",
+      "title": "{state, select, running {The decision is still pending} none {No decision is visible yet} other {The outcome is unknown}}",
       "text": "{state, select, running {Nothing new can be sent meanwhile. Look again in a minute.} none {The request may still arrive. Look again or retry the same action with the same details in the original dialog. If you closed it, check the service and its decisions before starting another action.} other {The answer was lost, so this may be in force. Look up the result before making another change.}}",
       "checked": "I checked the service and its decisions",
       "lookUp": "Look up the result",
       "lookAgain": "Look again",
       "lookedUp": "Last looked at {time}",
-      "failed": "The service cannot be asked right now. Try again in a moment."
+      "failed": "The service cannot be asked right now. Try again in a moment.",
+      "interrupt": "The restrictions already apply. Only if the original process has stopped, use the host command instance interrupt with this preview token and a reason. Then preview the remaining changes again."
     },
     "host": {
       "container": "The container is {container}.",
@@ -5972,7 +5973,7 @@
       "missing": "There is no setup export",
       "missingWhy": "If the database is lost without a backup, every approval, setting and credential is lost with it. An export on the host keeps them.",
       "outdated": "The setup export is outdated",
-      "outdatedWhy": "It was made on {date} at revision {revision}. Decisions made since are missing from it."
+      "outdatedWhy": "The export is from revision {revision}. Later decisions are missing. Check the separate log from {date}."
     }
   },
   "adminCoverage": {

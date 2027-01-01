@@ -40,6 +40,14 @@ export function LostAnswerAlert({
           })}
         </div>
       )}
+      {state === "running" && decision?.outcome === "restricted" && decision.preview && (
+        <Box sx={{ overflowWrap: "anywhere", mt: 1 }}>
+          <div>{t("lost.interrupt")}</div>
+          <code>
+            {decision.baseRevision}.{decision.preview}
+          </code>
+        </Box>
+      )}
       {failed && <div>{t("lost.failed")}</div>}
       {lookedUpAt && !failed && (
         <div>{t("lost.lookedUp", { time: format.preciseTime(lookedUpAt) })}</div>

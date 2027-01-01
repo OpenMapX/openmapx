@@ -5531,7 +5531,7 @@
       "noRelease": "Es ist keine Importer-Version installiert",
       "withdrawn": "Der Herausgeber hat {digest} zurückgezogen",
       "mapReadsRemote": "Du verwaltest hier den lokalen Dienst, die Karte liest aber {endpoint}. Lösche den entfernten Endpunkt in den Einstellungen der Erweiterung, damit die Karte zeigt, was dieser Dienst sammelt.",
-      "setupSaved": "{current, select, true {Vom {date}, aktuell} other {Vom {date}, veraltet}}",
+      "setupSaved": "{current, select, true {Ab {date} nachprüfen. Die Revision stimmt überein.} other {Ab {date} nachprüfen. Die Revision hat sich geändert.}} Prüfe die externe Kopie und das separate Protokoll der Einschränkungen.",
       "taken": "Übernommen",
       "adoption": "{count, number} {adoption, select, taken_up {übernommen} behind {noch mit früheren Einstellungen} refused {vom Prozess nicht angenommen} absent {ohne laufenden Prozess} none {nicht abzurufen} other {{adoption}}}",
       "working": "Wird gerade abgerufen",
@@ -5747,7 +5747,7 @@
     "costs": {
       "memoryBasis": "Grenzen des Dienstes",
       "title": "Was die Auswahl benötigt",
-      "about": "Gemessene Werte stammen aus den letzten sieben Tagen hier. Unbekannte machen aus einer Summe eine Untergrenze.",
+      "about": "Der lokale Anteil zählt aktuelle Objekte, Ereignisse und Angebote sowie den letzten Messwert jeder Reihe. Fehlt ein Ort, bleibt der Anteil unbekannt. Ein Probelauf prüft die Stichprobe oder den Meldezeitraum. Er bestätigt keine landesweite Abdeckung. Der Datenverkehr mit anderen Instanzen zählt die Nutzdaten seit Mitternacht UTC.",
       "none": "Kein Feed ist freigegeben. Es wird nichts abgerufen oder geschrieben.",
       "noFeeds": "Keine Feeds",
       "totals": "Summen",
@@ -5956,13 +5956,14 @@
       "nothing": "{setting, select, outputs {Alles} uses {Alles} cadence {Der des Feeds} perMinute {Das Limit des Herausgebers} databaseBytes {Keine Grenze} databaseWritesPerDay {Keine Grenze} deviceWritesPerDay {Keine Grenze} downloadPerDay {Keine Grenze} reserveBytes {Ein Zehntel der Datenbankgröße} area {Kein Gebiet} digest {Keine} previous {Keine} definition {Keine} other {Nicht gesetzt}}"
     },
     "lost": {
-      "title": "{state, select, running {Der Dienst arbeitet noch daran} none {Noch keine Entscheidung sichtbar} other {Das Ergebnis ist unbekannt}}",
+      "title": "{state, select, running {Die Entscheidung steht noch aus} none {Noch keine Entscheidung sichtbar} other {Das Ergebnis ist unbekannt}}",
       "text": "{state, select, running {Bis dahin sind keine Änderungen möglich. Prüfe das Ergebnis in einer Minute erneut.} none {Die Anfrage kann noch eintreffen. Prüfe das Ergebnis erneut oder wiederhole den Vorgang im ursprünglichen Dialog mit denselben Angaben. Hast du den Dialog geschlossen, prüfe vor einer neuen Aktion den Dienst und seine Entscheidungen.} other {Die Antwort ging verloren. Die Änderung kann schon gelten. Prüfe das Ergebnis vor der nächsten Änderung.}}",
       "checked": "Ich habe den Dienst und die Entscheidungen geprüft",
       "lookUp": "Ergebnis abfragen",
       "lookAgain": "Noch einmal nachsehen",
       "lookedUp": "Zuletzt nachgesehen um {time}",
-      "failed": "Der Dienst lässt sich gerade nicht fragen. Versuche es gleich noch einmal."
+      "failed": "Der Dienst lässt sich gerade nicht fragen. Versuche es gleich noch einmal.",
+      "interrupt": "Die Einschränkungen gelten bereits. Nur wenn der ursprüngliche Prozess beendet ist, führe auf dem Host instance interrupt mit diesem Vorschaucode und einer Begründung aus. Prüfe danach die übrigen Änderungen erneut in der Vorschau."
     },
     "host": {
       "container": "Der Container heißt {container}.",
@@ -5972,7 +5973,7 @@
       "missing": "Die Einrichtung wurde noch nie exportiert",
       "missingWhy": "Geht die Datenbank ohne Backup verloren, sind auch alle Freigaben, Einstellungen und Zugangsdaten weg. Ein Export auf dem Host bewahrt sie.",
       "outdated": "Der Export der Einrichtung ist veraltet",
-      "outdatedWhy": "Er stammt vom {date} mit Revision {revision}. Spätere Entscheidungen fehlen darin."
+      "outdatedWhy": "Der Export ist von Revision {revision}. Spätere Entscheidungen fehlen. Prüfe das separate Protokoll ab {date}."
     }
   },
   "adminCoverage": {

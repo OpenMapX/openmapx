@@ -331,7 +331,7 @@ describe("status", () => {
   it("says that a setup export is missing or outdated, and what to run on the host", async () => {
     open();
     expect(await screen.findByText("The setup export is outdated")).toBeVisible();
-    expect(screen.getByText(/at revision 9. Decisions made since are missing/)).toBeVisible();
+    expect(screen.getByText(/from revision 9. Later decisions are missing/)).toBeVisible();
     cleanup();
     client.clear();
     replies["GET /status"] = () => Response.json({ ...sample.status, setup: undefined });
@@ -345,7 +345,7 @@ describe("status", () => {
     replies["GET /status"] = () =>
       Response.json({ ...sample.status, setup: { ...sample.status.setup, current: true } });
     open();
-    expect(await screen.findByText(/^Made on .*, up to date$/)).toBeVisible();
+    expect(await screen.findByText(/^Replay from .*\. Revision matches\./)).toBeVisible();
     expect(screen.queryByText(/setup export is outdated/)).toBeNull();
   });
 
@@ -663,6 +663,17 @@ describe("the review of a change", () => {
       reason: "roadworks",
       request: NAME,
     });
+  });
+
+  it("shows an installed release without inventing an image to install", async () => {
+    replies["GET /status"] = () => Response.json({ ...sample.status, image: undefined });
+    open("?tab=importers");
+    const table = await screen.findByRole("table", { name: /Importer releases/ });
+    const row = within(table).getByRole("row", { name: /In the running image/ });
+    expect(within(row).queryByRole("button")).toBeNull();
+    const release = sample.status.release;
+    if (!release) throw new Error("expected an installed release in the fixture");
+    expect(within(table).getByText(release.digest.slice(0, 12))).toBeVisible();
   });
 
   it("shows a cost refusal and asks before retrying with newly uncertain costs", async () => {
@@ -1074,10 +1085,17 @@ describe("an answer that is lost", () => {
     replies[look] = () =>
       Response.json({
         state: "running",
-        decision: { ...sample.decisions[0], outcome: "restricted", result: {} },
+        decision: {
+          ...sample.decisions[0],
+          outcome: "restricted",
+          baseRevision: 7,
+          preview: "a".repeat(64),
+          result: {},
+        },
       });
     await user.click(button("Look up the result", within(dialog)));
-    expect(await within(dialog).findByText("The service is still working on it")).toBeVisible();
+    expect(await within(dialog).findByText("The decision is still pending")).toBeVisible();
+    expect(within(dialog).getByText(`7.${"a".repeat(64)}`)).toBeVisible();
     expect(within(dialog).getByText(/Only what it takes away is in force/)).toBeVisible();
     expect(button("Apply", within(dialog))).toBeDisabled();
     replies[look] = () => Response.json({ state: "decided", decision: sample.decisions[0] });

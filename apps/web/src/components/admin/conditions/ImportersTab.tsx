@@ -155,7 +155,7 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
     [
       "image",
       image,
-      image.digest !== release?.digest ? (
+      image && image.digest !== release?.digest ? (
         <Button
           key="image"
           size="small"
