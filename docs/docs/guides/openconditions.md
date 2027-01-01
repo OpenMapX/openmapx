@@ -76,6 +76,10 @@ You can also set an account's credentials as variables of the service in the [pr
 | Update or go back to other importers       | **Importers**                     | Importers are code, so a publisher or importer you haven't accepted yet needs its own confirmation. Nothing is installed until then. |
 | See who decided what                       | **Decisions**                     | Lists decisions made here and on the host with their reasons.                                                                        |
 
+**Status** names what keeps a selected feed from being polled, for example a missing key, a missing limit for the database, too little room or a first poll that failed. Large feeds need a database limit before their first poll. Set it under **Costs and limits**.
+
+If a feed defined on this instance would send credentials to a server that no importer release sends them to, the review lists the account and the server and asks for a separate confirmation. Confirm only if you trust whoever runs that server with the credentials.
+
 A feed waits for review when its terms, rights, servers or credentials change. If the review shows **Some uses held back**, review that feed on its own. Check which stored records would become available and what other servers could copy before restoring a use. A bulk approval leaves those restrictions in place.
 
 **Status** shows the last poll and how long its data counts as current. OpenMapX asks for stored records only. Opening an area or place does not start a publisher lookup. An on-demand feed can therefore be empty even while the service is healthy.
@@ -103,6 +107,31 @@ The [`instance` command](https://github.com/OpenConditions/openconditions/blob/m
 | Erase records and block peers               | The commands belong to the service's own operator tools.                                                                |
 | Release a restored instance                 | You confirm what only the host can show, such as that the earlier installation no longer runs.                          |
 | Import a release bundle larger than 128 MiB | The page doesn't accept more.                                                                                           |
+
+#### If the service is not running {/* #if-the-service-is-not-running */}
+
+`docker exec` needs a running container. If ingest is stopped or keeps restarting, use a one-off container instead, for example to withdraw a feed in an emergency. Only the database has to run. From the OpenMapX directory on the host, define a shell function.
+
+```bash
+instance() {
+  docker compose --env-file infra/docker/.env \
+    -f infra/docker/state/host/configuration/current/docker-compose.generated.yml \
+    run --rm --no-deps --pull never openconditions-ingest node dist/instance.js "$@"
+}
+instance deny fi-digitraffic-events --reason "the publisher withdrew its permission"
+```
+
+Expect a line that starts with `Denied`. If it says that the denial could not be confirmed, stop the services that hand out the data until it can.
+
+```bash
+openmapx services stop api openconditions-ingest
+```
+
+Add `openconditions-ingest-heavy` and `openconditions-federation` if you run them.
+
+The same function runs every other `instance` command, such as `instance credentials revoke <account> --reason "<why>"`.
+
+#### Save the setup {/* #save-the-setup */}
 
 **Status** compares the recorded export revision with the current revision. Check the copy away from the host separately. Keep an independent log of restrictions, revoked credentials, erasures and blocks even when the revisions match.
 
