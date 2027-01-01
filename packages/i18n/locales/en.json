@@ -163,6 +163,8 @@
     "alertTrafficCalming": "Speed bump",
     "alertTunnel": "Tunnel",
     "incidentAhead": "{type} ahead in {distance}",
+    "incidentReported": "Unconfirmed report: {type} ahead in {distance}",
+    "incidentUnconfirmed": "Unconfirmed report",
     "incidentRoadClosed": "Road closed",
     "incidentType": {
       "accident": "Accident",

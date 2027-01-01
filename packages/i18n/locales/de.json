@@ -163,6 +163,8 @@
     "alertTrafficCalming": "Bremsschwelle",
     "alertTunnel": "Tunnel",
     "incidentAhead": "{type} in {distance} voraus",
+    "incidentReported": "Unbestätigte Meldung: {type} in {distance} voraus",
+    "incidentUnconfirmed": "Unbestätigte Meldung",
     "incidentRoadClosed": "Straße gesperrt",
     "incidentType": {
       "accident": "Unfall",

@@ -46,6 +46,7 @@
     "alertTrafficCalming": "Speed bump",
     "alertTunnel": "Tunnel",
     "incidentAhead": "{type} ahead in {distance}",
+    "incidentReported": "Unconfirmed report: {type} ahead in {distance}",
     "incidentRoadClosed": "Road closed",
     "incidentType": {
       "accident": "Accident",
@@ -120,6 +121,7 @@
     "alertTrafficCalming": "Bremsschwelle",
     "alertTunnel": "Tunnel",
     "incidentAhead": "{type} in {distance} voraus",
+    "incidentReported": "Unbestätigte Meldung: {type} in {distance} voraus",
     "incidentRoadClosed": "Straße gesperrt",
     "incidentType": {
       "accident": "Unfall",

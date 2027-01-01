@@ -119,6 +119,7 @@ export const TRIP_MESSAGE_KEYS = [
   "alertTrafficCalming",
   "alertTunnel",
   "incidentAhead",
+  "incidentReported",
   "incidentRoadClosed",
   "incidentType",
 ] as const;

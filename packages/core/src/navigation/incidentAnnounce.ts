@@ -42,15 +42,17 @@ export function incidentTypeLabelKey(alert: Pick<IncidentAlert, "eventType">): s
 /**
  * Builds the spoken announcement for a traffic incident ahead, e.g.
  * "Roadworks ahead in 800 metres". A situation that closes the road appends a
- * "road closed" clause, whatever its type. Pure: the caller supplies the
+ * "road closed" clause, whatever its type. One that nobody confirmed is said to
+ * be a report, and nothing follows from it. Pure: the caller supplies the
  * already-formatted distance + an i18n `t` bound to the `navigation` namespace.
  */
 export function formatIncidentAnnouncement(
-  alert: Pick<IncidentAlert, "eventType" | "closesRoad">,
+  alert: Pick<IncidentAlert, "eventType" | "closesRoad" | "unconfirmed">,
   distance: string,
   t: Translate,
 ): string {
   const type = t(incidentTypeLabelKey(alert));
+  if (alert.unconfirmed) return t("incidentReported", { type, distance });
   const base = t("incidentAhead", { type, distance });
   return alert.closesRoad ? `${base}. ${t("incidentRoadClosed")}` : base;
 }

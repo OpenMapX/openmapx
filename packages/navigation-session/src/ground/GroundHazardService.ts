@@ -81,11 +81,12 @@ export class GroundHazardService {
     const { startPackage, hazardsAsked } = session.payload;
     const { routeId } = startPackage;
     const route = startPackage.route as unknown as Route;
+    const { mode } = startPackage;
     const wanted = wantsIncidents(session.payload);
     const fromMeters = progressBucketStartMeters(hazardsAsked?.bucket ?? 0);
     const answer = await this.requests.run(async (signal) => {
       const [incidents, alerts] = await Promise.all([
-        wanted ? this.incidents(route, fromMeters, signal) : undefined,
+        wanted ? this.incidents(route, mode, fromMeters, signal) : undefined,
         this.alerts(route.geometry, fromMeters, signal),
       ]);
       const items = await this.withCountries(session, alerts.items, signal);
@@ -101,7 +102,12 @@ export class GroundHazardService {
   }
 
   /** A route across the date line has two boxes; both must answer for the absence of anything to count. */
-  private async incidents(route: Route, fromMeters: number, signal: AbortSignal) {
+  private async incidents(
+    route: Route,
+    mode: GroundMobileSession["payload"]["startPackage"]["mode"],
+    fromMeters: number,
+    signal: AbortSignal,
+  ) {
     const boxes = paddedRouteAheadBounds(route.geometry, fromMeters, INCIDENT_WINDOW_METERS) ?? [];
     const answers = await Promise.all(
       boxes.map(({ west, south, east, north }) =>
@@ -125,6 +131,7 @@ export class GroundHazardService {
         routeSteps: route.steps,
         lookaheadMeters: Number.POSITIVE_INFINITY,
         clock: new Date(clockMs),
+        mode,
       },
     );
     return {

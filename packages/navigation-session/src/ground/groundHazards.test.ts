@@ -107,7 +107,11 @@ describe("applyGroundHazards", () => {
 
   it("takes a complete answer as all there is, and remembers what the trip began with", () => {
     const first = apply(drivingAt(0), {
-      incidents: { items: [incident(9_000)] as never, complete: true, noSource: false },
+      incidents: {
+        items: [incident(6_000), incident(9_000, { closesRoad: true })] as never,
+        complete: true,
+        noSource: false,
+      },
       alerts: { items: [camera(2_000)], complete: true },
     });
     expect(first).toMatchObject({
@@ -462,8 +466,54 @@ describe("closureAhead", () => {
     expect(closed(estimated)).toBe(false);
   });
 
-  it("is none by an answer that something may be missing from", () => {
-    expect(closed(near(1_000, { incidents: [closure], incidentsComplete: false }))).toBe(false);
+  it("is one whatever else may be missing from the answer", () => {
+    expect(closed(near(1_000, { incidents: [closure], incidentsComplete: false }))).toBe(true);
+  });
+
+  it("is none before anything was asked about the route", () => {
+    const { knownIncidentIds: _none, ...unasked } = held({ incidents: [closure] });
+    expect(closed(near(1_000, {}, { guided: { hazards: unasked } }))).toBe(false);
+  });
+
+  /** The trip after each of these answers about the road ahead. */
+  function tripAfter(...answers: { items: object[]; complete: boolean }[]) {
+    return answers.reduce(
+      (session, answer) => {
+        const incidents = { ...answer, noSource: false } as never;
+        const outcome = { routeId: routeIdOf(session), alerts: { items: [], complete: true } };
+        const mutation = applyGroundHazards(session, { ...outcome, incidents }, NOW);
+        if (mutation?.session.kind !== "ground") throw new Error("no answer kept");
+        return mutation.session;
+      },
+      near(1_000, {}, { guided: { hazards: undefined } }),
+    );
+  }
+
+  it("counts from the first answer on, a partial or a failed one too", () => {
+    const began = { items: [closure], complete: false };
+    const nothing = { items: [], complete: false };
+    // Planned around or through it: a source that never answers must not turn the trip round for it again and again.
+    expect(closed(tripAfter(began))).toBe(false);
+    expect(closed(tripAfter(began, began))).toBe(false);
+    // Anything that shows up after that is new, however much is still missing.
+    expect(closed(tripAfter(nothing, began))).toBe(true);
+    const other = incident(12_000, { closesRoad: true });
+    expect(closed(tripAfter(began, { items: [closure, other], complete: false }))).toBe(true);
+  });
+
+  it("is one when a closure known beforehand begins on the way", () => {
+    const inAnHour = new Date(NOW + 3_600_000).toISOString();
+    const night = incident(9_000, {
+      impacts: [{ window: { start: inAnHour }, closesRoad: true }],
+    });
+    const session = tripAfter({ items: [night], complete: true });
+    expect(closureAhead(session, NOW)).toBe(false);
+    expect(closureAhead(session, NOW + 3_600_000)).toBe(true);
+  });
+
+  it("is never one that nobody confirmed", () => {
+    const report = incident(9_000, { unconfirmed: true, closesRoad: false });
+    expect(closed(near(1_000, { incidents: [report] }))).toBe(false);
   });
 
   it("waits a minute after the last reroute", () => {
@@ -472,6 +522,69 @@ describe("closureAhead", () => {
     expect(closed(session)).toBe(false);
     session.payload.tickState.lastRerouteAtMs = NOW - 61_000;
     expect(closed(session)).toBe(true);
+  });
+});
+
+describe("an incident judged by the hour", () => {
+  const HOUR = 3_600_000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const closure = incident(1_900, {
+    eventType: "closure",
+    impacts: [{ window: { start: iso(NOW + HOUR), end: iso(NOW + 2 * HOUR) }, closesRoad: true }],
+  });
+  const said = (session: GroundMobileSession, nowMs: number) =>
+    followHazards(seenAt(session, nowMs), nowMs).effects.map((effect) =>
+      effect.kind === "speak" ? effect.text : effect.kind,
+    );
+
+  it("is spoken and shown from the hour it begins to the hour it ends, with no new answer", () => {
+    const session = { ...near(1_800, { incidents: [closure] }), locale: "de" as const };
+    expect(said(session, NOW + HOUR - 1)).toEqual([]);
+    expect(activeAlertOf(session, NOW + HOUR - 1)).toBeNull();
+    expect(said(session, NOW + HOUR)).toEqual(["Sperrung in 100 m voraus. Straße gesperrt"]);
+    expect(activeAlertOf(session, NOW + HOUR)?.id).toBe(closure.id);
+    expect(said(session, NOW + 2 * HOUR)).toEqual([]);
+    expect(activeAlertOf(session, NOW + 2 * HOUR)).toBeNull();
+  });
+
+  it("gives way to what holds now, however important it will be", () => {
+    const now = incident(2_000, { severity: "minor" });
+    expect(activeAlertOf(near(1_800, { incidents: [closure, now] }), NOW)?.id).toBe(now.id);
+  });
+
+  it("speaks up once more when works already announced close the road", () => {
+    const works = incident(1_900, {
+      eventType: "works",
+      impacts: [
+        { window: {}, closesRoad: false },
+        { window: { start: iso(NOW + HOUR), end: iso(NOW + 2 * HOUR) }, closesRoad: true },
+      ],
+    });
+    const heard = (session: GroundMobileSession, nowMs: number) =>
+      followHazards(seenAt(session, nowMs), nowMs);
+    const first = heard(near(1_800, { incidents: [works] }), NOW);
+    expect(first.effects).toMatchObject([{ text: "Roadworks ahead in 100 m" }]);
+    expect(heard(first.session, NOW + HOUR - 1).effects).toEqual([]);
+    const shut = heard(first.session, NOW + HOUR);
+    expect(shut.effects).toMatchObject([{ text: "Roadworks ahead in 100 m. Road closed" }]);
+    // Opened again, it is the works the driver has heard of.
+    expect(heard(shut.session, NOW + HOUR + 1).effects).toEqual([]);
+    expect(heard(shut.session, NOW + 2 * HOUR).effects).toEqual([]);
+  });
+
+  it("mentions a report nobody confirmed as one, and raises no alarm on the screen", () => {
+    const report = incident(1_900, { eventType: "closure", unconfirmed: true, closesRoad: false });
+    const session = near(1_800, { incidents: [report] });
+    expect(said({ ...session, locale: "de" }, NOW)).toEqual([
+      "Unbestätigte Meldung: Sperrung in 100 m voraus",
+    ]);
+    expect(said({ ...session, locale: "en" }, NOW)).toEqual([
+      "Unconfirmed report: Road closure ahead in 100 m",
+    ]);
+    expect(activeAlertOf(session, NOW)).toMatchObject({ unconfirmed: true, warn: false });
+    expect(
+      groundProgressSnapshotSchema.safeParse(groundProgressSnapshot(session, NOW)),
+    ).toMatchObject({ success: true });
   });
 });
 

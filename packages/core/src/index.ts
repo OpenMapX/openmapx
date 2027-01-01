@@ -108,6 +108,7 @@ export {
   guidanceApproachMeters,
   guidanceLanesForStep,
   type IncidentAlert,
+  incidentAt,
   incidentTypeLabelKey,
   isLiveNavigationStatus,
   isNearRoute,

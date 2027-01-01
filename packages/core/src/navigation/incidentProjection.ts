@@ -7,18 +7,20 @@ import {
   roadConditionExpired,
 } from "../road-conditions/roadConditionDeadline";
 import { closesRoadForCars, effectInForceAt } from "../road-conditions/roadConditionEffects";
+import { isUnconfirmedCrowd } from "../road-conditions/travellerRules";
 import type { LngLat } from "../types/geometry";
 import type {
   LocalizedText,
   RoadConditionEvent,
   RoadConditionSeverityLabel,
 } from "../types/roadConditions";
-import type { RouteStep } from "../types/routing";
+import type { RouteStep, TravelMode } from "../types/routing";
 import { haversineDistance } from "../utils/coordinates";
 import { indexAt } from "../utils/indexAt";
 import { numberAt } from "../utils/numberAt";
 import type { RoadAlert } from "./alerts";
 import { angularDifference, bearingBetween, routeBearingAt } from "./bearing";
+import { type IncidentImpact, incidentImpacts } from "./incidentImpact";
 import {
   isSphericalCapPrunable,
   matcherBoundingCap,
@@ -49,6 +51,14 @@ export interface IncidentAlert extends RoadAlert, ContributingRecord {
   delaySeconds?: number;
   /** An effect in force at the evaluation instant closes the road to cars. */
   closesRoad: boolean;
+  /**
+   * What it does to the traveller and when, for a trip that keeps it longer
+   * than the answer is new: `incidentAt` judges it at each use. Present when the
+   * projection was told how the trip travels.
+   */
+  impacts?: IncidentImpact[];
+  /** Somebody reported it and nobody confirmed it: it may be mentioned as a report alone. */
+  unconfirmed?: true;
   /**
    * From this instant on nobody may be warned of it, whether or not a newer
    * answer came. Absent when its source states none.
@@ -107,6 +117,8 @@ export interface ProjectEventsOptions {
   routeMatcher?: PreparedRouteMatcher;
   /** The instant a situation's effects are evaluated at; default now. */
   now?: Date;
+  /** How the trip travels; with it each alert carries what it does to that traveller, and when. */
+  mode?: TravelMode;
   /**
    * The wall clock a planned start is weighed against: an effect announced
    * for later counts at an evaluation instant inside its window while its
@@ -722,7 +734,9 @@ export function projectEventsToRoute(
       ...(event.headline ? { headline: event.headline } : {}),
       ...(event.groupId ? { groupId: event.groupId } : {}),
       ...(delay !== undefined ? { delaySeconds: delay } : {}),
-      closesRoad: closesRoadAt(event, now, clock),
+      closesRoad: !isUnconfirmedCrowd(event) && closesRoadAt(event, now, clock),
+      ...(opts.mode ? { impacts: incidentImpacts(event, opts.mode, clock) } : {}),
+      ...(isUnconfirmedCrowd(event) ? { unconfirmed: true } : {}),
       ...(expiresAtMs !== undefined ? { expiresAtMs } : {}),
       geometry: event.geometry,
       approach: SEVERITY_APPROACH[event.severity.label],

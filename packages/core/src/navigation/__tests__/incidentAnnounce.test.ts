@@ -13,6 +13,7 @@ const t = (key: string, values?: Record<string, string>): string => {
   if (typeLabel !== undefined) return typeLabel;
   if (key === "incidentAhead") return `${values?.type} ahead in ${values?.distance}`;
   if (key === "incidentRoadClosed") return "Road closed";
+  if (key === "incidentReported") return `Reported: ${values?.type} ahead in ${values?.distance}`;
   return key;
 };
 
@@ -37,6 +38,13 @@ describe("formatIncidentAnnouncement", () => {
     expect(
       formatIncidentAnnouncement({ eventType: "accident", closesRoad: false }, "500 m", t),
     ).toBe("Accident ahead in 500 m");
+  });
+
+  it("says of a report that it is one, and never that the road is closed", () => {
+    const report = { eventType: "closure", closesRoad: true, unconfirmed: true } as const;
+    expect(formatIncidentAnnouncement(report, "500 m", t)).toBe(
+      "Reported: Road closure ahead in 500 m",
+    );
   });
 
   it("names a type outside the catalog as a generic incident", () => {

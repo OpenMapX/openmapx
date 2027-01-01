@@ -115,6 +115,24 @@ describe("GroundHazardService", () => {
     expect(answered(outcome).incidents?.items.map(({ id }) => id)).toEqual(["closure-9000"]);
   });
 
+  it("keeps a closure announced for later with its hour, and what binds the driver alone", async () => {
+    const feature = closure(9_000);
+    const start = new Date(Date.now() + 3_600_000).toISOString();
+    const shut = (applicability: object) => ({
+      ...{ id: "c", kind: "closure", v: 1, scope: "road", applicability },
+      ...{ compliance: "mandatory", normalization: "complete" },
+    });
+    const planned = { validity: { status: "planned", start }, effects: [shut({ kind: "all" })] };
+    const lorries = { kind: "classes", include: [{ class: "hgv" }] };
+    const of = async (over: object) => {
+      const features = [{ ...feature, properties: { ...feature.properties, ...over } }];
+      const { outcome } = await ask({ [EVENTS]: { features }, [ALERTS]: {} });
+      return answered(outcome).incidents?.items[0]?.impacts;
+    };
+    expect(await of(planned)).toEqual([{ window: { start }, closesRoad: true }]);
+    expect(await of({ kind: "closure", effects: [shut(lorries)] })).toEqual([]);
+  });
+
   it("keeps the server's deadline of an incident by this device's clock", async () => {
     const ends = (expiresAt: number) => {
       const feature = closure(9_000);

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  incidentAt,
   isLiveNavigationStatus,
   useMapStore,
   useNavigationStore,
@@ -271,9 +272,10 @@ export function useNavIncidents(): { incidents: IncidentAlert[] } {
   const known = live ? held : undefined;
   const along = useNavigationStore((s) => (known ? (s.progress?.alongMeters ?? 0) : 0));
   return useMemo(() => {
-    const incidents = known?.filter(({ alongMeters }) => {
-      const ahead = alongMeters - along;
-      return ahead > 0 && ahead <= INCIDENT_LOOKAHEAD_M;
+    const nowMs = Date.now();
+    const incidents = known?.flatMap((incident) => {
+      const ahead = incident.alongMeters - along;
+      return ahead > 0 && ahead <= INCIDENT_LOOKAHEAD_M ? (incidentAt(incident, nowMs) ?? []) : [];
     });
     return incidents?.length ? { incidents } : NO_INCIDENTS;
   }, [known, along]);

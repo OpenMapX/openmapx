@@ -1305,6 +1305,7 @@ native-to-web:snapshot.update/snapshot/|0/activeAlert?/|0/id {"minLength":1,"typ
 native-to-web:snapshot.update/snapshot/|0/activeAlert?/|0/type {"maxLength":64,"type":"string"}
 native-to-web:snapshot.update/snapshot/|0/activeAlert?/|0/distanceMeters {"minimum":0,"type":"number"}
 native-to-web:snapshot.update/snapshot/|0/activeAlert?/|0/warn {"type":"boolean"}
+native-to-web:snapshot.update/snapshot/|0/activeAlert?/|0/unconfirmed? {"type":"boolean"}
 native-to-web:snapshot.update/snapshot/|0/activeAlert?/|0/eventType? {"maxLength":64,"type":"string"}
 native-to-web:snapshot.update/snapshot/|0/activeAlert?/|0/delaySeconds? {"minimum":0,"type":"number"}
 native-to-web:snapshot.update/snapshot/|0/activeAlert?/|1 {"type":"null"}
