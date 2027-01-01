@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createFakeMap, render } from "@/test";
+import { createFakeMap, nth, render } from "@/test";
 
 vi.mock("@/integration-api/map/MapContext", () => {
   const mapContext = { mapRef: { current: null as unknown }, mapReady: true, styleVersion: 0 };
@@ -24,6 +24,7 @@ import {
   registerMapClickMode,
 } from "@/integration-api/map/mapClickOwnership";
 import { consumeLongPressClick, LONG_PRESS_MS } from "@/lib/mapTouch";
+import { useWaypointDraftStore } from "@/stores/waypointDraftStore";
 import { MapClickHandler } from "./MapClickHandler";
 
 const mapContextTest = (mapContextModule as unknown as { __test: { mapRef: { current: unknown } } })
@@ -103,6 +104,44 @@ describe("MapClickHandler with a mouse", () => {
     click("mouse");
     expect(useMapClickStore.getState().clickedLngLat).toEqual([6.1, 50.1]);
     expect(usePlaceStore.getState().selectedPlace).toBeNull();
+  });
+});
+
+describe("MapClickHandler beside the directions form", () => {
+  const stops = () => useDirectionsStore.getState().waypoints;
+  const type = (stop: number, text: string) =>
+    useWaypointDraftStore.getState().set(nth(stops(), stop).id, { text });
+
+  beforeEach(() => {
+    useDirectionsStore.getState().open();
+    render(<MapClickHandler />);
+  });
+
+  it("fills the next stop without a place", () => {
+    useDirectionsStore.getState().setWaypoint(0, [13.3, 52.5], "Berlin");
+    click("mouse");
+    expect(stops()[1]).toMatchObject({ coords: [6.1, 50.1], label: "50.10000, 6.10000" });
+  });
+
+  it("leaves a stop alone whose field holds typed text", () => {
+    useDirectionsStore.getState().setWaypoint(0, [13.3, 52.5], "Berlin");
+    type(1, "Hamburg");
+    click("mouse");
+    expect(stops()[1]).toMatchObject({ coords: null, label: "" });
+    expect(useMapClickStore.getState().clickedLngLat).toEqual([6.1, 50.1]);
+  });
+
+  it("fills the empty stop after one that holds typed text", () => {
+    type(0, "Hamburg");
+    click("mouse");
+    expect(stops().map(({ coords }) => coords)).toEqual([null, [6.1, 50.1]]);
+  });
+
+  it("fills a stop whose text was emptied", () => {
+    useDirectionsStore.getState().setWaypoint(0, [13.3, 52.5], "Berlin");
+    type(1, " ");
+    click("mouse");
+    expect(stops()[1]?.coords).toEqual([6.1, 50.1]);
   });
 });
 

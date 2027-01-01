@@ -20,6 +20,7 @@ import { useManagedTimeout } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
+import { hasTypedStop } from "@/stores/waypointDraftStore";
 
 /**
  * The directions panel's stop fields: typed drafts, focus, the suggestions
@@ -29,14 +30,16 @@ import { useStopSearchStore } from "@/stores/stopSearchStore";
 export function useWaypointFields() {
   const t = useTranslations("directions");
   const locale = useLocale();
-  const { isOpen, waypoints, setWaypoint, removeWaypoint } = useDirectionsStore(
-    useShallow((s) => ({
-      isOpen: s.isOpen,
-      waypoints: s.waypoints,
-      setWaypoint: s.setWaypoint,
-      removeWaypoint: s.removeWaypoint,
-    })),
-  );
+  const { isOpen, waypoints, setWaypoint, setWaypointSchedule, removeWaypoint } =
+    useDirectionsStore(
+      useShallow((s) => ({
+        isOpen: s.isOpen,
+        waypoints: s.waypoints,
+        setWaypoint: s.setWaypoint,
+        setWaypointSchedule: s.setWaypointSchedule,
+        removeWaypoint: s.removeWaypoint,
+      })),
+    );
   const userLocation = useMapStore((s) => s.userLocation);
   const mapContext = useMapOptional();
   const [focusedField, setFocusedField] = useState<number | null>(null);
@@ -47,7 +50,7 @@ export function useWaypointFields() {
   const [scheduleEditIndex, setScheduleEditIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const { values: inputValues, setDraft, clearDraft, hasDraft } = useWaypointDrafts(waypoints);
+  const { values: inputValues, setDraft, clearDraft, replacedStop } = useWaypointDrafts(waypoints);
   const blurTimer = useManagedTimeout();
 
   const myLocationLabel = t("myLocation");
@@ -79,7 +82,7 @@ export function useWaypointFields() {
       const location: LngLat = [result.fix.lng, result.fix.lat];
       useMapStore.getState().setUserLocation(location);
       // Text being typed into the origin is the person's own choice of start.
-      if (hasDraft(origin.id)) {
+      if (hasTypedStop(origin.id)) {
         withheldFix.current = { originId: origin.id, location };
         return;
       }
@@ -89,7 +92,7 @@ export function useWaypointFields() {
     return () => {
       active = false;
     };
-  }, [isOpen, myLocationLabel, setWaypoint, requestFix, hasDraft]);
+  }, [isOpen, myLocationLabel, setWaypoint, requestFix]);
 
   // Autocomplete for the currently focused waypoint input
   const suggesting = focusedField !== null && !listClosed;
@@ -153,6 +156,20 @@ export function useWaypointFields() {
     [blurTimer],
   );
 
+  /** Puts back the stop that was chosen before its field was typed in. */
+  const restoreStop = useCallback(
+    (index: number) => {
+      const waypoint = waypoints[index];
+      const replaced = waypoint && replacedStop(waypoint.id);
+      if (!replaced) return;
+      clearDraft(waypoint.id);
+      setWaypoint(index, replaced.coords, replaced.label, replaced.place);
+      // Choosing a place drops the zone of the stop's times; this is still the same place.
+      if (replaced.schedule) setWaypointSchedule(index, replaced.schedule);
+    },
+    [waypoints, replacedStop, clearDraft, setWaypoint, setWaypointSchedule],
+  );
+
   const onInputChange = useCallback(
     (index: number, value: string) => {
       const waypoint = waypoints[index];
@@ -166,14 +183,21 @@ export function useWaypointFields() {
         setWaypoint(index, withheld.location, myLocationLabel);
         return;
       }
-      if (value) {
-        setDraft(waypoint, searchTextOf(value));
+      const text = value && searchTextOf(value);
+      const earlier = replacedStop(waypoint.id);
+      if (earlier && text === earlier.label) {
+        restoreStop(index);
         return;
       }
-      clearDraft(waypoint.id);
-      setWaypoint(index, null, "");
+      // Text names no place until a suggestion is chosen. Left in place, the
+      // earlier stop would still be planned, drawn, shared and navigated to
+      // under a field that says something else.
+      const replaced = waypoint.coords ? waypoint : earlier;
+      if (waypoint.coords || waypoint.label) setWaypoint(index, null, "");
+      if (text || replaced) setDraft(waypoint.id, { text, replaced });
+      else clearDraft(waypoint.id);
     },
-    [waypoints, setDraft, clearDraft, setWaypoint, myLocationLabel],
+    [waypoints, replacedStop, restoreStop, setDraft, clearDraft, setWaypoint, myLocationLabel],
   );
 
   const selectSuggestion = (result: AutocompleteResult) => {
@@ -203,7 +227,7 @@ export function useWaypointFields() {
   // but only for typed text: a chosen stop stays as it is.
   const chooseFirst = useEffectEvent(() => {
     const waypoint = focusedField === null ? undefined : waypoints[focusedField];
-    if (waypoint && hasDraft(waypoint.id) && suggestions[0]) selectSuggestion(suggestions[0]);
+    if (waypoint && hasTypedStop(waypoint.id) && suggestions[0]) selectSuggestion(suggestions[0]);
   });
   useEffect(() => {
     if (!entered || !settled) return;
@@ -269,6 +293,8 @@ export function useWaypointFields() {
     },
     onBlur,
     onRemove,
+    replacedStop,
+    restoreStop,
     onUseMyLocation: userLocation ? fillMyLocation : undefined,
     focusWaypoint,
     openStopSearch,

@@ -1,9 +1,7 @@
 "use client";
 
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
 import { useDirectionsStore } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { EvPlanActions } from "@/components/panels/directions/EvPlanActions";
 import { EvPlanCard } from "@/components/panels/directions/EvPlanCard";
@@ -12,7 +10,6 @@ import { FlightPanel } from "@/components/panels/directions/FlightPanel";
 import { RidePanel } from "@/components/panels/directions/RidePanel";
 import { RouteGapNote } from "@/components/panels/directions/RouteGapNote";
 import { TransitChainView } from "@/components/panels/directions/TransitChainView";
-import { waypointPlaceholder } from "@/components/panels/directions/WaypointList";
 import { GroundRouteResults } from "./GroundRouteResults";
 import {
   NoRoutesFound,
@@ -31,6 +28,8 @@ interface DirectionsResultsProps {
   recovery: RouteRecoveryActions;
   details: DirectionsDetailsNavigation;
   onNotify: (message: string) => void;
+  /** What to do about the first stop without a place, if there is one. */
+  missingStopNote: ReactNode;
 }
 
 /** The answer area under the trip form, for the active mode. */
@@ -40,19 +39,27 @@ export function DirectionsResults({
   recovery,
   details,
   onNotify,
+  missingStopNote,
 }: DirectionsResultsProps) {
-  const t = useTranslations("directions");
   const { mode, isEvMode, waypoints } = useDirectionsStore(
     useShallow((s) => ({ mode: s.mode, isEvMode: s.isEvMode, waypoints: s.waypoints })),
   );
 
-  if (mode === "flying") return <FlightPanel />;
+  if (mode === "flying") {
+    return (
+      <>
+        {missingStopNote}
+        <FlightPanel />
+      </>
+    );
+  }
 
   if (mode === "ride") {
     // Ride mode plans the road route like driving; only its results area differs.
     const route = ground.directionsQuery.isError ? undefined : ground.directions.data?.routes[0];
     return (
       <>
+        {missingStopNote}
         {ground.allWaypointsFilled && (
           <RouteResultStates state={ground.directions} recovery={recovery} />
         )}
@@ -66,14 +73,7 @@ export function DirectionsResults({
   }
 
   if (!ground.allWaypointsFilled && !(mode === "transit" && transit.isImported)) {
-    const missing = waypoints.findIndex((waypoint) => !waypoint.coords);
-    return (
-      <Box sx={{ px: 2, py: 3, textAlign: "center" }}>
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {waypointPlaceholder(t, missing, waypoints.length)}
-        </Typography>
-      </Box>
-    );
+    return missingStopNote;
   }
 
   if (isEvMode) {
