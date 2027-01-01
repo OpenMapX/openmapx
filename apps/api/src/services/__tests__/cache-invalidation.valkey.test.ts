@@ -1,5 +1,6 @@
 import Redis from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { openRedisClient } from "../../redis";
 import { CacheInvalidation } from "../cache-invalidation";
 import { createDisposableValkeyFixture } from "./support/disposable-valkey-fixture";
 
@@ -14,11 +15,10 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
 
     beforeAll(async () => {
       fixture = await createDisposableValkeyFixture();
-      // Subscribers inherit client options through duplicate(); use production's eager semantics.
-      redis = new Redis({ ...fixture.options, lazyConnect: false });
-      await new Promise<void>((resolve, reject) => {
-        redis.once("ready", resolve);
-        redis.once("error", reject);
+      // Lazy and without a queue, as in production. Subscribers inherit both through duplicate().
+      redis = new Redis(fixture.options);
+      await openRedisClient(redis, (error) => {
+        throw error;
       });
       first = new CacheInvalidation(redis);
       second = new CacheInvalidation(redis);

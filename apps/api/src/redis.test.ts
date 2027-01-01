@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRedisClient } from "./redis";
+import { createRedisClient, openRedisClient } from "./redis";
 
 const dirs: string[] = [];
 
@@ -53,6 +53,28 @@ describe("Redis password file", () => {
       else process.env.REDIS_PASSWORD_FILE = originalPasswordFile;
       vi.resetModules();
     }
+  });
+});
+
+describe("opening a client", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("stops waiting for a store that accepts the connection but never answers", async () => {
+    vi.useFakeTimers();
+    const unavailable = vi.fn();
+    const opened = openRedisClient(
+      { status: "wait", connect: () => new Promise(() => {}) },
+      unavailable,
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await opened;
+    expect(unavailable).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a client alone that is connecting already", async () => {
+    const connect = vi.fn();
+    await openRedisClient({ status: "connecting", connect }, vi.fn());
+    expect(connect).not.toHaveBeenCalled();
   });
 });
 

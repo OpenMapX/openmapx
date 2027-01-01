@@ -12,4 +12,4 @@ All pre-beta installations need the new database baseline. Anonymous public read
 
 ## Required action
 
-Install with an empty database and new storage. Do not reuse a pre-beta database or restore a backup from an earlier baseline. For authenticated endpoints, [configure proxy authentication](../docs/docs/guides/openconditions.md#authenticate-a-remote-endpoint). Keep the vault key with the backup. Keep each backup with its matching release.
+Install with an empty database and new storage. Do not reuse a pre-beta database or restore a backup from an earlier baseline. A database installed from a build of December 29, 2026 to January 1, 2027 keeps a trigger function that fails in SQL sessions without `public` in their search path. Install again, or run `ALTER FUNCTION public.openmapx_retire_endpoint_credential() SET search_path = public, pg_temp;` once. For authenticated endpoints, [configure proxy authentication](../docs/docs/guides/openconditions.md#authenticate-a-remote-endpoint). Keep the vault key with the backup. Keep each backup with its matching release.

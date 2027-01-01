@@ -79,6 +79,13 @@ until docker exec "$postgis" pg_isready --host 127.0.0.1 --username postgres --d
   sleep 1
 done
 
+for store in "$valkey" "$control"; do
+  until [[ "$(docker exec --env REDISCLI_AUTH="$redis_password" "$store" redis-cli ping 2>/dev/null)" == PONG ]]; do
+    ((SECONDS < deadline)) || fail "Valkey did not become ready within ${timeout_seconds}s"
+    sleep 1
+  done
+done
+
 settings=(
   "DATABASE_URL=postgresql://postgres:$postgres_password@openmapx-postgis:5432/openmapx"
   "REDIS_URL=redis://openmapx-redis:6379"
@@ -103,14 +110,18 @@ docker run --detach --name "$api" --network "$network" \
   "$image" >/dev/null
 
 # Status is a process-wide snapshot: 200 with unavailable=false means a probe
-# has completed. Both platform dependencies must be up, since a boot that
-# cannot reach either one is not a working API.
+# has completed. Both platform dependencies must be up in the first answer.
+# They were up before the API started, so a later recovery would only hide that
+# the API began serving without its connections.
 probe='
   fetch("http://127.0.0.1:3001/api/status", { signal: AbortSignal.timeout(10000) })
     .then(async (response) => {
       const body = await response.json();
       const up = (id) => body.services?.some((s) => s.id === id && s.status === "up");
-      process.exit(response.status === 200 && body.unavailable === false && up("postgresql") && up("redis") ? 0 : 1);
+      if (response.status !== 200 || body.unavailable !== false) process.exit(1);
+      if (up("postgresql") && up("redis")) process.exit(0);
+      console.log(JSON.stringify(body.services?.map(({ id, status }) => ({ id, status }))));
+      process.exit(3);
     })
     .catch(() => process.exit(1));
 '
@@ -121,10 +132,13 @@ while ((SECONDS < deadline)); do
   if [[ "$state" != "running" ]]; then
     fail "the API container stopped ($state, exit code $(docker inspect --format '{{.State.ExitCode}}' "$api"))"
   fi
-  if docker exec "$api" node -e "$probe" >/dev/null 2>&1; then
+  answer=0
+  services="$(docker exec "$api" node -e "$probe" 2>/dev/null)" || answer=$?
+  if ((answer == 0)); then
     echo "API image boot check passed: $image reported ready after ${SECONDS}s"
     exit 0
   fi
+  ((answer != 3)) || fail "the first status answer has a dependency that is not up: $services"
   sleep 3
 done
 

@@ -77,4 +77,19 @@ describe("API migrations", () => {
       expect(shape(statement).replace(/;\s*$/, ""), statement.slice(0, 120)).not.toContain(";");
     }
   });
+
+  // A trigger runs in whatever session writes to its table. Without a path of
+  // its own, a function finds its tables only when that session's path holds
+  // them, which neither a restricted role nor the superuser's psql promises.
+  it("pins the search path of every function", () => {
+    const functions = customStatements().filter((statement) =>
+      /^CREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s/i.test(statement),
+    );
+    expect(functions.length).toBeGreaterThan(0);
+    for (const statement of functions) {
+      expect(shape(statement), statement.slice(0, 120)).toMatch(
+        /\sSET\s+search_path\s*=\s*public,\s*pg_temp\s/i,
+      );
+    }
+  });
 });
