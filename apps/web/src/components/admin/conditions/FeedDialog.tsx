@@ -16,13 +16,9 @@ import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import type {
-  ConditionsAdministration,
-  ConditionsConfiguration,
-  ConditionsFeedDetail,
-} from "@openmapx/core/api-contracts";
+import type { ConditionsAdministration, ConditionsFeedDetail } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
@@ -31,38 +27,50 @@ import { ErrorState } from "../shared/ErrorState";
 import { MetaRow } from "../shared/MetaRow";
 import { useConditionsActions } from "./ConditionsActions";
 import { ConditionsTermChanges, ConditionsTerms } from "./ConditionsTerms";
+import { FeedDataSummary } from "./FeedData";
 import { FeedStateChip } from "./FeedStateChip";
 import { useAmounts } from "./useAmounts";
 
-/** What a traffic feed can be cut down to. The service refuses one that a feed does not offer, and names those it does. */
-const OUTPUTS = ["speeds", "volumes", "channels", "overlays", "history"] as const;
-/** What every traffic feed offers, to start a choice from. */
-const COMMON_OUTPUTS = ["speeds", "overlays"] as const;
 const ROLES = ["primary", "heavy"] as const;
 const PURPOSES = ["display", "routing"] as const;
-type Settings = ConditionsConfiguration["feeds"][string];
+interface Choice<Name extends string> {
+  name: Name;
+  label: string;
+  /** It is nothing without one of these. */
+  needs?: readonly string[];
+}
 
-function Choices<const Name extends string>({
+/** Whether something a choice needs is kept. */
+const usable = (needs: readonly string[] | undefined, kept: readonly string[]) =>
+  !needs?.length || needs.some((name) => kept.includes(name));
+
+/** What is left of a choice once everything that needs something else is gone with it. */
+function consistent<Name extends string>(choices: readonly Choice<Name>[], kept: Name[]): Name[] {
+  const left = choices.flatMap(({ name, needs }) =>
+    kept.includes(name) && usable(needs, kept) ? [name] : [],
+  );
+  return left.length === kept.length ? left : consistent(choices, left);
+}
+
+function Choices<Name extends string>({
   label,
   help,
-  names,
+  choices,
   value,
   onChange,
-  nameOf,
-  start = names,
 }: {
   label: string;
   help: string;
-  names: readonly Name[];
-  /** What is chosen first when not everything is wanted. */
-  start?: readonly Name[];
+  choices: readonly Choice<Name>[];
   /** Undefined keeps everything. */
   value: readonly string[] | undefined;
   onChange: (value: Name[] | undefined) => void;
-  nameOf: (name: Name) => string;
 }) {
   const t = useTranslations("adminConditions");
-  const kept = (name: Name) => value === undefined || value.includes(name);
+  const format = useFormatter();
+  const names = choices.map(({ name }) => name);
+  const kept = names.filter((name) => value === undefined || value.includes(name));
+  const labelOf = (wanted: string) => choices.find(({ name }) => name === wanted)?.label ?? wanted;
   return (
     <FormControl component="fieldset">
       <FormLabel component="legend">{label}</FormLabel>
@@ -72,32 +80,45 @@ function Choices<const Name extends string>({
             <Checkbox
               size="small"
               checked={value === undefined}
-              onChange={(event) => onChange(event.target.checked ? undefined : [...start])}
+              onChange={(event) => onChange(event.target.checked ? undefined : names)}
             />
           }
           label={t("settings.everything")}
         />
         <Box sx={{ pl: 3, display: "flex", flexWrap: "wrap", columnGap: 2 }}>
-          {names.map((name) => (
-            <FormControlLabel
-              key={name}
-              disabled={value === undefined}
-              control={
-                <Checkbox
-                  size="small"
-                  checked={kept(name)}
-                  onChange={(event) =>
-                    onChange(
-                      names.filter((other) =>
-                        other === name ? event.target.checked : kept(other),
-                      ),
-                    )
-                  }
-                />
-              }
-              label={nameOf(name)}
-            />
-          ))}
+          {choices.map(({ name, label: text, needs }) => {
+            const possible = usable(needs, kept);
+            return (
+              <FormControlLabel
+                key={name}
+                disabled={value === undefined || !possible}
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={kept.includes(name)}
+                    onChange={(event) =>
+                      onChange(
+                        consistent(
+                          choices,
+                          names.filter((other) =>
+                            other === name ? event.target.checked : kept.includes(other),
+                          ),
+                        ),
+                      )
+                    }
+                  />
+                }
+                label={
+                  possible
+                    ? text
+                    : t("settings.outputNeeds", {
+                        output: text,
+                        needs: format.list((needs ?? []).map(labelOf), { type: "disjunction" }),
+                      })
+                }
+              />
+            );
+          })}
         </Box>
       </FormGroup>
       <FormHelperText sx={{ mx: 0 }}>{help}</FormHelperText>
@@ -107,36 +128,40 @@ function Choices<const Name extends string>({
 
 function FeedSettings({
   feed,
-  current,
   administration,
 }: {
   feed: ConditionsFeedDetail;
-  current: Settings | undefined;
   administration: ConditionsAdministration;
 }) {
   const t = useTranslations("adminConditions");
+  const { interval: every } = useAmounts();
   const { review } = useConditionsActions();
+  const { choices, settings: current } = feed;
+  const endpoints = choices?.endpoints ?? [];
+  const maxPerMinute = choices?.maxPerMinute;
   const [role, setRole] = useState(current?.role ?? feed.role);
   const [outputs, setOutputs] = useState(current?.options?.outputs);
   const [uses, setUses] = useState(current?.options?.uses);
   const [keepRaw, setKeepRaw] = useState(current?.options?.keepRaw !== false);
   const [perMinute, setPerMinute] = useState(String(current?.options?.perMinute ?? ""));
-  const endpoints = Object.keys((feed.description?.resources as object | undefined) ?? {});
   const [intervals, setIntervals] = useState<Record<string, string>>(
     Object.fromEntries(
-      Object.entries(current?.cadence ?? {}).map(([name, value]) => [name, String(value ?? "")]),
+      Object.entries(current?.cadence ?? {}).map(([name, value]) => [name, String(value)]),
     ),
   );
-  const whole = (value: string) => value === "" || /^[1-9]\d{0,6}$/.test(value);
+  const within = (value: string, least: number, most = Number.POSITIVE_INFINITY) =>
+    value === "" ||
+    (/^[1-9]\d{0,6}$/.test(value) && Number(value) >= least && Number(value) <= most);
+  const perMinuteValid = within(perMinute, 1, maxPerMinute);
   const valid =
-    whole(perMinute) &&
-    Object.values(intervals).every(whole) &&
+    perMinuteValid &&
+    endpoints.every((endpoint) => within(intervals[endpoint.role] ?? "", endpoint.minCadenceSec)) &&
     (uses === undefined || uses.length > 0);
   // An approval that ended stays ended: accepting terms is the other button's decision.
   const approving = feed.state === "not_selected" || feed.state === "review_required";
   const submit = () => {
     const cadence: Record<string, number | null> = {};
-    for (const name of endpoints) {
+    for (const { role: name } of endpoints) {
       const value = intervals[name];
       if (value) cadence[name] = Number(value);
       else if (current?.cadence?.[name]) cadence[name] = null;
@@ -164,24 +189,28 @@ function FeedSettings({
       <Typography variant="subtitle1" component="h3">
         {t("settings.title")}
       </Typography>
-      {feed.product === "flow" && (
+      {choices && choices.outputs.length > 0 && (
         <Choices
           label={t("settings.outputs")}
           help={t("settings.outputsHelp")}
-          names={OUTPUTS}
-          start={COMMON_OUTPUTS}
+          choices={choices.outputs.map(({ name, title, needs }) => ({
+            name,
+            label: t("settings.output", { output: name, title }),
+            needs,
+          }))}
           value={outputs}
           onChange={setOutputs}
-          nameOf={(output) => t("settings.output", { output })}
         />
       )}
       <Choices
         label={t("settings.uses")}
         help={t("settings.usesHelp")}
-        names={PURPOSES}
+        choices={PURPOSES.map((name) => ({
+          name,
+          label: t("settings.purpose", { purpose: name }),
+        }))}
         value={uses}
         onChange={setUses}
-        nameOf={(purpose) => t("settings.purpose", { purpose })}
       />
       <TextField
         select
@@ -207,14 +236,14 @@ function FeedSettings({
           </MenuItem>
         ))}
       </TextField>
-      {endpoints.map((name) => (
+      {endpoints.map(({ role: name, minCadenceSec }) => (
         <TextField
           key={name}
           size="small"
           label={t("settings.interval", { endpoint: name })}
           value={intervals[name] ?? ""}
-          error={!whole(intervals[name] ?? "")}
-          helperText={t("settings.intervalHelp")}
+          error={!within(intervals[name] ?? "", minCadenceSec)}
+          helperText={t("settings.intervalHelp", { interval: every(minCadenceSec) })}
           onChange={(event) =>
             setIntervals((all) => ({ ...all, [name]: event.target.value.trim() }))
           }
@@ -225,17 +254,23 @@ function FeedSettings({
         size="small"
         label={t("settings.perMinute")}
         value={perMinute}
-        error={!whole(perMinute)}
-        helperText={t("settings.perMinuteHelp")}
+        error={!perMinuteValid}
+        helperText={
+          maxPerMinute === undefined
+            ? t("settings.perMinuteFree")
+            : t("settings.perMinuteHelp", { max: maxPerMinute })
+        }
         onChange={(event) => setPerMinute(event.target.value.trim())}
         slotProps={{ htmlInput: { inputMode: "numeric" } }}
       />
-      <FormControlLabel
-        control={
-          <Checkbox checked={keepRaw} onChange={(event) => setKeepRaw(event.target.checked)} />
-        }
-        label={t("settings.keepRaw")}
-      />
+      {choices?.keepsRaw && (
+        <FormControlLabel
+          control={
+            <Checkbox checked={keepRaw} onChange={(event) => setKeepRaw(event.target.checked)} />
+          }
+          label={t("settings.keepRaw")}
+        />
+      )}
       <Box>
         <Button variant={approving ? "contained" : "outlined"} disabled={!valid} onClick={submit}>
           {t(approving ? "settings.reviewApproval" : "settings.reviewChange")}
@@ -261,29 +296,21 @@ export function FeedDialog({
   const errorText = useConditionsError();
   const { queries } = useConditionsAdmin();
   const query = useQuery(queries.feed(id));
-  const configuration = useQuery(queries.configuration());
+  const data = useQuery(queries.status()).data?.feeds.find((entry) => entry.id === id)?.data;
   const feed = query.data;
-  const failed = query.isError ? query : configuration.isError ? configuration : null;
   const kept = feed?.kept;
-  const settable =
-    feed && !["disabled", "unavailable", "unknown"].includes(feed.state) && configuration.data;
+  const settable = feed && !["disabled", "unavailable", "unknown"].includes(feed.state);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper">
       <DialogHeader title={feed?.name ?? id} onClose={onClose} />
       <DialogContent dividers>
-        {(query.isPending || configuration.isPending) && !failed && (
+        {query.isPending && (
           <Box role="status" aria-label={common("loading")} sx={{ textAlign: "center", py: 3 }}>
             <CircularProgress size={24} />
           </Box>
         )}
-        {failed && (
-          <ErrorState
-            message={errorText(failed.error)}
-            onRetry={() => {
-              void query.refetch();
-              void configuration.refetch();
-            }}
-          />
+        {query.isError && (
+          <ErrorState message={errorText(query.error)} onRetry={() => void query.refetch()} />
         )}
         {feed && (
           <Stack sx={{ gap: 2.5 }}>
@@ -292,6 +319,9 @@ export function FeedDialog({
               <MetaRow label={t("feedId")} value={feed.id} />
               <MetaRow label={t("operator")} value={feed.operator} />
               <MetaRow label={t("intervalNow")} value={every(feed.cadenceSec)} />
+              {feed.selected && (
+                <MetaRow label={t("data.label")} value={<FeedDataSummary data={data} />} />
+              )}
               <MetaRow label={t("account")} value={feed.accounts.join(", ") || undefined} />
               <MetaRow
                 label={t("stored")}
@@ -340,9 +370,8 @@ export function FeedDialog({
             {settable && (
               <FeedSettings
                 // A change that was applied meanwhile starts the form afresh.
-                key={JSON.stringify(configuration.data.feeds[feed.id] ?? null)}
+                key={JSON.stringify(feed.settings ?? null)}
                 feed={feed}
-                current={configuration.data.feeds[feed.id]}
                 administration={administration}
               />
             )}

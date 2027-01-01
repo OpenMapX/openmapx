@@ -99,6 +99,11 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
     expect(feeds.body.length).toBeGreaterThan(250);
     const feed = await call("GET", "/feeds/fi-digitraffic-events");
     expect(feed.body.description.destinations).toEqual(["tie.digitraffic.fi"]);
+    expect(feed.body.choices).toMatchObject({ outputs: [], endpoints: [{ role: "main" }] });
+    const flow = await call("GET", "/feeds/fi-fintraffic-flow");
+    expect(flow.body.choices.outputs).toContainEqual(
+      expect.objectContaining({ name: "history", needs: ["speeds"] }),
+    );
     for (const path of [
       "/accounts",
       "/costs",
@@ -132,6 +137,8 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
 
   it("applies exactly what was previewed, once, in the administrator's name", async () => {
     const first = await review(limit());
+    // It holds the database, and says so by leaving out the warning that nothing does.
+    expect(first.preview.capacity.warnings).toEqual([]);
     const applied = await apply(first, "declare the disk");
     expect(applied).toMatchObject({
       status: 200,

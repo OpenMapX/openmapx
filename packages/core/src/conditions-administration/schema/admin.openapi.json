@@ -244,7 +244,18 @@
                               "type": "string"
                             },
                             "additionalProperties": {
-                              "type": "string"
+                              "type": "object",
+                              "properties": {
+                                "code": {
+                                  "type": "string",
+                                  "enum": ["version", "importer"],
+                                  "description": "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there"
+                                },
+                                "message": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["code", "message"]
                             }
                           },
                           "halted": {
@@ -292,10 +303,75 @@
                             "required": ["since", "role", "current"]
                           },
                           "problem": {
-                            "type": "string"
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": ["version", "importer"],
+                                "description": "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["code", "message"]
                           },
                           "waiting": {
-                            "type": "string"
+                            "type": "object",
+                            "properties": {
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "missing",
+                                  "deployment",
+                                  "conflict",
+                                  "revoked",
+                                  "unreadable",
+                                  "repurposed",
+                                  "login"
+                                ]
+                              },
+                              "names": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["reason", "names", "message"]
+                          },
+                          "data": {
+                            "description": "How its last poll ended and how current its data is; absent before the first",
+                            "type": "object",
+                            "properties": {
+                              "lastOutcome": {
+                                "type": "string",
+                                "enum": [
+                                  "changed",
+                                  "validated_unchanged",
+                                  "complete_empty",
+                                  "partial",
+                                  "failed",
+                                  "skipped_overlap",
+                                  "missing_configuration",
+                                  "held"
+                                ]
+                              },
+                              "confirmedAt": {
+                                "description": "When its publisher last confirmed what is stored",
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "freshUntil": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              }
+                            }
                           }
                         },
                         "required": ["id", "role", "approved"]
@@ -950,6 +1026,111 @@
                         },
                         "required": ["field"]
                       }
+                    },
+                    "choices": {
+                      "description": "The bounds of its settings, as its publisher and its importer have them",
+                      "type": "object",
+                      "properties": {
+                        "outputs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "needs": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": ["name", "title", "needs"]
+                          },
+                          "description": "The parts that can be left out; each is nothing without one of its `needs`"
+                        },
+                        "endpoints": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "role": {
+                                "type": "string"
+                              },
+                              "minCadenceSec": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["role", "minCadenceSec"]
+                          }
+                        },
+                        "maxPerMinute": {
+                          "type": "number"
+                        },
+                        "keepsRaw": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["outputs", "endpoints", "keepsRaw"]
+                    },
+                    "settings": {
+                      "description": "What is set for it now; absent for a feed that is not selected",
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": ["primary", "heavy"]
+                        },
+                        "paused": {
+                          "type": "boolean"
+                        },
+                        "cadence": {
+                          "readOnly": true,
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        },
+                        "options": {
+                          "type": "object",
+                          "properties": {
+                            "perMinute": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "keepRaw": {
+                              "type": "boolean",
+                              "const": false
+                            },
+                            "outputs": {
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "maxLength": 40
+                              }
+                            },
+                            "uses": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": ["display", "routing"]
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["role", "paused", "cadence", "options"]
                     },
                     "kept": {
                       "type": "object",
@@ -2618,11 +2799,22 @@
                           "id": {
                             "type": "string"
                           },
+                          "why": {
+                            "type": "string",
+                            "enum": [
+                              "terms",
+                              "deselected",
+                              "paused",
+                              "withdrawn",
+                              "recovering",
+                              "unused"
+                            ]
+                          },
                           "what": {
                             "type": "string"
                           }
                         },
-                        "required": ["id", "what"]
+                        "required": ["id", "why", "what"]
                       },
                       "description": "Taken away first, and kept so even where the rest fails"
                     },
@@ -3146,7 +3338,36 @@
                         "warnings": {
                           "type": "array",
                           "items": {
-                            "type": "string"
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "may_exceed",
+                                  "unknown",
+                                  "over_budget",
+                                  "beyond_area",
+                                  "no_limit"
+                                ],
+                                "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared"
+                              },
+                              "limit": {
+                                "type": "string",
+                                "enum": [
+                                  "downloadPerDay",
+                                  "databaseWritesPerDay",
+                                  "deviceWritesPerDay",
+                                  "databaseBytes"
+                                ]
+                              },
+                              "feed": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["code", "message"]
                           }
                         }
                       },
@@ -4420,7 +4641,36 @@
                             "warnings": {
                               "type": "array",
                               "items": {
-                                "type": "string"
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string",
+                                    "enum": [
+                                      "may_exceed",
+                                      "unknown",
+                                      "over_budget",
+                                      "beyond_area",
+                                      "no_limit"
+                                    ],
+                                    "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared"
+                                  },
+                                  "limit": {
+                                    "type": "string",
+                                    "enum": [
+                                      "downloadPerDay",
+                                      "databaseWritesPerDay",
+                                      "deviceWritesPerDay",
+                                      "databaseBytes"
+                                    ]
+                                  },
+                                  "feed": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["code", "message"]
                               }
                             }
                           },

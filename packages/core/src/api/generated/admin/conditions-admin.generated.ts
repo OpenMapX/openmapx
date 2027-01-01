@@ -409,21 +409,8 @@ export type ListConditionsAccounts200ItemLogin = {
   error?: string;
 };
 
-export type ListConditionsAccounts200ItemWaitingItemGapReason =
-  (typeof ListConditionsAccounts200ItemWaitingItemGapReason)[keyof typeof ListConditionsAccounts200ItemWaitingItemGapReason];
-
-export const ListConditionsAccounts200ItemWaitingItemGapReason = {
-  missing: "missing",
-  deployment: "deployment",
-  conflict: "conflict",
-  revoked: "revoked",
-  unreadable: "unreadable",
-  repurposed: "repurposed",
-  login: "login",
-} as const;
-
 export type ListConditionsAccounts200ItemWaitingItemGap = {
-  reason: ListConditionsAccounts200ItemWaitingItemGapReason;
+  reason: string;
   names: string[];
   message: string;
 };
@@ -3520,27 +3507,10 @@ export type GetConditionsCosts200CapacityFeedsItemBudget = {
   perDay?: number;
 };
 
-export type GetConditionsCosts200CapacityFeedsItemAcquiresWhat =
-  (typeof GetConditionsCosts200CapacityFeedsItemAcquiresWhat)[keyof typeof GetConditionsCosts200CapacityFeedsItemAcquiresWhat];
-
-export const GetConditionsCosts200CapacityFeedsItemAcquiresWhat = {
-  source: "source",
-  cell: "cell",
-} as const;
-
-export type GetConditionsCosts200CapacityFeedsItemAcquiresArea =
-  (typeof GetConditionsCosts200CapacityFeedsItemAcquiresArea)[keyof typeof GetConditionsCosts200CapacityFeedsItemAcquiresArea];
-
-export const GetConditionsCosts200CapacityFeedsItemAcquiresArea = {
-  inside: "inside",
-  beyond: "beyond",
-  unknown: "unknown",
-} as const;
-
 export type GetConditionsCosts200CapacityFeedsItemAcquires = {
-  what: GetConditionsCosts200CapacityFeedsItemAcquiresWhat;
+  what: string;
   coverage: string[];
-  area?: GetConditionsCosts200CapacityFeedsItemAcquiresArea;
+  area?: string;
   insideArea?: number;
 };
 
@@ -3876,6 +3846,14 @@ export type GetConditionsCosts200CapacityLimits = {
   downloadPerDay?: number;
 };
 
+export type GetConditionsCosts200CapacityWarningsItem = {
+  /** may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared */
+  code: string;
+  limit?: string;
+  feed?: string;
+  message: string;
+};
+
 /**
  * Null while no feed is approved
  */
@@ -3885,7 +3863,7 @@ export type GetConditionsCosts200Capacity = {
   memory: GetConditionsCosts200CapacityMemoryItem[];
   databaseBytes: number;
   limits: GetConditionsCosts200CapacityLimits;
-  warnings: string[];
+  warnings: GetConditionsCosts200CapacityWarningsItem[];
 } | null;
 
 export type GetConditionsCosts200 = {
@@ -5256,21 +5234,8 @@ export const ListConditionsFeeds200ItemBlocked = {
   unused: "unused",
 } as const;
 
-export type ListConditionsFeeds200ItemCredentialsReason =
-  (typeof ListConditionsFeeds200ItemCredentialsReason)[keyof typeof ListConditionsFeeds200ItemCredentialsReason];
-
-export const ListConditionsFeeds200ItemCredentialsReason = {
-  missing: "missing",
-  deployment: "deployment",
-  conflict: "conflict",
-  revoked: "revoked",
-  unreadable: "unreadable",
-  repurposed: "repurposed",
-  login: "login",
-} as const;
-
 export type ListConditionsFeeds200ItemCredentials = {
-  reason: ListConditionsFeeds200ItemCredentialsReason;
+  reason: string;
   names: string[];
   message: string;
 };
@@ -5654,21 +5619,8 @@ export const GetConditionsFeed200Blocked = {
   unused: "unused",
 } as const;
 
-export type GetConditionsFeed200CredentialsReason =
-  (typeof GetConditionsFeed200CredentialsReason)[keyof typeof GetConditionsFeed200CredentialsReason];
-
-export const GetConditionsFeed200CredentialsReason = {
-  missing: "missing",
-  deployment: "deployment",
-  conflict: "conflict",
-  revoked: "revoked",
-  unreadable: "unreadable",
-  repurposed: "repurposed",
-  login: "login",
-} as const;
-
 export type GetConditionsFeed200Credentials = {
-  reason: GetConditionsFeed200CredentialsReason;
+  reason: string;
   names: string[];
   message: string;
 };
@@ -5710,6 +5662,72 @@ export type GetConditionsFeed200ChangesItem = {
   field: string;
   was?: unknown;
   now?: unknown;
+};
+
+export type GetConditionsFeed200ChoicesOutputsItem = {
+  name: string;
+  title: string;
+  needs: string[];
+};
+
+export type GetConditionsFeed200ChoicesEndpointsItem = {
+  role: string;
+  minCadenceSec: number;
+};
+
+/**
+ * The bounds of its settings, as its publisher and its importer have them
+ */
+export type GetConditionsFeed200Choices = {
+  /** The parts that can be left out; each is nothing without one of its `needs` */
+  outputs: GetConditionsFeed200ChoicesOutputsItem[];
+  endpoints: GetConditionsFeed200ChoicesEndpointsItem[];
+  maxPerMinute?: number;
+  keepsRaw: boolean;
+};
+
+export type GetConditionsFeed200SettingsRole =
+  (typeof GetConditionsFeed200SettingsRole)[keyof typeof GetConditionsFeed200SettingsRole];
+
+export const GetConditionsFeed200SettingsRole = {
+  primary: "primary",
+  heavy: "heavy",
+} as const;
+
+export type GetConditionsFeed200SettingsCadence = { [key: string]: number };
+
+export type GetConditionsFeed200SettingsOptionsUsesItem =
+  (typeof GetConditionsFeed200SettingsOptionsUsesItem)[keyof typeof GetConditionsFeed200SettingsOptionsUsesItem];
+
+export const GetConditionsFeed200SettingsOptionsUsesItem = {
+  display: "display",
+  routing: "routing",
+} as const;
+
+export type GetConditionsFeed200SettingsOptions = {
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  perMinute?: number;
+  keepRaw?: false;
+  /**
+   * @maxItems 20
+   * @items.maxLength 40
+   */
+  outputs?: string[];
+  /** @minItems 1 */
+  uses?: GetConditionsFeed200SettingsOptionsUsesItem[];
+};
+
+/**
+ * What is set for it now; absent for a feed that is not selected
+ */
+export type GetConditionsFeed200Settings = {
+  role: GetConditionsFeed200SettingsRole;
+  paused: boolean;
+  cadence: GetConditionsFeed200SettingsCadence;
+  options: GetConditionsFeed200SettingsOptions;
 };
 
 export type GetConditionsFeed200Kept = {
@@ -5771,6 +5789,10 @@ export type GetConditionsFeed200 = {
   /** What a review covers: terms, destinations, requests, credentials by name */
   description?: GetConditionsFeed200Description;
   changes?: GetConditionsFeed200ChangesItem[];
+  /** The bounds of its settings, as its publisher and its importer have them */
+  choices?: GetConditionsFeed200Choices;
+  /** What is set for it now; absent for a feed that is not selected */
+  settings?: GetConditionsFeed200Settings;
   kept?: GetConditionsFeed200Kept;
 };
 
@@ -7312,21 +7334,8 @@ export type PreviewConditionsChange200FeedsItemHeld = {
   reason: PreviewConditionsChange200FeedsItemHeldReason;
 };
 
-export type PreviewConditionsChange200FeedsItemCredentialsReason =
-  (typeof PreviewConditionsChange200FeedsItemCredentialsReason)[keyof typeof PreviewConditionsChange200FeedsItemCredentialsReason];
-
-export const PreviewConditionsChange200FeedsItemCredentialsReason = {
-  missing: "missing",
-  deployment: "deployment",
-  conflict: "conflict",
-  revoked: "revoked",
-  unreadable: "unreadable",
-  repurposed: "repurposed",
-  login: "login",
-} as const;
-
 export type PreviewConditionsChange200FeedsItemCredentials = {
-  reason: PreviewConditionsChange200FeedsItemCredentialsReason;
+  reason: string;
   names: string[];
   message: string;
 };
@@ -7407,32 +7416,12 @@ export type PreviewConditionsChange200FeedsItem = {
 
 export type PreviewConditionsChange200RestrictsItem = {
   id: string;
+  why: string;
   what: string;
 };
 
-export type PreviewConditionsChange200BlockersItemCode =
-  (typeof PreviewConditionsChange200BlockersItemCode)[keyof typeof PreviewConditionsChange200BlockersItemCode];
-
-export const PreviewConditionsChange200BlockersItemCode = {
-  no_release: "no_release",
-  withdrawn: "withdrawn",
-  not_offered: "not_offered",
-  older_release: "older_release",
-  trust_expired: "trust_expired",
-  no_importer: "no_importer",
-  slot_mismatch: "slot_mismatch",
-  state_unreadable: "state_unreadable",
-  no_way_back: "no_way_back",
-  unknown_feed: "unknown_feed",
-  setting: "setting",
-  requalify: "requalify",
-  code_approval: "code_approval",
-  over_capacity: "over_capacity",
-  preflight: "preflight",
-} as const;
-
 export type PreviewConditionsChange200BlockersItem = {
-  code: PreviewConditionsChange200BlockersItemCode;
+  code: string;
   feed?: string;
   message: string;
   remedy: string;
@@ -7448,27 +7437,10 @@ export type PreviewConditionsChange200CapacityFeedsItemBudget = {
   perDay?: number;
 };
 
-export type PreviewConditionsChange200CapacityFeedsItemAcquiresWhat =
-  (typeof PreviewConditionsChange200CapacityFeedsItemAcquiresWhat)[keyof typeof PreviewConditionsChange200CapacityFeedsItemAcquiresWhat];
-
-export const PreviewConditionsChange200CapacityFeedsItemAcquiresWhat = {
-  source: "source",
-  cell: "cell",
-} as const;
-
-export type PreviewConditionsChange200CapacityFeedsItemAcquiresArea =
-  (typeof PreviewConditionsChange200CapacityFeedsItemAcquiresArea)[keyof typeof PreviewConditionsChange200CapacityFeedsItemAcquiresArea];
-
-export const PreviewConditionsChange200CapacityFeedsItemAcquiresArea = {
-  inside: "inside",
-  beyond: "beyond",
-  unknown: "unknown",
-} as const;
-
 export type PreviewConditionsChange200CapacityFeedsItemAcquires = {
-  what: PreviewConditionsChange200CapacityFeedsItemAcquiresWhat;
+  what: string;
   coverage: string[];
-  area?: PreviewConditionsChange200CapacityFeedsItemAcquiresArea;
+  area?: string;
   insideArea?: number;
 };
 
@@ -7806,13 +7778,21 @@ export type PreviewConditionsChange200CapacityLimits = {
   downloadPerDay?: number;
 };
 
+export type PreviewConditionsChange200CapacityWarningsItem = {
+  /** may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared */
+  code: string;
+  limit?: string;
+  feed?: string;
+  message: string;
+};
+
 export type PreviewConditionsChange200Capacity = {
   feeds: PreviewConditionsChange200CapacityFeedsItem[];
   totals: PreviewConditionsChange200CapacityTotals;
   memory: PreviewConditionsChange200CapacityMemoryItem[];
   databaseBytes: number;
   limits: PreviewConditionsChange200CapacityLimits;
-  warnings: string[];
+  warnings: PreviewConditionsChange200CapacityWarningsItem[];
 };
 
 export type PreviewConditionsChange200 = {
@@ -10018,7 +9998,13 @@ export const GetConditionsStatus200RolesItemRole = {
   heavy: "heavy",
 } as const;
 
-export type GetConditionsStatus200RolesItemProblems = { [key: string]: string };
+export type GetConditionsStatus200RolesItemProblems = {
+  [key: string]: {
+    /** version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there */
+    code: string;
+    message: string;
+  };
+};
 
 export type GetConditionsStatus200RolesItem = {
   role: GetConditionsStatus200RolesItemRole;
@@ -10067,14 +10053,52 @@ export type GetConditionsStatus200FeedsItemRunning = {
   current: boolean;
 };
 
+export type GetConditionsStatus200FeedsItemProblem = {
+  /** version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there */
+  code: string;
+  message: string;
+};
+
+export type GetConditionsStatus200FeedsItemWaiting = {
+  reason: string;
+  names: string[];
+  message: string;
+};
+
+export type GetConditionsStatus200FeedsItemDataLastOutcome =
+  (typeof GetConditionsStatus200FeedsItemDataLastOutcome)[keyof typeof GetConditionsStatus200FeedsItemDataLastOutcome];
+
+export const GetConditionsStatus200FeedsItemDataLastOutcome = {
+  changed: "changed",
+  validated_unchanged: "validated_unchanged",
+  complete_empty: "complete_empty",
+  partial: "partial",
+  failed: "failed",
+  skipped_overlap: "skipped_overlap",
+  missing_configuration: "missing_configuration",
+  held: "held",
+} as const;
+
+/**
+ * How its last poll ended and how current its data is; absent before the first
+ */
+export type GetConditionsStatus200FeedsItemData = {
+  lastOutcome?: GetConditionsStatus200FeedsItemDataLastOutcome;
+  /** When its publisher last confirmed what is stored */
+  confirmedAt?: string;
+  freshUntil?: string;
+};
+
 export type GetConditionsStatus200FeedsItem = {
   id: string;
   role: GetConditionsStatus200FeedsItemRole;
   approved: boolean;
   blocked?: GetConditionsStatus200FeedsItemBlocked;
   running?: GetConditionsStatus200FeedsItemRunning;
-  problem?: string;
-  waiting?: string;
+  problem?: GetConditionsStatus200FeedsItemProblem;
+  waiting?: GetConditionsStatus200FeedsItemWaiting;
+  /** How its last poll ended and how current its data is; absent before the first */
+  data?: GetConditionsStatus200FeedsItemData;
 };
 
 /**

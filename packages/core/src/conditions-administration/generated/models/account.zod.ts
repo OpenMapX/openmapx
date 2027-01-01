@@ -61,15 +61,7 @@ export const Account = zod.object({
     zod.object({
       id: zod.string(),
       gap: zod.object({
-        reason: zod.enum([
-          "missing",
-          "deployment",
-          "conflict",
-          "revoked",
-          "unreadable",
-          "repurposed",
-          "login",
-        ]),
+        reason: zod.string(),
         names: zod.array(zod.string()),
         message: zod.string(),
       }),

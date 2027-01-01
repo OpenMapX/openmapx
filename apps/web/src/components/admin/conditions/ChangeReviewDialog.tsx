@@ -44,6 +44,7 @@ import { MetaRow } from "../shared/MetaRow";
 import { ConditionsCosts } from "./ConditionsCosts";
 import { ConditionsTermChanges, ConditionsTerms } from "./ConditionsTerms";
 import { type Blocker, decisionBlockers } from "./conditionsDecision";
+import { ServiceText } from "./ServiceText";
 import { useAmounts } from "./useAmounts";
 
 type FeedPreview = ConditionsPreview["feeds"][number];
@@ -140,6 +141,8 @@ function FeedPart({
   const { interval: every } = useAmounts();
   const { outputs, interval, held, credentials } = feed;
   const list = (values: readonly string[]) => values.join(", ");
+  const parts = (names: readonly string[]) =>
+    list(names.map((output) => t("settings.output", { output, title: output })));
   return (
     <Accordion variant="outlined" disableGutters defaultExpanded={open}>
       <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -183,12 +186,12 @@ function FeedPart({
           ) : null}
           {outputs && (
             <>
-              <MetaRow label={t("review.keeps")} value={list(outputs.kept)} />
-              <MetaRow label={t("review.adds")} value={list(outputs.adds)} />
+              <MetaRow label={t("review.keeps")} value={parts(outputs.kept)} />
+              <MetaRow label={t("review.adds")} value={parts(outputs.adds)} />
               {outputs.removes.length > 0 && (
                 <Alert severity="warning">
                   {t("review.removes", {
-                    outputs: list(outputs.removes),
+                    outputs: parts(outputs.removes),
                     readings: outputs.stored?.readings ?? 0,
                     situations: outputs.stored?.situations ?? 0,
                   })}
@@ -210,8 +213,8 @@ function FeedPart({
                   key={audience}
                   label={audience}
                   value={[
-                    gains.length ? t("review.peerGains", { outputs: list(gains) }) : "",
-                    loses.length ? t("review.peerLoses", { outputs: list(loses) }) : "",
+                    gains.length ? t("review.peerGains", { outputs: parts(gains) }) : "",
+                    loses.length ? t("review.peerLoses", { outputs: parts(loses) }) : "",
                   ]
                     .filter(Boolean)
                     .join(", ")}
@@ -423,10 +426,10 @@ export function ChangeReviewDialog({
                     {t("review.restrictsNote")}
                   </Typography>
                   <Box component="ul" sx={{ m: 0, pl: 2.5, listStyle: "disc" }}>
-                    {preview.restricts.map(({ id, what }) => (
-                      <Typography key={`${id}:${what}`} component="li" variant="body2">
+                    {preview.restricts.map(({ id, why, what }) => (
+                      <Typography key={`${id}:${why}`} component="li" variant="body2">
                         {`${id}: `}
-                        <span lang="en">{what}</span>
+                        <ServiceText text={t("review.restriction", { why })} message={what} />
                       </Typography>
                     ))}
                   </Box>

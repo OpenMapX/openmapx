@@ -5531,7 +5531,7 @@
       "setupCurrent": "Saved on {date}, up to date",
       "setupOutdated": "Saved on {date}. Decisions were made since.",
       "setupNever": "Never saved. Save it on the host to be able to restore these choices.",
-      "freshness": "Check data freshness",
+      "freshness": "Open Coverage & freshness",
       "logs": "Open the service log",
       "unreadable": "The installed importer release cannot be read",
       "noRelease": "No importer release is installed",
@@ -5555,7 +5555,9 @@
       "why": "Why",
       "next": "Action",
       "open": "Open",
-      "openFeed": "Open {feed}"
+      "openFeed": "Open {feed}",
+      "notApproved": "Not approved. Nothing is fetched until you review it.",
+      "noRoom": "There is no room for its data. Free storage or raise the limit."
     },
     "recovery": {
       "state": "{state, select, held {This instance was restored and is held} rebuilding {This instance was restored and collects its data again} complete {The restore is complete} other {{state}}}",
@@ -5639,19 +5641,21 @@
       "review": "Change {feed}",
       "everything": "Everything",
       "outputs": "Keep",
-      "outputsHelp": "What you leave out is deleted in the background, and adding it again starts empty. Not every feed offers each part. The review names the ones it has.",
-      "output": "{output, select, speeds {Speeds and levels of service} volumes {Vehicle counts and occupancy} channels {Each lane and vehicle class} overlays {Congestion on the map} history {Past speeds and weekly profiles} other {{output}}}",
+      "outputsHelp": "What you leave out is deleted in the background, and adding it again starts empty.",
+      "output": "{output, select, speeds {Speeds and levels of service} volumes {Vehicle counts and occupancy} channels {Each lane and vehicle class} overlays {Congestion on the map} history {Past speeds and weekly profiles} traveltimes {Journey times along routes} other {{title}}}",
       "uses": "Collect for",
       "usesHelp": "A feed that serves none of these is not polled.",
       "purpose": "{purpose, select, display {Display} routing {Routing} other {{purpose}}}",
       "roleHelp": "The second process keeps large feeds from delaying the others. On-demand feeds stay with the primary one.",
       "interval": "Seconds between requests ({endpoint})",
-      "intervalHelp": "Leave empty for the release’s interval. You can ask less often, never more.",
+      "intervalHelp": "Empty keeps {interval}. You can ask less often, never more.",
       "perMinute": "Requests per minute at most",
-      "perMinuteHelp": "Leave empty for the publisher’s limit.",
-      "keepRaw": "Keep raw files, where the terms allow it",
+      "perMinuteHelp": "Empty keeps the publisher’s limit of {max, number}.",
+      "keepRaw": "Keep raw files",
       "reviewApproval": "Review and approve",
-      "reviewChange": "Review change"
+      "reviewChange": "Review change",
+      "outputNeeds": "{output} (needs {needs})",
+      "perMinuteFree": "The publisher states no limit. Empty sets none."
     },
     "review": {
       "loading": "Working out what this comes to. No publisher is contacted.",
@@ -5692,7 +5696,8 @@
       "notApplied": "Nothing of this preview is in force. You can apply it.",
       "apply": "Apply",
       "applying": "Applying…",
-      "again": "Preview again"
+      "again": "Preview again",
+      "restriction": "{why, select, terms {Its terms allow less.} deselected {It is deselected.} paused {It is paused.} withdrawn {Its importer was withdrawn.} recovering {It waits for the restore.} unused {It serves nothing it is collected for.} other {}}"
     },
     "costs": {
       "memoryBasis": "The service’s own limits",
@@ -5704,7 +5709,7 @@
       "measure": "Load",
       "amount": "Range",
       "restsOn": "Based on",
-      "name": "{measure, select, requestsPerDay {Requests a day} downloadPerDay {Downloads a day} databaseWritesPerDay {Database writes a day} deviceWritesPerDay {Disk writes a day} storedBytes {Storage} other {{measure}}}",
+      "name": "{measure, select, requestsPerDay {Requests a day} downloadPerDay {Downloads a day} databaseWritesPerDay {Database writes a day} deviceWritesPerDay {Disk writes a day} storedBytes {Storage} databaseBytes {Database size} other {{measure}}}",
       "basis": "{basis, select, declared {The feed’s definition} measured {Measured here} unknown {Unknown} other {{basis}}}",
       "part": "{count, number} {basis, select, declared {from definitions} measured {measured} unknown {unknown} other {{basis}}}",
       "unknown": "Unknown",
@@ -5715,7 +5720,8 @@
       "perFeed": "Load by feed",
       "age": "Age of the data",
       "area": "Area fetched",
-      "acquires": "{coverage}{area, select, inside {, inside your area} beyond {, more than your area} unknown {, extent unknown} other {}}"
+      "acquires": "{coverage}{area, select, inside {, inside your area} beyond {, more than your area} unknown {, extent unknown} other {}}",
+      "warning": "{code, select, may_exceed {{limit}: this may pass the limit.} unknown {{limit}: nobody can say whether this stays within the limit, because part of it is unknown.} over_budget {{feed} may need more requests a day than its publisher allows.} beyond_area {{feed} is fetched whole, however small your area is.} no_limit {{limit}: no limit is declared, so nothing stops the service before the disk is full.} other {}}"
     },
     "blocker": "{code, select, no_release {No importer release is installed.} withdrawn {The publisher withdrew this release.} not_offered {The publisher no longer offers this release.} older_release {This release is older than the installed one.} trust_expired {The publisher’s information has expired.} no_importer {No importer of the release reads this feed.} slot_mismatch {The importer does not fit this service.} state_unreadable {The release cannot read what the feed has stored.} no_way_back {There would be no way back from this release.} unknown_feed {The release has no such feed.} setting {A setting does not fit this feed.} requalify {This setting needs a fresh check first.} code_approval {New importers need your approval.} over_capacity {It passes a limit you declared.} preflight {A process cannot take it up.} other {{code}}}",
     "release": {
@@ -5854,7 +5860,21 @@
       "actor": "{origin, select, api {Former administrator ({name})} cli {{name}, on the host} image {The service, at start} other {{origin}: {name}}}",
       "action": "{action, select, update {Installed a release} rollback {Went back to a release} pin {Changed whether the release is kept} configure {Changed feeds or settings} deny {Denied feeds} pause {Paused feeds} resume {Resumed feeds} repair {Repaired} credentials {Changed credentials} login {Logged in} withdraw {The publisher withdrew something} restore {Restored a setup} other {{action}}}",
       "came": "{outcome, select, committed {In force at {revision}} restricted {Only restrictions, at {revision}} refused {Refused} other {{outcome}}}"
-    }
+    },
+    "data": {
+      "title": "Data of the selected feeds",
+      "about": "How the last poll ended and until when its data counts as current",
+      "label": "Data",
+      "lastPoll": "Last poll",
+      "confirmed": "Last confirmed",
+      "current": "Current",
+      "never": "Not polled yet",
+      "until": "Until {date}",
+      "expired": "Out of date since {date}",
+      "unknown": "Unknown",
+      "outcome": "{outcome, select, changed {New data} validated_unchanged {Nothing new} complete_empty {Nothing to report} partial {Read in part} failed {Failed} skipped_overlap {Skipped, the one before still ran} missing_configuration {Configuration missing} held {Held back, no room} other {{outcome}}}"
+    },
+    "problem": "{code, select, version {The process still reads this feed in another way than decided.} importer {The importer of this feed does not run there.} other {}}"
   },
   "adminCoverage": {
     "title": "Coverage & freshness",
@@ -6167,7 +6187,9 @@
       },
       "bindingReasons": "Why bindings were not routed",
       "noBindingReasons": "None reported",
-      "reasonCounts": "{situations, plural, one {# situation} other {# situations}}, {effects, plural, one {# effect} other {# effects}}"
+      "reasonCounts": "{situations, plural, one {# situation} other {# situations}}, {effects, plural, one {# effect} other {# effects}}",
+      "statusText": "{status, select, discovered {Not approved} paused {Paused} withdrawn {Importer withdrawn} recovering {Waits for the restore} unused {Serves nothing selected} missing_configuration {Not configured} graph_missing {Road graph missing} graph_partial {Road graph incomplete} graph_unknown {Road graph unknown} held {Held back, no room} failed {Failing} stale {Out of date} healthy {Working} unknown {Unknown} other {{status}}}",
+      "actionText": "{action, select, approve_source {Review and approve the source.} resume_feed {Resume the feed.} update_importers {Install an importer release that reads this feed.} resume_instance {Resume the restored instance on its host.} change_selection {Choose what the feed is collected for.} configure_credentials {Enter the credentials of the source.} import_graph {Import the road graph.} free_storage {Free storage or raise the declared limit.} investigate_poll_failures {Find out why the polls fail.} refresh_source {Check why the source brings nothing new.} other {{action}}}"
     }
   },
   "privacySetup": {

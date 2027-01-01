@@ -1,5 +1,3 @@
-import { Readable } from "node:stream";
-import { type Dispatcher, request } from "undici";
 import type { ZodType } from "zod";
 import { readBoundedJsonResponse } from "../http/fetchJson";
 import { Refusal } from "./generated/models/refusal.zod";
@@ -97,11 +95,10 @@ export async function conditionsAdministrationRequest<T>(
   let response: Response;
   try {
     // Nothing of the caller's own request is passed on: no cookie, origin or address.
-    // `fetch` adds `Sec-Fetch-Mode` by itself, by which the service tells a browser
-    // and refuses it. This sends the headers named here and follows no redirect.
-    const answer = await request(new URL(path, target.baseUrl), {
-      method: method as Dispatcher.HttpMethod,
-      body: body instanceof ReadableStream ? Readable.fromWeb(body as never) : (body as string),
+    response = await fetch(new URL(path, target.baseUrl), {
+      method,
+      body,
+      redirect: "error",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       headers: {
         ...Object.fromEntries(new Headers(options.headers)),
@@ -109,21 +106,12 @@ export async function conditionsAdministrationRequest<T>(
         authorization: `Bearer ${target.token}`,
         "openconditions-instance": target.instanceId,
       },
-    });
-    response = new Response(Readable.toWeb(answer.body) as ReadableStream, {
-      status: answer.statusCode,
-      headers: Object.entries(answer.headers).flatMap(([name, value]) =>
-        [value ?? []].flat().map((one): [string, string] => [name, one]),
-      ),
-    });
+      ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
+    } as RequestInit);
   } catch (error) {
     if (NOT_CONNECTED.has(connectionCode(error) ?? ""))
       throw new ConditionsAdministrationError("unreachable", "The service does not answer");
     throw lost("The service's answer was lost");
-  }
-  if (response.status < 400 && !response.ok) {
-    await response.body?.cancel().catch(() => {});
-    throw lost("The service answered with a redirect");
   }
   if (!response.ok) {
     const refusal = Refusal.safeParse(

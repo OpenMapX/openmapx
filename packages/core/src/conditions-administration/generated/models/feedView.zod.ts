@@ -31,15 +31,7 @@ export const FeedView = zod.object({
   accounts: zod.array(zod.string()),
   credentials: zod
     .object({
-      reason: zod.enum([
-        "missing",
-        "deployment",
-        "conflict",
-        "revoked",
-        "unreadable",
-        "repurposed",
-        "login",
-      ]),
+      reason: zod.string(),
       names: zod.array(zod.string()),
       message: zod.string(),
     })

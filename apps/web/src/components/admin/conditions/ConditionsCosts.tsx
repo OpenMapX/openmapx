@@ -11,6 +11,7 @@ import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
+import { ServiceText } from "./ServiceText";
 import { useAmounts } from "./useAmounts";
 
 const MEASURES = [
@@ -150,15 +151,21 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
       )}
       {capacity.warnings.length > 0 && (
         <Stack component="ul" sx={{ m: 0, pl: 2.5, gap: 0.25, listStyle: "disc" }}>
-          {capacity.warnings.map((warning) => (
+          {capacity.warnings.map(({ code, limit = "", feed = "", message }) => (
             <Typography
-              key={warning}
+              key={`${code}:${limit}:${feed}:${message}`}
               component="li"
               variant="body2"
-              lang="en"
               sx={{ display: "list-item" }}
             >
-              {warning}
+              <ServiceText
+                text={t("costs.warning", {
+                  code,
+                  limit: t("costs.name", { measure: limit }),
+                  feed,
+                })}
+                message={message}
+              />
             </Typography>
           ))}
         </Stack>

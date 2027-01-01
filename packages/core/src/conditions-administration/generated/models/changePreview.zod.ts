@@ -341,15 +341,7 @@ export const ChangePreview = zod.object({
         .optional(),
       credentials: zod
         .object({
-          reason: zod.enum([
-            "missing",
-            "deployment",
-            "conflict",
-            "revoked",
-            "unreadable",
-            "repurposed",
-            "login",
-          ]),
+          reason: zod.string(),
           names: zod.array(zod.string()),
           message: zod.string(),
         })
@@ -417,29 +409,14 @@ export const ChangePreview = zod.object({
     .array(
       zod.object({
         id: zod.string(),
+        why: zod.string(),
         what: zod.string(),
       }),
     )
     .describe("Taken away first, and kept so even where the rest fails"),
   blockers: zod.array(
     zod.object({
-      code: zod.enum([
-        "no_release",
-        "withdrawn",
-        "not_offered",
-        "older_release",
-        "trust_expired",
-        "no_importer",
-        "slot_mismatch",
-        "state_unreadable",
-        "no_way_back",
-        "unknown_feed",
-        "setting",
-        "requalify",
-        "code_approval",
-        "over_capacity",
-        "preflight",
-      ]),
+      code: zod.string(),
       feed: zod.string().optional(),
       message: zod.string(),
       remedy: zod.string(),

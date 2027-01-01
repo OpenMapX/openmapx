@@ -5531,7 +5531,7 @@
       "setupCurrent": "Gespeichert am {date}, aktuell",
       "setupOutdated": "Gespeichert am {date}. Seitdem gab es Entscheidungen.",
       "setupNever": "Noch nie gespeichert. Speichere ihn auf dem Host, um diese Auswahl wiederherstellen zu können.",
-      "freshness": "Aktualität der Daten prüfen",
+      "freshness": "Abdeckung und Aktualität öffnen",
       "logs": "Protokoll des Dienstes öffnen",
       "unreadable": "Die installierte Importer-Version ist nicht lesbar",
       "noRelease": "Es ist keine Importer-Version installiert",
@@ -5555,7 +5555,9 @@
       "why": "Warum",
       "next": "Aktion",
       "open": "Öffnen",
-      "openFeed": "{feed} öffnen"
+      "openFeed": "{feed} öffnen",
+      "notApproved": "Nicht freigegeben. Bis du ihn prüfst, wird nichts abgerufen.",
+      "noRoom": "Für seine Daten ist kein Platz. Gib Speicher frei oder erhöhe die Grenze."
     },
     "recovery": {
       "state": "{state, select, held {Diese Instanz wurde wiederhergestellt und wird angehalten} rebuilding {Diese Instanz wurde wiederhergestellt und sammelt ihre Daten neu} complete {Die Wiederherstellung ist abgeschlossen} other {{state}}}",
@@ -5639,19 +5641,21 @@
       "review": "{feed} ändern",
       "everything": "Alles",
       "outputs": "Behalten",
-      "outputsHelp": "Was du weglässt, wird im Hintergrund gelöscht. Fügst du es wieder hinzu, beginnt es leer. Nicht jeder Feed bietet jeden Teil. Die Prüfung nennt die vorhandenen.",
-      "output": "{output, select, speeds {Geschwindigkeiten und Verkehrslage} volumes {Fahrzeugzahlen und Belegung} channels {Jede Spur und Fahrzeugklasse} overlays {Stau auf der Karte} history {Frühere Geschwindigkeiten und Wochenprofile} other {{output}}}",
+      "outputsHelp": "Was du weglässt, wird im Hintergrund gelöscht. Fügst du es wieder hinzu, beginnt es leer.",
+      "output": "{output, select, speeds {Geschwindigkeiten und Verkehrslage} volumes {Fahrzeugzahlen und Belegung} channels {Jede Spur und Fahrzeugklasse} overlays {Stau auf der Karte} history {Frühere Geschwindigkeiten und Wochenprofile} traveltimes {Reisezeiten entlang von Strecken} other {{title}}}",
       "uses": "Sammeln für",
       "usesHelp": "Ein Feed, der nichts davon bedient, wird nicht abgerufen.",
       "purpose": "{purpose, select, display {Anzeige} routing {Routenplanung} other {{purpose}}}",
       "roleHelp": "Der zweite Prozess verhindert, dass große Feeds die anderen verzögern. Feeds auf Anfrage bleiben beim Hauptprozess.",
       "interval": "Sekunden zwischen Anfragen ({endpoint})",
-      "intervalHelp": "Leer lassen für das Intervall der Version. Du kannst seltener abfragen, aber nicht häufiger.",
+      "intervalHelp": "Leer gilt {interval}. Du kannst seltener abfragen, aber nicht häufiger.",
       "perMinute": "Höchstens Anfragen pro Minute",
-      "perMinuteHelp": "Leer lassen für das Limit des Herausgebers.",
-      "keepRaw": "Rohdateien behalten, wo die Bedingungen es erlauben",
+      "perMinuteHelp": "Leer gilt das Limit des Herausgebers von {max, number}.",
+      "keepRaw": "Rohdateien behalten",
       "reviewApproval": "Prüfen und freigeben",
-      "reviewChange": "Änderung prüfen"
+      "reviewChange": "Änderung prüfen",
+      "outputNeeds": "{output} (braucht {needs})",
+      "perMinuteFree": "Der Herausgeber nennt kein Limit. Leer setzt keines."
     },
     "review": {
       "loading": "Ermittle, was das bewirkt. Kein Herausgeber wird kontaktiert.",
@@ -5692,7 +5696,8 @@
       "notApplied": "Nichts aus dieser Vorschau ist wirksam. Du kannst sie anwenden.",
       "apply": "Anwenden",
       "applying": "Wird angewendet…",
-      "again": "Neue Vorschau"
+      "again": "Neue Vorschau",
+      "restriction": "{why, select, terms {Seine Bedingungen erlauben weniger.} deselected {Er wird abgewählt.} paused {Er wird pausiert.} withdrawn {Sein Importer wurde zurückgezogen.} recovering {Er wartet auf die Wiederherstellung.} unused {Er liefert nichts, wofür er gesammelt wird.} other {}}"
     },
     "costs": {
       "memoryBasis": "Grenzen des Dienstes",
@@ -5704,7 +5709,7 @@
       "measure": "Aufwand",
       "amount": "Spanne",
       "restsOn": "Beruht auf",
-      "name": "{measure, select, requestsPerDay {Anfragen pro Tag} downloadPerDay {Downloads pro Tag} databaseWritesPerDay {Datenbankschreiblast pro Tag} deviceWritesPerDay {Datenträgerschreiblast pro Tag} storedBytes {Speicher} other {{measure}}}",
+      "name": "{measure, select, requestsPerDay {Anfragen pro Tag} downloadPerDay {Downloads pro Tag} databaseWritesPerDay {Datenbankschreiblast pro Tag} deviceWritesPerDay {Datenträgerschreiblast pro Tag} storedBytes {Speicher} databaseBytes {Größe der Datenbank} other {{measure}}}",
       "basis": "{basis, select, declared {Definition des Feeds} measured {Hier gemessen} unknown {Unbekannt} other {{basis}}}",
       "part": "{count, number} {basis, select, declared {laut Definition} measured {gemessen} unknown {unbekannt} other {{basis}}}",
       "unknown": "Unbekannt",
@@ -5715,7 +5720,8 @@
       "perFeed": "Aufwand je Feed",
       "age": "Alter der Daten",
       "area": "Abgerufenes Gebiet",
-      "acquires": "{coverage}{area, select, inside {, innerhalb deines Gebiets} beyond {, mehr als dein Gebiet} unknown {, Ausdehnung unbekannt} other {}}"
+      "acquires": "{coverage}{area, select, inside {, innerhalb deines Gebiets} beyond {, mehr als dein Gebiet} unknown {, Ausdehnung unbekannt} other {}}",
+      "warning": "{code, select, may_exceed {{limit}: Die Grenze kann überschritten werden.} unknown {{limit}: Ob die Grenze eingehalten wird, lässt sich nicht sagen, weil ein Teil unbekannt ist.} over_budget {{feed} braucht womöglich mehr Anfragen pro Tag, als der Herausgeber erlaubt.} beyond_area {{feed} wird ganz abgerufen, wie klein dein Gebiet auch ist.} no_limit {{limit}: Es ist keine Grenze festgelegt. Nichts hält den Dienst auf, bevor der Datenträger voll ist.} other {}}"
     },
     "blocker": "{code, select, no_release {Es ist keine Importer-Version installiert.} withdrawn {Der Herausgeber hat diese Version zurückgezogen.} not_offered {Der Herausgeber bietet diese Version nicht mehr an.} older_release {Diese Version ist älter als die installierte.} trust_expired {Die Angaben des Herausgebers sind abgelaufen.} no_importer {Kein Importer der Version liest diesen Feed.} slot_mismatch {Der Importer passt nicht zu diesem Dienst.} state_unreadable {Die Version kann den gespeicherten Stand des Feeds nicht lesen.} no_way_back {Von dieser Version gäbe es keinen Weg zurück.} unknown_feed {Die Version kennt diesen Feed nicht.} setting {Eine Einstellung passt nicht zu diesem Feed.} requalify {Diese Einstellung braucht zuerst eine neue Prüfung.} code_approval {Neue Importer brauchen deine Zustimmung.} over_capacity {Es überschreitet eine von dir festgelegte Grenze.} preflight {Ein Prozess kann es nicht übernehmen.} other {{code}}}",
     "release": {
@@ -5854,7 +5860,21 @@
       "actor": "{origin, select, api {Ehemaliger Administrator ({name})} cli {{name}, auf dem Host} image {Der Dienst beim Start} other {{origin}: {name}}}",
       "action": "{action, select, update {Version installiert} rollback {Zu einer Version zurückgekehrt} pin {Festhalten der Version geändert} configure {Feeds oder Einstellungen geändert} deny {Feeds gesperrt} pause {Feeds pausiert} resume {Feeds fortgesetzt} repair {Repariert} credentials {Zugangsdaten geändert} login {Angemeldet} withdraw {Der Herausgeber hat etwas zurückgezogen} restore {Einrichtung wiederhergestellt} other {{action}}}",
       "came": "{outcome, select, committed {Wirksam ab {revision}} restricted {Nur Einschränkungen, ab {revision}} refused {Abgelehnt} other {{outcome}}}"
-    }
+    },
+    "data": {
+      "title": "Daten der ausgewählten Feeds",
+      "about": "Wie der letzte Abruf endete und bis wann seine Daten als aktuell gelten",
+      "label": "Daten",
+      "lastPoll": "Letzter Abruf",
+      "confirmed": "Zuletzt bestätigt",
+      "current": "Aktuell",
+      "never": "Noch nicht abgerufen",
+      "until": "Bis {date}",
+      "expired": "Veraltet seit {date}",
+      "unknown": "Unbekannt",
+      "outcome": "{outcome, select, changed {Neue Daten} validated_unchanged {Nichts Neues} complete_empty {Nichts zu melden} partial {Nur teilweise gelesen} failed {Fehlgeschlagen} skipped_overlap {Übersprungen, der vorige lief noch} missing_configuration {Konfiguration fehlt} held {Zurückgehalten, kein Platz} other {{outcome}}}"
+    },
+    "problem": "{code, select, version {Der Prozess liest diesen Feed noch anders als beschlossen.} importer {Der Importer dieses Feeds läuft dort nicht.} other {}}"
   },
   "adminCoverage": {
     "title": "Abdeckung und Aktualität",
@@ -6167,7 +6187,9 @@
       },
       "bindingReasons": "Warum Zuordnungen nicht ins Routing gehen",
       "noBindingReasons": "Keine gemeldet",
-      "reasonCounts": "{situations, plural, one {# Meldung} other {# Meldungen}}, {effects, plural, one {# Auswirkung} other {# Auswirkungen}}"
+      "reasonCounts": "{situations, plural, one {# Meldung} other {# Meldungen}}, {effects, plural, one {# Auswirkung} other {# Auswirkungen}}",
+      "statusText": "{status, select, discovered {Nicht freigegeben} paused {Pausiert} withdrawn {Importer zurückgezogen} recovering {Wartet auf die Wiederherstellung} unused {Liefert nichts Ausgewähltes} missing_configuration {Nicht konfiguriert} graph_missing {Straßengraph fehlt} graph_partial {Straßengraph unvollständig} graph_unknown {Straßengraph unbekannt} held {Zurückgehalten, kein Platz} failed {Schlägt fehl} stale {Veraltet} healthy {In Ordnung} unknown {Unbekannt} other {{status}}}",
+      "actionText": "{action, select, approve_source {Prüfe die Quelle und gib sie frei.} resume_feed {Setze den Feed fort.} update_importers {Installiere eine Importer-Version, die diesen Feed liest.} resume_instance {Setze die wiederhergestellte Instanz auf ihrem Host fort.} change_selection {Wähle, wofür der Feed gesammelt wird.} configure_credentials {Gib die Zugangsdaten der Quelle ein.} import_graph {Importiere den Straßengraphen.} free_storage {Gib Speicher frei oder erhöhe die festgelegte Grenze.} investigate_poll_failures {Finde heraus, warum die Abrufe fehlschlagen.} refresh_source {Prüfe, warum die Quelle nichts Neues liefert.} other {{action}}}"
     }
   },
   "privacySetup": {

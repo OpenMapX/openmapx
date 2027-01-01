@@ -22,6 +22,7 @@ import { ConditionsActionsProvider } from "./ConditionsActions";
 import { ConditionsUnavailable } from "./ConditionsUnavailable";
 import { DecisionsTab } from "./DecisionsTab";
 import { FeedsTab } from "./FeedsTab";
+import { needsAttention } from "./feedStanding";
 import { ImportersTab } from "./ImportersTab";
 import { LimitsTab } from "./LimitsTab";
 import { StatusTab } from "./StatusTab";
@@ -36,7 +37,7 @@ function Workspace({ administration }: { administration: ConditionsAdministratio
   const query = useQuery(queries.status());
   const status = query.data;
   const name = TABS[tab] ?? "status";
-  const waiting = status?.feeds.filter((feed) => feed.waiting || feed.problem).length ?? 0;
+  const waiting = status?.feeds.filter(needsAttention).length ?? 0;
   const needsStatus = ["status", "importers", "limits"].includes(name);
   return (
     <>

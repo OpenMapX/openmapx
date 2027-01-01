@@ -75,6 +75,19 @@ export function conditionsFixture(
         body: {
           ...sample.status,
           decisions,
+          // What was fetched last is as recent as the page that shows it.
+          feeds: sample.status.feeds.map((feed) =>
+            feed.data?.lastOutcome === "changed"
+              ? {
+                  ...feed,
+                  data: {
+                    lastOutcome: "changed",
+                    confirmedAt: new Date(Date.now() - 60_000).toISOString(),
+                    freshUntil: new Date(Date.now() + 540_000).toISOString(),
+                  },
+                }
+              : feed,
+          ),
           ...(state === "held" ? { recovery: sample.recovery } : {}),
           ...(state === "single" ? { roles: sample.status.roles.slice(0, 1) } : {}),
         },

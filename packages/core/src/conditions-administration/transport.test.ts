@@ -24,8 +24,10 @@ async function serve(
     seen.push(request);
     request.resume();
     request.on("end", () =>
-      // The service answers no browser, and takes any of these headers for one.
-      Object.keys(request.headers).some((name) => /^(cookie|origin|sec-fetch-.*)$/.test(name))
+      // The service answers no browser, and takes any of these headers for one. Node's own fetch sends `sec-fetch-mode`.
+      Object.keys(request.headers).some((name) =>
+        /^(cookie|origin|sec-fetch-(?!mode).*)$/.test(name),
+      )
         ? json(response, 403, { error: "browser", message: "servers only" })
         : answer(request, response),
     );
@@ -60,6 +62,18 @@ describe("conditions administration transport", () => {
       authorization: `Bearer ${token}`,
       "openconditions-instance": "maps.example.org",
     });
+    // The rest is what fetch adds to any request. Nothing tells of the administrator.
+    expect(Object.keys(seen[0]?.headers ?? {}).sort()).toEqual([
+      "accept",
+      "accept-encoding",
+      "accept-language",
+      "authorization",
+      "connection",
+      "host",
+      "openconditions-instance",
+      "sec-fetch-mode",
+      "user-agent",
+    ]);
   });
 
   it("passes a refusal on without the token or what was submitted", async () => {

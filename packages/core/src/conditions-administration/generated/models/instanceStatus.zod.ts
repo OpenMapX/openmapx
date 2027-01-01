@@ -38,6 +38,12 @@ export const instanceStatusRolesItemReleaseRegExp = new RegExp("^[0-9a-f]{64}$")
 export const instanceStatusFeedsItemRunningSinceRegExp = new RegExp(
   "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
 );
+export const instanceStatusFeedsItemDataConfirmedAtRegExp = new RegExp(
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+);
+export const instanceStatusFeedsItemDataFreshUntilRegExp = new RegExp(
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+);
 export const instanceStatusSetupExportedAtRegExp = new RegExp(
   "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
 );
@@ -132,7 +138,17 @@ export const InstanceStatus = zod.object({
         .max(instanceStatusRolesItemAdoptedRevisionMax),
       current: zod.boolean(),
       release: zod.string().regex(instanceStatusRolesItemReleaseRegExp).optional(),
-      problems: zod.record(zod.string(), zod.string()),
+      problems: zod.record(
+        zod.string(),
+        zod.object({
+          code: zod
+            .string()
+            .describe(
+              "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there",
+            ),
+          message: zod.string(),
+        }),
+      ),
       halted: zod.string().optional(),
     }),
   ),
@@ -151,8 +167,49 @@ export const InstanceStatus = zod.object({
           current: zod.boolean(),
         })
         .optional(),
-      problem: zod.string().optional(),
-      waiting: zod.string().optional(),
+      problem: zod
+        .object({
+          code: zod
+            .string()
+            .describe(
+              "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there",
+            ),
+          message: zod.string(),
+        })
+        .optional(),
+      waiting: zod
+        .object({
+          reason: zod.string(),
+          names: zod.array(zod.string()),
+          message: zod.string(),
+        })
+        .optional(),
+      data: zod
+        .object({
+          lastOutcome: zod
+            .enum([
+              "changed",
+              "validated_unchanged",
+              "complete_empty",
+              "partial",
+              "failed",
+              "skipped_overlap",
+              "missing_configuration",
+              "held",
+            ])
+            .optional(),
+          confirmedAt: zod.iso
+            .datetime({ offset: true })
+            .regex(instanceStatusFeedsItemDataConfirmedAtRegExp)
+            .optional()
+            .describe("When its publisher last confirmed what is stored"),
+          freshUntil: zod.iso
+            .datetime({ offset: true })
+            .regex(instanceStatusFeedsItemDataFreshUntilRegExp)
+            .optional(),
+        })
+        .optional()
+        .describe("How its last poll ended and how current its data is; absent before the first"),
     }),
   ),
   setup: zod

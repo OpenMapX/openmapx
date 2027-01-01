@@ -23,9 +23,30 @@ import { MetaRow } from "../shared/MetaRow";
 import { useClientPagination } from "../shared/tableHooks";
 import { useConditionsActions } from "./ConditionsActions";
 import { inForce } from "./conditionsDecision";
+import { FeedDataTable } from "./FeedData";
+import { noRoom, standsStill } from "./feedStanding";
+import { ServiceText } from "./ServiceText";
 
 /** The optional second process. */
 const HEAVY = "heavy";
+
+type Problem = NonNullable<ConditionsStatus["feeds"][number]["problem"]>;
+
+/** Why a process does not work for a feed, with the service's own words where they say more. */
+function Problem({ problem: { code, message } }: { problem: Problem }) {
+  const t = useTranslations("adminConditions");
+  const text = t("problem", { code });
+  return (
+    <>
+      <ServiceText text={text} message={message} />
+      {text && code === "importer" && (
+        <Box lang="en" sx={{ color: "text.secondary" }}>
+          {message}
+        </Box>
+      )}
+    </>
+  );
+}
 
 /** How far a restored instance is, and what it cannot get back. */
 function Recovery({ recovery }: { recovery: NonNullable<ConditionsStatus["recovery"]> }) {
@@ -86,7 +107,7 @@ export function StatusTab({
   const { act } = useConditionsActions();
   const { update } = useAdminQueryState();
   const { release, setup, trust, recovery, withdrawn, unreadable, feeds, roles, revision } = status;
-  const standing = feeds.filter((feed) => feed.waiting || feed.problem || feed.blocked);
+  const standing = feeds.filter(standsStill);
   const { paged, paginationProps } = useClientPagination(standing);
   const heavyFeeds = feeds.filter((feed) => feed.role === "heavy").length;
   const heavyOff = administration.heavy.state !== "enabled";
@@ -244,9 +265,10 @@ export function StatusTab({
                     </Typography>
                   )}
                   {Object.entries(role.problems).map(([what, problem]) => (
-                    <Typography key={what} variant="body2" lang="en">
-                      {`${what}: ${problem}`}
-                    </Typography>
+                    <div key={what}>
+                      {`${what}: `}
+                      <Problem problem={problem} />
+                    </div>
                   ))}
                   {!role.halted && Object.keys(role.problems).length === 0 && t("none")}
                 </Box>
@@ -282,8 +304,21 @@ export function StatusTab({
                 <TableCell role="cell" data-label={t("waiting.why")}>
                   <Box>
                     {feed.blocked && <div>{t("state", { state: feed.blocked })}</div>}
-                    {feed.waiting && <div lang="en">{feed.waiting}</div>}
-                    {feed.problem && <div lang="en">{feed.problem}</div>}
+                    {!feed.approved && !feed.blocked && <div>{t("waiting.notApproved")}</div>}
+                    {feed.waiting && (
+                      <div>
+                        {t("gap", {
+                          reason: feed.waiting.reason,
+                          names: feed.waiting.names.join(", "),
+                        })}
+                      </div>
+                    )}
+                    {feed.problem && (
+                      <div>
+                        <Problem problem={feed.problem} />
+                      </div>
+                    )}
+                    {noRoom(feed) && <div>{t("waiting.noRoom")}</div>}
                   </Box>
                 </TableCell>
                 <TableCell role="cell" data-label={t("waiting.next")} align="right">
@@ -300,6 +335,8 @@ export function StatusTab({
           </InventoryTable>
         )}
       </AdminTableSurface>
+
+      <FeedDataTable feeds={feeds} />
     </Stack>
   );
 }

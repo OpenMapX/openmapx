@@ -49,10 +49,7 @@ const failure = (status: number, code: string, error = "the service says why") =
 const configuration = {
   format: "openconditions-configuration/1",
   instance: "maps.example.org",
-  feeds: {
-    "fi-digitraffic-events": { role: "primary", options: { perMinute: 30 } },
-    "nl-ndw-flow": { role: "heavy", options: { outputs: ["speeds", "history"] } },
-  },
+  feeds: {},
   capacity: { databaseBytes: 2e11 },
 };
 
@@ -163,6 +160,40 @@ describe("status", () => {
     expect(adminTestHistory.read()).toContain("tab=feeds&source=nl-ndw-events");
   });
 
+  it("says in the reader's language why a feed stands still, and shows a code it does not know", async () => {
+    const [first, ...others] = sample.status.feeds;
+    replies["GET /status"] = () =>
+      Response.json({
+        ...sample.status,
+        feeds: [
+          { ...first, problem: { code: "slot", message: "its importer needs a newer service" } },
+          ...others.map((feed) =>
+            feed.id === "fi-fintraffic-flow"
+              ? { ...feed, blocked: undefined, data: { lastOutcome: "held" } }
+              : feed,
+          ),
+        ],
+      });
+    open("", "de");
+    const waiting = within(await screen.findByRole("table", { name: "Stillstehende Feeds" }));
+    expect(waiting.getByText("its importer needs a newer service")).toHaveAttribute("lang", "en");
+    expect(waiting.getByText("Der Importer dieses Feeds läuft dort nicht.")).toBeVisible();
+    expect(waiting.getByText(/Nicht freigegeben/)).toBeVisible();
+    expect(waiting.getByText(/Dieser Feed wartet auf Zugangsdaten: sg-lta.api_key/)).toBeVisible();
+    expect(waiting.getByText(/ist kein Platz/)).toBeVisible();
+    expect(screen.getByLabelText("5 Feeds brauchen Aufmerksamkeit")).toBeVisible();
+  });
+
+  it("shows how current the data of each selected feed is, what is out of date first", async () => {
+    open();
+    const data = within(await screen.findByRole("table", { name: "Data of the selected feeds" }));
+    const rows = data.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent(/fi-fintraffic-flow.*Nothing new.*Out of date since/);
+    expect(rows[1]).toHaveTextContent(/Not polled yet.*Unknown/);
+    expect(rows[4]).toHaveTextContent(/fi-digitraffic-events.*New data.*Until/);
+  });
+
   it("says that assigned feeds wait while the second process is off", async () => {
     replies["GET "] = () =>
       Response.json({ ...administration, heavy: { ...administration.heavy, state: "off" } });
@@ -270,6 +301,50 @@ describe("feeds", () => {
     });
   });
 
+  it("offers what the feed has, within its publisher's bounds", async () => {
+    const user = userEvent.setup();
+    open("?tab=feeds&source=nl-ndw-flow");
+    const dialog = within(await screen.findByRole("dialog", { name: "NDW measured speeds" }));
+    expect(await dialog.findByText("Not polled yet")).toBeVisible();
+    const box = (name: string) => dialog.getByRole("checkbox", { name });
+    await user.click(box("Vehicle counts and occupancy"));
+    await user.click(box("Each lane and vehicle class"));
+    // The history is of the speeds and goes with them. Lanes still have the counts.
+    await user.click(box("Speeds and levels of service"));
+    expect(
+      box("Past speeds and weekly profiles (needs Speeds and levels of service)"),
+    ).toBeDisabled();
+    expect(box("Each lane and vehicle class")).toBeChecked();
+    expect(dialog.queryByRole("checkbox", { name: "Keep raw files" })).toBeNull();
+
+    const interval = dialog.getByRole("textbox", { name: "Seconds between requests (sites)" });
+    expect(interval).toHaveAccessibleDescription(/Empty keeps 1 day/);
+    await user.type(interval, "3600");
+    expect(interval).toBeInvalid();
+    expect(dialog.getByRole("button", { name: "Review change" })).toBeDisabled();
+    await user.clear(interval);
+    await user.click(dialog.getByRole("button", { name: "Review change" }));
+    await waitFor(() => expect(requests("POST", "/preview")).toHaveLength(1));
+    expect(requests("POST", "/preview")[0]?.body).toMatchObject({
+      change: { feeds: { "nl-ndw-flow": { options: { outputs: ["volumes", "channels"] } } } },
+    });
+  });
+
+  it("starts from what is set, and offers no parts where a feed has none", async () => {
+    const user = userEvent.setup();
+    open("?tab=feeds&source=fi-digitraffic-events");
+    const dialog = within(await screen.findByRole("dialog", { name: "Digitraffic (Finland)" }));
+    const limit = await dialog.findByRole("textbox", { name: "Requests per minute at most" });
+    expect(limit).toHaveValue("30");
+    expect(limit).toHaveAccessibleDescription("Empty keeps the publisher’s limit of 60.");
+    expect(dialog.queryByRole("group", { name: "Keep" })).toBeNull();
+    expect(dialog.getByRole("checkbox", { name: "Keep raw files" })).toBeChecked();
+    await user.type(limit, "0");
+    expect(limit).toBeInvalid();
+    // Everything the form shows came with the feed itself.
+    expect(requests("GET", "/configuration")).toHaveLength(0);
+  });
+
   it("pauses with a reason and passes on why the service refused", async () => {
     const user = userEvent.setup();
     replies["POST /pause"] = () => failure(422, "CONDITIONS_REFUSED", "nothing to pause");
@@ -319,6 +394,7 @@ describe("the review of a change", () => {
     await user.click(await screen.findByRole("button", { name: "Review installation" }));
     const dialog = await screen.findByRole("dialog", { name: "Install importer release 12" });
     await within(dialog).findByText("Takes effect first");
+    expect(within(dialog).getByText("fi-digitraffic-events: Its terms allow less.")).toBeVisible();
     const headings = within(dialog)
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.textContent);
@@ -491,6 +567,9 @@ describe("limits, costs and decisions", () => {
     expect(totals.getAllByText(/^At least /).length).toBeGreaterThan(0);
     expect(totals.getByText("Unknown")).toBeVisible();
     expect(totals.getAllByText("1 measured, 1 unknown").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("fi-digitraffic-events is fetched whole, however small your area is."),
+    ).toBeVisible();
     await user.type(screen.getByRole("textbox", { name: "Downloads a day (GB)" }), "50");
     await user.click(button("Review limits"));
     await waitFor(() => expect(requests("POST", "/preview")).toHaveLength(1));

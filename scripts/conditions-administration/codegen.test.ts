@@ -32,6 +32,25 @@ describe("conditions administration client generation", () => {
     expect(model("instanceStatus")).not.toContain("strictObject");
   }, 90_000);
 
+  it("opens the codes that come with a text, and no others", async () => {
+    const { InstanceStatus } = await import(
+      "../../packages/core/src/conditions-administration/generated/models"
+    );
+    const { status } = await import(
+      "../../packages/core/src/conditions-administration/testing/fixtures"
+    );
+    const problem = (code: string) =>
+      InstanceStatus.shape.roles.safeParse([
+        { ...status.roles[0], problems: { "nl-ndw-flow": { code, message: "why" } } },
+      ]).success;
+    expect([problem("version"), problem("later")]).toEqual([true, true]);
+    const outcome = (lastOutcome: string) =>
+      InstanceStatus.shape.feeds.safeParse([
+        { id: "a", role: "primary", approved: true, data: { lastOutcome } },
+      ]).success;
+    expect([outcome("held"), outcome("later")]).toEqual([true, false]);
+  });
+
   it("refuses changed bytes, other operations and open requests", async () => {
     const source = await readFile(join(schema, "admin.openapi.json"), "utf8");
     const directory = await mkdtemp(join(tmpdir(), "conditions-administration-"));

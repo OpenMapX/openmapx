@@ -75,7 +75,11 @@ beforeAll(async () => {
       const body = Buffer.concat(chunks);
       received.push({ request, body });
       // As the service does: these headers make the caller a browser.
-      if (Object.keys(request.headers).some((name) => /^(cookie|origin|sec-fetch-.*)$/.test(name)))
+      if (
+        Object.keys(request.headers).some((name) =>
+          /^(cookie|origin|sec-fetch-(?!mode).*)$/.test(name),
+        )
+      )
         json(403, { error: "browser", message: "servers only" })(request, body, response);
       else answer(request, body, response);
     });

@@ -70,9 +70,9 @@ export const CapacityPreview = zod.object({
         })
         .optional(),
       acquires: zod.object({
-        what: zod.enum(["source", "cell"]),
+        what: zod.string(),
         coverage: zod.array(zod.string()),
-        area: zod.enum(["inside", "beyond", "unknown"]).optional(),
+        area: zod.string().optional(),
         insideArea: zod.number().optional(),
       }),
       lane: zod.enum(["small", "large", "stream"]),
@@ -302,7 +302,18 @@ export const CapacityPreview = zod.object({
       .max(capacityPreviewLimitsDownloadPerDayMax)
       .optional(),
   }),
-  warnings: zod.array(zod.string()),
+  warnings: zod.array(
+    zod.object({
+      code: zod
+        .string()
+        .describe(
+          "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared",
+        ),
+      limit: zod.string().optional(),
+      feed: zod.string().optional(),
+      message: zod.string(),
+    }),
+  ),
 });
 
 export type CapacityPreview = zod.input<typeof CapacityPreview>;

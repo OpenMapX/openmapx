@@ -177,7 +177,10 @@ function SourceEvidenceBody({
 
       {data.evidence.roadConditions && (
         <Section title={t("roadConditions.title")}>
-          <Detail label={t("roadConditions.status")} value={data.evidence.roadConditions.status} />
+          <Detail
+            label={t("roadConditions.status")}
+            value={t("roadConditions.statusText", { status: data.evidence.roadConditions.status })}
+          />
           <Detail
             label={t("roadConditions.changed")}
             value={countOrUnknown(data.evidence.roadConditions.changedCount)}
@@ -223,8 +226,8 @@ function SourceEvidenceBody({
           )}
           {data.evidence.roadConditions.action && (
             <CompactAlert severity="info">
-              {/* biome-ignore lint/plugin/noRawCodeCopy: the road-condition source writes this recommended action as text, not a code */}
-              {data.evidence.roadConditions.action}
+              {/* A provider may also write its own recommendation, which is shown as it is. */}
+              {t("roadConditions.actionText", { action: data.evidence.roadConditions.action })}
             </CompactAlert>
           )}
         </Section>
@@ -283,7 +286,11 @@ function SourceEvidenceBody({
         />
         <Detail
           label={t("sourceDrawer.message")}
-          value={source.latestAttempt.message ?? t("common.none")}
+          value={
+            source.latestAttempt.message
+              ? t("roadConditions.actionText", { action: source.latestAttempt.message })
+              : t("common.none")
+          }
         />
         {source.latestAttempt.job && (
           <Detail
@@ -296,7 +303,9 @@ function SourceEvidenceBody({
             <ListItem key={`${attempt.key}:${attempt.at ?? "none"}`} disableGutters>
               <ListItemText
                 primary={`${format.timestamp(attempt.at)}: ${t(`attempt.${attempt.outcome}`)}`}
-                secondary={attempt.message ?? undefined}
+                secondary={
+                  attempt.message && t("roadConditions.actionText", { action: attempt.message })
+                }
               />
             </ListItem>
           ))}

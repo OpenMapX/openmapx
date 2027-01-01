@@ -42,6 +42,16 @@ describe("administered conditions service", () => {
     expect(CONDITIONS_ADMINISTRATION_URL).toBe("http://openmapx-openconditions-ingest:4101");
   });
 
+  it("uses a port that fetch connects to", async () => {
+    // The Fetch standard blocks the ports of other protocols, which curl does not.
+    const { port } = new URL(CONDITIONS_ADMINISTRATION_URL);
+    const refusal = await fetch(`http://127.0.0.1:${port}`, { method: "HEAD" }).then(
+      () => undefined,
+      (error: Error) => (error.cause as Error).message,
+    );
+    expect(refusal).not.toBe("bad port");
+  });
+
   it("is ready when the installed service is enabled, reachable and has the listener", () => {
     expect(conditionsAdministrationGap([installed()])).toBeNull();
   });

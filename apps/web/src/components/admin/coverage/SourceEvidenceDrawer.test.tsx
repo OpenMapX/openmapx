@@ -1,4 +1,5 @@
 import type { CoverageSourceDetail } from "@openmapx/core/coverage";
+import { de, en } from "@openmapx/i18n";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@/test";
 import { SourceEvidenceDrawer } from "./SourceEvidenceDrawer";
@@ -135,10 +136,39 @@ it("shows binding buckets and an actionable missing-graph explanation in the exi
       onClose={() => undefined}
     />,
   );
-  expect(screen.getByText("Import Germany motorway graph")).toBeInTheDocument();
+  expect(screen.getByText("adminCoverage.roadConditions.actionText")).toBeInTheDocument();
   expect(screen.getByText("adminCoverage.roadConditions.binding.ambiguous")).toBeInTheDocument();
   expect(screen.getByText("adminCoverage.roadConditions.binding.noCoverage")).toBeInTheDocument();
 });
+
+it.each([
+  ["en", en],
+  ["de", de],
+] as const)(
+  "words in %s what a provider's feed waits for, and passes its own words on",
+  async (locale, messages) => {
+    const { createTranslator } = await vi.importActual<typeof import("next-intl")>("next-intl");
+    const t = createTranslator({ locale, messages, namespace: "adminCoverage.roadConditions" });
+    for (const status of ["discovered", "paused", "withdrawn", "recovering", "unused", "held"])
+      expect(t("statusText", { status })).not.toBe(status);
+    for (const action of [
+      "approve_source",
+      "resume_feed",
+      "update_importers",
+      "resume_instance",
+      "change_selection",
+      "configure_credentials",
+      "import_graph",
+      "free_storage",
+      "investigate_poll_failures",
+      "refresh_source",
+    ])
+      expect(t("actionText", { action })).not.toBe(action);
+    expect(t("actionText", { action: "Import Germany motorway graph" })).toBe(
+      "Import Germany motorway graph",
+    );
+  },
+);
 
 it("names why bindings were not routed, labelling an unknown reason plainly", () => {
   useCoverageSource.mockReturnValue({

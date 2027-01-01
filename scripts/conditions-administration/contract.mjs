@@ -55,9 +55,23 @@ function assertClosed(schema, where) {
 }
 
 /**
+ * Opens the codes an answer explains in words beside them. The publisher may
+ * add one at any time, and an answer with a closed list of them would be
+ * refused as a whole. Its text says what an unknown code means.
+ */
+function openCodes(schema) {
+  if (!schema || typeof schema !== "object") return;
+  const { properties } = schema;
+  if (properties?.message?.type === "string" || properties?.what?.type === "string")
+    for (const property of Object.values(properties))
+      if (property.type === "string") delete property.enum;
+  for (const value of Object.values(schema)) openCodes(value);
+}
+
+/**
  * The publisher's document with a name for each answer and request, so that
  * one shape is generated once. The document describes them inline, and nothing
- * about them changes here.
+ * about them changes here but the codes that are opened.
  */
 export function buildContract(document) {
   const source = structuredClone(document);
@@ -71,6 +85,7 @@ export function buildContract(document) {
     throw new Error(`The administration document has other operations: ${found.join(", ")}`);
 
   const answerOf = (id) => operations.get(id).responses[200].content[JSON_TYPE];
+  for (const id of operations.keys()) openCodes(answerOf(id).schema);
   const named = Object.entries(NAMES).map(([name, [id, ...path]]) => {
     const schema = path.reduce((value, key) => value?.[key], answerOf(id).schema);
     if (!schema) throw new Error(`The administration document has no ${name}`);

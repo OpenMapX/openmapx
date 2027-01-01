@@ -3,6 +3,15 @@
 // Upstream contract: AGPL-3.0-or-later; see schema/NOTICE.md.
 import * as zod from "zod";
 
+export const feedDetailSettingsOptionsPerMinuteExclusiveMin = 0;
+export const feedDetailSettingsOptionsPerMinuteMax = 9007199254740991;
+
+export const feedDetailSettingsOptionsOutputsItemMax = 40;
+
+export const feedDetailSettingsOptionsOutputsMax = 20;
+
+export const feedDetailSettingsOptionsUsesMin = 1;
+
 export const feedDetailKeptFeaturesMin = 0;
 export const feedDetailKeptFeaturesMax = 9007199254740991;
 
@@ -52,15 +61,7 @@ export const FeedDetail = zod.object({
   accounts: zod.array(zod.string()),
   credentials: zod
     .object({
-      reason: zod.enum([
-        "missing",
-        "deployment",
-        "conflict",
-        "revoked",
-        "unreadable",
-        "repurposed",
-        "login",
-      ]),
+      reason: zod.string(),
       names: zod.array(zod.string()),
       message: zod.string(),
     })
@@ -86,6 +87,52 @@ export const FeedDetail = zod.object({
       }),
     )
     .optional(),
+  choices: zod
+    .object({
+      outputs: zod
+        .array(
+          zod.object({
+            name: zod.string(),
+            title: zod.string(),
+            needs: zod.array(zod.string()),
+          }),
+        )
+        .describe("The parts that can be left out; each is nothing without one of its `needs`"),
+      endpoints: zod.array(
+        zod.object({
+          role: zod.string(),
+          minCadenceSec: zod.number(),
+        }),
+      ),
+      maxPerMinute: zod.number().optional(),
+      keepsRaw: zod.boolean(),
+    })
+    .optional()
+    .describe("The bounds of its settings, as its publisher and its importer have them"),
+  settings: zod
+    .object({
+      role: zod.enum(["primary", "heavy"]),
+      paused: zod.boolean(),
+      cadence: zod.record(zod.string(), zod.number()),
+      options: zod.object({
+        perMinute: zod
+          .int()
+          .gt(feedDetailSettingsOptionsPerMinuteExclusiveMin)
+          .max(feedDetailSettingsOptionsPerMinuteMax)
+          .optional(),
+        keepRaw: zod.literal(false).optional(),
+        outputs: zod
+          .array(zod.string().max(feedDetailSettingsOptionsOutputsItemMax))
+          .max(feedDetailSettingsOptionsOutputsMax)
+          .optional(),
+        uses: zod
+          .array(zod.enum(["display", "routing"]))
+          .min(feedDetailSettingsOptionsUsesMin)
+          .optional(),
+      }),
+    })
+    .optional()
+    .describe("What is set for it now; absent for a feed that is not selected"),
   kept: zod
     .object({
       features: zod.int().min(feedDetailKeptFeaturesMin).max(feedDetailKeptFeaturesMax),

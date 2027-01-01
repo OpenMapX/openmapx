@@ -123,12 +123,56 @@ export const description = {
   credentials: { names: [] },
 };
 
+const needs = (...names: string[]) => ({ needs: names });
+/** What can be set for a feed, as the service offers it, and what is set. */
+function settingsOf({ id, product, cadenceSec, role, state, selected }: FeedView) {
+  const flow = product === "flow";
+  return {
+    choices: {
+      outputs: flow
+        ? [
+            { name: "speeds", title: "speeds and levels of service of each site", ...needs() },
+            { name: "volumes", title: "vehicle counts and occupancy", ...needs() },
+            {
+              name: "channels",
+              title: "readings of each lane and vehicle class",
+              ...needs("speeds", "volumes"),
+            },
+            { name: "overlays", title: "congestion shown on the map", ...needs() },
+            { name: "history", title: "what the speeds were", ...needs("speeds") },
+          ]
+        : [],
+      endpoints: [
+        { role: "main", minCadenceSec: cadenceSec },
+        ...(flow ? [{ role: "sites", minCadenceSec: 86_400 }] : []),
+      ],
+      ...(flow ? {} : { maxPerMinute: 60 }),
+      keepsRaw: !flow,
+    },
+    ...(selected
+      ? {
+          settings: {
+            role,
+            paused: state === "paused",
+            cadence: {},
+            options:
+              id === "nl-ndw-flow"
+                ? { outputs: ["speeds", "history"] }
+                : id === "fi-digitraffic-events"
+                  ? { perMinute: 30 }
+                  : {},
+          },
+        }
+      : {}),
+  };
+}
+
 export function feedDetail(id: string): FeedDetail | undefined {
   const found = feeds.find((entry) => entry.id === id);
   if (!found) return undefined;
   return {
     ...found,
-    ...(found.state === "disabled" ? {} : { description }),
+    ...(found.state === "disabled" ? {} : { description, ...settingsOf(found) }),
     ...(found.state === "review_required"
       ? {
           changes: [
@@ -174,7 +218,13 @@ export const capacity: NonNullable<Costs["capacity"]> = {
   memory: [{ lane: "small", feeds: 2, bytes: 480_247_808 }],
   databaseBytes: 1.24e9,
   limits: { databaseBytes: 2e11, area: [4.7, 52.2, 5.1, 52.5] },
-  warnings: ["downloads and database writes of 1 feed are unknown until it was polled here"],
+  warnings: [
+    {
+      code: "beyond_area",
+      feed: "fi-digitraffic-events",
+      message: "fi-digitraffic-events is fetched whole (FI), however small the area is",
+    },
+  ],
 };
 
 export const decisions: readonly Decision[] = [
@@ -205,6 +255,7 @@ export const decisions: readonly Decision[] = [
   },
 ];
 
+const problem = { code: "importer", message: "its importer did not start within 30 s" };
 export const status: InstanceStatus = {
   instance: "maps.example.org",
   revision: 12,
@@ -238,7 +289,7 @@ export const status: InstanceStatus = {
       adoptedRevision: 11,
       current: false,
       release: DIGESTS.installed,
-      problems: { "nl-ndw-flow": "its importer did not start within 30 s" },
+      problems: { "nl-ndw-flow": problem },
     },
   ],
   feeds: [
@@ -247,25 +298,40 @@ export const status: InstanceStatus = {
       role: "primary",
       approved: true,
       running: { since: "2027-01-01T10:12:04.000Z", role: "primary", current: true },
+      data: {
+        lastOutcome: "changed",
+        confirmedAt: "2027-01-01T10:12:06.000Z",
+        // Current for as long as anybody looks at these samples.
+        freshUntil: "2099-01-01T10:22:06.000Z",
+      },
     },
-    { id: "fi-fintraffic-flow", role: "primary", approved: true, blocked: "paused" },
     {
-      id: "nl-ndw-events",
+      id: "fi-fintraffic-flow",
       role: "primary",
-      approved: false,
-      waiting: "its terms changed since it was approved",
+      approved: true,
+      blocked: "paused",
+      data: {
+        lastOutcome: "validated_unchanged",
+        confirmedAt: "2026-12-28T07:30:00.000Z",
+        freshUntil: "2026-12-28T07:40:00.000Z",
+      },
     },
+    { id: "nl-ndw-events", role: "primary", approved: false },
     {
       id: "nl-ndw-flow",
       role: "heavy",
       approved: true,
-      problem: "its importer did not start within 30 s",
+      problem,
     },
     {
       id: "sg-lta-events",
       role: "primary",
       approved: true,
-      waiting: "missing credentials: sg-lta.api_key",
+      waiting: {
+        reason: "missing",
+        names: ["sg-lta.api_key"],
+        message: "missing credentials: sg-lta.api_key",
+      },
     },
   ],
   setup: { exportedAt: "2026-12-20T09:00:00.000Z", revision: 9, current: false },
@@ -340,7 +406,7 @@ export const releasePreview: ChangePreview = {
       changes: [{ field: "terms.licence", was: "CC0-1.0", now: "CC-BY-4.0" }],
     },
   ],
-  restricts: [{ id: "fi-digitraffic-events", what: "its approval ends" }],
+  restricts: [{ id: "fi-digitraffic-events", why: "terms", what: "its terms allow less" }],
 };
 export const blockers: ChangePreview["blockers"] = [
   {
