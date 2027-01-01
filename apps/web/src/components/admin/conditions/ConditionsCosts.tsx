@@ -14,7 +14,7 @@ import { useClientPagination } from "../shared/tableHooks";
 import { ServiceText } from "./ServiceText";
 import { useAmounts } from "./useAmounts";
 
-const MEASURES = [
+const TOTALS = [
   "requestsPerDay",
   "downloadPerDay",
   "databaseWritesPerDay",
@@ -24,6 +24,7 @@ const MEASURES = [
   "peakMemoryBytes",
   "peerEgressPerDay",
 ] as const;
+const MEASURES = [...TOTALS, "cpuMs", "bytesPerOutput", "recoveryBytes", "recoverySec"] as const;
 /** The instance names no area to compare with. */
 const NO_AREA = "none";
 type Measure = (typeof MEASURES)[number];
@@ -45,7 +46,11 @@ function useRange() {
   };
 }
 const unitOf = (measure: Measure) =>
-  measure === "requestsPerDay" || measure === "cpuMsPerDay" ? "count" : "bytes";
+  measure === "requestsPerDay" || measure === "cpuMsPerDay" || measure === "cpuMs"
+    ? "count"
+    : measure === "recoverySec"
+      ? "seconds"
+      : "bytes";
 
 /** The service supplies the reasons in English, including feed IDs and estimates. */
 export function CostReasons({ reasons }: { reasons: readonly string[] }) {
@@ -75,6 +80,22 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
   );
   const { paged, paginationProps } = useClientPagination<Feed>(ranked);
   const space = capacity.headroom;
+  const format = useAdminFormat();
+  const share = (value: number) => {
+    // Only an exact boundary should appear as all or none.
+    if (value > 0 && value < 0.01) return "<" + format.percent(0.01);
+    if (value > 0.99 && value < 1) return ">" + format.percent(0.99);
+    return format.percent(value);
+  };
+  const perFeed = (feed: Feed) => {
+    const cost = feed[measure];
+    const expected = cost.expected;
+    if ((measure === "recoveryBytes" || measure === "recoverySec") && expected !== undefined)
+      return t("costs.trialOnly", {
+        amount: measure === "recoverySec" ? interval(expected) : bytes(expected),
+      });
+    return range(cost, unitOf(measure));
+  };
   const basis = (amount: Amount) => t("costs.basis", { basis: amount.basis });
   return (
     <Stack sx={{ gap: 1.5 }}>
@@ -82,7 +103,7 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
         label={t("costs.totals")}
         columns={[t("costs.measure"), t("costs.amount"), t("costs.restsOn")]}
       >
-        {MEASURES.map((name) => {
+        {TOTALS.map((name) => {
           const total = capacity.totals[name];
           return (
             <TableRow key={name} role="row">
@@ -176,18 +197,25 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
                   )}
                 </TableCell>
                 <TableCell role="cell" data-label={t("costs.name", { measure })}>
-                  <span>{range(feed[measure], unitOf(measure))}</span>
+                  <span>{perFeed(feed)}</span>
                 </TableCell>
                 <TableCell role="cell" data-label={t("costs.age")}>
                   <span>{range(feed.ageSec, "seconds")}</span>
                 </TableCell>
                 <TableCell role="cell" data-label={t("costs.area")}>
                   <span>
-                    {t("costs.acquires", {
+                    {t(feed.acquires.what === "cell" ? "costs.cell" : "costs.acquires", {
                       coverage: feed.acquires.coverage.join(", ") || "—",
                       area: feed.acquires.area ?? NO_AREA,
                     })}
                   </span>
+                  {feed.acquires.area && (
+                    <Typography component="div" variant="caption">
+                      {feed.acquires.insideArea === undefined
+                        ? t("costs.unknownShare")
+                        : t("costs.localShare", { share: share(feed.acquires.insideArea) })}
+                    </Typography>
+                  )}
                 </TableCell>
                 <TableCell role="cell" data-label={t("costs.restsOn")} align="right">
                   <span>{basis(feed[measure])}</span>

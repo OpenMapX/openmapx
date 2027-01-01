@@ -1411,6 +1411,26 @@ describe("credentials", () => {
 });
 
 describe("limits, costs and decisions", () => {
+  it("distinguishes what the publisher sends from the records already inside the area", async () => {
+    replies["GET /costs"] = () =>
+      Response.json({
+        capacity: {
+          ...sample.capacity,
+          feeds: [
+            {
+              ...sample.capacity.feeds[0],
+              acquires: { what: "source", coverage: ["FI"], area: "beyond", insideArea: 1 },
+            },
+            { ...sample.capacity.feeds[1], acquires: { what: "cell", coverage: ["NL"] } },
+          ],
+        },
+      });
+    open("?tab=limits");
+    expect(await screen.findByText("Whole feed (FI), extends beyond your area")).toBeVisible();
+    expect(screen.getByText("100% of current records inside your area")).toBeVisible();
+    expect(screen.getByText("One cell per request (NL)")).toBeVisible();
+  });
+
   it("words a range by what is known and sends only the limits that differ", async () => {
     const user = userEvent.setup();
     open("?tab=limits");
