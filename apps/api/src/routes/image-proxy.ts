@@ -15,6 +15,7 @@ import { declareRouteAuth } from "../utils/route-auth.js";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
 import {
   cameraRedirectAllowed,
+  currentCameraStill,
   isAllowedHost,
   isCameraHost,
   panoramaxRedirectPolicy,
@@ -57,6 +58,8 @@ function isCameraStill(requested: string, final: string): boolean {
   if (isCameraHost(new URL(requested))) return true;
   return URL.canParse(final) && isCameraHost(new URL(final));
 }
+
+class MediaPolicyChanged extends Error {}
 
 const MAX_SIZE = 15 * 1024 * 1024; // 15 MB
 
@@ -173,6 +176,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(400).send({ error: "Only HTTP(S) URLs allowed" });
       }
 
+      if (parsed.hash.startsWith("#camera=")) reply.header("Cache-Control", "private, no-store");
       if (!isAllowedHost(parsed)) {
         return reply.status(403).send({ error: "Domain not allowed" });
       }
@@ -195,9 +199,15 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
         const imageUrl = providerPolicyInstalled()
           ? (parsed.href.split("#")[0] ?? parsed.href)
           : url;
+        const camera = providerPolicyInstalled() && isCameraHost(parsed);
         const panoramaxRedirect = panoramaxRedirectPolicy(parsed);
         let admittedImage = imageUrl;
         try {
+          // The open card can renew its display without fetching another publisher image.
+          if (camera && req.method === "HEAD") {
+            if (!(await currentCameraStill(parsed))) throw new MediaPolicyChanged();
+            return reply.status(204).send();
+          }
           // Manual redirect handling: each Location target is re-checked against
           // the allowlist, so an allowed host cannot redirect out to an arbitrary
           // third-party origin.
@@ -229,7 +239,9 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             },
             resolveConnectionAddresses: resolvePublicConnectionAddresses,
             pinnedFetchImplementation: withPublisherHeaders(async (input, addresses, init) => {
+              if (camera && !(await currentCameraStill(parsed))) throw new MediaPolicyChanged();
               await revalidateProviderAccess();
+              init.signal?.throwIfAborted();
               if (
                 providerPolicyInstalled() &&
                 (!isAllowedHost(parsed) ||
@@ -238,14 +250,18 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
                     !panoramaxRedirect &&
                     !cameraRedirectAllowed(parsed, new URL(input))))
               ) {
-                throw new Error("Media policy changed");
+                throw new MediaPolicyChanged();
               }
               return transport.fetch(input, addresses, init);
             }),
             releaseResponse: transport.releaseResponse,
           });
 
-          if (policyChanged() || !isAllowedHost(parsed)) {
+          if (
+            (camera && upstream.ok && !(await currentCameraStill(parsed))) ||
+            policyChanged() ||
+            !isAllowedHost(parsed)
+          ) {
             await cancelResponseBody(upstream);
             return reply.status(403).send({ error: "Media policy changed" });
           }
@@ -370,6 +386,9 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
           }
           return reply;
         } catch (err) {
+          if (err instanceof MediaPolicyChanged) {
+            return reply.status(403).send({ error: "Media policy changed" });
+          }
           req.log.warn(
             { imageSource: summarizeExternalUrl(url), errorClass: safeErrorClass(err) },
             "Image proxy fetch failed",

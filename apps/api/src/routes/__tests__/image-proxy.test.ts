@@ -161,30 +161,42 @@ describe("image-proxy camera media hosts", () => {
   });
 
   it("collects media hosts from the enabled integrations' live data sources only", () => {
-    const sources = cameraMediaSourcesOf([
-      {
-        enabled: true,
-        manifest: {
-          dataSources: [
-            { sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
-            { sourceId: "de-osm-cameras" },
-            { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
-            { sourceId: "xx-empty-cameras", mediaHosts: [] },
-          ],
-        },
+    const owner = {
+      id: "catalogue",
+      providers: new Map(),
+      enabled: true,
+      manifest: {
+        dataSources: [
+          { sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
+          { sourceId: "de-osm-cameras" },
+          { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
+          { sourceId: "xx-empty-cameras", mediaHosts: [] },
+        ],
       },
+    };
+    const sources = cameraMediaSourcesOf([
+      owner,
       {
+        ...owner,
         enabled: false,
         manifest: {
           dataSources: [{ sourceId: "xx-off-cameras", mediaHosts: ["cams.example.org"] }],
         },
       },
-      { enabled: true, manifest: {} },
+      { ...owner, manifest: {} },
     ]);
     expect(sources).toEqual([
-      { sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
-      { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
+      { owner, sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
+      { owner, sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
     ]);
+    setCameraMediaSources(sources);
+    // A real integration cannot fall back to standalone host permissions.
+    expect(isAllowedHost(new URL(DIGITRAFFIC_STILL))).toBe(false);
+    expect(
+      isAllowedHost(
+        new URL(`${DIGITRAFFIC_STILL}#camera=station&view=north&source=${CAMERA_SOURCE}`),
+      ),
+    ).toBe(false);
   });
 
   it("requires an approved camera source for the initial still and each redirect", () => {
@@ -195,15 +207,33 @@ describe("image-proxy camera media hosts", () => {
       localOnly: false,
       approved,
       denied: new Set(),
-      enabled: new Set(),
+      enabled: new Set(["catalogue"]),
       blocked: new Set(),
     }));
     try {
-      declareCameraHosts(["weathercam.digitraffic.fi", "images.example.org"]);
-      const from = new URL(DIGITRAFFIC_STILL);
+      setCameraMediaSources(
+        cameraMediaSourcesOf([
+          {
+            id: "catalogue",
+            enabled: true,
+            providers: new Map(),
+            manifest: {
+              dataSources: [
+                {
+                  sourceId: CAMERA_SOURCE,
+                  mediaHosts: ["weathercam.digitraffic.fi", "images.example.org"],
+                },
+              ],
+            },
+          },
+        ]),
+      );
+      const from = new URL(
+        `${DIGITRAFFIC_STILL}#camera=station&view=north&source=${CAMERA_SOURCE}`,
+      );
       const to = new URL("https://images.example.org/image.jpg");
       expect(isAllowedHost(from)).toBe(false);
-      approved.add(CAMERA_SOURCE);
+      approved.add(`camera.${CAMERA_SOURCE}`);
       expect(isAllowedHost(from)).toBe(true);
       expect(cameraRedirectAllowed(from, to)).toBe(true);
       approved.clear();

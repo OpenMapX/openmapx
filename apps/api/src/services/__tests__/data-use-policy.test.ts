@@ -171,6 +171,46 @@ function runtimeCatalogue(ingestEnabled: boolean) {
   } satisfies LoadedIntegration;
 }
 
+it("reviews camera hosts separately without granting generic publisher requests", async () => {
+  const owner = runtimeCatalogue(true);
+  const [publisher] = owner.manifest.dataSources;
+  assert.isDefined(publisher);
+  const camera = {
+    ...publisher,
+    sourceId: "road-camera",
+    domain: "cameras",
+    mediaHosts: ["still.example.org"],
+  };
+  owner.manifest.domains.push("cameras");
+  owner.manifest.dataSources.push(camera);
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  const review = providerSettingsPreview({});
+  expect(review.sources).toEqual(["camera.road-camera"]);
+  const [choice] = review.choices;
+  assert.isDefined(choice);
+  expect(choice.name).toContain("still.example.org");
+  expect(choice.effective).toBe(false);
+  const values = { "dataUse.approvedSources": choice.code, "dataUse.localQueriesOnly": false };
+  expect(providerSettingsPreview(values).choices[0]?.effective).toBe(true);
+  expect(
+    providerSettingsPreview({ ...values, "dataUse.localQueriesOnly": true }).choices[0]?.effective,
+  ).toBe(false);
+  dbRowsMock.mockReturnValue(Object.entries(values).map(([key, value]) => ({ key, value })));
+  const { bindProviderAccess } = await import("../data-use-policy");
+  const { hostedSourceAllowed } = await import("../provider-access");
+  const unbind = bindProviderAccess();
+  try {
+    await refreshDataUsePolicy();
+    expect(hostedSourceAllowed("camera.road-camera", true)).toBe(true);
+    expect(hostedSourceAllowed("road-camera", true)).toBe(false);
+    expect(await getGatedRequestIds()).toContain("road-camera");
+    camera.mediaHosts = ["other.example.org"];
+    expect(providerSettingsPreview(values).approved).toEqual([]);
+  } finally {
+    unbind();
+  }
+});
+
 it("keeps runtime publishers excluded without a verified service or policy", async () => {
   const owner = runtimeCatalogue(false);
   getAllIntegrationsMock.mockReturnValue([owner]);

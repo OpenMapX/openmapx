@@ -15,7 +15,13 @@ import {
   publicReason,
   supportsOperation,
 } from "./provider-operations";
-import { approvalCode, deniedByPolicy, localOrLink, sourceDecision } from "./provider-policy";
+import {
+  approvalCode,
+  cameraApprovalId,
+  deniedByPolicy,
+  localOrLink,
+  sourceDecision,
+} from "./provider-policy";
 import { activateCredentials, credentialStates } from "./remote-binding-credentials";
 import { bindingId, type RemoteBinding, sourceApprovalId } from "./remote-service-binding";
 import { retireRemoteSessions } from "./remote-sessions";
@@ -235,9 +241,12 @@ function reviewCatalog(needed?: Set<string>, bindings?: Bindings) {
       for (const { purpose } of binding.spec.operations)
         add(bindingId(binding, purpose), [binding.identity, purpose]);
     }
-    if (!owner.isBuiltIn && owner.manifest.runtimeDataSources) continue;
     for (const ds of owner.manifest.dataSources ?? []) {
-      if (!localOrLink(owner, ds)) {
+      if (!owner.isBuiltIn && owner.manifest.runtimeDataSources) {
+        if (ds.domain === "cameras" && ds.mediaHosts?.length) {
+          add(cameraApprovalId(ds.sourceId), [binding?.identity, ds]);
+        }
+      } else if (!localOrLink(owner, ds)) {
         const id = sourceApprovalId(binding, ds.sourceId);
         add(id, id === ds.sourceId ? ds : [binding?.identity, ds]);
       }
@@ -358,10 +367,11 @@ export function providerSettingsPreview(
     }
   }
   for (const owner of getAllIntegrations()) {
-    if (!owner.isBuiltIn && owner.manifest.runtimeDataSources) continue;
+    const runtime = !owner.isBuiltIn && owner.manifest.runtimeDataSources;
     for (const ds of owner.manifest.dataSources ?? []) {
+      if (runtime && !(ds.domain === "cameras" && ds.mediaHosts?.length)) continue;
       const binding = bindings.get(owner);
-      const id = sourceApprovalId(binding, ds.sourceId);
+      const id = runtime ? cameraApprovalId(ds.sourceId) : sourceApprovalId(binding, ds.sourceId);
       const bound = binding?.sourceId === ds.sourceId;
       const code = catalog.get(id);
       if (!code || localOrLink(owner, ds)) continue;
@@ -371,7 +381,11 @@ export function providerSettingsPreview(
         source: ds.sourceId,
         approvalId: id,
         purpose: "query" as const,
-        supported: owner.isBuiltIn === false ? bound : supportsOperation(owner.id, id),
+        supported: runtime
+          ? runtimeServiceAllowed(owner, selection)
+          : owner.isBuiltIn === false
+            ? bound
+            : supportsOperation(owner.id, id),
       };
       const effective = decideProvider(previewSnapshot, operation);
       if (decideProvider({ ...previewSnapshot, localOnly: false }, operation).allowed)
@@ -386,7 +400,11 @@ export function providerSettingsPreview(
       if (!choices.has(id) || (owner.enabled && !choices.get(id)?.effective))
         choices.set(id, {
           id,
-          name: bound ? staticSourceReview(binding) : (ds.name ?? id),
+          name: runtime
+            ? `${ds.name} (GET ${ds.mediaHosts?.join(", ")})`
+            : bound
+              ? staticSourceReview(binding)
+              : (ds.name ?? id),
           effective: effective.allowed,
           effectiveReason:
             effective.reason === "policy" || reason === "unqualified"
@@ -455,6 +473,20 @@ function computeGatedSources(policy: DataUsePolicy, selection: Selection) {
   return gated;
 }
 
+function runtimeServiceAllowed(owner: PolicyOwner, selection: Selection) {
+  const binding = selection.bindings?.get(owner);
+  return (
+    !!selection.bindings &&
+    (binding
+      ? !selection.localOnly &&
+        remoteCatalogueIdentity(owner) === binding.identity &&
+        selection.approved.has(bindingId(binding, "query")) &&
+        selection.approved.has(bindingId(binding, "discover"))
+      : !remoteCatalogueIdentity(owner) &&
+        Object.values(owner.resolvedServices ?? {}).some((service) => service.enabled))
+  );
+}
+
 // Attribution follows the data. A locally stored copy can remain displayable
 // while an outbound query or a new acquisition requires explicit approval.
 function requestRestrictions(
@@ -475,21 +507,12 @@ function requestRestrictions(
     const binding = selection.bindings?.get(owner);
     // A missing binding can mean settings failed or a remote grant was removed.
     // A coexisting local service cannot take over a remote catalogue.
-    const serviceAllowed =
-      runtime &&
-      selection.bindings &&
-      (binding
-        ? !selection.localOnly &&
-          remoteCatalogueIdentity(owner) === binding.identity &&
-          selection.approved.has(bindingId(binding, "query")) &&
-          selection.approved.has(bindingId(binding, "discover"))
-        : !remoteCatalogueIdentity(owner) &&
-          Object.values(owner.resolvedServices ?? {}).some((service) => service.enabled));
+    const serviceAllowed = runtime && runtimeServiceAllowed(owner, selection);
     for (const ds of sources) {
       if (gatedSources.has(ds.sourceId)) continue;
       if (runtime) {
         // A managed or approved service may return this publisher's data.
-        // The publisher itself is never an approved request destination.
+        // A camera grant is scoped to the image proxy, never to general requests.
         publishers.add(ds.sourceId);
         if (serviceAllowed) {
           usable = true;

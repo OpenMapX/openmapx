@@ -27,7 +27,7 @@ import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { DisclosureHeader } from "./DisclosureHeader";
-import { useRefreshStamp } from "./useRefreshStamp";
+import { useCameraStill, useRefreshStamp } from "./useRefreshStamp";
 
 export interface StructuredSection {
   contributors?: readonly Attribution[];
@@ -61,6 +61,7 @@ export interface StructuredSection {
 
 interface StructuredSectionsProps {
   sections: StructuredSection[];
+  webcam?: boolean;
   pricingLabels?: {
     standard: string;
     unlockFee: string;
@@ -620,8 +621,10 @@ function SectionLinks({ links }: { links?: StructuredSection["links"] }) {
 function StructuredSectionCard({
   section,
   pricingLabels,
+  onImageError,
 }: {
   section: StructuredSection;
+  onImageError?: () => void;
   pricingLabels?: StructuredSectionsProps["pricingLabels"];
 }) {
   const collapsed = section.collapsed ?? section.type === "embed";
@@ -632,7 +635,7 @@ function StructuredSectionCard({
     section.caption && section.captionTimestamp ? relative(section.captionTimestamp) : undefined;
 
   return (
-    <Box sx={{ px: 2, pb: 1.25 }}>
+    <Box onError={onImageError} sx={{ px: 2, pb: 1.25 }}>
       <Box sx={{ mx: -2 }}>
         <DisclosureHeader
           icon={renderSectionIcon(section.sectionIcon)}
@@ -680,29 +683,30 @@ function StructuredSectionCard({
   );
 }
 
-export function StructuredSections({ sections, pricingLabels }: StructuredSectionsProps) {
-  // Unmount the whole player on withdrawal, including its consent and refresh timer.
+function CameraStillCard({ section, proxy }: { section: StructuredSection; proxy: string }) {
+  const { visible, withdraw } = useCameraStill(proxy);
+  return visible ? <StructuredSectionCard section={section} onImageError={withdraw} /> : null;
+}
+
+export function StructuredSections({ sections, pricingLabels, webcam }: StructuredSectionsProps) {
   const localOnly = useOptionalEnv()?.localQueriesOnly !== false;
-  const visible = localOnly
-    ? sections.filter(
-        (section) =>
-          section.type !== "embed" &&
-          !(
-            section.type === "image" &&
-            section.imageUrl &&
-            proxyImageUrl(section.imageUrl) !== section.imageUrl
-          ),
-      )
-    : sections;
   return (
     <>
-      {visible.map((section) => (
-        <StructuredSectionCard
-          key={section.id ?? section.title}
-          section={section}
-          pricingLabels={pricingLabels}
-        />
-      ))}
+      {sections.map((section) => {
+        // A cached webcam detail may still contain a direct player or an unbound URL.
+        if (section.type === "embed" && (localOnly || webcam)) return null;
+        const key = section.id ?? section.title;
+        if (section.type === "image" && section.imageUrl) {
+          const proxy = proxyImageUrl(section.imageUrl);
+          const proxied = proxy !== section.imageUrl;
+          if (localOnly && proxied) return null;
+          if (proxied && section.imageUrl.includes("#camera=")) {
+            return <CameraStillCard key={`${key}:${proxy}`} section={section} proxy={proxy} />;
+          }
+          if (webcam) return null;
+        }
+        return <StructuredSectionCard key={key} section={section} pricingLabels={pricingLabels} />;
+      })}
     </>
   );
 }

@@ -119,6 +119,11 @@ export function approvalCode(id: string, facts: unknown) {
   return `${id}.v1-${receipt}`;
 }
 
+/** A proxy grant cannot authorize general requests to the publisher. */
+export function cameraApprovalId(source: string) {
+  return `camera.${source}`;
+}
+
 export function sourceDecision(
   owner: Owner,
   source: Source,

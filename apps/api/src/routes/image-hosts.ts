@@ -1,12 +1,13 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isDisplayablePhoto, type PlacePhoto } from "@openmapx/core";
-import { matchesMediaHost } from "@openmapx/integration-framework";
+import { type CameraProvider, matchesMediaHost } from "@openmapx/integration-framework";
 import {
   hostedSourceAllowed,
   providerActive,
   providerNamespace,
   providerPolicyInstalled,
 } from "../services/provider-access";
+import { cameraApprovalId } from "../services/provider-policy";
 
 /**
  * Static upstream hostname patterns for the image proxy and place photos.
@@ -73,6 +74,7 @@ export function isStaticImageHost(hostname: string): boolean {
 }
 
 export interface CameraMediaSource {
+  owner?: MediaHostDeclarer;
   sourceId: string;
   mediaHosts: readonly string[];
 }
@@ -95,7 +97,7 @@ let gatedSourceIds: () => ReadonlySet<string> = () => NO_GATED_SOURCES;
 
 export function setCameraMediaSources(sources: readonly CameraMediaSource[]): void {
   cameraMediaSources = sources.map((s) => ({
-    sourceId: s.sourceId,
+    ...s,
     mediaHosts: [...s.mediaHosts],
   }));
 }
@@ -105,6 +107,8 @@ export function setGatedImageSourceResolver(resolve: () => ReadonlySet<string>):
 }
 
 interface MediaHostDeclarer {
+  id: string;
+  providers: ReadonlyMap<string, unknown[]>;
   enabled: boolean;
   manifest: {
     dataSources?: ReadonlyArray<{ sourceId: string; mediaHosts?: readonly string[] }>;
@@ -119,20 +123,56 @@ export function cameraMediaSourcesOf(
   for (const integration of integrations) {
     if (!integration.enabled) continue;
     for (const { sourceId, mediaHosts } of integration.manifest.dataSources ?? []) {
-      if (mediaHosts && mediaHosts.length > 0) sources.push({ sourceId, mediaHosts });
+      if (mediaHosts && mediaHosts.length > 0)
+        sources.push({ sourceId, mediaHosts, owner: integration });
     }
   }
   return sources;
 }
 
-function matchesAdmittedCameraSource(url: URL): boolean {
+// A fragment is a lookup key, never permission to fetch. It stays off the publisher's URL.
+function admittedCameraSource(url: URL) {
   const gated = gatedSourceIds();
-  return cameraMediaSources.some(
+  const reference = new URLSearchParams(url.hash.slice(1));
+  const sourceId = reference.get("source");
+  const installed = providerPolicyInstalled();
+  return cameraMediaSources.find(
     (source) =>
       !gated.has(source.sourceId) &&
-      hostedSourceAllowed(source.sourceId, true) &&
+      (installed
+        ? source.sourceId === sourceId &&
+          reference.has("camera") &&
+          reference.has("view") &&
+          source.owner?.enabled &&
+          providerActive(source.owner.id) &&
+          hostedSourceAllowed(sourceId) &&
+          hostedSourceAllowed(cameraApprovalId(sourceId), true)
+        : !source.owner && !url.hash) &&
       matchesMediaHost(url, source.mediaHosts),
   );
+}
+
+/** Ask only the declaring integration, bypassing cached search and detail responses. */
+export async function currentCameraStill(url: URL): Promise<boolean> {
+  const source = admittedCameraSource(url);
+  const providers = source?.owner?.providers.get("cameras") as CameraProvider[] | undefined;
+  const reference = new URLSearchParams(url.hash.slice(1));
+  const id = reference.get("camera");
+  const key = reference.get("view");
+  if (!id || !key || !source || providers?.length !== 1 || !providers[0]) return false;
+  try {
+    const camera = await providers[0].getCamera(id, { excludedSourceIds: [...gatedSourceIds()] });
+    if (camera?.id !== id || !camera.sources.includes(source.sourceId)) return false;
+    const view = camera.views.find((candidate) => candidate.key === key);
+    return (
+      view?.imageRedistribution === "allowed" &&
+      view.stale === false &&
+      (view.imageUrl ?? view.thumbnailUrl) === url.href &&
+      source === admittedCameraSource(url)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -140,7 +180,7 @@ function matchesAdmittedCameraSource(url: URL): boolean {
  * hosts. Such a still changes every few minutes, so it is sent uncached.
  */
 export function isCameraHost(url: URL): boolean {
-  return !isStaticImageHost(url.hostname) && matchesAdmittedCameraSource(url);
+  return !isStaticImageHost(url.hostname) && !!admittedCameraSource(url);
 }
 
 /** The approval an integration's Commons files need where it is not the general one. */
@@ -271,15 +311,15 @@ export function projectPhoto(photo: PlacePhoto, owner?: string): PlacePhoto | nu
 
 /** A camera redirect must stay within one currently admitted source. */
 export function cameraRedirectAllowed(from: URL, to: URL) {
-  if (!isCameraHost(from) || !isCameraHost(to) || !isAllowedHost(from) || !isAllowedHost(to))
-    return false;
-  const gated = gatedSourceIds();
-  return cameraMediaSources.some(
-    (source) =>
-      !gated.has(source.sourceId) &&
-      hostedSourceAllowed(source.sourceId, true) &&
-      matchesMediaHost(from, source.mediaHosts) &&
-      matchesMediaHost(to, source.mediaHosts),
+  const source = admittedCameraSource(from);
+  return (
+    !!source &&
+    !isStaticImageHost(from.hostname) &&
+    isAllowedHost(from) &&
+    to.protocol === "https:" &&
+    !to.hash &&
+    !isStaticImageHost(to.hostname) &&
+    matchesMediaHost(to, source.mediaHosts)
   );
 }
 
@@ -294,9 +334,9 @@ export function isAllowedHost(url: URL): boolean {
     )
       return false;
     if (isStaticImageHost(url.hostname)) return verifiedOwner(url) !== null;
-    return matchesAdmittedCameraSource(url);
+    return !!admittedCameraSource(url);
   }
-  return isStaticImageHost(url.hostname) || matchesAdmittedCameraSource(url);
+  return isStaticImageHost(url.hostname) || !!admittedCameraSource(url);
 }
 
 /**
