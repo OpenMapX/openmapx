@@ -743,6 +743,38 @@ describe("the review of a change", () => {
     });
   });
 
+  it("names the servers credentials go to, and asks before they go to a new one", async () => {
+    const user = userEvent.setup();
+    const [approved] = sample.preview.feeds;
+    const sends = [
+      {
+        account: "mobilithek",
+        hosts: ["proxy.example", "mobilithek.info"],
+        elsewhere: ["proxy.example"],
+      },
+      { account: "own-feed", hosts: ["proxy.example"] },
+    ];
+    replies["POST /preview"] = () =>
+      Response.json({ ...sample.preview, feeds: [{ ...approved, sends }] });
+    const dialog = await reviewFeed(user);
+    const review = within(dialog);
+    expect(
+      await review.findByText("mobilithek: proxy.example, mobilithek.info"),
+    ).toBeInTheDocument();
+    await accept(user, dialog);
+    const apply = button("Apply", review);
+    expect(apply).toBeDisabled();
+    const consent = review.getByRole("checkbox", { name: /I trust these servers/ });
+    expect(consent).not.toBeChecked();
+    expect(consent).toHaveAccessibleDescription(/mobilithek to proxy\.example/);
+    await user.click(consent);
+    await user.click(apply);
+    await waitFor(() => expect(requests("POST", "/apply")).toHaveLength(1));
+    expect(requests("POST", "/apply")[0]?.body).toMatchObject({
+      credentialHosts: { mobilithek: ["proxy.example"] },
+    });
+  });
+
   it("shows an installed release without inventing an image to install", async () => {
     replies["GET /status"] = () => Response.json({ ...sample.status, image: undefined });
     open("?tab=importers");

@@ -5735,6 +5735,12 @@
       "uncertain": "Aufwand schwer abschätzbar",
       "costNote": "OpenConditions prüft die Last beim Anwenden erneut. Bei großen Feeds kann vor dem regelmäßigen Abruf ein Probelauf nötig sein. Mit weniger Feeds oder Ausgaben sinkt das Risiko.",
       "acceptCost": "Ich akzeptiere für diese Änderung das Risiko eines höheren Ressourcenbedarfs",
+      "sends": "Zugangsdaten gehen an",
+      "sent": "{account}: {hosts}",
+      "elsewhere": "Zugangsdaten würden an neue Server gehen",
+      "elsewhereNote": "Diese Feeds sind auf dieser Instanz definiert. Keine Importer-Version sendet die Konten an diese Server. Wer einen davon betreibt, kann die empfangenen Zugangsdaten lesen.",
+      "elsewhereFeed": "{feed}: {account} an {hosts}",
+      "acceptElsewhere": "Ich vertraue diesen Servern die Zugangsdaten an",
       "blocked": "Das lässt sich erst anwenden, wenn Folgendes behoben ist",
       "refusedBy": "Warum es nicht wirksam ist",
       "outcome": "{outcome, select, restricted {Nur die Einschränkungen sind wirksam, mit Revision {revision}. Der Rest ist nicht wirksam.} refused {Abgelehnt. Es hat sich nichts geändert.} other {Mit Revision {revision} wirksam.}}",
@@ -5788,7 +5794,7 @@
       "unknownShare": "Lokaler Anteil unbekannt",
       "trialOnly": "{amount} im Probelauf. Aufwand für die vollständige Wiederherstellung unbekannt."
     },
-    "blocker": "{code, select, no_release {Es ist keine Importer-Version installiert.} withdrawn {Der Herausgeber hat diese Version zurückgezogen.} not_offered {Der Herausgeber bietet diese Version nicht mehr an.} older_release {Diese Version ist älter als die installierte.} trust_expired {Die Angaben des Herausgebers sind abgelaufen.} no_importer {Kein Importer der Version liest diesen Feed.} slot_mismatch {Der Importer passt nicht zu diesem Dienst.} state_unreadable {Die Version kann den gespeicherten Stand des Feeds nicht lesen.} no_way_back {Von dieser Version gäbe es keinen Weg zurück.} unknown_feed {Die Version kennt diesen Feed nicht.} setting {Eine Einstellung passt nicht zu diesem Feed.} requalify {Diese Einstellung braucht zuerst eine neue Prüfung.} code_approval {Neue Importer brauchen deine Zustimmung.} over_capacity {Es überschreitet eine von dir festgelegte Grenze.} uncertain_cost {Die Zustimmung zum ungewissen Ressourcenbedarf fehlt.} catalogue {Die Version widerspricht einem Feed, den diese Instanz selbst definiert.} preflight {Der Probelauf der Änderung ist fehlgeschlagen.} undecided {Über den Rest der Änderung ist noch nicht entschieden.} other {{code}}}",
+    "blocker": "{code, select, no_release {Es ist keine Importer-Version installiert.} withdrawn {Der Herausgeber hat diese Version zurückgezogen.} not_offered {Der Herausgeber bietet diese Version nicht mehr an.} older_release {Diese Version ist älter als die installierte.} trust_expired {Die Angaben des Herausgebers sind abgelaufen.} no_importer {Kein Importer der Version liest diesen Feed.} slot_mismatch {Der Importer passt nicht zu diesem Dienst.} state_unreadable {Die Version kann den gespeicherten Stand des Feeds nicht lesen.} no_way_back {Von dieser Version gäbe es keinen Weg zurück.} unknown_feed {Die Version kennt diesen Feed nicht.} setting {Eine Einstellung passt nicht zu diesem Feed.} requalify {Diese Einstellung braucht zuerst eine neue Prüfung.} code_approval {Neue Importer brauchen deine Zustimmung.} credential_host {Der Feed würde Zugangsdaten an einen Server senden, an den keine Version sie sendet.} over_capacity {Es überschreitet eine von dir festgelegte Grenze.} uncertain_cost {Die Zustimmung zum ungewissen Ressourcenbedarf fehlt.} catalogue {Die Version widerspricht einem Feed, den diese Instanz selbst definiert.} preflight {Der Probelauf der Änderung ist fehlgeschlagen.} undecided {Über den Rest der Änderung ist noch nicht entschieden.} other {{code}}}",
     "release": {
       "thisImage": "dieses Image",
       "none": "Keine",
@@ -5930,8 +5936,9 @@
       "why": "Grund",
       "outcome": "Ergebnis",
       "actor": "{origin, select, api {Ehemaliger Administrator ({name})} cli {{name}, auf dem Host} image {Der Dienst beim Start} other {{origin}: {name}}}",
-      "action": "{action, select, update {Version installiert} rollback {Zu einer früheren Version zurückgekehrt} pin {Geändert, ob die Version beibehalten wird} configure {Feeds oder Einstellungen geändert} deny {Feeds gesperrt} pause {Feeds pausiert} resume {Feeds fortgesetzt} erase {Datensätze gelöscht} repair {Repariert} credentials {Zugangsdaten geändert} revoke {Zugangsdaten widerrufen} login {Angemeldet} withdraw {Der Herausgeber hat etwas zurückgezogen} restore {Wiederhergestellt} setup_export {Einrichtung exportiert} start {Beim Start des Dienstes übernommen} other {{action}}}",
+      "action": "{action, select, update {Version installiert} rollback {Zu einer früheren Version zurückgekehrt} pin {Geändert, ob die Version beibehalten wird} configure {Feeds oder Einstellungen geändert} deny {Feeds gesperrt} pause {Feeds pausiert} resume {Feeds fortgesetzt} erase {Datensätze gelöscht} repair {Repariert} rekey {Den geheimen Schlüssel ersetzt} credentials {Zugangsdaten geändert} revoke {Zugangsdaten widerrufen} login {Angemeldet} withdraw {Der Herausgeber hat etwas zurückgezogen} restore {Wiederhergestellt} setup_export {Einrichtung exportiert} start {Beim Start des Dienstes übernommen} other {{action}}}",
       "acceptedCosts": "Akzeptierte Risiken",
+      "acceptedHosts": "Akzeptierte Server für Zugangsdaten",
       "came": "{outcome, select, committed {Wirksam ab {revision}} restricted {Nur Einschränkungen, ab {revision}} refused {Abgelehnt} other {{outcome}}}"
     },
     "data": {

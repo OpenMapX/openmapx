@@ -5735,6 +5735,12 @@
       "uncertain": "Uncertain costs",
       "costNote": "OpenConditions checks the load again when you apply. A high-volume feed may need a trial before regular polling. Select fewer feeds or outputs to reduce the risk.",
       "acceptCost": "I accept the risk of higher resource use for this change",
+      "sends": "Credentials go to",
+      "sent": "{account}: {hosts}",
+      "elsewhere": "Credentials would go to new servers",
+      "elsewhereNote": "These feeds are defined on this instance. No importer release sends the accounts to these servers. Whoever runs one of them can read the credentials it receives.",
+      "elsewhereFeed": "{feed}: {account} to {hosts}",
+      "acceptElsewhere": "I trust these servers with the credentials",
       "blocked": "This cannot be applied until you resolve",
       "refusedBy": "Why it is not in force",
       "outcome": "{outcome, select, restricted {Only what it takes away is in force, at revision {revision}. The rest is not in force.} refused {Refused. Nothing changed.} other {In force at revision {revision}.}}",
@@ -5788,7 +5794,7 @@
       "unknownShare": "Local share unknown",
       "trialOnly": "{amount} in the trial. Full recovery unknown."
     },
-    "blocker": "{code, select, no_release {No importer release is installed.} withdrawn {The publisher withdrew this release.} not_offered {The publisher no longer offers this release.} older_release {This release is older than the installed one.} trust_expired {The publisher’s information has expired.} no_importer {No importer of the release reads this feed.} slot_mismatch {The importer does not fit this service.} state_unreadable {The release cannot read what the feed has stored.} no_way_back {There would be no way back from this release.} unknown_feed {The release has no such feed.} setting {A setting does not fit this feed.} requalify {This setting needs a fresh check first.} code_approval {New importers need your approval.} over_capacity {It passes a limit you declared.} uncertain_cost {The uncertain costs were not accepted.} catalogue {The release conflicts with a feed this instance defines itself.} preflight {The trial of the change failed.} undecided {The rest of the change is not decided yet.} other {{code}}}",
+    "blocker": "{code, select, no_release {No importer release is installed.} withdrawn {The publisher withdrew this release.} not_offered {The publisher no longer offers this release.} older_release {This release is older than the installed one.} trust_expired {The publisher’s information has expired.} no_importer {No importer of the release reads this feed.} slot_mismatch {The importer does not fit this service.} state_unreadable {The release cannot read what the feed has stored.} no_way_back {There would be no way back from this release.} unknown_feed {The release has no such feed.} setting {A setting does not fit this feed.} requalify {This setting needs a fresh check first.} code_approval {New importers need your approval.} credential_host {The feed would send credentials to a server no release sends them to.} over_capacity {It passes a limit you declared.} uncertain_cost {The uncertain costs were not accepted.} catalogue {The release conflicts with a feed this instance defines itself.} preflight {The trial of the change failed.} undecided {The rest of the change is not decided yet.} other {{code}}}",
     "release": {
       "thisImage": "this image",
       "none": "None",
@@ -5930,8 +5936,9 @@
       "why": "Reason",
       "outcome": "Outcome",
       "actor": "{origin, select, api {Former administrator ({name})} cli {{name}, on the host} image {The service, at start} other {{origin}: {name}}}",
-      "action": "{action, select, update {Installed a release} rollback {Went back to a release} pin {Changed whether the release is kept} configure {Changed feeds or settings} deny {Denied feeds} pause {Paused feeds} resume {Resumed feeds} erase {Erased records} repair {Repaired} credentials {Changed credentials} revoke {Revoked credentials} login {Logged in} withdraw {The publisher withdrew something} restore {Restored} setup_export {Exported the setup} start {Taken up when the service started} other {{action}}}",
+      "action": "{action, select, update {Installed a release} rollback {Went back to a release} pin {Changed whether the release is kept} configure {Changed feeds or settings} deny {Denied feeds} pause {Paused feeds} resume {Resumed feeds} erase {Erased records} repair {Repaired} rekey {Replaced the secrets key} credentials {Changed credentials} revoke {Revoked credentials} login {Logged in} withdraw {The publisher withdrew something} restore {Restored} setup_export {Exported the setup} start {Taken up when the service started} other {{action}}}",
       "acceptedCosts": "Accepted risks",
+      "acceptedHosts": "Accepted servers for credentials",
       "came": "{outcome, select, committed {In force at {revision}} restricted {Only restrictions, at {revision}} refused {Refused} other {{outcome}}}"
     },
     "data": {

@@ -88,6 +88,16 @@ export function DecisionsTab() {
                         <CostReasons reasons={decision.result.uncertainCost} />
                       </div>
                     )}
+                    {decision.result.credentialHosts && (
+                      <div>
+                        <strong>{t("decisions.acceptedHosts")}</strong>
+                        {Object.entries(decision.result.credentialHosts).map(([account, hosts]) => (
+                          <div key={account}>
+                            {t("review.sent", { account, hosts: hosts.join(", ") })}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </Stack>
                 </TableCell>
                 <TableCell role="cell" data-label={t("decisions.why")}>

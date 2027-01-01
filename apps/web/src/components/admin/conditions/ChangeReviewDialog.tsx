@@ -274,6 +274,20 @@ function FeedPart({
               {t("review.unused")} <span lang="en">{feed.unused}</span>
             </Alert>
           )}
+          {!!feed.sends?.length && (
+            <MetaRow
+              label={t("review.sends")}
+              value={
+                <Stack>
+                  {feed.sends.map(({ account, hosts }) => (
+                    <Typography key={account} variant="body2" sx={{ overflowWrap: "anywhere" }}>
+                      {t("review.sent", { account, hosts: list(hosts) })}
+                    </Typography>
+                  ))}
+                </Stack>
+              }
+            />
+          )}
           {credentials && (
             <Alert severity="info">
               {t("gap", { reason: credentials.reason, names: list(credentials.names) })}
@@ -322,6 +336,16 @@ function withRetained(
   return covered ? { ...body, retained: [id] } : body;
 }
 
+/** The servers accepted for each account, whichever feeds send it there. */
+function hostsByAccount(
+  sent: readonly { account: string; hosts: readonly string[] }[],
+): Record<string, string[]> {
+  const hosts = new Map<string, Set<string>>();
+  for (const { account, hosts: more } of sent)
+    hosts.set(account, new Set([...(hosts.get(account) ?? []), ...more]));
+  return Object.fromEntries([...hosts].map(([account, all]) => [account, [...all].sort()]));
+}
+
 const MANY_FEEDS = 3;
 /** The blocker of a change whose rest was being tried when the service was asked. */
 const _UNDECIDED = "undecided";
@@ -351,12 +375,14 @@ export function ChangeReviewDialog({
   const [attempt, setAttempt] = useState(0);
   const [reason, setReason] = useState("");
   const costDetails = useId();
+  const hostDetails = useId();
   // Capacity can change without changing the digest. Consent belongs to this response only.
   const [accepted, setAccepted] = useState<{
     preview: ConditionsPreview;
     terms: boolean;
     code: boolean;
     uncertainCost: boolean;
+    elsewhere: boolean;
   } | null>(null);
   const [stale, setStale] = useState(false);
   const [outcome, setOutcome] = useState<ConditionsDecision | null>(null);
@@ -371,11 +397,16 @@ export function ChangeReviewDialog({
   const given =
     accepted && accepted.preview === preview && settled
       ? accepted
-      : { terms: false, code: false, uncertainCost: false };
+      : { terms: false, code: false, uncertainCost: false, elsewhere: false };
   const accept = (part: Partial<typeof given>) =>
     preview && settled && setAccepted({ ...given, ...part, preview });
   const uncertain = preview?.capacity?.uncertain ?? [];
   const approved = preview?.feeds.filter((feed) => feed.actions.includes("approve")) ?? [];
+  const elsewhere = approved.flatMap(({ id, sends = [] }) =>
+    sends.flatMap(({ account, elsewhere: hosts = [] }) =>
+      hosts.length > 0 ? [{ id, account, hosts }] : [],
+    ),
+  );
   const code = preview?.release?.code ?? [];
   const publisher = preview?.release?.to.publisher;
   const nothing = preview?.unchanged === true;
@@ -392,6 +423,7 @@ export function ChangeReviewDialog({
     impactReady &&
     settled &&
     (uncertain.length === 0 || given.uncertainCost) &&
+    (elsewhere.length === 0 || given.elsewhere) &&
     reason.trim().length > 0 &&
     (approved.length === 0 || given.terms) &&
     (code.length === 0 || given.code);
@@ -421,6 +453,7 @@ export function ChangeReviewDialog({
                 ? { code: { publisher, digests: code.map(({ digest }) => digest) } }
                 : {}),
               ...(given.uncertainCost ? { uncertainCost: true } : {}),
+              ...(given.elsewhere ? { credentialHosts: hostsByAccount(elsewhere) } : {}),
               reason: reason.trim(),
               request,
             },
@@ -578,6 +611,40 @@ export function ChangeReviewDialog({
                       />
                     }
                     label={t("review.acceptCode", { publisher: publisher ?? "—" })}
+                  />
+                </Alert>
+              )}
+              {elsewhere.length > 0 && (
+                <Alert severity="warning">
+                  <AlertTitle>{t("review.elsewhere")}</AlertTitle>
+                  <div id={hostDetails}>
+                    {t("review.elsewhereNote")}
+                    <Box component="ul" sx={{ m: 0, pl: 2.5, listStyle: "disc" }}>
+                      {elsewhere.map(({ id, account, hosts }) => (
+                        <Box
+                          component="li"
+                          key={`${id}:${account}`}
+                          sx={{ overflowWrap: "anywhere" }}
+                        >
+                          {t("review.elsewhereFeed", {
+                            feed: id,
+                            account,
+                            hosts: hosts.join(", "),
+                          })}
+                        </Box>
+                      ))}
+                    </Box>
+                  </div>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={given.elsewhere}
+                        disabled={!settled || pending}
+                        onChange={(event) => accept({ elsewhere: event.target.checked })}
+                        slotProps={{ input: { "aria-describedby": hostDetails } }}
+                      />
+                    }
+                    label={t("review.acceptElsewhere")}
                   />
                 </Alert>
               )}
