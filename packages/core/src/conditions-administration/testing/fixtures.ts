@@ -132,6 +132,7 @@ const feedCosts = (id: string, known: boolean, cadenceSec: number, urls: number)
   polls: known ? 300 : 0,
   acquires: { what: "source" as const, coverage: [id.slice(0, 2).toUpperCase()] },
   lane: "small" as const,
+  large: false,
   ageSec: range(0, cadenceSec, "declared"),
   recoverySec: known ? range(2, 9, "measured") : range(0, undefined, "unknown"),
   requestsPerDay: range((DAY / cadenceSec) * urls, (DAY / cadenceSec) * urls, "declared"),
@@ -155,6 +156,7 @@ export const capacity: NonNullable<Costs["capacity"]> = {
   memory: [{ lane: "small", feeds: 2, bytes: 480_247_808 }],
   databaseBytes: 1.24e9,
   limits: { databaseBytes: 2e11, area: [4.7, 52.2, 5.1, 52.5] },
+  uncertain: [],
   warnings: [
     {
       code: "beyond_area",

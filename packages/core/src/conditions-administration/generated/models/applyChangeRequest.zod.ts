@@ -326,6 +326,10 @@ export const ApplyChangeRequest = zod.union([
       })
       .optional()
       .describe("Accepts the importers the preview lists under release.code"),
+    uncertainCost: zod
+      .literal(true)
+      .optional()
+      .describe("Accepts the uncertain costs listed in the preview and records that choice"),
     actor: zod
       .string()
       .min(applyChangeRequestOneActorMin)
@@ -497,6 +501,10 @@ export const ApplyChangeRequest = zod.union([
       })
       .optional()
       .describe("Accepts the importers the preview lists under release.code"),
+    uncertainCost: zod
+      .literal(true)
+      .optional()
+      .describe("Accepts the uncertain costs listed in the preview and records that choice"),
     actor: zod
       .string()
       .min(applyChangeRequestTwoActorMin)

@@ -244,6 +244,7 @@
               "requalify",
               "code_approval",
               "over_capacity",
+              "uncertain_cost",
               "preflight",
               "undecided"
             ]
@@ -314,6 +315,10 @@
                 "lane": {
                   "type": "string",
                   "enum": ["small", "large", "stream"]
+                },
+                "large": {
+                  "type": "boolean",
+                  "description": "Its answers are large, or each poll writes the readings of a whole network"
                 },
                 "ageSec": {
                   "type": "object",
@@ -478,6 +483,7 @@
                 "polls",
                 "acquires",
                 "lane",
+                "large",
                 "ageSec",
                 "recoverySec",
                 "requestsPerDay",
@@ -746,9 +752,24 @@
               },
               "required": ["code", "message"]
             }
+          },
+          "uncertain": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Costs that require explicit acceptance with uncertainCost before applying"
           }
         },
-        "required": ["feeds", "totals", "memory", "databaseBytes", "limits", "warnings"]
+        "required": [
+          "feeds",
+          "totals",
+          "memory",
+          "databaseBytes",
+          "limits",
+          "warnings",
+          "uncertain"
+        ]
       },
       "ChangePreview": {
         "type": "object",
@@ -1855,6 +1876,13 @@
                 },
                 "required": ["publisher", "digests"]
               },
+              "uncertainCost": {
+                "description": "The uncertain costs the operator accepted",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "unchanged": {
                 "type": "boolean",
                 "const": true
@@ -2605,6 +2633,10 @@
                 "blocked": {
                   "type": "string",
                   "enum": ["paused", "withdrawn", "recovering", "unused"]
+                },
+                "unused": {
+                  "description": "Why what is selected of it serves nothing, which is why it is not asked",
+                  "type": "string"
                 },
                 "running": {
                   "description": "A request of it that is under way at this moment; between polls there is none",
@@ -4614,6 +4646,11 @@
                         "required": ["publisher", "digests"],
                         "additionalProperties": false
                       },
+                      "uncertainCost": {
+                        "description": "Accepts the uncertain costs listed in the preview and records that choice",
+                        "type": "boolean",
+                        "const": true
+                      },
                       "actor": {
                         "type": "string",
                         "minLength": 1,
@@ -4881,6 +4918,11 @@
                         },
                         "required": ["publisher", "digests"],
                         "additionalProperties": false
+                      },
+                      "uncertainCost": {
+                        "description": "Accepts the uncertain costs listed in the preview and records that choice",
+                        "type": "boolean",
+                        "const": true
                       },
                       "actor": {
                         "type": "string",

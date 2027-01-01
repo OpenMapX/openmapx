@@ -76,6 +76,9 @@ export const CapacityPreview = zod.object({
         insideArea: zod.number().optional(),
       }),
       lane: zod.enum(["small", "large", "stream"]),
+      large: zod
+        .boolean()
+        .describe("Its answers are large, or each poll writes the readings of a whole network"),
       ageSec: zod
         .object({
           low: zod.number(),
@@ -314,6 +317,9 @@ export const CapacityPreview = zod.object({
       message: zod.string(),
     }),
   ),
+  uncertain: zod
+    .array(zod.string())
+    .describe("Costs that require explicit acceptance with uncertainCost before applying"),
 });
 
 export type CapacityPreview = zod.input<typeof CapacityPreview>;

@@ -181,6 +181,10 @@ export const InstanceStatus = zod.object({
         .optional()
         .describe("on_demand: its data is as old as the last read that needed it"),
       blocked: zod.enum(["paused", "withdrawn", "recovering", "unused"]).optional(),
+      unused: zod
+        .string()
+        .optional()
+        .describe("Why what is selected of it serves nothing, which is why it is not asked"),
       running: zod
         .object({
           since: zod.iso

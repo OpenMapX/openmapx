@@ -1105,6 +1105,8 @@ export type SetConditionsCredentials200Result = {
   /** The roles without a process to try it */
   waiting?: SetConditionsCredentials200ResultWaitingItem[];
   code?: SetConditionsCredentials200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -2119,6 +2121,8 @@ export type CompleteConditionsLogin200Result = {
   /** The roles without a process to try it */
   waiting?: CompleteConditionsLogin200ResultWaitingItem[];
   code?: CompleteConditionsLogin200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -2822,6 +2826,8 @@ export type ImportConditionsLogin200Result = {
   /** The roles without a process to try it */
   waiting?: ImportConditionsLogin200ResultWaitingItem[];
   code?: ImportConditionsLogin200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -3498,6 +3504,8 @@ export type RevokeConditionsCredentials200Result = {
   /** The roles without a process to try it */
   waiting?: RevokeConditionsCredentials200ResultWaitingItem[];
   code?: RevokeConditionsCredentials200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -3941,6 +3949,8 @@ export type ApplyConditionsChangeBody =
          */
         digests: string[];
       };
+      /** Accepts the uncertain costs listed in the preview and records that choice */
+      uncertainCost?: true;
       /**
        * Why, for the record
        * @minLength 1
@@ -4064,6 +4074,8 @@ export type ApplyConditionsChangeBody =
          */
         digests: string[];
       };
+      /** Accepts the uncertain costs listed in the preview and records that choice */
+      uncertainCost?: true;
       /**
        * Why, for the record
        * @minLength 1
@@ -4375,6 +4387,8 @@ export type ApplyConditionsChange200Result = {
   /** The roles without a process to try it */
   waiting?: ApplyConditionsChange200ResultWaitingItem[];
   code?: ApplyConditionsChange200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -5048,6 +5062,8 @@ export type GetConditionsAttempt200DecisionResult = {
   /** The roles without a process to try it */
   waiting?: GetConditionsAttempt200DecisionResultWaitingItem[];
   code?: GetConditionsAttempt200DecisionResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -6033,6 +6049,8 @@ export type GetConditionsCosts200CapacityFeedsItem = {
   budget?: GetConditionsCosts200CapacityFeedsItemBudget;
   acquires: GetConditionsCosts200CapacityFeedsItemAcquires;
   lane: GetConditionsCosts200CapacityFeedsItemLane;
+  /** Its answers are large, or each poll writes the readings of a whole network */
+  large: boolean;
   /** A range */
   ageSec: GetConditionsCosts200CapacityFeedsItemAgeSec;
   /** A range */
@@ -6195,6 +6213,8 @@ export type GetConditionsCosts200Capacity = {
   databaseBytes: number;
   limits: GetConditionsCosts200CapacityLimits;
   warnings: GetConditionsCosts200CapacityWarningsItem[];
+  /** Costs that require explicit acceptance with uncertainCost before applying */
+  uncertain: string[];
 } | null;
 
 export type GetConditionsCosts200 = {
@@ -6806,6 +6826,8 @@ export type ListConditionsDecisions200ItemResult = {
   /** The roles without a process to try it */
   waiting?: ListConditionsDecisions200ItemResultWaitingItem[];
   code?: ListConditionsDecisions200ItemResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -7465,6 +7487,8 @@ export type GetConditionsDecision200Result = {
   /** The roles without a process to try it */
   waiting?: GetConditionsDecision200ResultWaitingItem[];
   code?: GetConditionsDecision200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -9412,6 +9436,8 @@ export type PauseConditionsFeeds200Result = {
   /** The roles without a process to try it */
   waiting?: PauseConditionsFeeds200ResultWaitingItem[];
   code?: PauseConditionsFeeds200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -10916,6 +10942,8 @@ export type PreviewConditionsChange200CapacityFeedsItem = {
   budget?: PreviewConditionsChange200CapacityFeedsItemBudget;
   acquires: PreviewConditionsChange200CapacityFeedsItemAcquires;
   lane: PreviewConditionsChange200CapacityFeedsItemLane;
+  /** Its answers are large, or each poll writes the readings of a whole network */
+  large: boolean;
   /** A range */
   ageSec: PreviewConditionsChange200CapacityFeedsItemAgeSec;
   /** A range */
@@ -11077,6 +11105,8 @@ export type PreviewConditionsChange200Capacity = {
   databaseBytes: number;
   limits: PreviewConditionsChange200CapacityLimits;
   warnings: PreviewConditionsChange200CapacityWarningsItem[];
+  /** Costs that require explicit acceptance with uncertainCost before applying */
+  uncertain: string[];
 };
 
 export type PreviewConditionsChange200 = {
@@ -12792,6 +12822,8 @@ export type RepairConditions200Result = {
   /** The roles without a process to try it */
   waiting?: RepairConditions200ResultWaitingItem[];
   code?: RepairConditions200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -13481,6 +13513,8 @@ export type ResumeConditionsFeeds200Result = {
   /** The roles without a process to try it */
   waiting?: ResumeConditionsFeeds200ResultWaitingItem[];
   code?: ResumeConditionsFeeds200ResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -14082,6 +14116,8 @@ export type GetConditionsStatus200FeedsItem = {
   /** on_demand: its data is as old as the last read that needed it */
   accessMode?: GetConditionsStatus200FeedsItemAccessMode;
   blocked?: GetConditionsStatus200FeedsItemBlocked;
+  /** Why what is selected of it serves nothing, which is why it is not asked */
+  unused?: string;
   /** A request of it that is under way at this moment; between polls there is none */
   running?: GetConditionsStatus200FeedsItemRunning;
   problem?: GetConditionsStatus200FeedsItemProblem;
@@ -14502,6 +14538,8 @@ export type GetConditionsStatus200DecisionsItemResult = {
   /** The roles without a process to try it */
   waiting?: GetConditionsStatus200DecisionsItemResultWaitingItem[];
   code?: GetConditionsStatus200DecisionsItemResultCode;
+  /** The uncertain costs the operator accepted */
+  uncertainCost?: string[];
   unchanged?: true;
   denied?: string[];
   blocked?: string[];

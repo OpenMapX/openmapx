@@ -361,6 +361,49 @@ describe("changes", () => {
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
+  it("passes on the cost reasons from preview through refusal and explicit acceptance", async () => {
+    const uncertain = ["database writes may come to 600 of 500 bytes"];
+    answer = json(200, {
+      ...sample.preview,
+      capacity: {
+        ...sample.capacity,
+        uncertain,
+        feeds: sample.capacity.feeds.map((feed) => ({ ...feed, large: true })),
+      },
+    });
+    const preview = await send(at("previewConditionsChange"));
+    expect(preview.json().capacity).toMatchObject({
+      uncertain,
+      feeds: [{ large: true }, { large: true }],
+    });
+
+    const blockers = [{ code: "uncertain_cost", message: uncertain[0], remedy: "select less" }];
+    answer = json(200, {
+      ...sample.decisions[0],
+      outcome: "refused",
+      revision: undefined,
+      result: { blockers },
+    });
+    const refused = await send(at("applyConditionsChange"));
+    expect(refused.json()).toMatchObject({ outcome: "refused", result: { blockers } });
+    expect(JSON.parse(received[1]?.body.toString() ?? "null")).not.toHaveProperty("uncertainCost");
+
+    answer = json(200, { ...sample.decisions[0], result: { uncertainCost: uncertain } });
+    const configuration = { format: "openconditions-configuration/1", feeds: {} };
+    for (const body of [{ change }, { configuration }]) {
+      const payload = { ...body, expected, reason: "roadworks", uncertainCost: true };
+      const accepted = await send({ ...at("applyConditionsChange"), payload });
+      expect(accepted.json()).toMatchObject({
+        outcome: "committed",
+        result: { uncertainCost: uncertain },
+      });
+      expect(JSON.parse(received.at(-1)?.body.toString() ?? "null")).toMatchObject({
+        ...payload,
+        actor: adminId,
+      });
+    }
+  });
+
   it("answers a blocked apply with the decision and its blockers", async () => {
     answer = json(200, {
       ...sample.decisions[0],
@@ -516,6 +559,9 @@ describe("changes", () => {
     const configuration = { format: "openconditions-configuration/1", feeds: {} };
     for (const [operation, payload] of [
       ["previewConditionsChange", {}],
+      ["previewConditionsChange", { change, uncertainCost: true }],
+      ["applyConditionsChange", { ...apply, uncertainCost: false }],
+      ["applyConditionsChange", { ...apply, uncertainCost: "true" }],
       ["previewConditionsChange", { change, configuration }],
       ["previewConditionsChange", { change: { feeds: { "Not-An-Id": {} } } }],
       ["applyConditionsChange", { ...apply, change: { feeds: { a: { cadence: { "?": 60 } } } } }],

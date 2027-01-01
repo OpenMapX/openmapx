@@ -62,7 +62,7 @@ export async function generateArtifacts({
     const snapshot = await readFile(inputPath);
     if (
       createHash("sha256").update(snapshot).digest("hex") !==
-      "f18a0bdcacb7acea197596cf8c66383ab2856b7d27b4d8d31713869fb750563b"
+      "0dd1352db4635c17413a8e58e7c6447a1217ad7c0712757fbc81eb08101da0ee"
     )
       throw new Error(
         "Conditions administration snapshot SHA-256 differs; review the contract and update its provenance deliberately.",

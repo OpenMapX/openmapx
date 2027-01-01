@@ -318,6 +318,10 @@ export const ApplyChangeBody = zod.union([
       })
       .optional()
       .describe("Accepts the importers the preview lists under release.code"),
+    uncertainCost: zod
+      .literal(true)
+      .optional()
+      .describe("Accepts the uncertain costs listed in the preview and records that choice"),
     reason: zod
       .string()
       .min(applyChangeBodyOneReasonMin)
@@ -483,6 +487,10 @@ export const ApplyChangeBody = zod.union([
       })
       .optional()
       .describe("Accepts the importers the preview lists under release.code"),
+    uncertainCost: zod
+      .literal(true)
+      .optional()
+      .describe("Accepts the uncertain costs listed in the preview and records that choice"),
     reason: zod
       .string()
       .min(applyChangeBodyTwoReasonMin)

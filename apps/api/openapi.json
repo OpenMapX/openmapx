@@ -41445,6 +41445,13 @@
                           ],
                           "additionalProperties": false
                         },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -43429,6 +43436,13 @@
                           ],
                           "additionalProperties": false
                         },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -44830,6 +44844,13 @@
                           ],
                           "additionalProperties": false
                         },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -46197,6 +46218,13 @@
                           ],
                           "additionalProperties": false
                         },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -47145,6 +47173,13 @@
                         ],
                         "additionalProperties": false
                       },
+                      "uncertainCost": {
+                        "description": "Accepts the uncertain costs listed in the preview and records that choice",
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
                       "reason": {
                         "type": "string",
                         "minLength": 1,
@@ -47429,6 +47464,13 @@
                           "digests"
                         ],
                         "additionalProperties": false
+                      },
+                      "uncertainCost": {
+                        "description": "Accepts the uncertain costs listed in the preview and records that choice",
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
                       },
                       "reason": {
                         "type": "string",
@@ -48171,6 +48213,13 @@
                             "digests"
                           ],
                           "additionalProperties": false
+                        },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "unchanged": {
                           "type": "boolean",
@@ -49521,6 +49570,13 @@
                                 "digests"
                               ],
                               "additionalProperties": false
+                            },
+                            "uncertainCost": {
+                              "description": "The uncertain costs the operator accepted",
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             },
                             "unchanged": {
                               "type": "boolean",
@@ -50947,6 +51003,10 @@
                                       "stream"
                                     ]
                                   },
+                                  "large": {
+                                    "type": "boolean",
+                                    "description": "Its answers are large, or each poll writes the readings of a whole network"
+                                  },
                                   "ageSec": {
                                     "type": "object",
                                     "properties": {
@@ -51166,6 +51226,7 @@
                                   "polls",
                                   "acquires",
                                   "lane",
+                                  "large",
                                   "ageSec",
                                   "recoverySec",
                                   "requestsPerDay",
@@ -51437,6 +51498,13 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "uncertain": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Costs that require explicit acceptance with uncertainCost before applying"
                             }
                           },
                           "required": [
@@ -51445,7 +51513,8 @@
                             "memory",
                             "databaseBytes",
                             "limits",
-                            "warnings"
+                            "warnings",
+                            "uncertain"
                           ],
                           "additionalProperties": false
                         },
@@ -52715,6 +52784,13 @@
                               "digests"
                             ],
                             "additionalProperties": false
+                          },
+                          "uncertainCost": {
+                            "description": "The uncertain costs the operator accepted",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "unchanged": {
                             "type": "boolean",
@@ -54054,6 +54130,13 @@
                             "digests"
                           ],
                           "additionalProperties": false
+                        },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "unchanged": {
                           "type": "boolean",
@@ -57626,6 +57709,13 @@
                           ],
                           "additionalProperties": false
                         },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -60442,6 +60532,10 @@
                                   "stream"
                                 ]
                               },
+                              "large": {
+                                "type": "boolean",
+                                "description": "Its answers are large, or each poll writes the readings of a whole network"
+                              },
                               "ageSec": {
                                 "type": "object",
                                 "properties": {
@@ -60661,6 +60755,7 @@
                               "polls",
                               "acquires",
                               "lane",
+                              "large",
                               "ageSec",
                               "recoverySec",
                               "requestsPerDay",
@@ -60932,6 +61027,13 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "uncertain": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Costs that require explicit acceptance with uncertainCost before applying"
                         }
                       },
                       "required": [
@@ -60940,7 +61042,8 @@
                         "memory",
                         "databaseBytes",
                         "limits",
-                        "warnings"
+                        "warnings",
+                        "uncertain"
                       ],
                       "additionalProperties": false
                     }
@@ -64332,6 +64435,13 @@
                           ],
                           "additionalProperties": false
                         },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -65712,6 +65822,13 @@
                           ],
                           "additionalProperties": false
                         },
+                        "uncertainCost": {
+                          "description": "The uncertain costs the operator accepted",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -66642,6 +66759,10 @@
                               "recovering",
                               "unused"
                             ]
+                          },
+                          "unused": {
+                            "description": "Why what is selected of it serves nothing, which is why it is not asked",
+                            "type": "string"
                           },
                           "running": {
                             "description": "A request of it that is under way at this moment; between polls there is none",
@@ -67753,6 +67874,13 @@
                                   "digests"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "uncertainCost": {
+                                "description": "The uncertain costs the operator accepted",
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
                               },
                               "unchanged": {
                                 "type": "boolean",

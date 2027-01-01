@@ -342,6 +342,10 @@ export const Decision = zod.object({
           digests: zod.array(zod.string().regex(decisionResultCodeDigestsItemRegExp)),
         })
         .optional(),
+      uncertainCost: zod
+        .array(zod.string())
+        .optional()
+        .describe("The uncertain costs the operator accepted"),
       unchanged: zod.literal(true).optional(),
       denied: zod.array(zod.string()).optional(),
       blocked: zod.array(zod.string()).optional(),
