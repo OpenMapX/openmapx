@@ -432,6 +432,15 @@ describe("RoadConditionsLayer horizon query", () => {
     expect(sourceFeatures("Point")[0]?.properties?._id).toBe("last-good");
   });
 
+  it("says that an answer lacks a source, which is not one that may be out of date", async () => {
+    const { features } = eventsToFeatureCollection([situation()]);
+    const json = async () => ({ type: "FeatureCollection", features, partial: true });
+    fetchMock.mockResolvedValue({ ok: true, json });
+    render(<RoadConditionsLayer />);
+    await waitFor(() => expect(sourceFeatures("Point")).toHaveLength(1));
+    expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("partial");
+  });
+
   it("rebuilds its layers with the last data after a style swap", async () => {
     respondWith([
       {

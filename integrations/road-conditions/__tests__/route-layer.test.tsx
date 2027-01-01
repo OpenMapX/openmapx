@@ -479,6 +479,13 @@ describe("RouteConditionsLayer", () => {
     expect(sourceFeatures("Point")).toHaveLength(1);
   });
 
+  it("says that an answer lacks a source", async () => {
+    fetchMock.mockResolvedValue({ ...ok(events), partial: true });
+    render(<RouteConditionsLayer />);
+    await waitFor(() => expect(sourceFeatures("Point")).toHaveLength(1));
+    expect(useRoadConditionsStore.getState().routeFetchStatus).toBe("partial");
+  });
+
   it("labels an open popup as needing refresh while a route refresh hangs", async () => {
     vi.useFakeTimers();
     let unmount: (() => void) | undefined;

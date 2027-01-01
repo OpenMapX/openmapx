@@ -11,7 +11,8 @@ export type MinSeverity = "all" | "minor" | "moderate" | "major" | "critical";
  */
 export type Horizon = "active" | "week" | "all";
 
-export type RoadConditionFetchStatus = "idle" | "loading" | "ready" | "stale" | "error";
+/** `partial`: the answer is new, but lacks a source that has something to say here. */
+export type RoadConditionFetchStatus = "idle" | "loading" | "ready" | "partial" | "stale" | "error";
 
 /** How a road data source drawn by the overlay stands for the current view. */
 export interface RoadSourceStatus {

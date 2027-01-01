@@ -106,8 +106,8 @@ describe("RoadConditionsLegend time-horizon control", () => {
     expect(future.getAttribute("data-line-dasharray")).toBe("2,1.5");
   });
 
-  it("shows loading, stale, and unavailable fetch feedback without hiding controls", () => {
-    for (const status of ["loading", "stale", "error"] as const) {
+  it("shows loading, partial, stale, and unavailable fetch feedback without hiding controls", () => {
+    for (const status of ["loading", "partial", "stale", "error"] as const) {
       useRoadConditionsStore.setState({ viewportFetchStatus: status, routeFetchStatus: "idle" });
       const { unmount } = render(<RoadConditionsLegend />);
       expect(screen.getByRole("status")).toHaveTextContent(

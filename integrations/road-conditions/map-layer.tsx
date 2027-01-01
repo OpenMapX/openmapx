@@ -316,7 +316,7 @@ export function RoadConditionsLayer() {
       viewNeedsRefreshRef.current = false;
       publishFeatures();
       hasViewportDataRef.current = true;
-      setViewportFetchStatus(fc.partial || fc.truncated ? "stale" : "ready");
+      setViewportFetchStatus(fc.partial ? "partial" : fc.truncated ? "stale" : "ready");
     } catch {
       if (!request.isCurrent()) return;
       // Keep the last good source data visible while making the degraded state
