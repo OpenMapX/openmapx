@@ -386,6 +386,26 @@ describe("changes", () => {
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
+  it("returns independent source deadlines and request timing in the serialized preview", async () => {
+    const interval = {
+      was: 600,
+      now: 3600,
+      coverage: [
+        {
+          part: "readings",
+          until: "2027-01-01T16:30:00Z",
+          expired: false,
+          requestFrom: "2027-01-01T16:59:50Z",
+          gapSec: 1790,
+        },
+        { part: "records", until: "2026-12-30T00:00:00Z", expired: true },
+        { part: "offers" },
+      ],
+    };
+    answer = json(200, { ...sample.preview, feeds: [{ ...sample.preview.feeds[0], interval }] });
+    expect((await send(at("previewConditionsChange"))).json().feeds[0].interval).toEqual(interval);
+  });
+
   it("passes on a stale preview as a conflict and audits nothing", async () => {
     answer = json(409, { error: "stale", message: "the instance is at revision 13" });
     const response = await send(at("applyConditionsChange"));

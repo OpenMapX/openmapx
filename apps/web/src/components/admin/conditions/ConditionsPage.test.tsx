@@ -430,6 +430,47 @@ describe("feeds", () => {
     expect(await screen.findByText("1 feed selected")).toBeVisible();
   });
 
+  it.each(["en", "de"] as const)(
+    "shows accepted deadlines separately from the health window in %s",
+    async (locale) => {
+      const user = userEvent.setup();
+      const german = locale === "de";
+      const interval = {
+        was: 600,
+        now: 7200,
+        gapSec: 3600,
+        coverage: [
+          {
+            part: "readings",
+            until: "2027-01-01T16:30:00Z",
+            expired: false,
+            requestFrom: "2027-01-01T17:59:50Z",
+            gapSec: 5390,
+          },
+          { part: "records", until: "2026-12-30T00:00:00Z", expired: true },
+          { part: "offers" },
+        ],
+      };
+      replies["POST /preview"] = () =>
+        Response.json({ ...sample.preview, feeds: [{ ...sample.preview.feeds[0], interval }] });
+      open("?tab=feeds", locale);
+      await user.type(
+        await screen.findByRole("textbox", { name: german ? "Feeds durchsuchen" : "Search feeds" }),
+        "ndw events",
+      );
+      await user.click(await screen.findByRole("checkbox", { name: /NDW/ }));
+      await user.click(button(german ? "Prüfen und freigeben (1)" : "Review and approve (1)"));
+      const review = within(await screen.findByRole("dialog"));
+      expect(await review.findByText(german ? /Mögliche Lücke/ : /Possible gap/)).toBeVisible();
+      expect(review.getByText(german ? /bereits abgelaufen/ : /already expired/)).toBeVisible();
+      expect(
+        review.getByText(german ? /Keine bestätigte Frist/ : /No accepted deadline/),
+      ).toBeVisible();
+      expect(review.getByText(german ? /Aktualitätsfenster/ : /health window/)).toBeVisible();
+      expect(requests("POST", "/apply")).toHaveLength(0);
+    },
+  );
+
   it("reaches a feed, its review and the way back with the keyboard alone", async () => {
     const user = userEvent.setup();
     open("?tab=feeds");

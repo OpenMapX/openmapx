@@ -88,6 +88,53 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function IntervalCoverage({ interval }: { interval: NonNullable<FeedPreview["interval"]> }) {
+  const t = useTranslations("adminConditions");
+  const format = useAdminFormat();
+  const { interval: duration } = useAmounts();
+  return (
+    <>
+      {interval.gapSec ? (
+        <Alert severity="warning">{t("review.gap", { gap: duration(interval.gapSec) })}</Alert>
+      ) : null}
+      {interval.coverage?.map(({ part, until, requestFrom, expired, gapSec }) => (
+        <Stack key={part} sx={{ gap: 0.5 }}>
+          <MetaRow
+            label={t("review.part", { part })}
+            value={
+              <Stack>
+                <Typography
+                  variant="body2"
+                  sx={{ color: expired ? "warning.main" : "text.primary" }}
+                >
+                  {until
+                    ? expired
+                      ? t("review.expired", { time: format.timestamp(until) })
+                      : t("review.until", { time: format.timestamp(until) })
+                    : t("review.noDeadline")}
+                </Typography>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {requestFrom
+                    ? t("review.requestFrom", { time: format.timestamp(requestFrom) })
+                    : t("review.noStart")}
+                </Typography>
+              </Stack>
+            }
+          />
+          {gapSec ? (
+            <Alert severity="warning">{t("review.coverageGap", { gap: duration(gapSec) })}</Alert>
+          ) : null}
+        </Stack>
+      ))}
+      {interval.coverage?.length ? (
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          {t("review.timingNote")}
+        </Typography>
+      ) : null}
+    </>
+  );
+}
+
 function ReleasePart({ release }: { release: NonNullable<ConditionsPreview["release"]> }) {
   const t = useTranslations("adminConditions");
   const format = useAdminFormat();
@@ -185,9 +232,7 @@ function FeedPart({
               }
             />
           )}
-          {interval?.gapSec ? (
-            <Alert severity="warning">{t("review.gap", { gap: every(interval.gapSec) })}</Alert>
-          ) : null}
+          {interval && <IntervalCoverage interval={interval} />}
           {outputs && (
             <>
               <MetaRow label={t("review.keeps")} value={parts(outputs.kept)} />

@@ -365,7 +365,27 @@ export const ChangePreview = zod.object({
         .object({
           was: zod.number().optional(),
           now: zod.number(),
-          gapSec: zod.number().optional(),
+          gapSec: zod.number().optional().describe("Seconds beyond the configured health window"),
+          coverage: zod
+            .array(
+              zod.object({
+                part: zod.enum(["readings", "offers", "records"]),
+                until: zod
+                  .string()
+                  .optional()
+                  .describe("Deadline from the accepted poll, if known"),
+                expired: zod.boolean().optional(),
+                requestFrom: zod
+                  .string()
+                  .optional()
+                  .describe("Earliest request allowed by the interval at preview time"),
+                gapSec: zod
+                  .number()
+                  .optional()
+                  .describe("Possible gap in seconds before that request"),
+              }),
+            )
+            .optional(),
         })
         .optional(),
       outputs: zod

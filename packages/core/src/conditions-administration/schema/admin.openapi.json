@@ -1531,7 +1531,36 @@
                       "type": "number"
                     },
                     "gapSec": {
+                      "description": "Seconds beyond the configured health window",
                       "type": "number"
+                    },
+                    "coverage": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "part": {
+                            "type": "string",
+                            "enum": ["readings", "offers", "records"]
+                          },
+                          "until": {
+                            "description": "Deadline from the accepted poll, if known",
+                            "type": "string"
+                          },
+                          "expired": {
+                            "type": "boolean"
+                          },
+                          "requestFrom": {
+                            "description": "Earliest request allowed by the interval at preview time",
+                            "type": "string"
+                          },
+                          "gapSec": {
+                            "description": "Possible gap in seconds before that request",
+                            "type": "number"
+                          }
+                        },
+                        "required": ["part"]
+                      }
                     }
                   },
                   "required": ["now"]

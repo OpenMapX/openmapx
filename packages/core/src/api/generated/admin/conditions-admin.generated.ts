@@ -12877,10 +12877,32 @@ export type PreviewConditionsChange200FeedsItemCredentials = {
   message: string;
 };
 
+export type PreviewConditionsChange200FeedsItemIntervalCoverageItemPart =
+  (typeof PreviewConditionsChange200FeedsItemIntervalCoverageItemPart)[keyof typeof PreviewConditionsChange200FeedsItemIntervalCoverageItemPart];
+
+export const PreviewConditionsChange200FeedsItemIntervalCoverageItemPart = {
+  readings: "readings",
+  offers: "offers",
+  records: "records",
+} as const;
+
+export type PreviewConditionsChange200FeedsItemIntervalCoverageItem = {
+  part: PreviewConditionsChange200FeedsItemIntervalCoverageItemPart;
+  /** Deadline from the accepted poll, if known */
+  until?: string;
+  expired?: boolean;
+  /** Earliest request allowed by the interval at preview time */
+  requestFrom?: string;
+  /** Possible gap in seconds before that request */
+  gapSec?: number;
+};
+
 export type PreviewConditionsChange200FeedsItemInterval = {
   was?: number;
   now: number;
+  /** Seconds beyond the configured health window */
   gapSec?: number;
+  coverage?: PreviewConditionsChange200FeedsItemIntervalCoverageItem[];
 };
 
 export type PreviewConditionsChange200FeedsItemOutputsPeersItem = {
