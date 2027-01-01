@@ -73,7 +73,8 @@ describe("conditions administration client generation", () => {
 
   it("stops at a rule the client would leave unchecked", async () => {
     const source = JSON.parse(await readFile(join(schema, "admin.openapi.json"), "utf8"));
-    const deny = (change: (body: Record<string, never>) => void) => {
+    type DenySchema = { properties: { ids: object; reason: object } };
+    const deny = (change: (body: DenySchema) => void) => {
       const document = structuredClone(source);
       change(document.paths["/admin/v1/deny"].post.requestBody.content["application/json"].schema);
       return generateArtifacts({ document });
