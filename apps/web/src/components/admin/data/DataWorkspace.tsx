@@ -85,7 +85,7 @@ function DataDirectory() {
     (entry) => entry.workspace === "data" && entry.id !== "data",
   );
   const groups = [
-    ["acquire", ["osm", "overture", "transit"]],
+    ["acquire", ["osm", "overture", "transit", "conditions"]],
     ["build", ["search", "operations"]],
     ["check", ["coverage"]],
   ] as const;

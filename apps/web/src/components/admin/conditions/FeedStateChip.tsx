@@ -1,0 +1,39 @@
+import Chip from "@mui/material/Chip";
+import Stack from "@mui/material/Stack";
+import type { ConditionsFeed } from "@openmapx/core/api-contracts";
+import { useTranslations } from "next-intl";
+
+const STATE_COLOR: Partial<
+  Record<ConditionsFeed["state"], "success" | "warning" | "error" | "info">
+> = {
+  approved: "success",
+  review_required: "warning",
+  withdrawn: "error",
+  recovering: "warning",
+  unused: "info",
+  paused: "info",
+};
+
+/** How a feed stands, with what it waits for beside it. */
+export function FeedStateChip({ feed }: { feed: ConditionsFeed }) {
+  const t = useTranslations("adminConditions");
+  return (
+    <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
+      <Chip
+        size="small"
+        color={STATE_COLOR[feed.state] ?? "default"}
+        variant={STATE_COLOR[feed.state] ? "filled" : "outlined"}
+        label={t("state", { state: feed.state })}
+      />
+      {feed.selected && feed.credentials && (
+        <Chip
+          size="small"
+          color="warning"
+          variant="outlined"
+          label={t("gapShort", { reason: feed.credentials.reason })}
+        />
+      )}
+      {feed.held && <Chip size="small" color="warning" variant="outlined" label={t("heldShort")} />}
+    </Stack>
+  );
+}

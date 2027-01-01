@@ -1,0 +1,168 @@
+import MenuItem from "@mui/material/MenuItem";
+import Stack from "@mui/material/Stack";
+import TableCell from "@mui/material/TableCell";
+import TableRow from "@mui/material/TableRow";
+import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
+import type { ConditionsCapacity } from "@openmapx/core/api-contracts";
+import { useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
+import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { AdminTablePagination } from "../shared/AdminTablePagination";
+import { InventoryTable } from "../shared/InventoryTable";
+import { useClientPagination } from "../shared/tableHooks";
+import { useAmounts } from "./useAmounts";
+
+const MEASURES = [
+  "requestsPerDay",
+  "downloadPerDay",
+  "databaseWritesPerDay",
+  "deviceWritesPerDay",
+  "storedBytes",
+] as const;
+/** The instance names no area to compare with. */
+const NO_AREA = "none";
+type Measure = (typeof MEASURES)[number];
+type Feed = ConditionsCapacity["feeds"][number];
+type Amount = Feed["ageSec"];
+
+/** Words a range and never more than is known: an open end is "at least". */
+function useRange() {
+  const t = useTranslations("adminConditions");
+  const format = useAdminFormat();
+  const { interval, bytes } = useAmounts();
+  return (amount: { low: number; high?: number }, unit: "count" | "bytes" | "seconds") => {
+    const show = (value: number) =>
+      unit === "bytes" ? bytes(value) : unit === "seconds" ? interval(value) : format.number(value);
+    const { low, high } = amount;
+    if (high === undefined)
+      return low === 0 ? t("costs.unknown") : t("costs.atLeast", { low: show(low) });
+    return low === high ? show(low) : t("costs.range", { low: show(low), high: show(high) });
+  };
+}
+const unitOf = (measure: Measure) => (measure === "requestsPerDay" ? "count" : "bytes");
+
+/** What a selection takes, all together and feed by feed, with what each figure rests on. */
+export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) {
+  const t = useTranslations("adminConditions");
+  const { bytes } = useAmounts();
+  const range = useRange();
+  const [measure, setMeasure] = useState<Measure>("databaseWritesPerDay");
+  const ranked = useMemo(
+    () =>
+      capacity.feeds.toSorted(
+        (a, b) => (b[measure].high ?? b[measure].low) - (a[measure].high ?? a[measure].low),
+      ),
+    [capacity.feeds, measure],
+  );
+  const { paged, paginationProps } = useClientPagination<Feed>(ranked);
+  const basis = (amount: Amount) => t("costs.basis", { basis: amount.basis });
+  return (
+    <Stack sx={{ gap: 1.5 }}>
+      <InventoryTable
+        label={t("costs.totals")}
+        columns={[t("costs.measure"), t("costs.amount"), t("costs.restsOn")]}
+      >
+        {MEASURES.map((name) => {
+          const total = capacity.totals[name];
+          return (
+            <TableRow key={name} role="row">
+              <TableCell role="cell">{t("costs.name", { measure: name })}</TableCell>
+              <TableCell role="cell" data-label={t("costs.amount")}>
+                <span>{range(total, unitOf(name))}</span>
+              </TableCell>
+              <TableCell role="cell" data-label={t("costs.restsOn")} align="right">
+                <span>
+                  {(["measured", "declared", "unknown"] as const)
+                    .filter((part) => total.parts[part])
+                    .map((part) => t("costs.part", { basis: part, count: total.parts[part] ?? 0 }))
+                    .join(", ") || t("costs.noFeeds")}
+                </span>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+        <TableRow role="row">
+          <TableCell role="cell">{t("costs.memory")}</TableCell>
+          <TableCell role="cell" data-label={t("costs.amount")}>
+            <span>
+              {t("costs.upTo", {
+                high: bytes(capacity.memory.reduce((sum, lane) => sum + lane.bytes, 0)),
+              })}
+            </span>
+          </TableCell>
+          <TableCell role="cell" data-label={t("costs.restsOn")} align="right">
+            <span>{t("costs.memoryBasis")}</span>
+          </TableCell>
+        </TableRow>
+      </InventoryTable>
+      {capacity.feeds.length > 0 && (
+        <>
+          <TextField
+            select
+            size="small"
+            label={t("costs.perFeed")}
+            value={measure}
+            onChange={(event) => setMeasure(event.target.value as Measure)}
+            sx={{ maxWidth: 360 }}
+          >
+            {MEASURES.map((name) => (
+              <MenuItem key={name} value={name}>
+                {t("costs.name", { measure: name })}
+              </MenuItem>
+            ))}
+          </TextField>
+          <InventoryTable
+            label={t("costs.perFeed")}
+            columns={[
+              t("feed"),
+              t("costs.name", { measure }),
+              t("costs.age"),
+              t("costs.area"),
+              t("costs.restsOn"),
+            ]}
+          >
+            {paged.map((feed) => (
+              <TableRow key={feed.id} role="row">
+                <TableCell role="cell">{feed.id}</TableCell>
+                <TableCell role="cell" data-label={t("costs.name", { measure })}>
+                  <span>{range(feed[measure], unitOf(measure))}</span>
+                </TableCell>
+                <TableCell role="cell" data-label={t("costs.age")}>
+                  <span>{range(feed.ageSec, "seconds")}</span>
+                </TableCell>
+                <TableCell role="cell" data-label={t("costs.area")}>
+                  <span>
+                    {t("costs.acquires", {
+                      coverage: feed.acquires.coverage.join(", ") || "—",
+                      area: feed.acquires.area ?? NO_AREA,
+                    })}
+                  </span>
+                </TableCell>
+                <TableCell role="cell" data-label={t("costs.restsOn")} align="right">
+                  <span>{basis(feed[measure])}</span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </InventoryTable>
+          <AdminTablePagination {...paginationProps} />
+        </>
+      )}
+      {capacity.warnings.length > 0 && (
+        <Stack component="ul" sx={{ m: 0, pl: 2.5, gap: 0.25, listStyle: "disc" }}>
+          {capacity.warnings.map((warning) => (
+            <Typography
+              key={warning}
+              component="li"
+              variant="body2"
+              lang="en"
+              sx={{ display: "list-item" }}
+            >
+              {warning}
+            </Typography>
+          ))}
+        </Stack>
+      )}
+    </Stack>
+  );
+}

@@ -19,6 +19,7 @@ export const UNSENT_NAMESPACES: ReadonlySet<string> = new Set([
  */
 export const ADMIN_NAMESPACES: ReadonlySet<string> = new Set([
   "adminActivity",
+  "adminConditions",
   "adminCoverage",
   "adminExtensions",
   "adminIntegrations",
