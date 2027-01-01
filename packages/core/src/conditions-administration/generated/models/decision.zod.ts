@@ -3,7 +3,9 @@
 // Upstream contract: AGPL-3.0-or-later; see schema/NOTICE.md.
 import * as zod from "zod";
 import { Blocker } from "./blocker.zod";
+import { Intake } from "./intake.zod";
 import { ReleasePreview } from "./releasePreview.zod";
+import { RetainedImpact } from "./retainedImpact.zod";
 
 export const decisionIdMin = -9007199254740991;
 export const decisionIdMax = 9007199254740991;
@@ -62,6 +64,9 @@ export const decisionReviewChangeCapacityDeviceWriteFactorOneMax = 1000;
 export const decisionReviewChangeCapacityDownloadPerDayOneExclusiveMin = 0;
 export const decisionReviewChangeCapacityDownloadPerDayOneMax = 9007199254740991;
 
+export const decisionReviewFeedsItemHeldSinceRegExp = new RegExp(
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+);
 export const decisionReviewWithdrawnItemDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const decisionReviewNoLongerOfferedItemMin = -9007199254740991;
 export const decisionReviewNoLongerOfferedItemMax = 9007199254740991;
@@ -277,6 +282,21 @@ export const Decision = zod.object({
             ),
             role: zod.enum(["primary", "heavy"]),
             review: zod.string().optional(),
+            held: zod
+              .object({
+                uses: zod.array(
+                  zod.enum(["display", "redistribute", "derive", "retain", "commercial"]),
+                ),
+                shareAlike: zod.boolean(),
+                reason: zod.enum(["declared", "terms", "evidence", "operator", "restored"]),
+                since: zod.iso
+                  .datetime({ offset: true })
+                  .regex(decisionReviewFeedsItemHeldSinceRegExp)
+                  .optional()
+                  .describe("When the current restriction took effect"),
+              })
+              .optional(),
+            retained: RetainedImpact.optional(),
           }),
         )
         .optional(),
@@ -319,6 +339,7 @@ export const Decision = zod.object({
     .describe("What was decided on; no value of a credential"),
   result: zod
     .object({
+      intake: Intake.optional(),
       blockers: zod
         .array(Blocker)
         .optional()

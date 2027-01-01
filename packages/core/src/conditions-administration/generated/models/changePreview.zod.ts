@@ -6,6 +6,7 @@ import { Blocker } from "./blocker.zod";
 import { CapacityPreview } from "./capacityPreview.zod";
 import { CredentialGap } from "./credentialGap.zod";
 import { ReleasePreview } from "./releasePreview.zod";
+import { RetainedImpact } from "./retainedImpact.zod";
 
 export const changePreviewRevisionMin = 0;
 export const changePreviewRevisionMax = 9007199254740991;
@@ -60,6 +61,9 @@ export const changePreviewChangeCapacityDeviceWriteFactorOneMax = 1000;
 export const changePreviewChangeCapacityDownloadPerDayOneExclusiveMin = 0;
 export const changePreviewChangeCapacityDownloadPerDayOneMax = 9007199254740991;
 
+export const changePreviewFeedsItemHeldSinceRegExp = new RegExp(
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+);
 export const changePreviewFeedsItemOutputsStoredReadingsMin = 0;
 export const changePreviewFeedsItemOutputsStoredReadingsMax = 9007199254740991;
 
@@ -300,8 +304,14 @@ export const ChangePreview = zod.object({
           uses: zod.array(zod.enum(["display", "redistribute", "derive", "retain", "commercial"])),
           shareAlike: zod.boolean(),
           reason: zod.enum(["declared", "terms", "evidence", "operator", "restored"]),
+          since: zod.iso
+            .datetime({ offset: true })
+            .regex(changePreviewFeedsItemHeldSinceRegExp)
+            .optional()
+            .describe("When the current restriction took effect"),
         })
         .optional(),
+      retained: RetainedImpact.optional(),
       credentials: CredentialGap.optional(),
       interval: zod
         .object({

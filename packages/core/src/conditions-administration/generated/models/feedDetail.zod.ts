@@ -3,7 +3,11 @@
 // Upstream contract: AGPL-3.0-or-later; see schema/NOTICE.md.
 import * as zod from "zod";
 import { CredentialGap } from "./credentialGap.zod";
+import { RetainedMaterial } from "./retainedMaterial.zod";
 
+export const feedDetailHeldSinceRegExp = new RegExp(
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+);
 export const feedDetailSettingsOptionsPerMinuteExclusiveMin = 0;
 export const feedDetailSettingsOptionsPerMinuteMax = 9007199254740991;
 
@@ -12,27 +16,6 @@ export const feedDetailSettingsOptionsOutputsItemMax = 40;
 export const feedDetailSettingsOptionsOutputsMax = 20;
 
 export const feedDetailSettingsOptionsUsesMin = 1;
-
-export const feedDetailKeptFeaturesMin = 0;
-export const feedDetailKeptFeaturesMax = 9007199254740991;
-
-export const feedDetailKeptSituationsMin = 0;
-export const feedDetailKeptSituationsMax = 9007199254740991;
-
-export const feedDetailKeptOffersMin = 0;
-export const feedDetailKeptOffersMax = 9007199254740991;
-
-export const feedDetailKeptReadingsMin = 0;
-export const feedDetailKeptReadingsMax = 9007199254740991;
-
-export const feedDetailKeptRawFilesMin = 0;
-export const feedDetailKeptRawFilesMax = 9007199254740991;
-
-export const feedDetailKeptFusedMin = 0;
-export const feedDetailKeptFusedMax = 9007199254740991;
-
-export const feedDetailKeptSubscriptionsMin = 0;
-export const feedDetailKeptSubscriptionsMax = 9007199254740991;
 
 export const FeedDetail = zod.object({
   id: zod.string(),
@@ -74,6 +57,11 @@ export const FeedDetail = zod.object({
       uses: zod.array(zod.enum(["display", "redistribute", "derive", "retain", "commercial"])),
       shareAlike: zod.boolean(),
       reason: zod.enum(["declared", "terms", "evidence", "operator", "restored"]),
+      since: zod.iso
+        .datetime({ offset: true })
+        .regex(feedDetailHeldSinceRegExp)
+        .optional()
+        .describe("When the current restriction took effect"),
     })
     .optional(),
   description: zod
@@ -135,20 +123,7 @@ export const FeedDetail = zod.object({
     })
     .optional()
     .describe("What is set for it now; absent for a feed that is not selected"),
-  kept: zod
-    .object({
-      features: zod.int().min(feedDetailKeptFeaturesMin).max(feedDetailKeptFeaturesMax),
-      situations: zod.int().min(feedDetailKeptSituationsMin).max(feedDetailKeptSituationsMax),
-      offers: zod.int().min(feedDetailKeptOffersMin).max(feedDetailKeptOffersMax),
-      readings: zod.int().min(feedDetailKeptReadingsMin).max(feedDetailKeptReadingsMax),
-      rawFiles: zod.int().min(feedDetailKeptRawFilesMin).max(feedDetailKeptRawFilesMax),
-      fused: zod.int().min(feedDetailKeptFusedMin).max(feedDetailKeptFusedMax),
-      subscriptions: zod
-        .int()
-        .min(feedDetailKeptSubscriptionsMin)
-        .max(feedDetailKeptSubscriptionsMax),
-    })
-    .optional(),
+  kept: RetainedMaterial.optional(),
 });
 
 export type FeedDetail = zod.input<typeof FeedDetail>;

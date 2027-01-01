@@ -53,7 +53,8 @@ export const applyChangeRequestOneChangeCapacityDownloadPerDayOneExclusiveMin = 
 export const applyChangeRequestOneChangeCapacityDownloadPerDayOneMax = 9007199254740991;
 
 export const applyChangeRequestOneRetainedItemRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
-export const applyChangeRequestOneRetainedMax = 1000;
+export const applyChangeRequestOneRetainedMin = 1;
+export const applyChangeRequestOneRetainedMax = 1;
 
 export const applyChangeRequestOneExpectedRevisionMin = 0;
 export const applyChangeRequestOneExpectedRevisionMax = 9007199254740991;
@@ -126,7 +127,8 @@ export const applyChangeRequestTwoConfigurationCapacityDownloadPerDayExclusiveMi
 export const applyChangeRequestTwoConfigurationCapacityDownloadPerDayMax = 9007199254740991;
 
 export const applyChangeRequestTwoRetainedItemRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
-export const applyChangeRequestTwoRetainedMax = 1000;
+export const applyChangeRequestTwoRetainedMin = 1;
+export const applyChangeRequestTwoRetainedMax = 1;
 
 export const applyChangeRequestTwoExpectedRevisionMin = 0;
 export const applyChangeRequestTwoExpectedRevisionMax = 9007199254740991;
@@ -303,10 +305,11 @@ export const ApplyChangeRequest = zod.union([
       .describe("Touches only what it names"),
     retained: zod
       .array(zod.string().regex(applyChangeRequestOneRetainedItemRegExp))
+      .min(applyChangeRequestOneRetainedMin)
       .max(applyChangeRequestOneRetainedMax)
       .optional()
       .describe(
-        "The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves",
+        "One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.",
       ),
     expected: zod
       .strictObject({
@@ -478,10 +481,11 @@ export const ApplyChangeRequest = zod.union([
       ),
     retained: zod
       .array(zod.string().regex(applyChangeRequestTwoRetainedItemRegExp))
+      .min(applyChangeRequestTwoRetainedMin)
       .max(applyChangeRequestTwoRetainedMax)
       .optional()
       .describe(
-        "The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves",
+        "One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.",
       ),
     expected: zod
       .strictObject({

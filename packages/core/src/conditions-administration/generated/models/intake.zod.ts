@@ -3,6 +3,13 @@
 // Upstream contract: AGPL-3.0-or-later; see schema/NOTICE.md.
 import * as zod from "zod";
 
+export const intakeRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+export const intakeDecisionIdMin = -9007199254740991;
+export const intakeDecisionIdMax = 9007199254740991;
+
+export const intakeDecisionRevisionMin = 0;
+export const intakeDecisionRevisionMax = 9007199254740991;
+
 export const intakeCurrentUntilRegExp = new RegExp(
   "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
 );
@@ -17,6 +24,24 @@ export const intakeReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const intakeWithdrawnItemRegExp = new RegExp("^[0-9a-f]{64}$");
 
 export const Intake = zod.object({
+  request: zod
+    .string()
+    .regex(intakeRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
+  decision: zod
+    .object({
+      id: zod.int().min(intakeDecisionIdMin).max(intakeDecisionIdMax),
+      revision: zod.int().min(intakeDecisionRevisionMin).max(intakeDecisionRevisionMax),
+    })
+    .optional()
+    .describe("Withdrawal in force, independently of staging"),
+  stagingFailure: zod
+    .enum(["invalid_content", "storage", "unknown"])
+    .optional()
+    .describe("Staging failed or its outcome is unknown. The withdrawal stands."),
   publisher: zod.string(),
   currentUntil: zod.iso.datetime({ offset: true }).regex(intakeCurrentUntilRegExp),
   offered: zod.array(

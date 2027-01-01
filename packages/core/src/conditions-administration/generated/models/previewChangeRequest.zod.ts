@@ -53,7 +53,8 @@ export const previewChangeRequestOneChangeCapacityDownloadPerDayOneExclusiveMin 
 export const previewChangeRequestOneChangeCapacityDownloadPerDayOneMax = 9007199254740991;
 
 export const previewChangeRequestOneRetainedItemRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
-export const previewChangeRequestOneRetainedMax = 1000;
+export const previewChangeRequestOneRetainedMin = 1;
+export const previewChangeRequestOneRetainedMax = 1;
 
 export const previewChangeRequestTwoConfigurationReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const previewChangeRequestTwoConfigurationReleaseSequenceExclusiveMin = 0;
@@ -108,7 +109,8 @@ export const previewChangeRequestTwoConfigurationCapacityDownloadPerDayExclusive
 export const previewChangeRequestTwoConfigurationCapacityDownloadPerDayMax = 9007199254740991;
 
 export const previewChangeRequestTwoRetainedItemRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
-export const previewChangeRequestTwoRetainedMax = 1000;
+export const previewChangeRequestTwoRetainedMin = 1;
+export const previewChangeRequestTwoRetainedMax = 1;
 
 export const PreviewChangeRequest = zod.union([
   zod.strictObject({
@@ -268,10 +270,11 @@ export const PreviewChangeRequest = zod.union([
       .describe("Touches only what it names"),
     retained: zod
       .array(zod.string().regex(previewChangeRequestOneRetainedItemRegExp))
+      .min(previewChangeRequestOneRetainedMin)
       .max(previewChangeRequestOneRetainedMax)
       .optional()
       .describe(
-        "The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves",
+        "One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.",
       ),
   }),
   zod.strictObject({
@@ -404,10 +407,11 @@ export const PreviewChangeRequest = zod.union([
       ),
     retained: zod
       .array(zod.string().regex(previewChangeRequestTwoRetainedItemRegExp))
+      .min(previewChangeRequestTwoRetainedMin)
       .max(previewChangeRequestTwoRetainedMax)
       .optional()
       .describe(
-        "The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves",
+        "One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.",
       ),
   }),
 ]);
