@@ -17,7 +17,7 @@ import type { IncidentAlert } from "./incidentProjection";
  * judge, which outlasts the answer.
  */
 export interface IncidentImpact {
-  window: Pick<RoadConditionValidity, "start" | "end" | "periods" | "exceptions">;
+  validity: Pick<RoadConditionValidity, "start" | "end" | "periods" | "exceptions">;
   closesRoad: boolean;
   delaySeconds?: number;
 }
@@ -75,7 +75,7 @@ export function incidentImpacts(
     .filter((effect) => mayConcern(effect, traveller) && effectStatusInForce(event, effect, clock))
     .map(
       (effect): IncidentImpact => ({
-        window: windowOf(effectValidity(event, effect)),
+        validity: windowOf(effectValidity(event, effect)),
         closesRoad: mayClose && closesRoadForCars(effect),
         ...(!reported && effect.kind === "delay" && effect.delay?.unit === "s"
           ? { delaySeconds: effect.delay.value }
@@ -84,10 +84,10 @@ export function incidentImpacts(
     );
   const standsAlone = !RULES.has(event.kind) || event.effects.length === 0;
   if (standsAlone && lifecycleInForce(event.validity, clock))
-    impacts.push({ window: windowOf(event.validity), closesRoad: false });
+    impacts.push({ validity: windowOf(event.validity), closesRoad: false });
   // Announced for later without saying when: no hour can be taken for its beginning.
   return event.temporality === "scheduled"
-    ? impacts.filter(({ window }) => window.start || window.periods)
+    ? impacts.filter(({ validity }) => validity.start || validity.periods)
     : impacts;
 }
 
@@ -101,7 +101,7 @@ export function incidentAt(alert: IncidentAlert, atMs: number): IncidentAlert | 
   if (alert.expiresAtMs !== undefined && alert.expiresAtMs <= atMs) return null;
   if (!alert.impacts) return alert;
   const at = new Date(atMs);
-  const held = alert.impacts.filter(({ window }) => validityWindowHoldsAt(window, at));
+  const held = alert.impacts.filter(({ validity }) => validityWindowHoldsAt(validity, at));
   if (held.length === 0) return null;
   const { delaySeconds: _before, ...rest } = alert;
   const delay = held.find(({ delaySeconds }) => delaySeconds !== undefined)?.delaySeconds;

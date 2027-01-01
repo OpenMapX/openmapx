@@ -504,7 +504,7 @@ describe("closureAhead", () => {
   it("is one when a closure known beforehand begins on the way", () => {
     const inAnHour = new Date(NOW + 3_600_000).toISOString();
     const night = incident(9_000, {
-      impacts: [{ window: { start: inAnHour }, closesRoad: true }],
+      impacts: [{ validity: { start: inAnHour }, closesRoad: true }],
     });
     const session = tripAfter({ items: [night], complete: true });
     expect(closureAhead(session, NOW)).toBe(false);
@@ -530,7 +530,7 @@ describe("an incident judged by the hour", () => {
   const iso = (ms: number) => new Date(ms).toISOString();
   const closure = incident(1_900, {
     eventType: "closure",
-    impacts: [{ window: { start: iso(NOW + HOUR), end: iso(NOW + 2 * HOUR) }, closesRoad: true }],
+    impacts: [{ validity: { start: iso(NOW + HOUR), end: iso(NOW + 2 * HOUR) }, closesRoad: true }],
   });
   const said = (session: GroundMobileSession, nowMs: number) =>
     followHazards(seenAt(session, nowMs), nowMs).effects.map((effect) =>
@@ -556,8 +556,8 @@ describe("an incident judged by the hour", () => {
     const works = incident(1_900, {
       eventType: "works",
       impacts: [
-        { window: {}, closesRoad: false },
-        { window: { start: iso(NOW + HOUR), end: iso(NOW + 2 * HOUR) }, closesRoad: true },
+        { validity: {}, closesRoad: false },
+        { validity: { start: iso(NOW + HOUR), end: iso(NOW + 2 * HOUR) }, closesRoad: true },
       ],
     });
     const heard = (session: GroundMobileSession, nowMs: number) =>

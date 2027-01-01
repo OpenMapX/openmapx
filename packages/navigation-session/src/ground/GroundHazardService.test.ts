@@ -129,7 +129,7 @@ describe("GroundHazardService", () => {
       const { outcome } = await ask({ [EVENTS]: { features }, [ALERTS]: {} });
       return answered(outcome).incidents?.items[0]?.impacts;
     };
-    expect(await of(planned)).toEqual([{ window: { start }, closesRoad: true }]);
+    expect(await of(planned)).toEqual([{ validity: { start }, closesRoad: true }]);
     expect(await of({ kind: "closure", effects: [shut(lorries)] })).toEqual([]);
   });
 
