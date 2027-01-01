@@ -299,8 +299,8 @@ describe("OpenMapX privacy export page-batched destination facts", () => {
 
     // Compare bit-for-bit against single-row projectPublicSnapshot
     const policyCodes = ["share-token-redacted", "foreign-content-redacted"];
-    const singleRowExpected = [];
-    const routesExpected = [];
+    const singleRowExpected: ReturnType<typeof projectSubjectRecord>[] = [];
+    const routesExpected: typeof singleRowExpected = [];
     for (const { snapshot, targetId, ...row } of rows) {
       const projected = await projectPublicSnapshot(row.targetType, row.snapshotVersion, snapshot);
       const mapped = {
