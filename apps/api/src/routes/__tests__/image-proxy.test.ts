@@ -695,6 +695,29 @@ describe("image-proxy route", () => {
     expect(after.headers["cache-control"]).toBe("no-store");
   });
 
+  it("sends no request for an approved camera in local-only mode", async () => {
+    declareCameraHosts(CAMERA_HOSTS);
+    const dispose = installProviderAccess(() => ({
+      ready: true,
+      revision: "local",
+      localOnly: true,
+      approved: new Set([CAMERA_SOURCE]),
+      denied: new Set(),
+      enabled: new Set(),
+      blocked: new Set(),
+    }));
+    try {
+      const res = await inject({ referer: ALLOWED_REFERER, url: DIGITRAFFIC_STILL });
+      expect(res.statusCode).toBe(403);
+      expect(mockFetchWithRedirects).not.toHaveBeenCalled();
+      expect(cameraRedirectAllowed(new URL(DIGITRAFFIC_STILL), new URL(DIGITRAFFIC_STILL))).toBe(
+        false,
+      );
+    } finally {
+      dispose();
+    }
+  });
+
   it("refuses a camera still whose source the data-use policy disallows", async () => {
     declareCameraHosts(CAMERA_HOSTS);
     setGatedImageSourceResolver(() => new Set([CAMERA_SOURCE]));

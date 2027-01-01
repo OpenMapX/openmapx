@@ -23,6 +23,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useRef, useState } from "react";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { HlsVideo } from "@/components/ui/HlsVideo";
+import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { RADIUS } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { DisclosureHeader } from "./DisclosureHeader";
@@ -680,9 +681,22 @@ function StructuredSectionCard({
 }
 
 export function StructuredSections({ sections, pricingLabels }: StructuredSectionsProps) {
+  // Unmount the whole player on withdrawal, including its consent and refresh timer.
+  const localOnly = useOptionalEnv()?.localQueriesOnly !== false;
+  const visible = localOnly
+    ? sections.filter(
+        (section) =>
+          section.type !== "embed" &&
+          !(
+            section.type === "image" &&
+            section.imageUrl &&
+            proxyImageUrl(section.imageUrl) !== section.imageUrl
+          ),
+      )
+    : sections;
   return (
     <>
-      {sections.map((section) => (
+      {visible.map((section) => (
         <StructuredSectionCard
           key={section.id ?? section.title}
           section={section}

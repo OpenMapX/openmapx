@@ -4,6 +4,51 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, userEvent, within } from "@/test";
 import { StructuredSections } from "./StructuredSections";
 
+const env = vi.hoisted(() => ({ localQueriesOnly: false }));
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useOptionalEnv: () => env }));
+afterEach(() => {
+  env.localQueriesOnly = false;
+});
+
+it.each(["iframe", "video"] as const)(
+  "removes an active %s and refreshing still and forgets consent on local-only changes",
+  (embedType) => {
+    const panel = () => (
+      <StructuredSections
+        sections={[
+          {
+            title: "View",
+            type: "image",
+            imageUrl: "https://camera.example.org/still.jpg",
+            refreshSec: 60,
+          },
+          {
+            title: "Player",
+            type: "embed",
+            embedType,
+            embedUrl: "https://camera.example.org/live",
+            collapsed: false,
+          },
+          { title: "Details", type: "text", content: "Local information" },
+        ]}
+      />
+    );
+    const view = render(panel());
+    fireEvent.click(screen.getByRole("button", { name: "Load media" }));
+    expect(view.container.querySelector(embedType)).not.toBeNull();
+    expect(screen.getByRole("img", { name: "View" })).toBeVisible();
+    env.localQueriesOnly = true;
+    view.rerender(panel());
+    expect(view.container.querySelector("iframe,video,img")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load media" })).toBeNull();
+    expect(screen.getByText("Local information")).toBeVisible();
+    env.localQueriesOnly = false;
+    view.rerender(panel());
+    expect(view.container.querySelector("iframe,video")).toBeNull();
+    expect(screen.getByRole("button", { name: "Load media" })).toBeVisible();
+  },
+);
+
 vi.mock("@/components/ui/HlsVideo", () => ({
   HlsVideo: ({ src }: { src: string }) => (
     <video src={src}>
