@@ -48,6 +48,8 @@ export function InventoryTable({
               textAlign: "left",
             },
             "& tbody td:first-child": { fontWeight: 650 },
+            // A right-aligned cell is reversed, which would put its value before its label.
+            "& tbody tr td[data-label]": { flexDirection: "row" },
             "& td[data-label]::before": {
               content: "attr(data-label)",
               color: "text.secondary",
