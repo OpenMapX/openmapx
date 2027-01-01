@@ -10,11 +10,12 @@ import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { otherDayText } from "@/lib/transitTime";
 import { type TimeMode, useTimeModeLabel } from "./TimeModePicker";
+import type { TripTime } from "./useTripTimeControl";
 
 interface TripTimeChipProps {
   mode: TimeMode;
   travelMode: TravelMode;
-  value: Date | null;
+  value: TripTime | null;
   open: boolean;
   onToggle: () => void;
 }
@@ -25,8 +26,9 @@ export function TripTimeChip({ mode, travelMode, value, open, onToggle }: TripTi
   const locale = useLocale();
   const fmt = useDateTimeFormat();
   const timed = mode !== "now";
-  const clock = value ? fmt.time(value) : "";
-  const day = timed && value ? otherDayText(value.getTime(), { locale }) : undefined;
+  const timeZone = value?.timeZone;
+  const clock = value ? fmt.time(value.at, { timeZone }) : "";
+  const day = timed && value ? otherDayText(value.at.getTime(), { locale, timeZone }) : undefined;
   return (
     <ClickableRow
       aria-expanded={open}
@@ -45,6 +47,7 @@ export function TripTimeChip({ mode, travelMode, value, open, onToggle }: TripTi
       <ScheduleIcon fontSize="small" sx={{ color: timed ? BRAND : "text.primary" }} />
       <Typography variant="body2" sx={{ color: timed ? BRAND : "text.primary", fontWeight: 500 }}>
         {timed ? `${label(mode)} ${clock}` : label(mode)}
+        {timed && value?.foreignOffset && ` ${value.foreignOffset}`}
         {day && (
           <Typography component="span" variant="caption" sx={{ display: "block" }}>
             {day}

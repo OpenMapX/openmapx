@@ -5,13 +5,13 @@ import {
   preferredModesToMotis,
   TRANSIT_ACCESS_MOTIS_MODES,
   TRANSIT_ACCESS_RENTAL_FORM_FACTORS,
-  useDebounce,
   useRouteInGermany,
   useTransitPlanningCapabilities,
 } from "@openmapx/core";
 import { useMemo } from "react";
 import { routeTarget } from "@/lib/directions/routeTarget";
 import { placedCoordinates } from "./directionsRequests";
+import { useSettledTripTime, useTripClockZones } from "./tripClock";
 import type { TransitDirectionsSnapshot } from "./useTransitDirectionsPlan";
 
 /** Bind rentals to the first advertised inventory that offers the requested vehicle. */
@@ -30,7 +30,7 @@ export function transitPlanningMetadata<M extends { rentalFormFactors?: readonly
 
 /**
  * Resolves the directions panel's transit settings into what the planners are
- * asked: the debounced times, the MOTIS modes and access legs, the
+ * asked: the settled times, the MOTIS modes and access legs, the
  * Deutschlandticket gate, and whether the trip is a chain of connections.
  */
 export function useTransitPlanRequest({
@@ -54,15 +54,16 @@ export function useTransitPlanRequest({
   const routeWaypoints = useMemo(() => placedCoordinates(waypoints), [waypoints]);
   const allWaypointsFilled = routeWaypoints.length === waypoints.length && waypoints.length >= 2;
   const { data: transitPlanningCapabilities } = useTransitPlanningCapabilities(enabled);
-  const debouncedDepartureTime = useDebounce(transitDepartureTime, 500);
-  const debouncedArrivalTime = useDebounce(transitArrivalTime, 500);
+  const zones = useTripClockZones(waypoints);
+  const settledDepartureTime = useSettledTripTime(transitDepartureTime, zones.depart, 500);
+  const settledArrivalTime = useSettledTripTime(transitArrivalTime, zones.arrive, 500);
   const departAt =
-    enabled && timeMode === "depart" && debouncedDepartureTime instanceof Date
-      ? debouncedDepartureTime.toISOString()
+    enabled && timeMode === "depart" && settledDepartureTime instanceof Date
+      ? settledDepartureTime.toISOString()
       : undefined;
   const arriveBy =
-    enabled && timeMode === "arrive" && debouncedArrivalTime instanceof Date
-      ? debouncedArrivalTime.toISOString()
+    enabled && timeMode === "arrive" && settledArrivalTime instanceof Date
+      ? settledArrivalTime.toISOString()
       : undefined;
 
   // "Fewer transfers" / "Less walking" re-rank the returned Pareto front, so
@@ -168,9 +169,9 @@ export function useTransitPlanRequest({
     allWaypointsFilled,
     origin,
     destination,
-    /** The debounced departure time, set only while transit plans a depart-at trip. */
+    /** The settled departure time, set only while transit plans a depart-at trip. */
     departAt,
-    /** The debounced arrival time, set only while transit plans an arrive-by trip. */
+    /** The settled arrival time, set only while transit plans an arrive-by trip. */
     arriveBy,
     isChained,
     chainRequest,

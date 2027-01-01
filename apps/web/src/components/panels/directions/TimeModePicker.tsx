@@ -2,11 +2,13 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { type TravelMode, toDateTimeLocalString } from "@openmapx/core";
+import type { TravelMode } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { BRAND, RADIUS, transitionFor } from "@/integration-api/runtime/theme";
+import type { TripTime } from "./useTripTimeControl";
 
 export type TimeMode = "now" | "depart" | "arrive";
 
@@ -33,16 +35,19 @@ export function TimeModePicker({
   allowArrival = true,
   value,
   onTimeModeChange,
-  onValueChange,
+  onClockChange,
 }: {
   travelMode: TravelMode;
   timeMode: TimeMode;
   allowArrival?: boolean;
-  /** Datetime for the active depart/arrive selection; null in "now" mode. */
-  value: Date | null;
+  /** Time of the active depart/arrive selection; null in "now" mode. */
+  value: TripTime | null;
   onTimeModeChange: (mode: TimeMode) => void;
-  onValueChange: (value: Date) => void;
+  /** Receives the wall clock at the stop the time applies to. */
+  onClockChange: (clock: string) => void;
 }) {
+  const t = useTranslations("directions");
+  const zoneHintId = useId();
   const label = useTimeModeLabel(travelMode);
   return (
     <Box sx={{ px: 2, pb: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
@@ -81,11 +86,17 @@ export function TimeModePicker({
       {timeMode !== "now" && (
         <DateTimeField
           label={label(timeMode)}
-          value={value ? toDateTimeLocalString(value) : ""}
+          aria-describedby={value?.foreignOffset && zoneHintId}
+          value={value?.clock ?? ""}
           onChange={(next) => {
-            if (next) onValueChange(new Date(next));
+            if (next) onClockChange(next);
           }}
         />
+      )}
+      {value?.foreignOffset && (
+        <Typography id={zoneHintId} variant="caption" sx={{ color: "text.secondary" }}>
+          {t("scheduleTimeZone", { zone: value.timeZone, offset: value.foreignOffset })}
+        </Typography>
       )}
     </Box>
   );
