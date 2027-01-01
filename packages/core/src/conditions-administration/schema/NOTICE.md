@@ -2,7 +2,7 @@
 
 `admin.openapi.json` is an unmodified copy of OpenConditions' administration API document:
 
-- Source: <https://github.com/OpenConditions/openconditions>, `services/ingest/admin-openapi.json` at commit `be077bbdb5c921b883fb20175aaa98a604467a61`
+- Source: <https://github.com/OpenConditions/openconditions>, `services/ingest/admin-openapi.json` at commit `fc60da2dfd723502efced580fafe0470c7631cc5`
 - API path: `/admin/v1`
 - SHA-256: `ecd804534b4daecf13a6c1db4cacc7a96da9fcde56efb6dd56d19fb0a11d12d7`
 - License: AGPL-3.0-or-later, as the OpenConditions service that generates it
