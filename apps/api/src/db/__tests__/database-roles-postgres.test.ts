@@ -1405,9 +1405,9 @@ integration("code planted for another role", () => {
           'primary', 300, 0, now());
         INSERT INTO flow_provider.source
           (id, domain, format, product, access_mode, tier, operator, license, attribution,
-           cadence_sec, freshness_window_sec)
+           cadence_sec, freshness_window_sec, effective_policy)
         VALUES ('open', 'traffic', 'json', 'flow', 'bulk', 'authoritative', 'Fixture', 'ODbL-1.0',
-          'Fixture', 60, 600);
+          'Fixture', 60, 600, '{"permissions":{"display":"yes","redistribute":"yes","derive":"yes"}}');
         INSERT INTO flow_provider.segment_speed
           (segment_id, from_fraction, to_fraction, current_kph, free_flow_kph, speed_ratio, los,
            confidence, contributing, permission_licenses)

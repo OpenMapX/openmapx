@@ -1,6 +1,6 @@
 -- OpenConditions' traffic-flow tile function, everything it calls and the
 -- function that grants its consumers' roles, copied from OpenConditions'
--- migrations (packages/core/drizzle at 839c11da). The four tables it reads
+-- migrations (packages/core/drizzle at 03252c2b). The four tables it reads
 -- and their indexes come from 0000_baseline.sql; flow_osm_credit,
 -- flow_public_licenses, segment_flow and grant_consumer_roles come from
 -- 0001_database_objects.sql, with the REVOKE that follows it there, without
@@ -67,9 +67,9 @@ CREATE TABLE "flow_provider"."source" (
 	"effective_policy" jsonb DEFAULT '{"permissions":{"display":"unknown","redistribute":"unknown","derive":"unknown","retain":"unknown","commercial":"unknown"},"duties":{"attributionRequired":null,"changeNotice":null,"shareAlike":false,"notices":[]},"denied":[],"hold":null}'::jsonb NOT NULL,
 	"effective_reason" text DEFAULT 'declared' NOT NULL,
 	"effective_since" timestamp with time zone DEFAULT now() NOT NULL,
-	"restricted" boolean DEFAULT false NOT NULL,
-	"restricted_since" timestamp with time zone,
-	"fusion_restricted" boolean,
+	"withheld" text[] GENERATED ALWAYS AS (array_remove(ARRAY[CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' THEN 'read' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,redistribute}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{duties,shareAlike}' = 'true' THEN 'share' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,retain}' = 'no' OR "effective_policy" #>> '{permissions,redistribute}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{duties,shareAlike}' = 'true' THEN 'copy' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,derive}' = 'no' THEN 'derive' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,redistribute}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{permissions,derive}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{duties,shareAlike}' = 'true' THEN 'share_derived' END, CASE WHEN "effective_policy" #>> '{permissions,retain}' = 'no' THEN 'keep' END]::text[], NULL)) STORED NOT NULL,
+	"copy_withheld_since" timestamp with time zone,
+	"fusion_withheld" text[],
 	"fusion_tier" text,
 	"fusion_licenses" text,
 	"cadence_sec" integer NOT NULL,
@@ -116,7 +116,7 @@ BEGIN
     LEFT JOIN flow_provider.segment_speed sp ON sp.segment_id = s.segment_id
       AND flow_provider.flow_public_licenses(sp.permission_licenses)
       AND NOT EXISTS (SELECT 1 FROM flow_provider.source scope_source
-        WHERE scope_source.id = ANY(sp.contributing) AND scope_source.restricted)
+        WHERE scope_source.id = ANY(sp.contributing) AND scope_source.withheld @> '{share_derived}')
     WHERE s.min_zoom <= z AND s.geom && ST_Transform(bounds, 4326)
   ) t WHERE t.geom IS NOT NULL;
   RETURN COALESCE(mvt, ''::bytea);
