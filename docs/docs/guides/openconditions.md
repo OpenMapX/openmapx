@@ -64,6 +64,8 @@ You can also set an account's credentials as variables of the service in the [pr
 
 A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Status** lists the last poll of every selected feed and until when its data counts as current. An on-demand feed is asked when someone reads its area, so its data is as old as the last read. **Data → Coverage & freshness** compares sources by region.
 
+When you deny, pause or revoke something, or a publisher takes it back, OpenMapX drops its kept answers within seconds and open maps follow within two minutes. Live speeds leave the routing graph with the next update, about a minute later, and predicted speeds with the next nightly run. Data read from another server, and a single record you erase, can stay in kept answers for up to ten minutes.
+
 Only signed-in administrators can use this page. OpenMapX creates the service's administration token itself and keeps it on the server. Never expose port 4101 of the ingest container outside the Docker network.
 
 Heavy ingestion and federation are optional. For traffic-flow tiles also configure [Martin](./map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.

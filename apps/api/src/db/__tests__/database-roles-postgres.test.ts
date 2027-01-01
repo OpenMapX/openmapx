@@ -39,6 +39,8 @@ const FLOW_PROVIDER = join(import.meta.dirname, "fixtures", "flow-tile-provider.
 /** What `flow_provider.grant_consumer_roles()` grants the tile function's role:
  * the tables `flow_provider.segment_flow` reads, and nothing else. */
 const TILE_CONTRACT_TABLES = [
+  "instance_identity",
+  "instance_recovery",
   "public_license_policy",
   "road_segment",
   "segment_speed",
@@ -1437,6 +1439,21 @@ integration("code planted for another role", () => {
     expect(served?.includes("speed_ratio")).toBe(true);
     expect(served?.includes("from_fraction")).toBe(true);
     expect(served).toEqual(await directTile());
+  });
+
+  it("shows no speed of a provider whose database was restored and that is still held", async () => {
+    const held = (statement: string) => roles.superuser.unsafe(statement);
+    await held(`INSERT INTO flow_provider.instance_recovery (origin, exported_at, exported_revision)
+      VALUES ('database', now(), 3)`);
+    try {
+      const served = await tile();
+      // The street stays. What was measured on it may have been taken back since.
+      expect(served?.length).toBeGreaterThan(0);
+      expect(served?.includes("heavy")).toBe(false);
+    } finally {
+      await held("DELETE FROM flow_provider.instance_recovery");
+    }
+    expect((await tile())?.includes("heavy")).toBe(true);
   });
 
   it("answers from the alphabetically first schema when two providers are granted", async () => {

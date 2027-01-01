@@ -1,9 +1,8 @@
 -- OpenConditions' traffic-flow tile function, everything it calls and the
 -- function that grants its consumers' roles, copied from OpenConditions'
--- migrations (packages/core/drizzle at 03252c2b). The four tables it reads
--- and their indexes come from 0000_baseline.sql; flow_osm_credit,
--- flow_public_licenses, segment_flow and grant_consumer_roles come from
--- 0001_database_objects.sql, with the REVOKE that follows it there, without
+-- migrations (packages/core/drizzle at 2e0c0a0d). The tables it reads
+-- and their indexes come from 0000_baseline.sql; the functions
+-- come from 0001_database_objects.sql, with the REVOKE that follows it there, without
 -- their comments, and with their schema renamed from conditions to
 -- flow_provider, since the tile function depends on no provider's schema
 -- name. The ingest service calls grant_consumer_roles() after every migrate.
@@ -93,9 +92,49 @@ CREATE TABLE "flow_provider"."source" (
 	CONSTRAINT "source_access_mode_check" CHECK ("access_mode" IN ('bulk', 'on_demand')),
 	CONSTRAINT "source_tier_check" CHECK ("tier" IN ('authoritative', 'operator', 'aggregator', 'community'))
 );
+CREATE TABLE "flow_provider"."instance_identity" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"instance_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"database_oid" bigint,
+	"system_identifier" bigint,
+	CONSTRAINT "instance_identity_id_check" CHECK ("flow_provider"."instance_identity"."id" = 1),
+	CONSTRAINT "instance_identity_instance_id_check" CHECK (length("instance_id") <= 253 AND "instance_id" ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$')
+);
+CREATE TABLE "flow_provider"."instance_recovery" (
+	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
+	"origin" text DEFAULT 'setup' NOT NULL,
+	"export_digest" text,
+	"exported_at" timestamp with time zone NOT NULL,
+	"exported_revision" bigint NOT NULL,
+	"restored_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"resumed_at" timestamp with time zone,
+	"report" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	CONSTRAINT "instance_recovery_id_check" CHECK ("flow_provider"."instance_recovery"."id" = 1),
+	CONSTRAINT "instance_recovery_origin_check" CHECK ("origin" IN ('setup', 'database')),
+	CONSTRAINT "instance_recovery_digest_check" CHECK (("flow_provider"."instance_recovery"."origin" = 'setup') = ("flow_provider"."instance_recovery"."export_digest" IS NOT NULL)),
+	CONSTRAINT "instance_recovery_order_check" CHECK ("flow_provider"."instance_recovery"."resumed_at" >= "flow_provider"."instance_recovery"."restored_at")
+);
 CREATE INDEX "road_segment_geom_idx" ON "flow_provider"."road_segment" USING gist ("geom");
 CREATE INDEX "road_segment_way_id_idx" ON "flow_provider"."road_segment" USING btree ("way_id");
 CREATE INDEX "road_segment_min_zoom_idx" ON "flow_provider"."road_segment" USING btree ("min_zoom");
+CREATE FUNCTION "flow_provider".this_database(OUT oid bigint, OUT cluster bigint)
+LANGUAGE plpgsql STABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  SELECT d.oid::bigint INTO this_database.oid FROM pg_database d WHERE d.datname = current_database();
+  IF has_function_privilege('pg_control_system()', 'EXECUTE') THEN
+    SELECT s.system_identifier INTO this_database.cluster FROM pg_control_system() s;
+  END IF;
+END;
+$$;
+CREATE FUNCTION "flow_provider".instance_is_held() RETURNS boolean
+LANGUAGE plpgsql STABLE PARALLEL SAFE SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  RETURN EXISTS (SELECT FROM flow_provider.instance_recovery WHERE resumed_at IS NULL)
+    OR EXISTS (SELECT FROM flow_provider.instance_identity i, flow_provider.this_database() here
+                WHERE i.database_oid <> here.oid OR i.system_identifier <> here.cluster);
+END;
+$$;
 CREATE FUNCTION flow_provider.flow_osm_credit()
 RETURNS jsonb LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT '[{"sourceId":"openstreetmap","name":"OpenStreetMap","url":"https://www.openstreetmap.org/copyright","licensing":{"version":1,"bindings":[{"scope":"data","subject":"OpenStreetMap","license":{"kind":"spdx","expression":"ODbL-1.0"}}]},"attributionText":"© OpenStreetMap contributors"}]'::jsonb;
@@ -110,7 +149,8 @@ $$;
 CREATE FUNCTION flow_provider.segment_speeds_current()
 RETURNS boolean LANGUAGE sql STABLE PARALLEL SAFE AS $$
   SELECT EXISTS (SELECT 1 FROM flow_provider.segment_speed_publication
-                  WHERE published_at > now() - interval '15 minutes');
+                  WHERE published_at > now() - interval '15 minutes')
+     AND NOT flow_provider.instance_is_held();
 $$;
 CREATE FUNCTION flow_provider.segment_flow(z integer, x integer, y integer, query_params json)
 RETURNS bytea AS $$
@@ -141,9 +181,13 @@ BEGIN
   IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openmapx_tiles_owner') THEN
     GRANT USAGE ON SCHEMA "flow_provider" TO openmapx_tiles_owner;
     GRANT SELECT ON "flow_provider"."road_segment", "flow_provider"."segment_speed",
-      "flow_provider"."segment_speed_publication", "flow_provider"."source", "flow_provider"."public_license_policy" TO openmapx_tiles_owner;
+      "flow_provider"."segment_speed_publication", "flow_provider"."source",
+      "flow_provider"."public_license_policy", "flow_provider"."instance_identity",
+      "flow_provider"."instance_recovery" TO openmapx_tiles_owner;
     GRANT EXECUTE ON FUNCTION "flow_provider".segment_flow(integer, integer, integer, json),
-      "flow_provider".segment_speeds_current(), "flow_provider".flow_public_licenses(text[]), "flow_provider".flow_osm_credit()
+      "flow_provider".segment_speeds_current(), "flow_provider".instance_is_held(),
+      "flow_provider".this_database(), "flow_provider".flow_public_licenses(text[]),
+      "flow_provider".flow_osm_credit()
       TO openmapx_tiles_owner;
   END IF;
   IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openconditions_contributions') THEN
@@ -184,12 +228,12 @@ BEGIN
       flow_provider.federation_settings TO openconditions_federation;
     GRANT SELECT, INSERT, DELETE ON flow_provider.federation_peer_key TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_grant, flow_provider.peer_grant,
-      flow_provider.peer_confirmation, flow_provider.peer_member, flow_provider.peer_record,
-      flow_provider.peer_series, flow_provider.peer_reading, flow_provider.peer_event,
-      flow_provider.peer_event_gap TO openconditions_federation;
-    GRANT SELECT ON flow_provider.source_confirmation, flow_provider.situation_position_seq,
-      flow_provider.feature_position_seq, flow_provider.offer_position_seq,
-      flow_provider.observation_latest_series_id_seq TO openconditions_federation;
+      flow_provider.peer_member, flow_provider.peer_record, flow_provider.peer_series,
+      flow_provider.peer_reading, flow_provider.peer_event, flow_provider.peer_event_gap
+      TO openconditions_federation;
+    GRANT SELECT ON flow_provider.situation_position_seq, flow_provider.feature_position_seq,
+      flow_provider.offer_position_seq, flow_provider.observation_latest_series_id_seq
+      TO openconditions_federation;
     GRANT SELECT, UPDATE ON flow_provider.situation, flow_provider.feature, flow_provider.offer
       TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE ON flow_provider.source_publication, flow_provider.binding_queue
