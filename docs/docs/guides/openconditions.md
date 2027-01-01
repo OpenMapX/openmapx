@@ -41,11 +41,13 @@ Sign in as an administrator and open **Admin → Data → OpenConditions**. The 
 
 1. In **Feeds**, search for a name, ID or operator, or filter by kind and country. Open a feed to read its licence, permitted uses, required notice, request limits and the servers it contacts. `fi-digitraffic-events` supplies Finnish road events without a key.
 2. Under **Settings**, choose which parts of the feed to keep and whether to collect for display, routing or both. Traffic feeds can be large, so check the expected load in the review.
-3. Choose **Review and approve**. The review shows what is taken away first, then the terms, the requests and the load, and contacts no publisher. Confirm the terms, enter a reason and choose **Apply**. Polling starts within seconds.
+3. Choose **Review and approve**. The review lists every stored setting before and after the change, what is taken away first, the terms, the requests and the load. It contacts no publisher. Confirm the terms, enter a reason and choose **Apply**. Polling starts within seconds.
 4. If the feed needs a key, open **Credentials** and choose **Enter** for its account. The service stores the values encrypted and uses them without a restart. Nobody can read them back. Some providers ask for a login on their own page instead. A few feeds also need an option such as a subscription ID, which stays under **Admin → System → Services → openconditions-ingest → Configuration**.
-5. In **Status**, check that the feed is taken up and isn't listed under **Feeds that stand still**. Then look for a known observation in its coverage. Verify [OSM query access](./osm-data-queries.md#openconditions) if the feed needs map data.
+5. In **Status**, check that the feed is taken up and isn't listed under **Feeds that stand still**. **Being fetched now** counts only the requests under way at that moment, and **Data** says separately how current the data is. Then look for a known observation in its coverage. Verify [OSM query access](./osm-data-queries.md#openconditions) if the feed needs map data.
 
-If something else changed since the preview, nothing is applied and you get the current one to read. If the answer is lost, choose **Look up the result**. Restrictions take effect before the rest of a change is tried. If only they are in force, choose **Look again** to see whether the rest followed. Applying the same preview again repeats the decision and changes nothing twice.
+If something else changed since the preview, nothing is applied and you get the current one to read. The same goes for credentials and paused feeds that somebody else changed while you looked at them. Restrictions take effect before the rest of a change is tried.
+
+If the answer to any of these actions is lost, the page says that the outcome is unknown and sends nothing more until you choose **Look up the result**. You can look again as often as you like. If you close the dialog first, the question stays at the top of the page.
 
 You can also set an account's credentials as variables of the service in the [private environment file](../install/managing-services.md#configuring-a-service). Use one of the two ways for an account. If both supply values, the service uses neither.
 
@@ -62,11 +64,57 @@ You can also set an account's credentials as variables of the service in the [pr
 
 A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Status** lists the last poll of every selected feed and until when its data counts as current. An on-demand feed is asked when someone reads its area, so its data is as old as the last read. **Data → Coverage & freshness** compares sources by region.
 
-Only signed-in administrators can use this page. OpenMapX creates the service's administration token itself and keeps it on the server. Never expose port 4101 of the ingest container outside the Docker network. The [`instance` command](https://github.com/OpenConditions/openconditions/blob/main/docs/feeds.md#approve-feeds) in that container makes the same decisions from the host, for example while the API is down. Some tasks are only available there, such as [saving the setup](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#save-the-setup) and resuming a restored instance.
+Only signed-in administrators can use this page. OpenMapX creates the service's administration token itself and keeps it on the server. Never expose port 4101 of the ingest container outside the Docker network.
 
 Heavy ingestion and federation are optional. For traffic-flow tiles also configure [Martin](./map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
 A point counter can report a speed without changing the route. A [measured stretch](../developer/service-manifest.md#road-conditions-feeds) can affect the ETA even when it covers only part of a routing edge. Valhalla blends the measured speed with its usual speed in proportion to the distance covered. It uses that blend across the edge, so a trip that starts or ends on the edge can still see the effect of a queue farther along it.
+
+### On the host {/* #on-the-host */}
+
+The [`instance` command](https://github.com/OpenConditions/openconditions/blob/main/docs/feeds.md#approve-feeds) in the ingest container makes the same decisions as the page, for example while the API is down. Some tasks are only available there:
+
+| Task                                        | Why not on the page                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Save and check the setup                    | It needs the recovery key. Key and export together open every credential, so the key must never pass through a browser. |
+| Restore a setup or a database               | The services that the page talks to don't run yet.                                                                      |
+| Erase records and block peers               | The commands belong to the service's own operator tools.                                                                |
+| Release a restored instance                 | You confirm what only the host can show, such as that the earlier installation no longer runs.                          |
+| Import a release bundle larger than 128 MiB | The page doesn't accept more.                                                                                           |
+
+**Status** says when the export is missing or older than your last decision. Make the recovery key once and keep it in your password manager, away from this host and from the export:
+
+```bash
+umask 077
+openssl rand -hex 32 > recovery-key
+```
+
+Then save the setup from a private directory. The commands copy the key into the container for this one export and remove both files from it again.
+
+```bash
+ingest=openmapx-openconditions-ingest
+docker exec -i "$ingest" sh -c 'umask 077; cat > /tmp/recovery-key' < recovery-key
+docker exec "$ingest" node dist/instance.js setup export --out /tmp/setup --recovery-key /tmp/recovery-key --reason "weekly copy"
+docker cp "$ingest:/tmp/setup" "./setup-$(date +%F)"
+docker exec "$ingest" rm /tmp/setup /tmp/recovery-key
+```
+
+An OpenMapX [instance backup](../administration/backup-and-restore.md) holds the whole database with these decisions. The setup export is for the case that no backup can be restored. The [OpenConditions guide](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#restore-the-setup) explains how to restore one.
+
+### After a restore {/* #after-a-restore */}
+
+A restored database doesn't know what you denied, revoked or erased after the backup was made. OpenConditions therefore holds itself after every restore: it contacts no publisher and shows no data. **Status** says what it was restored from and what it waits for.
+
+1. Repeat later denials under **Feeds** and revoked credentials under **Credentials**. Repeat erasures and blocked peers [on the host](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#have-the-instance-go-on).
+2. Make sure that no other copy of this installation runs.
+3. Confirm both and release the instance:
+
+   ```bash
+   docker exec openmapx-openconditions-ingest node dist/instance.js setup resume \
+     --previous-stopped --restrictions-current --reason "checked against the log"
+   ```
+
+Polling starts a few minutes later. **Status** then shows which products are complete again.
 
 ## Read public data from another server
 
@@ -223,6 +271,17 @@ Revoke a compromised token at the proxy immediately. For a planned rotation, all
 If requests fail, check the last connection error, DNS answers, certificate chain and proxy logs. Keep authorization headers out of logs. When restoring a backup, use the same database baseline and restore the matching secrets key. If the key is unavailable, replace the token and review the grants. Omit authenticated entries when copying settings to a host without version 2 support. An older host can reject the entire list.
 
 ## Update or reinstall OpenConditions
+
+### Move on from 0.12.0 or earlier {/* #first-release */}
+
+Releases after 0.12.0 need an empty database. They can't read one of 0.12.0 or earlier, and ingest stops there with `relation already exists`. Everything collected so far is lost, and so are the instance's keys, so federation peers have to pin it again.
+
+1. Note the feeds and credentials you use. [Back up the host](../administration/backup-and-restore.md).
+2. [Remove the extension and purge its data](../administration/community-extensions.md#uninstalling-and-what-happens-to-the-data) with `openmapx ext remove openconditions` and `openmapx ext purge openconditions`. The purge can't be undone.
+3. Delete the settings that no longer exist from `infra/docker/.env`. The release notes list them.
+4. [Install it again](#installing-openconditions) with the same instance ID and [choose your feeds](#check-the-feeds). Nothing is polled before that.
+
+### Later updates
 
 Keep your database and instance ID. Read the [release notes](https://github.com/OpenConditions/openconditions/releases) for each version you pass and [back up the host](../administration/backup-and-restore.md) first. Ingest runs the migrations at startup.
 

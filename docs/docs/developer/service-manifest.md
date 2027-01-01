@@ -82,6 +82,16 @@ Across an extension's services:
 
 The host provisions each role during the install, through the PostGIS role helper, with a password it generates and keeps in its own state, never in the API database, a job or a log. The role logs in with at most 20 connections and has no superuser, database, role, replication or row-security bypass rights. Its search path is the schemas it creates, the schemas it uses, then `extensions`. It holds `CREATE` on the database only to create its own schemas: the database refuses any other schema name and refuses `CREATE EXTENSION` and `ALTER EXTENSION`, so use what `extensions` holds (PostGIS, `pg_trgm`, `fuzzystrmatch` and `btree_gist`). PostGIS revokes connect rights from `PUBLIC` on every database other than `openmapx` at each start, so the role connects only there. Names belong to the extension that first installed them: another extension that asks for one of its roles or schemas is refused before anything changes.
 
+#### Data that must not go back in time {/* #after-a-restore */}
+
+A restored database no longer holds what was denied, revoked or erased after its backup. If your service acts on such decisions, create this function in one of your schemas:
+
+```sql
+CREATE FUNCTION example.after_restore(backup text, taken_at timestamptz) RETURNS text
+```
+
+A restore calls it in the restored database, as the role that owns it and with only the system catalogs in its search path, before any service can connect. Have it stop whatever must wait for the operator and return what they have to do. The command prints that text. If the function raises an error, the restore fails and the live database stays in place. Restore tests call it too. Nothing calls it for other ways to restore, such as a volume snapshot, so let your service notice those itself.
+
 A role an update stops requesting stays, with its schemas. Uninstalling keeps roles and schemas too, so a reinstall finds its data again.
 
 ## Capabilities and data flow

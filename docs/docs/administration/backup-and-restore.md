@@ -319,9 +319,15 @@ Replace `weekly` with the verified name. Confirm at the prompt only when ready t
 openmapx backup restore weekly --stop-running
 ```
 
-`--stop-running` stops active volume targets. When restoring the OpenMapX database it also stops the API, Data Manager and Martin. OpenMapX loads a scratch database before swapping databases and unpacks a service's archives before replacing any of its volumes.
+`--stop-running` stops active volume targets. When restoring a database it also stops every service that uses it, including those of extensions and your own overrides. If something outside the stack is still connected, the restore stops and changes nothing. OpenMapX loads a scratch database before swapping databases and unpacks a service's archives before replacing any of its volumes.
 
 Before restarting clients, OpenMapX replays later erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services.
+
+### Repeat later decisions of an extension {/* #repeat-later-decisions */}
+
+A backup doesn’t know what an extension’s operator denied, revoked or erased after it was made. OpenConditions therefore holds itself after every restore of the OpenMapX database, whether you restored it alone, left the services stopped or rebuilt the host. Until you release it, it contacts no publisher and shows no data, and traffic stays off the map.
+
+The end of the restore prints what to do. Repeat those decisions, then release the instance as described under [after a restore](../guides/openconditions.md#after-a-restore). If an extension can’t hold itself, the restore fails and the live database stays in place. A [restore test](#weekly-restore-test) finds that out beforehand.
 
 ### Check sharing and providers after recovery
 
