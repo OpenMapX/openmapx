@@ -1,6 +1,6 @@
 import { itemAt } from "@openmapx/core/item-at";
 import { describe, expect, it } from "vitest";
-import { roadConditionStreams } from "./road-conditions.js";
+import { attemptOutcomeOf, roadConditionStreams } from "./road-conditions.js";
 
 const feed = {
   sourceId: "wzdx-kansas",
@@ -24,6 +24,19 @@ const feed = {
   action: "Import selected graph",
 };
 describe("road-condition operational evidence adapter", () => {
+  it.each([
+    ["changed", "succeeded"],
+    ["complete_empty", "succeeded"],
+    ["validated_unchanged", "unchanged"],
+    ["partial", "partial"],
+    ["failed", "failed"],
+    ["skipped_overlap", "skipped"],
+    ["held", "skipped"],
+    ["missing_configuration", "skipped"],
+    [null, "unknown"],
+  ])("reads the poll outcome %s as %s", (outcome, expected) => {
+    expect(attemptOutcomeOf(outcome)).toBe(expected);
+  });
   it("keeps event stock and successful network check distinct from cadence skips", () => {
     const stream = itemAt(
       roadConditionStreams("oc", {

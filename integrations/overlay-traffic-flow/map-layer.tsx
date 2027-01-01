@@ -99,8 +99,10 @@ const OFFSET_EXPR: maplibregl.ExpressionSpecification = [
 
 /**
  * Popup card layout for a clicked flow segment: reads the `segment_flow` MVT
- * tile's properties (segment_id, dir, highway, speed_ratio, los, confidence,
- * current_kph, free_flow_kph). The tile carries NO `observed_at`/freshness
+ * tile's properties (segment_id, dir, highway, from_fraction, to_fraction,
+ * speed_ratio, los, confidence, current_kph, free_flow_kph). A feature is the
+ * measured stretch of a segment, so one segment_id can appear several times;
+ * nothing here may treat it as a feature's identity. The tile carries NO `observed_at`/freshness
  * attribute (unlike the `/segments.geojson` and `/flow` fallback, whose
  * `RoadFlowSegment.observedAt` IS populated), so there is deliberately no
  * "N min ago" row here.

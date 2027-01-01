@@ -1,6 +1,6 @@
 -- OpenConditions' traffic-flow tile function, everything it calls and the
 -- function that grants its consumers' roles, copied from OpenConditions'
--- migrations (packages/core/drizzle at 707bb689). The four tables it reads
+-- migrations (packages/core/drizzle at 839c11da). The four tables it reads
 -- and their indexes come from 0000_baseline.sql; flow_osm_credit,
 -- flow_public_licenses, segment_flow and grant_consumer_roles come from
 -- 0001_database_objects.sql, with the REVOKE that follows it there, without
@@ -24,7 +24,10 @@ CREATE TABLE "flow_provider"."road_segment" (
 	"computed_at" timestamp with time zone NOT NULL
 );
 CREATE TABLE "flow_provider"."segment_speed" (
-	"segment_id" text PRIMARY KEY NOT NULL,
+	"segment_id" text NOT NULL,
+	"from_fraction" double precision NOT NULL,
+	"to_fraction" double precision NOT NULL,
+	"speed_sites" bigint[],
 	"current_kph" double precision,
 	"free_flow_kph" double precision,
 	"speed_ratio" double precision,
@@ -39,7 +42,8 @@ CREATE TABLE "flow_provider"."segment_speed" (
 	"field_lineage_complete" jsonb,
 	"permission_licenses" text[],
 	"observed_at" timestamp with time zone,
-	"updated_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "segment_speed_pkey" PRIMARY KEY("segment_id","from_fraction","to_fraction"),
+	CONSTRAINT "segment_speed_extent_check" CHECK (0 <= "flow_provider"."segment_speed"."from_fraction" AND "flow_provider"."segment_speed"."from_fraction" <= "flow_provider"."segment_speed"."to_fraction" AND "flow_provider"."segment_speed"."to_fraction" <= 1),
 	CONSTRAINT "segment_speed_los_check" CHECK ("los" IN ('free_flow', 'heavy', 'queuing', 'stationary', 'blocked', 'unknown')),
 	CONSTRAINT "segment_speed_confidence_check" CHECK ("confidence" IN ('measured', 'estimated'))
 );
@@ -60,13 +64,14 @@ CREATE TABLE "flow_provider"."source" (
 	"credit_url" text,
 	"credit_notice" text,
 	"rights" jsonb,
+	"effective_policy" jsonb DEFAULT '{"permissions":{"display":"unknown","redistribute":"unknown","derive":"unknown","retain":"unknown","commercial":"unknown"},"duties":{"attributionRequired":null,"changeNotice":null,"shareAlike":false,"notices":[]},"denied":[],"hold":null}'::jsonb NOT NULL,
+	"effective_reason" text DEFAULT 'declared' NOT NULL,
+	"effective_since" timestamp with time zone DEFAULT now() NOT NULL,
 	"restricted" boolean DEFAULT false NOT NULL,
 	"restricted_since" timestamp with time zone,
 	"fusion_restricted" boolean,
 	"fusion_tier" text,
 	"fusion_licenses" text,
-	"federation_restricted" boolean,
-	"federation_pending" boolean DEFAULT false NOT NULL,
 	"cadence_sec" integer NOT NULL,
 	"freshness_window_sec" integer NOT NULL,
 	"raw_retention" text,
@@ -101,12 +106,12 @@ DECLARE bounds geometry := ST_TileEnvelope(z, x, y); mvt bytea;
 BEGIN
   SELECT ST_AsMVT(t, 'segment_flow', 4096, 'geom') INTO mvt FROM (
     SELECT s.segment_id, s.dir, s.highway,
-      sp.speed_ratio, sp.los, sp.confidence, sp.current_kph, sp.free_flow_kph,
+      sp.from_fraction, sp.to_fraction, sp.speed_ratio, sp.los, sp.confidence, sp.current_kph, sp.free_flow_kph,
       1 AS lineage_version,
       COALESCE(sp.field_sources, jsonb_build_object('geometry', jsonb_build_array('openstreetmap')))::text AS field_sources,
       COALESCE(sp.field_contributors, jsonb_build_object('geometry', flow_provider.flow_osm_credit()))::text AS field_contributors,
       COALESCE(sp.field_lineage_complete, jsonb_build_object('geometry',true,'speed',sp.current_kph IS NULL,'freeFlow',sp.free_flow_kph IS NULL,'ratio',sp.speed_ratio IS NULL,'los',sp.los IS NULL,'confidence',sp.confidence IS NULL))::text AS field_lineage_complete,
-      ST_AsMVTGeom(ST_Transform(s.geom, 3857), bounds, 4096, 64, true) AS geom
+      ST_AsMVTGeom(ST_Transform(CASE WHEN sp.segment_id IS NULL THEN s.geom ELSE ST_LineSubstring(s.geom, sp.from_fraction, sp.to_fraction) END, 3857), bounds, 4096, 64, true) AS geom
     FROM flow_provider.road_segment s
     LEFT JOIN flow_provider.segment_speed sp ON sp.segment_id = s.segment_id
       AND flow_provider.flow_public_licenses(sp.permission_licenses)
@@ -134,8 +139,9 @@ BEGIN
       "flow_provider"."feature", "flow_provider"."feature_component", "flow_provider"."offer",
       "flow_provider"."feature_canonical", "flow_provider"."observation",
       "flow_provider"."observation_rollup_progress", "flow_provider"."source_status",
-      "flow_provider"."source_poll_attempt", "flow_provider"."federation_subscription",
-      "flow_provider"."secrets_key_check" TO openconditions_contributions;
+      "flow_provider"."source_poll_attempt", "flow_provider"."event_publication",
+      "flow_provider"."secrets_key_check", "flow_provider"."instance_identity",
+      "flow_provider"."instance_recovery" TO openconditions_contributions;
     GRANT INSERT ON "flow_provider"."situation_revision" TO openconditions_contributions;
     GRANT SELECT, INSERT ON "flow_provider"."issuer_key", "flow_provider"."spent_token",
       "flow_provider"."report_evidence", "flow_provider"."sub_claim", "flow_provider"."contributor_receipt",
@@ -144,9 +150,49 @@ BEGIN
     GRANT SELECT, INSERT, DELETE ON "flow_provider"."report_refusal", "flow_provider"."situation_effect"
       TO openconditions_contributions;
     GRANT SELECT, INSERT, UPDATE ON "flow_provider"."reporter", "flow_provider"."token_quota",
-      "flow_provider"."situation", "flow_provider"."binding_queue" TO openconditions_contributions;
+      "flow_provider"."situation", "flow_provider"."source_publication", "flow_provider"."binding_queue"
+      TO openconditions_contributions;
     GRANT SELECT, INSERT, UPDATE, DELETE ON "flow_provider"."block_list",
       "flow_provider"."observation_latest" TO openconditions_contributions;
+  END IF;
+  IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openconditions_federation') THEN
+    GRANT USAGE ON SCHEMA flow_provider TO openconditions_federation;
+    GRANT SELECT ON flow_provider.__drizzle_migrations, flow_provider.instance_identity,
+      flow_provider.secrets_key_check, flow_provider.archive_file, flow_provider.source,
+      flow_provider.source_status, flow_provider.source_poll_attempt, flow_provider.observation_rollup_progress,
+      flow_provider.event_publication, flow_provider.instance_recovery
+      TO openconditions_federation;
+    GRANT SELECT, INSERT, DELETE, TRUNCATE ON flow_provider.federation_outbox TO openconditions_federation;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_journal,
+      flow_provider.federation_subscription, flow_provider.federation_blocklist TO openconditions_federation;
+    GRANT SELECT, INSERT, UPDATE ON flow_provider.federation_instance_key,
+      flow_provider.federation_peer_capabilities, flow_provider.federation_peer_health,
+      flow_provider.federation_tombstone, flow_provider.source_authority, flow_provider.peer_history,
+      flow_provider.federation_settings TO openconditions_federation;
+    GRANT SELECT, INSERT, DELETE ON flow_provider.federation_peer_key TO openconditions_federation;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_grant, flow_provider.peer_grant,
+      flow_provider.peer_confirmation, flow_provider.peer_member, flow_provider.peer_record,
+      flow_provider.peer_series, flow_provider.peer_reading, flow_provider.peer_event,
+      flow_provider.peer_event_gap TO openconditions_federation;
+    GRANT SELECT ON flow_provider.source_confirmation, flow_provider.situation_position_seq,
+      flow_provider.feature_position_seq, flow_provider.offer_position_seq,
+      flow_provider.observation_latest_series_id_seq TO openconditions_federation;
+    GRANT SELECT, UPDATE ON flow_provider.situation, flow_provider.feature, flow_provider.offer
+      TO openconditions_federation;
+    GRANT SELECT, INSERT, UPDATE ON flow_provider.source_publication, flow_provider.binding_queue
+      TO openconditions_federation;
+    GRANT SELECT, INSERT, DELETE ON flow_provider.situation_revision, flow_provider.feature_revision,
+      flow_provider.offer_revision, flow_provider.record_relation, flow_provider.situation_effect,
+      flow_provider.feature_canonical TO openconditions_federation;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.feature_component, flow_provider.feature_link,
+      flow_provider.observation, flow_provider.observation_latest TO openconditions_federation;
+    GRANT SELECT, INSERT ON flow_provider.contributor_receipt TO openconditions_federation;
+    GRANT SELECT, INSERT, UPDATE (record_id), DELETE ON flow_provider.report_evidence TO openconditions_federation;
+    GRANT SELECT (subject_id, subject_class), UPDATE (subject_id), DELETE ON flow_provider.sub_claim
+      TO openconditions_federation;
+    GRANT SELECT (key_id, reputation_alpha, reputation_beta, corroborated_count),
+      UPDATE (reputation_alpha, reputation_beta, corroborated_count) ON flow_provider.reporter
+      TO openconditions_federation;
   END IF;
 END;
 $$;

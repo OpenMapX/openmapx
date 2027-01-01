@@ -1409,9 +1409,11 @@ integration("code planted for another role", () => {
         VALUES ('open', 'traffic', 'json', 'flow', 'bulk', 'authoritative', 'Fixture', 'ODbL-1.0',
           'Fixture', 60, 600);
         INSERT INTO flow_provider.segment_speed
-          (segment_id, current_kph, free_flow_kph, speed_ratio, los, confidence, contributing,
-           permission_licenses, updated_at)
-        VALUES ('s1', 30, 50, 0.6, 'heavy', 'measured', ARRAY['open'], ARRAY['ODbL-1.0'], now());
+          (segment_id, from_fraction, to_fraction, current_kph, free_flow_kph, speed_ratio, los,
+           confidence, contributing, permission_licenses)
+        VALUES
+          ('s1', 0, 0.5, 30, 50, 0.6, 'heavy', 'measured', ARRAY['open'], ARRAY['ODbL-1.0']),
+          ('s1', 0.5, 1, 50, 50, 1, 'free_flow', 'measured', ARRAY['open'], ARRAY['ODbL-1.0']);
         INSERT INTO flow_provider.public_license_policy VALUES ('ODbL-1.0');
         CREATE TABLE flow_provider.oauth_grant (
           source_id text PRIMARY KEY, refresh_token text NOT NULL, access_token text,
@@ -1425,6 +1427,7 @@ integration("code planted for another role", () => {
     const served = await tile();
     expect(served?.length).toBeGreaterThan(0);
     expect(served?.includes("speed_ratio")).toBe(true);
+    expect(served?.includes("from_fraction")).toBe(true);
     expect(served).toEqual(await directTile());
   });
 
