@@ -70,13 +70,13 @@ export const Configuration = zod.object({
     })
     .optional(),
   feeds: zod.record(
-    zod.string(),
+    zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
     zod.object({
       role: zod.enum(["primary", "heavy"]).optional(),
       paused: zod.boolean().optional(),
       cadence: zod
         .record(
-          zod.string(),
+          zod.string().regex(new RegExp("^[a-zA-Z0-9_-]{1,64}$")),
           zod.union([
             zod
               .int()

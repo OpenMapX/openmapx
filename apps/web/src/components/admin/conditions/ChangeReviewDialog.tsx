@@ -16,18 +16,13 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { ApiClientError } from "@openmapx/core";
-import {
-  applyConditionsChange,
-  getConditionsDecision,
-  unwrapAdminResponse,
-} from "@openmapx/core/api-admin-sdk";
+import { applyConditionsChange, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import type {
   ConditionsDecision,
   ConditionsPreview,
   ConditionsPreviewBody,
 } from "@openmapx/core/api-contracts";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
@@ -35,7 +30,9 @@ import { DialogHeader } from "@/components/ui/DialogHeader";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import {
   conditionsErrorCode,
+  type LostAnswer,
   useConditionsAction,
+  useConditionsAdmin,
   useConditionsError,
 } from "@/lib/admin/conditionsAdmin";
 import { useAdminToast } from "../shared/AdminToast";
@@ -44,7 +41,10 @@ import { MetaRow } from "../shared/MetaRow";
 import { ConditionsCosts } from "./ConditionsCosts";
 import { ConditionsTermChanges, ConditionsTerms } from "./ConditionsTerms";
 import { type Blocker, decisionBlockers } from "./conditionsDecision";
+import { HeldUses } from "./HeldUses";
+import { LostAnswerAlert } from "./LostAnswer";
 import { ServiceText } from "./ServiceText";
+import { StoredDifferences } from "./StoredDifferences";
 import { useAmounts } from "./useAmounts";
 
 type FeedPreview = ConditionsPreview["feeds"][number];
@@ -139,7 +139,7 @@ function FeedPart({
 }) {
   const t = useTranslations("adminConditions");
   const { interval: every } = useAmounts();
-  const { outputs, interval, held, credentials } = feed;
+  const { outputs, interval, held, credentials, state_version: version } = feed;
   const list = (values: readonly string[]) => values.join(", ");
   const parts = (names: readonly string[]) =>
     list(names.map((output) => t("settings.output", { output, title: output })));
@@ -190,11 +190,9 @@ function FeedPart({
               <MetaRow label={t("review.adds")} value={parts(outputs.adds)} />
               {outputs.removes.length > 0 && (
                 <Alert severity="warning">
-                  {t("review.removes", {
-                    outputs: parts(outputs.removes),
-                    readings: outputs.stored?.readings ?? 0,
-                    situations: outputs.stored?.situations ?? 0,
-                  })}
+                  {outputs.stored
+                    ? t("review.removes", { outputs: parts(outputs.removes), ...outputs.stored })
+                    : t("review.removesUncounted", { outputs: parts(outputs.removes) })}
                 </Alert>
               )}
               {outputs.ends.map((what) => (
@@ -232,24 +230,29 @@ function FeedPart({
               {t("gap", { reason: credentials.reason, names: list(credentials.names) })}
             </Alert>
           )}
+          {version && version.kept !== version.writes && (
+            <MetaRow
+              label={t("review.state")}
+              value={t("review.fromTo", {
+                from: t("revision", { revision: String(version.kept) }),
+                to: t("revision", { revision: String(version.writes) }),
+              })}
+            />
+          )}
           {held && (
-            <Alert severity="warning">
-              <AlertTitle>
-                {t("review.held", {
-                  uses: held.uses.map((use) => t("use", { use })).join(", "),
-                  reason: held.reason,
-                })}
-              </AlertTitle>
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={restored}
-                    onChange={(event) => onRestore(event.target.checked)}
-                  />
-                }
-                label={t("review.restore")}
-              />
-            </Alert>
+            <HeldUses feed={feed.id} held={held}>
+              {feed.actions.includes("approve") && (
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={restored}
+                      onChange={(event) => onRestore(event.target.checked)}
+                    />
+                  }
+                  label={t("review.restore")}
+                />
+              )}
+            </HeldUses>
           )}
           {feed.description && <ConditionsTerms description={feed.description} />}
         </Stack>
@@ -258,25 +261,22 @@ function FeedPart({
   );
 }
 
-/** The body with the named feed's stored records covered by the approval, or not. */
-function withRestored(
-  body: ConditionsPreviewBody,
+/**
+ * The same request with the stored records of a feed covered by its approval,
+ * or not. Whatever else it asks for, a file or a preset too, stays as it is.
+ */
+function withRetained(
+  { retained = [], ...body }: ConditionsPreviewBody,
   id: string,
-  restore: boolean,
+  covered: boolean,
 ): ConditionsPreviewBody {
-  const given = body.change?.feeds?.[id];
-  const { retained: _, ...rest } = given ?? {};
-  return {
-    change: {
-      ...body.change,
-      feeds: { ...body.change?.feeds, [id]: restore ? { ...rest, retained: true } : rest },
-    },
-  };
+  const ids = [...retained.filter((other) => other !== id), ...(covered ? [id] : [])].sort();
+  return ids.length > 0 ? { ...body, retained: ids } : body;
 }
 
 const MANY_FEEDS = 3;
 /** The blocker of a change whose rest was being tried when the service was asked. */
-const UNDECIDED = "undecided";
+const _UNDECIDED = "undecided";
 
 /**
  * The one way a change reaches the service: what it comes to, then the reason,
@@ -290,14 +290,15 @@ export function ChangeReviewDialog({
 }: {
   title: string;
   body: ConditionsPreviewBody;
-  onClose: () => void;
+  /** With the apply whose outcome is still unknown, if there is one. */
+  onClose: (lost: LostAnswer | null) => void;
 }) {
   const t = useTranslations("adminConditions");
   const common = useTranslations("common");
   const errorText = useConditionsError();
-  const format = useAdminFormat();
   const showToast = useAdminToast();
-  const { admin, pending, error, reset, run } = useConditionsAction();
+  const { queries } = useConditionsAdmin();
+  const { admin, pending, error, reset, lost, open, run, lookUp } = useConditionsAction();
   const [body, setBody] = useState(initial);
   const [attempt, setAttempt] = useState(0);
   const [reason, setReason] = useState("");
@@ -309,11 +310,13 @@ export function ChangeReviewDialog({
   });
   const [stale, setStale] = useState(false);
   const [outcome, setOutcome] = useState<ConditionsDecision | null>(null);
-  const [notApplied, setNotApplied] = useState(false);
-  /** When the same result was found again. */
-  const [unchangedAt, setUnchangedAt] = useState<Date | null>(null);
-  const query = useQuery(admin.queries.preview(body, attempt));
+  // What was read stays in sight until the next one is here. Only that one can be applied.
+  const query = useQuery({
+    ...queries.preview(body, attempt),
+    placeholderData: keepPreviousData,
+  });
   const preview = query.data;
+  const settled = !query.isFetching && !query.isError;
 
   const given = accepted.digest === preview?.digest ? accepted : { terms: false, code: false };
   const accept = (part: Partial<typeof given>) =>
@@ -321,17 +324,10 @@ export function ChangeReviewDialog({
   const approved = preview?.feeds.filter((feed) => feed.actions.includes("approve")) ?? [];
   const code = preview?.release?.code ?? [];
   const publisher = preview?.release?.to.publisher;
-  const nothing =
-    !!preview &&
-    preview.feeds.length === 0 &&
-    preview.restricts.length === 0 &&
-    !preview.release &&
-    preview.pin === undefined &&
-    !preview.change.capacity &&
-    !preview.change.local;
-  const uncertain = error?.code === "CONDITIONS_UNCERTAIN";
+  const nothing = preview?.unchanged === true;
   const ready =
     !!preview &&
+    settled &&
     !nothing &&
     preview.blockers.length === 0 &&
     reason.trim().length > 0 &&
@@ -341,21 +337,18 @@ export function ChangeReviewDialog({
   const again = () => {
     setAttempt((value) => value + 1);
     setOutcome(null);
-    setNotApplied(false);
-    setUnchangedAt(null);
     reset();
   };
   const settle = (decision: ConditionsDecision) => {
     if (decision.outcome === "committed") {
       showToast(t("review.applied", { revision: String(decision.revision ?? "") }));
-      onClose();
+      onClose(null);
     } else setOutcome(decision);
   };
   const apply = async () => {
-    if (!preview) return;
+    if (!preview || !ready) return;
     setStale(false);
-    setNotApplied(false);
-    const decision = await run(async () => {
+    const decision = await run(async (request) => {
       try {
         return unwrapAdminResponse(
           await applyConditionsChange(
@@ -366,6 +359,7 @@ export function ChangeReviewDialog({
                 ? { code: { publisher, digests: code.map(({ digest }) => digest) } }
                 : {}),
               reason: reason.trim(),
+              request,
             },
             admin.write,
           ),
@@ -377,65 +371,26 @@ export function ChangeReviewDialog({
         setAttempt((value) => value + 1);
         return undefined;
       }
-    });
+      // The service finds an apply by its preview, whoever asked for it first.
+    }, preview.digest);
     if (decision) settle(decision);
   };
-  const lookUp = async () => {
-    if (!preview) return;
-    const decision = await run(async () => {
-      try {
-        return unwrapAdminResponse(await getConditionsDecision(preview.digest, admin.write));
-      } catch (thrown) {
-        if (!(thrown instanceof ApiClientError) || thrown.status !== 404) throw thrown;
-        setNotApplied(true);
-        return undefined;
-      }
-    });
-    if (!decision) return;
-    setUnchangedAt(JSON.stringify(decision) === JSON.stringify(outcome) ? new Date() : null);
-    settle(decision);
-  };
-
+  const close = () => onClose(lost);
   const refused = outcome ? decisionBlockers(outcome) : [];
-  // The service keeps what is taken away on record before it tries the rest. It stays
-  // undecided if the service stopped meanwhile, so the page cannot promise an end.
-  const maybeTrying =
-    outcome?.outcome === "restricted" && refused.some(({ code: why }) => why === UNDECIDED);
   return (
-    <Dialog open onClose={onClose} busy={pending} maxWidth="md" fullWidth scroll="paper">
-      <DialogHeader title={title} onClose={onClose} closeDisabled={pending} />
+    <Dialog open onClose={close} busy={pending} maxWidth="md" fullWidth scroll="paper">
+      <DialogHeader title={title} onClose={close} closeDisabled={pending} />
       <DialogContent dividers>
         <Stack sx={{ gap: 2.5 }}>
           <Box role="status" sx={{ "&:empty": { mb: -2.5 } }}>
-            {stale && preview && <Alert severity="warning">{t("review.stale")}</Alert>}
-            {notApplied && <Alert severity="info">{t("review.notApplied")}</Alert>}
-            {unchangedAt && (
-              <Alert severity="info">
-                {t("review.unchanged", { time: format.preciseTime(unchangedAt) })}
-              </Alert>
-            )}
+            {stale && preview && settled && <Alert severity="warning">{t("review.stale")}</Alert>}
           </Box>
           {outcome && (
-            <Alert
-              severity={outcome.outcome === "restricted" ? "warning" : "error"}
-              action={
-                maybeTrying ? (
-                  <Button
-                    color="inherit"
-                    size="small"
-                    disabled={pending}
-                    onClick={() => void lookUp()}
-                  >
-                    {t("review.lookAgain")}
-                  </Button>
-                ) : undefined
-              }
-            >
+            <Alert severity={outcome.outcome === "restricted" ? "warning" : "error"}>
               {t("review.outcome", {
                 outcome: outcome.outcome,
                 revision: String(outcome.revision ?? ""),
               })}
-              {maybeTrying && ` ${t("review.maybeTrying")}`}
             </Alert>
           )}
           {refused.length > 0 && <Blockers blockers={refused} title={t("review.refusedBy")} />}
@@ -451,6 +406,11 @@ export function ChangeReviewDialog({
             <>
               {preview.blockers.length > 0 && (
                 <Blockers blockers={preview.blockers} title={t("review.blocked")} />
+              )}
+              {preview.differences.length > 0 && (
+                <Section title={t("stored.title")}>
+                  <StoredDifferences preview={preview} />
+                </Section>
               )}
               {preview.restricts.length > 0 && (
                 <Section title={t("review.restricts")}>
@@ -481,12 +441,19 @@ export function ChangeReviewDialog({
                         key={feed.id}
                         feed={feed}
                         open={preview.feeds.length <= MANY_FEEDS}
-                        restored={body.change?.feeds?.[feed.id]?.retained === true}
-                        onRestore={(restore) => setBody(withRestored(body, feed.id, restore))}
+                        restored={body.retained?.includes(feed.id) === true}
+                        onRestore={(covered) => setBody(withRetained(body, feed.id, covered))}
                       />
                     ))}
                   </Box>
                 </Section>
+              )}
+              {(["primary", "heavy"] as const).map((role) =>
+                preview.preflight[role].length > 0 ? (
+                  <Typography key={role} variant="body2">
+                    {t("review.preflight", { role, importers: preview.preflight[role].join(", ") })}
+                  </Typography>
+                ) : null,
               )}
               {preview.capacity && (
                 <Section title={t("review.costs")}>
@@ -495,7 +462,7 @@ export function ChangeReviewDialog({
               )}
             </>
           )}
-          {preview && !nothing && preview.blockers.length === 0 && !outcome && (
+          {preview && !nothing && preview.blockers.length === 0 && !outcome && !open && (
             <Section title={t("review.decide")}>
               {approved.length > 0 && (
                 <FormControlLabel
@@ -543,25 +510,21 @@ export function ChangeReviewDialog({
               />
             </Section>
           )}
-          {error && (
-            <Alert
-              severity={uncertain ? "warning" : "error"}
-              action={
-                uncertain ? (
-                  <Button color="inherit" size="small" onClick={() => void lookUp()}>
-                    {t("review.lookUp")}
-                  </Button>
-                ) : undefined
-              }
-            >
-              {uncertain ? t("review.uncertain") : error.text}
-            </Alert>
+          {lost ? (
+            <LostAnswerAlert
+              lost={lost}
+              pending={pending}
+              failed={error !== null}
+              onLookUp={() => void lookUp(settle)}
+            />
+          ) : (
+            error && <Alert severity="error">{error}</Alert>
           )}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={pending}>
-          {outcome ? common("close") : common("cancel")}
+        <Button onClick={close} disabled={pending}>
+          {common(outcome || open ? "close" : "cancel")}
         </Button>
         {outcome ? (
           <Button variant="contained" onClick={again}>
@@ -570,7 +533,7 @@ export function ChangeReviewDialog({
         ) : (
           <Button
             variant="contained"
-            disabled={!ready || pending || query.isFetching}
+            disabled={!ready || pending || open}
             onClick={() => void apply()}
             startIcon={pending ? <CircularProgress size={16} color="inherit" /> : undefined}
           >

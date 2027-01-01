@@ -10,7 +10,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { revokeConditionsCredentials, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
-import type { ConditionsAccountStanding, ConditionsFeed } from "@openmapx/core/api-contracts";
+import type { ConditionsAccountStanding, ConditionsDecision } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
@@ -35,7 +35,6 @@ import { LoginDialog } from "./LoginDialog";
 type Standing = "needed" | "waiting" | "held" | "empty";
 const STANDINGS: readonly Standing[] = ["needed", "waiting", "held", "empty"];
 const noAccounts: ConditionsAccountStanding[] = [];
-const noFeeds: ConditionsFeed[] = [];
 const holds = (account: ConditionsAccountStanding) =>
   account.authority !== "none" || account.login?.state === "valid";
 
@@ -47,15 +46,10 @@ export function AccountsTab() {
   const { queries } = useConditionsAdmin();
   const { act } = useConditionsActions();
   const query = useQuery(queries.accounts());
-  const feeds = useQuery(queries.feeds()).data ?? noFeeds;
   const [search, setSearch] = useState("");
   const [standing, setStanding] = useState<Standing | "all">("all");
   const [entering, setEntering] = useState<ConditionsAccountStanding | null>(null);
   const [loggingIn, setLoggingIn] = useState<ConditionsAccountStanding | null>(null);
-  const selected = useMemo(
-    () => new Set(feeds.filter((feed) => feed.selected).map((feed) => feed.id)),
-    [feeds],
-  );
   const accounts = query.data ?? noAccounts;
   const filtered = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -65,15 +59,30 @@ export function AccountsTab() {
         .toLowerCase();
       const fits = {
         all: true,
-        needed: account.feeds.some((id) => selected.has(id)),
+        needed: account.selected.length > 0,
         waiting: account.waiting.length > 0,
         held: holds(account),
         empty: !holds(account),
       }[standing];
       return fits && words.every((word) => text.includes(word));
     });
-  }, [accounts, search, standing, selected]);
+  }, [accounts, search, standing]);
   const { paged, paginationProps } = useClientPagination(filtered);
+  const revoke = ({ account, approved }: ConditionsAccountStanding) => {
+    const done = (decision: ConditionsDecision) => {
+      inForce(decision, t);
+      return t("accounts.revoked", { account });
+    };
+    act({
+      title: t("accounts.revokeFor", { account }),
+      message: t("accounts.revokeNote", { count: approved.length, feeds: approved.join(", ") }),
+      confirmLabel: t("accounts.revoke"),
+      risky: true,
+      run: async (admin, given) =>
+        done(unwrapAdminResponse(await revokeConditionsCredentials(account, given, admin.write))),
+      found: done,
+    });
+  };
   return (
     <Stack sx={{ gap: 2 }}>
       <Paper
@@ -187,7 +196,7 @@ export function AccountsTab() {
                   <Typography variant="body2">
                     {t("accounts.feedCount", {
                       count: account.feeds.length,
-                      selected: account.feeds.filter((id) => selected.has(id)).length,
+                      selected: account.selected.length,
                     })}
                   </Typography>
                   {account.waiting.length > 0 && (
@@ -224,29 +233,7 @@ export function AccountsTab() {
                       size="small"
                       color="error"
                       aria-label={t("accounts.revokeFor", { account: account.account })}
-                      onClick={() =>
-                        act({
-                          title: t("accounts.revokeFor", { account: account.account }),
-                          message: t("accounts.revokeNote", {
-                            count: account.feeds.filter((id) => selected.has(id)).length,
-                          }),
-                          confirmLabel: t("accounts.revoke"),
-                          risky: true,
-                          run: async (admin, reason) => {
-                            inForce(
-                              unwrapAdminResponse(
-                                await revokeConditionsCredentials(
-                                  account.account,
-                                  { reason },
-                                  admin.write,
-                                ),
-                              ),
-                              t,
-                            );
-                            return t("accounts.revoked", { account: account.account });
-                          },
-                        })
-                      }
+                      onClick={() => revoke(account)}
                     >
                       {t("accounts.revoke")}
                     </Button>

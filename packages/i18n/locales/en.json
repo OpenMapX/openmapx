@@ -5490,8 +5490,6 @@
     "operator": "Operator",
     "account": "Account",
     "intervalNow": "Interval",
-    "stored": "Stored here",
-    "keptRecords": "{features, number} places, {situations, number} events, {offers, number} tariffs, {readings, number} readings, {rawFiles, number} raw files",
     "disabledBecause": "The importer release turns this feed off.",
     "polledBy": "Polled by",
     "role": "{role, select, primary {Primary process} heavy {Second process} other {{role}}}",
@@ -5504,7 +5502,7 @@
     "gap": "{reason, select, missing {This feed waits for credentials: {names}. Nothing is sent to its provider until you enter them.} deployment {The host provides credentials that cannot be read: {names}. Check the files and restart the service.} conflict {Both the host and this page provide: {names}. Neither is used. Remove the host variable or revoke the entered set.} revoked {The credentials were revoked: {names}. Enter new ones.} unreadable {The stored credentials were not encrypted with this instance’s key: {names}. Enter them again.} repurposed {The release now sends the credentials in a more exposed way: {names}. Enter them again if you agree.} login {This feed waits for a login to its provider: {names}.} other {This feed waits for: {names}.}}",
     "use": "{use, select, display {display} redistribute {redistribution} derive {derived data} retain {storage} commercial {commercial use} other {{use}}}",
     "domain": "{domain, select, roads {Roads} charging {Charging} fuel {Fuel} parking {Parking} hazards {Hazards} weather {Road weather} cameras {Cameras} vehicles {Service vehicles} border {Border crossings} other {{domain}}}",
-    "error": "{code, select, CONDITIONS_NOT_ADMINISTRABLE {No service can be administered here any more. Reload the page.} CONDITIONS_UNREACHABLE {The service does not answer. Nothing was sent. Check that it runs under System → Services.} CONDITIONS_UNCERTAIN {The answer was lost, so the change may have taken effect. Check the status and decisions before you repeat it.} CONDITIONS_INVALID_ANSWER {The service gave an answer OpenMapX cannot read. Its version may not fit this OpenMapX release.} CONDITIONS_NOT_ACCEPTED {The service refuses this OpenMapX server. Update the ingest service on the host so that both have the same administration token.} CONDITIONS_STALE {Something else changed since this preview. Preview again.} CONDITIONS_BUSY {The service is busy with another import. Try again when it is done.} CONDITIONS_NOT_FOUND {The installed release does not know this.} CONDITIONS_REFUSED {The service cannot do this.} CONDITIONS_TOO_LARGE {This is larger than the service accepts.} CONDITIONS_PROVIDER_FAILED {The publisher or provider gave no usable answer.} CONDITIONS_FAILED {The service failed. Look at its log.} other {The request failed. Check the status before you repeat it.}}",
+    "error": "{code, select, CONDITIONS_NOT_ADMINISTRABLE {No service can be administered here any more. Reload the page.} CONDITIONS_UNREACHABLE {The service does not answer. Nothing was sent. Check that it runs under System → Services.} CONDITIONS_INVALID_ANSWER {The service gave an answer OpenMapX cannot read. Its version may not fit this OpenMapX release.} CONDITIONS_NOT_ACCEPTED {The service refuses this OpenMapX server. Update the ingest service on the host so that both have the same administration token.} CONDITIONS_STALE {Something else was decided meanwhile, so nothing was changed. Close this, look at the current state and try again.} CONDITIONS_BUSY {The service is busy with another import. Try again when it is done.} CONDITIONS_NOT_FOUND {The installed release does not know this.} CONDITIONS_REFUSED {The service cannot do this.} CONDITIONS_TOO_LARGE {This is larger than the service accepts.} CONDITIONS_PROVIDER_FAILED {The publisher or provider gave no usable answer.} CONDITIONS_FAILED {The service failed. Its log says more.} other {The request failed. Try again.}}",
     "errorWithReason": "{text} {detail}",
     "heavy": {
       "state": "{state, select, enabled {The second process is enabled but has not reported yet.} off {The second process is installed and turned off. Enable it on the host to assign feeds to it.} not_installed {The second process is not installed. The primary process polls every feed.} other {{state}}}",
@@ -5522,21 +5520,24 @@
       "instance": "Instance",
       "committed": "Decided",
       "release": "Importer release",
-      "polled": "Feeds taken up",
-      "polledCount": "{running, number} of {total, number} selected{behind, plural, =0 {} one {, # still with earlier settings} other {, # still with earlier settings}}",
       "trust": "Publisher information",
       "trustUntil": "Current until {date}",
       "trustExpired": "Expired on {date}. Check for updates.",
       "setup": "Setup export",
-      "setupCurrent": "Saved on {date}, up to date",
-      "setupOutdated": "Saved on {date}. Decisions were made since.",
-      "setupNever": "Never saved. Save it on the host to be able to restore these choices.",
+      "setupNever": "None",
       "freshness": "Open Coverage & freshness",
       "logs": "Open the service log",
       "unreadable": "The installed importer release cannot be read",
       "noRelease": "No importer release is installed",
       "withdrawn": "The publisher withdrew {digest}",
-      "mapReadsRemote": "You administer the local service here, but the map reads {endpoint}. Clear the remote endpoint in the extension’s settings to show what this service collects."
+      "mapReadsRemote": "You administer the local service here, but the map reads {endpoint}. Clear the remote endpoint in the extension’s settings to show what this service collects.",
+      "setupSaved": "{current, select, true {Made on {date}, up to date} other {Made on {date}, outdated}}",
+      "taken": "Taken up",
+      "adoption": "{count, number} {adoption, select, taken_up {taken up} behind {still with earlier settings} refused {not accepted by the process} absent {without a running process} none {not to be polled} other {{adoption}}}",
+      "working": "Being fetched now",
+      "workingCount": "{count, plural, =0 {None at this moment} one {# feed} other {# feeds}}{behind, plural, =0 {} one {, # with earlier settings} other {, # with earlier settings}}",
+      "data": "Data",
+      "currency": "{count, number} {how, select, current {current} expired {out of date} never {not fetched yet} on_demand {on demand} unknown {unknown} other {{how}}}"
     },
     "processes": {
       "title": "Processes",
@@ -5547,25 +5548,36 @@
       "live": "Running",
       "notLive": "Not running",
       "upToDate": "Up to date at {adopted}",
-      "behind": "At {adopted}, decided is {committed}"
+      "behind": "Still at {adopted}, decided is {committed}"
     },
     "waiting": {
       "title": "Feeds that stand still",
-      "none": "Every selected feed is at work.",
+      "none": "No selected feed stands still.",
       "why": "Why",
       "next": "Action",
       "open": "Open",
       "openFeed": "Open {feed}",
       "notApproved": "Not approved. Nothing is fetched until you review it.",
-      "noRoom": "There is no room for its data. Free storage or raise the limit."
+      "noRoom": "There is no room for its data. Free storage or raise the limit.",
+      "noFeeds": "No feed is selected",
+      "withoutProcess": "{adoption, select, absent {The process that polls it is not running.} refused {The process that polls it cannot take it up. See its problems above.} other {{adoption}}}"
     },
     "recovery": {
       "state": "{state, select, held {This instance was restored and is held} rebuilding {This instance was restored and collects its data again} complete {The restore is complete} other {{state}}}",
-      "from": "The setup was saved on {exported} at revision {revision} and restored on {restored}.",
-      "held": "No feed is polled. Repeat the denials made since the export and stop the earlier installation. Then resume the instance on the host.",
+      "from": "{origin, select, database {It was restored on {restored} from a database backup of {exported} at revision {revision}.} other {It was restored on {restored} from a setup export of {exported} at revision {revision}.}}",
+      "held": "It polls no feed and answers no reader, since it may still hold what was taken back after that.",
       "product": "{state, select, current {current} rebuilding {being collected} waiting {waiting} other {{state}}} ({current, number} current, {rebuilding, number} being collected, {waiting, number} waiting)",
       "lost": "What the restore cannot bring back",
-      "until": "until {date}"
+      "until": "until {date}",
+      "holds": "It waits for",
+      "hold": "{hold, select, release {an importer release this service can run} previous_stopped {your word that nothing of the earlier installation still runs} restrictions_current {your word that every later denial, revoked credential, erasure and block has been repeated} other {{hold}}}",
+      "resume": "Repeat what was denied or revoked since here. Repeat erasures and blocks on the host. Then confirm both on the host:",
+      "needs": "It has to be given again",
+      "login": "Log in to {account}",
+      "credential": "The host’s credential {name}",
+      "setting": "The host’s setting {name}, which was {value}",
+      "peers": "The federation peers {peers}",
+      "issuerKeys": "{count, plural, one {# issuer key for crowd reports} other {# issuer keys for crowd reports}}"
     },
     "repair": {
       "action": "Repair",
@@ -5602,7 +5614,7 @@
       "toPrimary": "To the primary process ({count, number})",
       "deselect": "Deselect ({count, number})",
       "deny": "Deny at once ({count, number})",
-      "denyNote": "This ends the approval now, without a preview. Polling stops and the stored records leave the public API, exports and federation. Feeds grouped under these are denied too: {feeds}",
+      "denyNote": "This ends the approval of these feeds now, without a preview: {feeds}. Polling stops and the stored records leave the public API, exports and federation. Feeds grouped under them are denied too.",
       "deniedDone": "{count, plural, one {# source denied} other {# sources denied}} at revision {revision}"
     },
     "action": {
@@ -5620,13 +5632,12 @@
       "page": "Terms",
       "notice": "Required notice",
       "permissions": "Permitted uses",
-      "permission": "{use, select, display {display} redistribute {redistribution} derive {derived data} retain {storage} commercial {commercial use} other {{use}}}: {grant}",
+      "permission": "{use, select, display {display} redistribute {redistribution} derive {derived data} retain {storage} commercial {commercial use} other {{use}}}: {grant, select, yes {yes} no {no} unknown {unknown} other {{grant}}}",
       "publicAccess": "Public API",
       "withheld": "Withholds its records",
       "served": "Serves its records",
       "access": "Access",
       "onDemand": "On demand. A read sends the provider its area as a cell of {degrees, number} degrees.",
-      "scheduled": "Polled on a schedule",
       "limits": "Request limits",
       "servers": "Servers contacted",
       "requests": "Requests",
@@ -5635,7 +5646,26 @@
       "changed": "Changed since the last approval",
       "change": "{field}: {was} → {now}",
       "limit": "{limit, select, perMinute {{value} a minute} perDay {{value} a day} other {{limit}: {value}}}",
-      "addresses": "Addresses set"
+      "addresses": "Addresses set",
+      "source": "Source",
+      "revision": "Version of the terms",
+      "duties": "Obligations",
+      "duty": "{duty, select, attributionRequired {credit the source} changeNotice {say that data was changed} shareAlike {share under the same terms} other {{duty}}}",
+      "noDuties": "None",
+      "rawFiles": "Raw files",
+      "rawFilesKept": "{kept, select, true {Kept as received} false {Not kept} other {{kept}}}",
+      "mode": "{mode, select, bulk {Polled on a schedule} other {{mode}}}",
+      "readerArea": "Areas it is asked for",
+      "anywhere": "Anywhere",
+      "resource": "{request} ({role}, {use})",
+      "use": "{use, select, data {data} reference_data {reference data} other {{name}}}",
+      "part": "{part, select, body {request body} headers {headers sent} perValueOf {once for each value of} searchedForLinks {searched for further addresses} follows {follows the link at} perItemOf {once for each entry of} impersonatesBrowser {presents itself as a browser} maxAgeSec {refused when older than, in seconds} terms {terms of its own} other {{part}}}",
+      "optional": "{name} (optional)",
+      "auth": "How they are sent",
+      "authKind": "{kind, select, basic {User name and password} bearer {Bearer token} other {{kind}}}",
+      "accounts": "Another account since",
+      "accountChanged": "{account}, changed {count, plural, one {once} other {# times}}",
+      "field": "{field, select, terms_licence {Licence} terms_licenceUrl {Licence page} terms_termsUrl {Terms} terms_revision {Version of the terms} terms_notice {Required notice} terms_restricted {Withheld from the public API} terms_keepsRawFiles {Raw files kept} attributionPolicy {Credit} terms_attributionPolicy {Credit} destinations {Servers contacted} alsoRequests {Further requests} credentials_names {Credentials sent} catalogue {Entry in a publisher’s catalogue} federatesExtras {Extra fields go to peers} other {{path}}}"
     },
     "settings": {
       "title": "Settings",
@@ -5649,7 +5679,7 @@
       "purpose": "{purpose, select, display {Display} routing {Routing} other {{purpose}}}",
       "roleHelp": "The second process keeps large feeds from delaying the others. On-demand feeds stay with the primary one.",
       "interval": "Seconds between requests ({endpoint})",
-      "intervalHelp": "Empty keeps {interval}. You can ask less often, never more.",
+      "intervalHelp": "Empty keeps the feed’s own interval ({interval}). You can ask less often, never more.",
       "perMinute": "Requests per minute at most",
       "perMinuteHelp": "Empty keeps the publisher’s limit of {max, number}.",
       "keepRaw": "Keep raw files",
@@ -5660,7 +5690,7 @@
     },
     "review": {
       "loading": "Working out what this comes to. No publisher is contacted.",
-      "nothing": "This changes nothing.",
+      "nothing": "This changes nothing. There is nothing to apply.",
       "stale": "Something else changed since the preview you read, and nothing was applied. This is the current one.",
       "restricts": "Takes effect first",
       "restrictsNote": "What is taken away stays taken away, even if the rest cannot be applied.",
@@ -5692,16 +5722,17 @@
       "refusedBy": "Why it is not in force",
       "outcome": "{outcome, select, restricted {Only what it takes away is in force, at revision {revision}. The rest is not in force.} refused {Refused. Nothing changed.} other {In force at revision {revision}.}}",
       "applied": "Applied at revision {revision}",
-      "uncertain": "The answer was lost, so this may be in force. Look up the result, or apply again. Applying twice changes nothing more.",
-      "lookUp": "Look up the result",
-      "notApplied": "Nothing of this preview is in force. You can apply it.",
       "apply": "Apply",
       "applying": "Applying…",
       "again": "Preview again",
       "restriction": "{why, select, terms {Its terms allow less.} deselected {It is deselected.} paused {It is paused.} withdrawn {Its importer was withdrawn.} recovering {It waits for the restore.} unused {It serves nothing it is collected for.} other {}}",
-      "maybeTrying": "The service may still be trying the rest. Look again in a minute.",
-      "lookAgain": "Look again",
-      "unchanged": "Nothing new at {time}."
+      "heldRecords": "Stored: {features, number} places, {situations, number} events, {offers, number} tariffs, {readings, number} readings, {rawFiles, number} raw files",
+      "heldUncounted": "How much is stored is unknown.",
+      "withoutShareAlike": "use without share-alike",
+      "wouldShow": "It would also show {fused, number} fused readings again{subscriptions, plural, =0 {} one { and send a copy to # subscribed peer} other { and send a copy to # subscribed peers}}.",
+      "removesUncounted": "Deletes {outputs} and removes them from the API, later exports and peers. How many records that takes is unknown. This cannot be undone.",
+      "state": "Stored state",
+      "preflight": "{role, select, heavy {The second process} other {The primary process}} first tries: {importers}. If that fails, nothing of it is applied except what is taken away."
     },
     "costs": {
       "memoryBasis": "The service’s own limits",
@@ -5768,7 +5799,8 @@
       "pin": "Keep this release",
       "unpin": "Follow images again",
       "pinned": "The installed release stays, whatever a newer image brings.",
-      "followsImages": "A newer image installs its own importer release when it starts."
+      "followsImages": "A newer image installs its own importer release when it starts.",
+      "withdrawalFound": "The publisher withdrew something, in force at revision {revision}"
     },
     "accounts": {
       "title": "Provider accounts",
@@ -5790,7 +5822,7 @@
       "revoke": "Revoke",
       "enterFor": "Credentials for {account}",
       "revokeFor": "Revoke credentials of {account}",
-      "revokeNote": "{count, plural, =0 {No selected feed uses them.} one {# selected feed stops at once.} other {# selected feeds stop at once.}} Approvals stay. Revoke a leaked credential at the provider as well.",
+      "revokeNote": "{count, plural, =0 {No approved feed uses them.} one {This feed stops at once: {feeds}.} other {These # feeds stop at once: {feeds}.}} Approvals stay. Revoke a leaked credential at the provider as well.",
       "revoked": "Credentials of {account} revoked",
       "about": "Credentials are stored encrypted in the service and used without a restart. Nobody can read them back here. Use either this page or the host’s own variables for an account, not both.",
       "enterNote": "Enter the whole set. It replaces the earlier one in one step.",
@@ -5806,7 +5838,7 @@
       "question": "Do these open the same account?",
       "same": "Yes, the same account with the same permissions",
       "changed": "No, another account, contract or permissions",
-      "help": "With another account, its feeds stop and wait for your review."
+      "help": "{count, plural, =0 {No approved feed uses this account.} one {With another account, the approval of this feed ends until you review it again: {feeds}.} other {With another account, the approvals of these # feeds end until you review them again: {feeds}.}}"
     },
     "login": {
       "state": "{state, select, none {Not logged in} valid {Logged in} refused {Login refused} other {{state}}}",
@@ -5862,7 +5894,7 @@
       "why": "Reason",
       "outcome": "Outcome",
       "actor": "{origin, select, api {Former administrator ({name})} cli {{name}, on the host} image {The service, at start} other {{origin}: {name}}}",
-      "action": "{action, select, update {Installed a release} rollback {Went back to a release} pin {Changed whether the release is kept} configure {Changed feeds or settings} deny {Denied feeds} pause {Paused feeds} resume {Resumed feeds} repair {Repaired} credentials {Changed credentials} login {Logged in} withdraw {The publisher withdrew something} restore {Restored a setup} other {{action}}}",
+      "action": "{action, select, update {Installed a release} rollback {Went back to a release} pin {Changed whether the release is kept} configure {Changed feeds or settings} deny {Denied feeds} pause {Paused feeds} resume {Resumed feeds} erase {Erased records} repair {Repaired} credentials {Changed credentials} revoke {Revoked credentials} login {Logged in} withdraw {The publisher withdrew something} restore {Restored} setup_export {Exported the setup} start {Taken up when the service started} other {{action}}}",
       "came": "{outcome, select, committed {In force at {revision}} restricted {Only restrictions, at {revision}} refused {Refused} other {{outcome}}}"
     },
     "data": {
@@ -5881,7 +5913,38 @@
       "onDemandNote": "Asked when a read needs its area. Its data is as old as the last read.",
       "neverRead": "Not read yet"
     },
-    "problem": "{code, select, version {The process still reads this feed in another way than decided.} slot {The importer of this feed does not match what this version of the service expects.} importer {The importer of this feed does not run there.} other {}}"
+    "problem": "{code, select, version {The process still reads this feed in another way than decided.} slot {The importer of this feed does not match what this version of the service expects.} importer {The importer of this feed does not run there.} other {}}",
+    "unknown": "Unknown",
+    "yesNo": "{value, select, true {yes} false {no} other {{value}}}",
+    "area": "West {west}, south {south}, east {east}, north {north}",
+    "adoption": "{adoption, select, taken_up {Yes, as it is set now} behind {Still with earlier settings} refused {No, its process cannot take it up} absent {No, its process is not running} none {No, it is not to be polled} other {{adoption}}}",
+    "stored": {
+      "title": "What is stored",
+      "of": "About",
+      "what": "Setting",
+      "was": "Before",
+      "now": "Afterwards",
+      "part": "{part, select, release {Importer release} limit {Limits} other {{part}}}",
+      "setting": "{setting, select, selected {Selected} role {Polled by} paused {Paused} cadence {Time between requests ({endpoint})} outputs {Keep} uses {Collect for} keepRaw {Keep raw files} perMinute {Requests per minute at most} area {Area you need} databaseBytes {Database size} reserveBytes {Reserve} databaseWritesPerDay {Database writes a day} deviceWritesPerDay {Disk writes a day} deviceWriteFactor {Disk write factor} downloadPerDay {Downloads a day} digest {Installed} previous {To go back to} pinned {Kept when images change} definition {Definition} other {{setting}}}",
+      "nothing": "{setting, select, outputs {Everything} uses {Everything} cadence {The feed’s own} perMinute {The publisher’s limit} databaseBytes {No limit} databaseWritesPerDay {No limit} deviceWritesPerDay {No limit} downloadPerDay {No limit} reserveBytes {A tenth of the database size} area {No area} digest {None} previous {None} definition {None} other {Not set}}"
+    },
+    "lost": {
+      "title": "{recorded, select, false {{state, select, running {The service is still working on it} none {It is over} other {The answer was lost}}} other {{state, select, running {The service is still working on it} none {No decision came of it} other {The outcome is unknown}}}}",
+      "text": "{recorded, select, false {{state, select, running {Look again in a minute.} none {What it received stands in the table of releases. You can try again.} other {It may have taken effect. Look up what came of it before you try again.}}} other {{state, select, running {Nothing new can be sent meanwhile. Look again in a minute.} none {The service has no record of it and is not working on it. You can try again.} other {The answer was lost, so this may be in force. Look up the result. Until then nothing new can be sent.}}}}",
+      "lookUp": "Look up the result",
+      "lookAgain": "Look again",
+      "lookedUp": "Last looked at {time}",
+      "failed": "The service cannot be asked right now. Try again in a moment."
+    },
+    "host": {
+      "guide": "How to do this on the host"
+    },
+    "setup": {
+      "missing": "There is no setup export",
+      "missingWhy": "If the database is lost without a backup, every approval, setting and credential is lost with it. An export on the host keeps them.",
+      "outdated": "The setup export is outdated",
+      "outdatedWhy": "It was made on {date} at revision {revision}. Decisions made since are missing from it."
+    }
   },
   "adminCoverage": {
     "title": "Coverage & freshness",

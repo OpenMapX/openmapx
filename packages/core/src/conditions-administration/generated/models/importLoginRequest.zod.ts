@@ -4,25 +4,56 @@
 import * as zod from "zod";
 
 export const importLoginRequestRefreshTokenRegExp = new RegExp("^[\\x21-\\x7e]{1,8192}$");
+export const importLoginRequestSeenVersionMin = 0;
+export const importLoginRequestSeenVersionMax = 9007199254740991;
+
+export const importLoginRequestSeenIdentityMin = 0;
+export const importLoginRequestSeenIdentityMax = 9007199254740991;
+
 export const importLoginRequestActorMin = 1;
 export const importLoginRequestActorMax = 200;
 
+export const importLoginRequestActorRegExp = new RegExp("\\S");
 export const importLoginRequestReasonMin = 1;
 export const importLoginRequestReasonMax = 1000;
+
+export const importLoginRequestReasonRegExp = new RegExp("\\S");
+export const importLoginRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
 
 export const ImportLoginRequest = zod.strictObject({
   refreshToken: zod.string().regex(importLoginRequestRefreshTokenRegExp),
   access: zod.enum(["same", "changed"]).optional(),
+  seen: zod
+    .strictObject({
+      version: zod
+        .int()
+        .min(importLoginRequestSeenVersionMin)
+        .max(importLoginRequestSeenVersionMax),
+      identity: zod
+        .int()
+        .min(importLoginRequestSeenIdentityMin)
+        .max(importLoginRequestSeenIdentityMax),
+    })
+    .describe("The account's `version` and `identity` when whoever decides saw it"),
   actor: zod
     .string()
     .min(importLoginRequestActorMin)
     .max(importLoginRequestActorMax)
+    .regex(importLoginRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(importLoginRequestReasonMin)
     .max(importLoginRequestReasonMax)
+    .regex(importLoginRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(importLoginRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type ImportLoginRequest = zod.input<typeof ImportLoginRequest>;

@@ -29,6 +29,7 @@ import { useConditionsActions } from "./ConditionsActions";
 import { ConditionsTermChanges, ConditionsTerms } from "./ConditionsTerms";
 import { FeedDataSummary } from "./FeedData";
 import { FeedStateChip } from "./FeedStateChip";
+import { HeldUses } from "./HeldUses";
 import { useAmounts } from "./useAmounts";
 
 const ROLES = ["primary", "heavy"] as const;
@@ -296,9 +297,9 @@ export function FeedDialog({
   const errorText = useConditionsError();
   const { queries } = useConditionsAdmin();
   const query = useQuery(queries.feed(id));
-  const data = useQuery(queries.status()).data?.feeds.find((entry) => entry.id === id)?.data;
+  const status = useQuery(queries.status()).data;
+  const standing = status?.feeds.find((entry) => entry.id === id);
   const feed = query.data;
-  const kept = feed?.kept;
   const settable = feed && !["disabled", "unavailable", "unknown"].includes(feed.state);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper">
@@ -322,25 +323,24 @@ export function FeedDialog({
                 <MetaRow label={t("intervalNow")} value={every(feed.cadenceSec)} />
               )}
               {feed.selected && (
-                <MetaRow
-                  label={t("data.label")}
-                  value={<FeedDataSummary data={data} accessMode={feed.accessMode} />}
-                />
+                <>
+                  <MetaRow
+                    label={t("status.taken")}
+                    value={standing ? t("adoption", { adoption: standing.adoption }) : t("unknown")}
+                  />
+                  <MetaRow
+                    label={t("data.label")}
+                    value={
+                      standing ? (
+                        <FeedDataSummary data={standing.data} accessMode={feed.accessMode} />
+                      ) : (
+                        t("unknown")
+                      )
+                    }
+                  />
+                </>
               )}
               <MetaRow label={t("account")} value={feed.accounts.join(", ") || undefined} />
-              <MetaRow
-                label={t("stored")}
-                value={
-                  kept &&
-                  t("keptRecords", {
-                    features: kept.features,
-                    situations: kept.situations,
-                    offers: kept.offers,
-                    readings: kept.readings,
-                    rawFiles: kept.rawFiles,
-                  })
-                }
-              />
             </Stack>
             {feed.disabled && (
               <Alert severity="info">
@@ -355,14 +355,7 @@ export function FeedDialog({
                 })}
               </Alert>
             )}
-            {feed.held && (
-              <Alert severity="warning">
-                {t("review.held", {
-                  uses: feed.held.uses.map((use) => t("use", { use })).join(", "),
-                  reason: feed.held.reason,
-                })}
-              </Alert>
-            )}
+            {feed.held && <HeldUses feed={feed.id} held={feed.held} />}
             {feed.changes && <ConditionsTermChanges changes={feed.changes} />}
             {feed.description && (
               <Stack component="section" sx={{ gap: 1 }}>

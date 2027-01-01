@@ -21,6 +21,7 @@ import type {
 } from "./models";
 import {
   Account,
+  Attempt,
   ChangePreview,
   Configuration,
   Costs,
@@ -199,7 +200,7 @@ export const getApplyChangeUrl = () => {
 };
 
 /**
- * @summary Applies exactly what was previewed. Sent again with the same `expected` it answers with the decision already made, so a request whose answer was lost is repeated. Answers 409 when something else changed meanwhile. It can take a minute: every process at work tries new importers first.
+ * @summary Applies exactly what was previewed. Sent again with the same `expected` it waits for the attempt under way, or answers with the decision already made. Answers 409 when something else changed meanwhile. It can take a minute: every process at work tries new importers first.
  */
 export const applyChange = async (
   applyChangeRequest: ApplyChangeRequest,
@@ -211,6 +212,24 @@ export const applyChange = async (
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(applyChangeRequest),
     schema: Decision,
+  });
+};
+
+export const getGetAttemptUrl = (key: string) => {
+  return `/admin/v1/attempts/${encodeURIComponent(String(key))}`;
+};
+
+/**
+ * @summary What became of a request whose answer was lost: ask again while it is `running`, and send nothing anew before it is `none`.
+ */
+export const getAttempt = async (
+  key: string,
+  options?: Parameters<typeof conditionsAdministrationRequest>[1],
+): Promise<Attempt> => {
+  return conditionsAdministrationRequest<Attempt>(getGetAttemptUrl(key), {
+    ...options,
+    method: "GET",
+    schema: Attempt,
   });
 };
 
@@ -355,7 +374,7 @@ export const getPauseFeedsUrl = () => {
 };
 
 /**
- * @summary Has selected feeds stand still under the approval they have.
+ * @summary Has selected feeds stand still under the approval they have, whatever else is decided meanwhile.
  */
 export const pauseFeeds = async (
   pauseFeedsRequest: PauseFeedsRequest,
@@ -375,7 +394,7 @@ export const getResumeFeedsUrl = () => {
 };
 
 /**
- * @summary Has paused feeds go on under the approval they have.
+ * @summary Has paused feeds go on under the approval they have. Answers 409 when one was decided about since it was seen.
  */
 export const resumeFeeds = async (
   resumeFeedsRequest: ResumeFeedsRequest,
@@ -449,7 +468,7 @@ export const getSetCredentialsUrl = (account: string) => {
 };
 
 /**
- * @summary Replaces the credentials of one account as a whole set. Write-only: nothing reads them back. Work under way ends with the ones it began with.
+ * @summary Replaces the credentials of one account as a whole set. Write-only: nothing reads them back. Work under way ends with the ones it began with. Answers 409 when the account is another one than was `seen`.
  */
 export const setCredentials = async (
   account: string,
@@ -504,18 +523,19 @@ export const beginLogin = async (
   });
 };
 
-export const getCompleteLoginUrl = () => {
-  return `/admin/v1/logins`;
+export const getCompleteLoginUrl = (account: string) => {
+  return `/admin/v1/logins/${encodeURIComponent(String(account))}/complete`;
 };
 
 /**
- * @summary Ends a login with what the provider showed.
+ * @summary Ends a login with what the provider showed. One that was begun for another account is refused before the provider is asked.
  */
 export const completeLogin = async (
+  account: string,
   completeLoginRequest: CompleteLoginRequest,
   options?: Parameters<typeof conditionsAdministrationRequest>[1],
 ): Promise<Decision> => {
-  return conditionsAdministrationRequest<Decision>(getCompleteLoginUrl(), {
+  return conditionsAdministrationRequest<Decision>(getCompleteLoginUrl(account), {
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),

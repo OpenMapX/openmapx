@@ -35,8 +35,9 @@ const ALLOWED: Record<string, string[]> = {
   ],
   // `External` links only what its own safeHref call returns; its callers hand it the raw value.
   "components/admin/conditions/ConditionsTerms.tsx": ["safe", "text(terms.licenceUrl)", "termsUrl"],
-  // A constant address of this project's documentation.
+  // Constant addresses of this project's documentation.
   "components/admin/conditions/ConditionsUnavailable.tsx": ["GUIDE"],
+  "components/admin/conditions/RestoreState.tsx": ["GUIDE"],
   // A `safeHref(...)` result held in a const; an address it refuses is reported instead of linked.
   "components/admin/conditions/LoginDialog.tsx": ["address"],
   "components/menu/MenuRow.tsx": ["href"],

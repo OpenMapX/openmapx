@@ -102,6 +102,8 @@ function open(tab = "", locale: "en" | "de" = "en") {
 }
 const requests = (method: string, path: string) =>
   sent.filter((request) => request.method === method && request.path === path);
+/** The name the page gives an attempt, which nobody else uses. */
+const NAME: unknown = expect.stringMatching(/^[0-9a-f]{32}$/);
 const button = (name: string | RegExp, scope = screen as Pick<typeof screen, "getByRole">) =>
   scope.getByRole("button", { name });
 
@@ -151,7 +153,7 @@ describe("status", () => {
     expect(await screen.findByText("Revision 12")).toBeVisible();
     const processes = within(screen.getByRole("table", { name: "Processes" }));
     expect(processes.getByText("Up to date at 12")).toBeVisible();
-    expect(processes.getByText("At 11, decided is 12")).toBeVisible();
+    expect(processes.getByText("Still at 11, decided is 12")).toBeVisible();
     expect(processes.getByText(/its importer did not start/)).toHaveAttribute("lang", "en");
     const waiting = within(screen.getByRole("table", { name: "Feeds that stand still" }));
     expect(waiting.getAllByRole("row")).toHaveLength(5);
@@ -213,8 +215,82 @@ describe("status", () => {
     replies["GET /status"] = () => Response.json({ ...sample.status, recovery: sample.recovery });
     open();
     expect(await screen.findByText("This instance was restored and is held")).toBeVisible();
-    expect(screen.getByText(/Then resume the instance on the host/)).toBeVisible();
+    expect(screen.getByText(/from a setup export of 12\/20\/2026/)).toBeVisible();
+    expect(screen.getByText(/that nothing of the earlier installation still runs/)).toBeVisible();
+    expect(screen.getByText(/that every later denial, revoked credential/)).toBeVisible();
+    expect(
+      screen.getByText(
+        (_text, element) =>
+          element?.tagName === "CODE" &&
+          /instance\.js setup resume --previous-stopped --restrictions-current/.test(
+            element.textContent ?? "",
+          ),
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Log in to eumetsat")).toBeVisible();
+    expect(screen.getByText("the restored instance is not resumed")).toHaveAttribute("lang", "en");
     expect(screen.getByText("hourly speeds")).toBeVisible();
+  });
+
+  it("keeps apart what is taken up, what is fetched right now and how current the data is", async () => {
+    replies["GET /status"] = () =>
+      Response.json({
+        ...sample.status,
+        feeds: sample.status.feeds.map((feed) =>
+          feed.id === "sg-lta-events" ? { ...feed, adoption: "behind", data: {} } : feed,
+        ),
+      });
+    open();
+    const row = (label: string) => screen.getByText(label, { selector: "dt" }).nextSibling;
+    await screen.findByText("Revision 12");
+    expect(row("Taken up")).toHaveTextContent(
+      /^2 taken up, 1 still with earlier settings, 1 not accepted by the process, 2 not to be polled$/,
+    );
+    // Between two polls nothing is fetched, which says nothing of the other two.
+    expect(row("Being fetched now")).toHaveTextContent(/^1 feed$/);
+    expect(row("Data")).toHaveTextContent(
+      /^1 current, 1 out of date, 2 not fetched yet, 1 on demand, 1 unknown$/,
+    );
+  });
+
+  it("lists a feed whose process is gone, although it is approved", async () => {
+    const [first] = sample.status.feeds;
+    replies["GET /status"] = () =>
+      Response.json({
+        ...sample.status,
+        feeds: [{ ...first, adoption: "absent", running: undefined }],
+      });
+    open();
+    const waiting = within(await screen.findByRole("table", { name: "Feeds that stand still" }));
+    expect(waiting.getByText("The process that polls it is not running.")).toBeVisible();
+    expect(screen.getByLabelText("1 feed needs attention")).toBeVisible();
+  });
+
+  it("says that a setup export is missing or outdated, and what to run on the host", async () => {
+    open();
+    expect(await screen.findByText("The setup export is outdated")).toBeVisible();
+    expect(screen.getByText(/at revision 9. Decisions made since are missing/)).toBeVisible();
+    cleanup();
+    client.clear();
+    replies["GET /status"] = () => Response.json({ ...sample.status, setup: undefined });
+    open();
+    const alert = (await screen.findByText("There is no setup export")).closest('[role="alert"]');
+    expect(alert).toHaveTextContent("instance.js setup export --out /tmp/setup --recovery-key");
+    expect(alert).toHaveTextContent("How to do this on the host");
+    cleanup();
+    client.clear();
+    replies["GET /status"] = () =>
+      Response.json({ ...sample.status, setup: { ...sample.status.setup, current: true } });
+    open();
+    expect(await screen.findByText(/^Made on .*, up to date$/)).toBeVisible();
+    expect(screen.queryByText(/setup export is outdated/)).toBeNull();
+  });
+
+  it("tells a restored database backup from a restored export", async () => {
+    replies["GET /status"] = () =>
+      Response.json({ ...sample.status, recovery: { ...sample.recovery, origin: "database" } });
+    open();
+    expect(await screen.findByText(/from a database backup of 12\/20\/2026/)).toBeVisible();
   });
 
   it("says that nothing was sent when the service does not answer, and tries again", async () => {
@@ -281,7 +357,7 @@ describe("feeds", () => {
     expect(button("NDW (Netherlands)")).toHaveFocus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "NDW (Netherlands)" });
-    expect(within(dialog).getByText("terms.licence: CC-BY-4.0 → CC0-1.0")).toBeVisible();
+    expect(within(dialog).getByText("Licence: CC-BY-4.0 → CC0-1.0")).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -320,6 +396,7 @@ describe("feeds", () => {
       await screen.findByRole("dialog", { name: "NDW traffic speed (Netherlands)" }),
     );
     expect(await dialog.findByText("Not polled yet")).toBeVisible();
+    expect(dialog.getByText("No, its process cannot take it up")).toBeVisible();
     const box = (name: string) => dialog.getByRole("checkbox", { name });
     await user.click(box("Vehicle counts and occupancy"));
     await user.click(box("Each lane and vehicle class"));
@@ -331,7 +408,7 @@ describe("feeds", () => {
     expect(box("Each lane and vehicle class")).toBeChecked();
 
     const interval = dialog.getByRole("textbox", { name: "Seconds between requests (sites)" });
-    expect(interval).toHaveAccessibleDescription(/Empty keeps 5 min/);
+    expect(interval).toHaveAccessibleDescription(/Empty keeps the feed’s own interval \(5 min\)/);
     await user.type(interval, "60");
     expect(interval).toBeInvalid();
     expect(dialog.getByRole("button", { name: "Review change" })).toBeDisabled();
@@ -396,12 +473,45 @@ describe("feeds", () => {
     expect(requests("POST", "/pause")[0]?.body).toEqual({
       ids: ["fi-digitraffic-events"],
       reason: "maintenance",
+      request: NAME,
     });
     replies["POST /pause"] = () => Response.json(sample.decisions[0]);
     await user.click(button("Pause", within(dialog)));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("1 feed paused"));
   });
+
+  it("resumes a feed as it was listed, and not one that was stopped again since", async () => {
+    const user = userEvent.setup();
+    open("?tab=feeds");
+    await user.type(await screen.findByRole("textbox", { name: "Search feeds" }), "fintraffic");
+    await user.click(await screen.findByRole("checkbox", { name: /^Select Fintraffic/ }));
+    await user.click(button("Resume (1)"));
+    const dialog = await screen.findByRole("dialog", { name: "Resume (1)" });
+    // Somebody else resumes and pauses it again before the reason is written.
+    replies["GET /feeds"] = () =>
+      Response.json(
+        sample.feeds.map((feed) =>
+          feed.id === "fi-fintraffic-flow" ? { ...feed, version: "1.5" } : feed,
+        ),
+      );
+    await act(() => client.invalidateQueries());
+    replies["POST /resume"] = () => failure(409, "CONDITIONS_STALE");
+    await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "roadworks over");
+    await user.click(button("Resume", within(dialog)));
+    expect(requests("POST", "/resume")[0]?.body).toEqual({
+      feeds: [{ id: "fi-fintraffic-flow", version: "1.3" }],
+      reason: "roadworks over",
+      request: NAME,
+    });
+    expect(
+      await within(dialog).findByText(/Something else was decided meanwhile, so nothing/),
+    ).toBeVisible();
+  });
 });
+
+/** What the service answers once it knows what became of the attempt sent to `method path`. */
+const attempted = (method: string, path: string) =>
+  `GET /attempts/${(requests(method, path)[0]?.body as { request: string }).request}`;
 
 describe("the review of a change", () => {
   it("applies exactly what was shown, once the terms are accepted and a reason is given", async () => {
@@ -418,6 +528,7 @@ describe("the review of a change", () => {
           change: { feeds: { "nl-ndw-events": {} } },
           expected: { revision: 12, digest: sample.DIGESTS.preview },
           reason: "roadworks",
+          request: NAME,
         },
       }),
     ]);
@@ -435,7 +546,8 @@ describe("the review of a change", () => {
     const headings = within(dialog)
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.textContent);
-    expect(headings.slice(0, 3)).toEqual([
+    expect(headings.slice(0, 4)).toEqual([
+      "What is stored",
       "Takes effect first",
       "Importer release",
       "1 feed changes",
@@ -452,6 +564,190 @@ describe("the review of a change", () => {
     expect(requests("POST", "/apply")[0]?.body).toMatchObject({
       code: { publisher: "OpenConditions", digests: [sample.DIGESTS.importer] },
     });
+  });
+
+  it("shows every stored value before and after, whatever asked for the change", async () => {
+    const user = userEvent.setup();
+    replies["POST /preview"] = () =>
+      Response.json({
+        ...sample.preview,
+        change: { capacity: { databaseBytes: 333e9 } },
+        feeds: [],
+        differences: [
+          { part: "limit", setting: "databaseBytes", was: 2e11, now: 333_250_000_001 },
+          { part: "limit", setting: "area", now: [4.7, 52.2, 5.1, 52.5] },
+          { part: "feed", feed: "nl-ndw-flow", setting: "options.outputs", now: ["speeds"] },
+          { part: "feed", feed: "nl-ndw-flow", setting: "cadence.main", was: 100 },
+          { part: "feed", feed: "nl-ndw-flow", setting: "role", now: "heavy" },
+          { part: "feed", feed: "nl-ndw-flow", setting: "options.later", now: { depth: 2 } },
+          { part: "definition", feed: "my-feed", now: { license: "CC0-1.0", cadenceSec: 60 } },
+        ],
+      });
+    open("?tab=limits");
+    await user.type(await screen.findByRole("textbox", { name: "Downloads a day (GB)" }), "5");
+    await user.click(button("Review limits"));
+    const stored = within(await screen.findByRole("table", { name: "What is stored" }));
+    const rows = stored
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) =>
+        within(row)
+          .getAllByRole("cell")
+          .map((cell) => cell.textContent),
+      );
+    expect(rows).toEqual([
+      // Not rounded: this is what will be stored.
+      ["Limits", "Database size", "200 GB", "333.250000001 GB"],
+      ["Limits", "Area you need", "No area", "West 4.7, south 52.2, east 5.1, north 52.5"],
+      ["nl-ndw-flow", "Keep", "Everything", "Speeds and levels of service"],
+      ["nl-ndw-flow", "Time between requests (main)", "100 sec", "The feed’s own"],
+      ["nl-ndw-flow", "Polled by", "Primary process", "Second process"],
+      // One this page does not know is shown all the same.
+      ["nl-ndw-flow", "later", "Not set", "depth: 2"],
+      ["my-feed", "Definition", "None", expect.stringContaining('"license": "CC0-1.0"')],
+    ]);
+  });
+
+  it("says so when nothing changes, by the service's word", async () => {
+    const user = userEvent.setup();
+    replies["POST /preview"] = () =>
+      Response.json({ ...sample.preview, feeds: [], differences: [], unchanged: true });
+    const dialog = await reviewFeed(user);
+    expect(await within(dialog).findByText(/This changes nothing/)).toBeVisible();
+    expect(within(dialog).queryByRole("textbox", { name: /Reason/ })).toBeNull();
+    expect(button("Apply", within(dialog))).toBeDisabled();
+  });
+
+  it("applies the deselection of a feed that was never approved", async () => {
+    const user = userEvent.setup();
+    replies["POST /preview"] = () =>
+      Response.json({
+        ...sample.preview,
+        feeds: [],
+        differences: [
+          { part: "feed", feed: "nl-ndw-events", setting: "selected", was: true, now: false },
+        ],
+      });
+    open("?tab=feeds");
+    await user.type(await screen.findByRole("textbox", { name: "Search feeds" }), "ndw events");
+    await user.click(await screen.findByRole("checkbox", { name: "Select NDW (Netherlands)" }));
+    await user.click(button("Deselect (1)"));
+    const dialog = await screen.findByRole("dialog", { name: "Deselect feeds" });
+    const stored = within(await within(dialog).findByRole("table", { name: "What is stored" }));
+    expect(stored.getByRole("row", { name: "nl-ndw-events Selected yes no" })).toBeVisible();
+    await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "not needed");
+    await user.click(button("Apply", within(dialog)));
+    await waitFor(() => expect(requests("POST", "/apply")).toHaveLength(1));
+    expect(requests("POST", "/apply")[0]?.body).toMatchObject({
+      change: { feeds: { "nl-ndw-events": null } },
+    });
+  });
+
+  it("keeps an imported file as it is when stored records are to be shown again", async () => {
+    const user = userEvent.setup();
+    const held = { uses: ["display", "retain"], shareAlike: true, reason: "terms" };
+    const [approved] = sample.preview.feeds;
+    replies["POST /preview"] = () =>
+      Response.json({
+        ...sample.preview,
+        feeds: [
+          { ...approved, held },
+          { ...approved, id: "fi-fintraffic-flow", actions: ["pause"], held },
+        ],
+      });
+    const detail = sample.feedDetail("nl-ndw-events");
+    replies["GET /feeds/nl-ndw-events"] = () =>
+      Response.json({
+        ...detail,
+        held,
+        kept: {
+          features: 1,
+          situations: 1_204,
+          offers: 0,
+          readings: 0,
+          rawFiles: 31,
+          fused: 7,
+          subscriptions: 2,
+        },
+      });
+    open("?tab=limits");
+    const file = { ...configuration, feeds: { "nl-ndw-events": {}, "fi-fintraffic-flow": {} } };
+    await user.upload(
+      await screen.findByLabelText("Review a file", { selector: "input" }),
+      new File([JSON.stringify(file)], "selection.json", { type: "application/json" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Apply selection.json" });
+    const restore = await within(dialog).findByRole("checkbox", {
+      name: /My evidence covers the stored records/,
+    });
+    // Only an approval can cover what is stored: the paused feed has no such question.
+    expect(within(dialog).getAllByText(/^Held back for stored records/)).toHaveLength(2);
+    expect(
+      within(dialog).getAllByText(/display, storage, use without share-alike/)[0],
+    ).toBeVisible();
+    expect(await within(dialog).findByText(/^Stored: 1 places, 1,204 events/)).toBeVisible();
+    expect(
+      within(dialog).getByText(/7 fused readings again and send a copy to 2 subscribed peers/),
+    ).toBeVisible();
+    await user.click(restore);
+    await waitFor(() => expect(requests("POST", "/preview")).toHaveLength(2));
+    const expected = { configuration: file, retained: ["nl-ndw-events"] };
+    expect(requests("POST", "/preview").map(({ body }) => body)).toEqual([
+      { configuration: file },
+      expected,
+    ]);
+    await accept(user, dialog);
+    await user.click(button("Apply", within(dialog)));
+    await waitFor(() => expect(requests("POST", "/apply")).toHaveLength(1));
+    expect(requests("POST", "/apply")[0]?.body).toMatchObject(expected);
+  });
+
+  it("names the credentials, the duties and every part of the terms it has no words for", async () => {
+    const user = userEvent.setup();
+    const [approved] = sample.preview.feeds;
+    const described = sample.feedDetail("at-asfinag-events")?.description;
+    replies["POST /preview"] = () =>
+      Response.json({
+        ...sample.preview,
+        feeds: [
+          {
+            ...approved,
+            description: {
+              ...described,
+              terms: { ...(described?.terms as object), revision: "2.1", audience: { eu: true } },
+              credentials: {
+                ...(described?.credentials as object),
+                accountChanges: { asfinag: 2 },
+              },
+            },
+          },
+        ],
+      });
+    const dialog = await reviewFeed(user);
+    await within(dialog).findByText("Credentials sent");
+    const row = (label: string) =>
+      within(dialog).getByText(label, { selector: "dt" }).nextSibling?.textContent;
+    expect(row("Credentials sent")).toBe("at-asfinag-events.password, at-asfinag-events.user");
+    expect(row("How they are sent")).toBe(
+      "User name and password (user: user, password: password)",
+    );
+    expect(row("Another account since")).toBe("asfinag, changed 2 times");
+    expect(row("Obligations")).toBe("credit the source, say that data was changed");
+    expect(row("Version of the terms")).toBe("2.1");
+    expect(row("Raw files")).toBe("Kept as received");
+    expect(row("audience")).toBe("eu: yes");
+    expect(dialog.textContent).not.toContain("[object Object]");
+  });
+
+  it("says that nobody counted what a change deletes, and not that it is nothing", async () => {
+    const user = userEvent.setup();
+    const [approved] = sample.preview.feeds;
+    const outputs = { kept: ["speeds"], adds: [], removes: ["history"], ends: [], peers: [] };
+    replies["POST /preview"] = () =>
+      Response.json({ ...sample.preview, feeds: [{ ...approved, outputs }] });
+    const dialog = await reviewFeed(user);
+    expect(await within(dialog).findByText(/How many records that takes is unknown/)).toBeVisible();
+    expect(dialog.textContent).not.toMatch(/with 0 readings/);
   });
 
   it("explains blockers and offers nothing to apply", async () => {
@@ -493,21 +789,6 @@ describe("the review of a change", () => {
     });
   });
 
-  it("looks up what became of an apply whose answer was lost", async () => {
-    const user = userEvent.setup();
-    const dialog = await reviewFeed(user);
-    await accept(user, dialog);
-    replies["POST /apply"] = () => failure(502, "CONDITIONS_UNCERTAIN");
-    await user.click(button("Apply", within(dialog)));
-    await user.click(await within(dialog).findByRole("button", { name: "Look up the result" }));
-    expect(await within(dialog).findByText(/Nothing of this preview is in force/)).toBeVisible();
-    replies["POST /apply"] = () => failure(502, "CONDITIONS_UNCERTAIN");
-    await user.click(button("Apply", within(dialog)));
-    replies[`GET /decisions/${sample.DIGESTS.preview}`] = () => Response.json(sample.decisions[0]);
-    await user.click(await within(dialog).findByRole("button", { name: "Look up the result" }));
-    await waitFor(() => expect(toast).toHaveBeenCalledWith("Applied at revision 12"));
-  });
-
   it("says when only the restrictions are in force", async () => {
     const user = userEvent.setup();
     const dialog = await reviewFeed(user);
@@ -521,42 +802,206 @@ describe("the review of a change", () => {
     await user.click(button("Apply", within(dialog)));
     expect(await within(dialog).findByText(/Only what it takes away is in force/)).toBeVisible();
     expect(within(dialog).getByText("Why it is not in force")).toBeVisible();
-    // A limit does not go away by waiting.
-    expect(within(dialog).queryByRole("button", { name: "Look again" })).toBeNull();
     expect(button("Preview again", within(dialog))).toBeEnabled();
   });
+});
 
-  it("looks again at a change whose rest may still be tried, until it is decided", async () => {
+describe("an answer that is lost", () => {
+  const LOSSES: readonly (readonly [string, () => Reply])[] = [
+    ["the connection breaks", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["nobody waits any longer", () => Promise.reject(new DOMException("", "TimeoutError"))],
+    ["the host gives up", () => failure(502, "CONDITIONS_UNCERTAIN")],
+    ["something in between fails", () => new Response("Bad gateway", { status: 504 })],
+    ["it cannot be read", () => Response.json({ unexpected: true })],
+  ];
+  it.each(LOSSES)("offers no second apply while %s", async (_what, reply) => {
     const user = userEvent.setup();
     const dialog = await reviewFeed(user);
     await accept(user, dialog);
-    const undecided = {
-      ...sample.decisions[0],
-      outcome: "restricted",
-      result: {
-        blockers: [
-          {
-            code: "undecided",
-            message: "the rest of it was not decided",
-            remedy: "look again in a minute",
-          },
-        ],
-      },
-    };
-    const look = `GET /decisions/${sample.DIGESTS.preview}`;
-    replies["POST /apply"] = () => Response.json(undecided);
-    replies[look] = () => Response.json(undecided);
+    replies["POST /apply"] = reply;
     await user.click(button("Apply", within(dialog)));
-    expect(
-      await within(dialog).findByText(/The service may still be trying the rest/),
-    ).toBeVisible();
-    expect(within(dialog).getByText(/The rest of the change is not decided yet/)).toBeVisible();
-    await user.click(button("Look again", within(dialog)));
-    expect(await within(dialog).findByText(/^Nothing new at /)).toBeVisible();
-    replies[look] = () => Response.json(sample.decisions[0]);
+    expect(await within(dialog).findByText("The outcome is unknown")).toBeVisible();
+    expect(button("Apply", within(dialog))).toBeDisabled();
+
+    // The service finds an apply by its preview. It is asked as often as it takes.
+    const look = `GET /attempts/${sample.DIGESTS.preview}`;
+    replies[look] = () => failure(502, "CONDITIONS_UNREACHABLE");
+    await user.click(button("Look up the result", within(dialog)));
+    expect(await within(dialog).findByText(/cannot be asked right now/)).toBeVisible();
+    replies[look] = () =>
+      Response.json({
+        state: "running",
+        decision: { ...sample.decisions[0], outcome: "restricted", result: {} },
+      });
+    await user.click(button("Look up the result", within(dialog)));
+    expect(await within(dialog).findByText("The service is still working on it")).toBeVisible();
+    expect(within(dialog).getByText(/Only what it takes away is in force/)).toBeVisible();
+    expect(button("Apply", within(dialog))).toBeDisabled();
+    replies[look] = () => Response.json({ state: "decided", decision: sample.decisions[0] });
     await user.click(button("Look again", within(dialog)));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Applied at revision 12"));
     expect(requests("POST", "/apply")).toHaveLength(1);
+  });
+
+  it("may be applied again once the service says that no decision came of it", async () => {
+    const user = userEvent.setup();
+    const dialog = await reviewFeed(user);
+    await accept(user, dialog);
+    replies["POST /apply"] = () => failure(502, "CONDITIONS_UNCERTAIN");
+    await user.click(button("Apply", within(dialog)));
+    replies[`GET /attempts/${sample.DIGESTS.preview}`] = () => Response.json({ state: "none" });
+    await user.click(await within(dialog).findByRole("button", { name: "Look up the result" }));
+    expect(await within(dialog).findByText("No decision came of it")).toBeVisible();
+    replies["POST /apply"] = () => Response.json(sample.decisions[0]);
+    await user.click(button("Apply", within(dialog)));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Applied at revision 12"));
+    const [first, second] = requests("POST", "/apply").map(
+      ({ body }) => (body as { request: string }).request,
+    );
+    expect(first).not.toBe(second);
+  });
+
+  type User = ReturnType<typeof userEvent.setup>;
+  const bulk = (select: string, action: string) => async (user: User) => {
+    await user.type(await screen.findByRole("textbox", { name: "Search feeds" }), "traffic");
+    await user.click(await screen.findByRole("checkbox", { name: select }));
+    await user.click(button(action));
+  };
+  const withReason = async (user: User, confirm: string) => {
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: /Reason/ }), "why");
+    await user.click(dialog.getByRole("button", { name: confirm }));
+  };
+  const MUTATIONS: readonly {
+    sends: readonly [method: string, path: string];
+    tab: string;
+    begin: (user: User) => Promise<void>;
+    confirm: string;
+    done: string;
+  }[] = [
+    {
+      sends: ["POST", "/pause"],
+      tab: "feeds",
+      begin: bulk("Select Digitraffic (Finland)", "Pause (1)"),
+      confirm: "Pause",
+      done: "1 feed paused",
+    },
+    {
+      sends: ["POST", "/resume"],
+      tab: "feeds",
+      begin: bulk("Select Fintraffic TMS traffic speed (Finland)", "Resume (1)"),
+      confirm: "Resume",
+      done: "1 feed resumed",
+    },
+    {
+      sends: ["POST", "/deny"],
+      tab: "feeds",
+      begin: bulk("Select Digitraffic (Finland)", "Deny at once (1)"),
+      confirm: "Deny",
+      done: "1 source denied at revision 12",
+    },
+    {
+      sends: ["POST", "/repair"],
+      tab: "status",
+      begin: async (user) => user.click(await screen.findByRole("button", { name: "Repair" })),
+      confirm: "Repair",
+      done: "Repaired at revision 12",
+    },
+    {
+      sends: ["POST", "/accounts/mobilithek/revoke"],
+      tab: "accounts",
+      begin: async (user) =>
+        user.click(await screen.findByRole("button", { name: "Revoke credentials of mobilithek" })),
+      confirm: "Revoke",
+      done: "Credentials of mobilithek revoked",
+    },
+    {
+      sends: ["PUT", "/accounts/sg-lta/credentials"],
+      tab: "accounts",
+      begin: async (user) => {
+        await user.click(await screen.findByRole("button", { name: "Credentials for sg-lta" }));
+        await user.type(await screen.findByLabelText(/LTA DataMall AccountKey/), "key");
+      },
+      confirm: "Save credentials",
+      done: "Credentials of sg-lta saved",
+    },
+    {
+      sends: ["POST", "/accounts/eumetsat/login/import"],
+      tab: "accounts",
+      begin: async (user) => {
+        await user.click(await screen.findByRole("button", { name: "Log in to eumetsat" }));
+        await user.click(await screen.findByRole("button", { name: /refresh token instead/ }));
+        await user.type(await screen.findByLabelText(/^Refresh token/), "token");
+      },
+      confirm: "Finish login",
+      done: "Logged in to eumetsat",
+    },
+    {
+      sends: ["POST", "/release/check"],
+      tab: "importers",
+      begin: async (user) =>
+        user.click(await screen.findByRole("button", { name: "Check for updates" })),
+      confirm: "Check for updates",
+      done: "The publisher withdrew something, in force at revision 12",
+    },
+  ];
+  it.each(MUTATIONS.map((mutation, index) => [mutation.sends.join(" "), mutation, index] as const))(
+    "stays unknown for %s until the decision is found",
+    async (_name, { sends, tab, begin, confirm, done }, index) => {
+      const user = userEvent.setup();
+      replies[sends.join(" ")] = LOSSES[index % LOSSES.length]?.[1] ?? (() => Response.error());
+      open(`?tab=${tab}`);
+      await begin(user);
+      await withReason(user, confirm);
+      const dialog = within(screen.getByRole("dialog"));
+      await user.click(await dialog.findByRole("button", { name: "Look up the result" }));
+      await waitFor(() =>
+        expect(requests("GET", attempted(...sends).slice("GET ".length))).toHaveLength(1),
+      );
+      expect(await dialog.findByText(/cannot be asked right now/)).toBeVisible();
+      const again = dialog.queryByRole("button", { name: confirm });
+      if (again) expect(again).toBeDisabled();
+      replies[attempted(...sends)] = () =>
+        Response.json({
+          state: "decided",
+          decision: { ...sample.decisions[0], result: { denied: ["fi-digitraffic-events"] } },
+        });
+      await user.click(dialog.getByRole("button", { name: "Look up the result" }));
+      await waitFor(() => expect(toast).toHaveBeenCalledWith(done));
+      expect(requests(...sends)).toHaveLength(1);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("stays in sight after the dialog was closed, until somebody found out", async () => {
+    const user = userEvent.setup();
+    replies["POST /pause"] = () => failure(502, "CONDITIONS_UNCERTAIN");
+    open("?tab=feeds");
+    await bulk("Select Digitraffic (Finland)", "Pause (1)")(user);
+    await withReason(user, "Pause");
+    const dialog = within(screen.getByRole("dialog"));
+    await dialog.findByText("The outcome is unknown");
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("tab", { name: "Decisions" }));
+    expect(await screen.findByText("Pause (1): The outcome is unknown")).toBeVisible();
+    replies[attempted("POST", "/pause")] = () =>
+      Response.json({
+        state: "decided",
+        decision: {
+          ...sample.decisions[0],
+          outcome: "refused",
+          revision: undefined,
+          result: {
+            blockers: [{ code: "unknown_feed", message: "no such feed", remedy: "choose another" }],
+          },
+        },
+      });
+    await user.click(button("Look up the result"));
+    expect(await screen.findByText(/Refused. Nothing changed/)).toBeVisible();
+    expect(screen.getByText(/no such feed: choose another/)).toBeVisible();
+    await user.click(button("Close"));
+    expect(screen.queryByText(/Refused. Nothing changed/)).toBeNull();
   });
 });
 
@@ -578,7 +1023,9 @@ describe("credentials", () => {
     expect(field).toHaveValue("");
     expect(requests("PUT", "/accounts/sg-lta/credentials")[0]?.body).toEqual({
       values: { api_key: SECRET },
+      seen: { version: 0, identity: 0 },
       reason: "own key",
+      request: NAME,
     });
     // Neither the page nor a cache holds what was typed.
     expect(document.body.innerHTML).not.toContain(SECRET);
@@ -597,8 +1044,39 @@ describe("credentials", () => {
     for (const field of within(dialog).getAllByLabelText(/PEM/)) await user.type(field, "pem");
     await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "renewed");
     expect(button("Save credentials", within(dialog))).toBeDisabled();
+    // What the other answer costs stands beside it.
+    expect(
+      within(dialog).getByText(/approval of this feed ends .*: de-nw-koeln-events/),
+    ).toBeVisible();
     await user.click(within(dialog).getByRole("radio", { name: /same account with the same/ }));
-    expect(button("Save credentials", within(dialog))).toBeEnabled();
+    // Somebody else replaces them meanwhile. This answer was about what the dialog shows.
+    replies["GET /accounts"] = () =>
+      Response.json(
+        sample.accounts.map((account) =>
+          account.account === "mobilithek" ? { ...account, version: 3, identity: 2 } : account,
+        ),
+      );
+    await act(() => client.invalidateQueries());
+    replies["PUT /accounts/mobilithek/credentials"] = () => failure(409, "CONDITIONS_STALE");
+    await user.click(button("Save credentials", within(dialog)));
+    expect(requests("PUT", "/accounts/mobilithek/credentials")[0]?.body).toMatchObject({
+      access: "same",
+      seen: { version: 2, identity: 1 },
+    });
+    expect(
+      await within(dialog).findByText(/Something else was decided meanwhile, so nothing/),
+    ).toBeVisible();
+  });
+
+  it("says which approved feeds stop before credentials are revoked", async () => {
+    const user = userEvent.setup();
+    open("?tab=accounts");
+    await user.click(
+      await screen.findByRole("button", { name: "Revoke credentials of mobilithek" }),
+    );
+    expect(await screen.findByText(/This feed stops at once: de-nw-koeln-events/)).toBeVisible();
+    // The account says so itself: the list of feeds is not asked for it.
+    expect(requests("GET", "/feeds")).toHaveLength(0);
   });
 
   it("logs in at the provider and opens only a web address", async () => {
@@ -625,7 +1103,9 @@ describe("credentials", () => {
     expect(requests("POST", "/accounts/eumetsat/login/complete")[0]?.body).toEqual({
       login: "sealed",
       answer: SECRET,
+      seen: { version: 0, identity: 0 },
       reason: "fires",
+      request: NAME,
     });
   });
 });
@@ -648,6 +1128,18 @@ describe("limits, costs and decisions", () => {
     expect(requests("POST", "/preview")[0]?.body).toEqual({
       change: { capacity: { downloadPerDay: 5e10 } },
     });
+  });
+
+  it("takes no area whose west is not west of its east, as the service would not", async () => {
+    const user = userEvent.setup();
+    open("?tab=limits");
+    const sides = { West: "5.1", South: "52.2", East: "4.7", North: "52.5" };
+    for (const [side, value] of Object.entries(sides))
+      await user.type(await screen.findByRole("textbox", { name: side }), value);
+    expect(button("Review limits")).toBeDisabled();
+    await user.clear(screen.getByRole("textbox", { name: "West" }));
+    await user.type(screen.getByRole("textbox", { name: "West" }), "4.1");
+    expect(button("Review limits")).toBeEnabled();
   });
 
   it("names who decided, here and on the host", async () => {

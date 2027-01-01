@@ -11,7 +11,11 @@ import TableCell from "@mui/material/TableCell";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { repairConditions, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
-import type { ConditionsAdministration, ConditionsStatus } from "@openmapx/core/api-contracts";
+import type {
+  ConditionsAdministration,
+  ConditionsDecision,
+  ConditionsStatus,
+} from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -24,7 +28,8 @@ import { useClientPagination } from "../shared/tableHooks";
 import { useConditionsActions } from "./ConditionsActions";
 import { inForce } from "./conditionsDecision";
 import { FeedDataTable } from "./FeedData";
-import { noRoom, standsStill } from "./feedStanding";
+import { countBy, currencyOf, noRoom, standsStill, withoutProcess } from "./feedStanding";
+import { RecoveryState, SetupExport } from "./RestoreState";
 import { ServiceText } from "./ServiceText";
 
 /** The optional second process. */
@@ -48,51 +53,8 @@ function Problem({ problem: { code, message } }: { problem: Problem }) {
   );
 }
 
-/** How far a restored instance is, and what it cannot get back. */
-function Recovery({ recovery }: { recovery: NonNullable<ConditionsStatus["recovery"]> }) {
-  const t = useTranslations("adminConditions");
-  const format = useAdminFormat();
-  return (
-    <Alert severity={recovery.state === "complete" ? "success" : "warning"}>
-      <AlertTitle>{t("recovery.state", { state: recovery.state })}</AlertTitle>
-      {t("recovery.from", {
-        exported: format.dateTime(recovery.exportedAt),
-        revision: String(recovery.exportedRevision),
-        restored: format.dateTime(recovery.restoredAt),
-      })}
-      {recovery.state === "held" && <Box sx={{ mt: 0.5 }}>{t("recovery.held")}</Box>}
-      {recovery.products.length > 0 && (
-        <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5, listStyle: "disc" }}>
-          {recovery.products.map(({ product, state, current, rebuilding, waiting }) => (
-            <li key={product}>
-              <span lang="en">{product}</span>
-              {": "}
-              {t("recovery.product", {
-                state,
-                current: current.length,
-                rebuilding: rebuilding.length,
-                waiting: waiting.length,
-              })}
-            </li>
-          ))}
-        </Box>
-      )}
-      {recovery.lost.length > 0 && (
-        <Box sx={{ mt: 0.5 }}>
-          {t("recovery.lost")}
-          <Box component="ul" sx={{ m: 0, pl: 2.5, listStyle: "disc" }}>
-            {recovery.lost.map(({ what, until }) => (
-              <li key={what}>
-                <span lang="en">{what}</span>
-                {until ? ` (${t("recovery.until", { date: format.dateTime(until) })})` : ""}
-              </li>
-            ))}
-          </Box>
-        </Box>
-      )}
-    </Alert>
-  );
-}
+const ADOPTIONS = ["taken_up", "behind", "refused", "absent", "none"] as const;
+const CURRENCIES = ["current", "expired", "never", "on_demand", "unknown"] as const;
 
 /** The instance as it is decided, as each process took it up, and what stands still. */
 export function StatusTab({
@@ -111,9 +73,17 @@ export function StatusTab({
   const { paged, paginationProps } = useClientPagination(standing);
   const heavyFeeds = feeds.filter((feed) => feed.role === "heavy").length;
   const heavyOff = administration.heavy.state !== "enabled";
-  const polled = feeds.filter((feed) => feed.running).length;
-  const behind = feeds.filter((feed) => feed.running && !feed.running.current).length;
+  const working = feeds.filter((feed) => feed.running);
+  /** Three things that say nothing of each other: taken up, at work right now, and current. */
+  const adopted = countBy(feeds, ADOPTIONS, ({ adoption }) => adoption)
+    .map(([adoption, count]) => t("status.adoption", { adoption, count }))
+    .join(", ");
+  const currency = countBy(feeds, CURRENCIES, currencyOf)
+    .map(([how, count]) => t("status.currency", { how, count }))
+    .join(", ");
 
+  const repaired = (decision: ConditionsDecision) =>
+    t("repair.done", { revision: String(inForce(decision, t).revision ?? "") });
   const repair = (
     <Button
       size="small"
@@ -122,13 +92,9 @@ export function StatusTab({
           title: t("repair.title"),
           message: t("repair.message"),
           confirmLabel: t("repair.action"),
-          run: async (admin, reason) => {
-            const decision = inForce(
-              unwrapAdminResponse(await repairConditions({ reason }, admin.write)),
-              t,
-            );
-            return t("repair.done", { revision: String(decision.revision ?? "") });
-          },
+          run: async (admin, given) =>
+            repaired(unwrapAdminResponse(await repairConditions(given, admin.write))),
+          found: repaired,
         })
       }
     >
@@ -137,7 +103,7 @@ export function StatusTab({
   );
   return (
     <Stack sx={{ gap: 2 }}>
-      {recovery && recovery.state !== "complete" && <Recovery recovery={recovery} />}
+      {recovery && recovery.state !== "complete" && <RecoveryState recovery={recovery} />}
       {(unreadable || !release) && (
         <Alert severity="error" action={repair}>
           <AlertTitle>{t(unreadable ? "status.unreadable" : "status.noRelease")}</AlertTitle>
@@ -189,9 +155,18 @@ export function StatusTab({
           />
           <MetaRow
             labelWidth={190}
-            label={t("status.polled")}
-            value={t("status.polledCount", { running: polled, behind, total: feeds.length })}
+            label={t("status.taken")}
+            value={adopted || t("waiting.noFeeds")}
           />
+          <MetaRow
+            labelWidth={190}
+            label={t("status.working")}
+            value={t("status.workingCount", {
+              count: working.length,
+              behind: working.filter(({ running }) => !running?.current).length,
+            })}
+          />
+          <MetaRow labelWidth={190} label={t("status.data")} value={currency} />
           <MetaRow
             labelWidth={190}
             label={t("status.trust")}
@@ -207,8 +182,9 @@ export function StatusTab({
             label={t("status.setup")}
             value={
               setup
-                ? t(setup.current ? "status.setupCurrent" : "status.setupOutdated", {
+                ? t("status.setupSaved", {
                     date: format.dateTime(setup.exportedAt),
+                    current: String(setup.current),
                   })
                 : t("status.setupNever")
             }
@@ -228,6 +204,7 @@ export function StatusTab({
           {repair}
         </Stack>
       </Paper>
+      <SetupExport setup={setup} />
 
       <AdminTableSurface title={t("processes.title")}>
         <InventoryTable
@@ -290,7 +267,11 @@ export function StatusTab({
 
       <AdminTableSurface
         title={t("waiting.title")}
-        description={standing.length === 0 ? t("waiting.none") : undefined}
+        description={
+          standing.length === 0
+            ? t(feeds.length === 0 ? "waiting.noFeeds" : "waiting.none")
+            : undefined
+        }
         pagination={<AdminTablePagination {...paginationProps} />}
       >
         {standing.length > 0 && (
@@ -317,6 +298,9 @@ export function StatusTab({
                       <div>
                         <Problem problem={feed.problem} />
                       </div>
+                    )}
+                    {withoutProcess(feed) && !feed.problem && (
+                      <div>{t("waiting.withoutProcess", { adoption: feed.adoption })}</div>
                     )}
                     {noRoom(feed) && <div>{t("waiting.noRoom")}</div>}
                   </Box>

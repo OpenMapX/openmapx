@@ -18,8 +18,8 @@ describe("conditions administration client generation", () => {
     expect(first).toEqual(second);
     await writeOrCheckArtifacts(first, { check: true });
     const client = first.find((file) => file.filename === "client.ts")?.content ?? "";
-    expect(client.match(/return conditionsAdministrationRequest</g)).toHaveLength(23);
-    expect(client.match(/schema: /g)).toHaveLength(23);
+    expect(client.match(/return conditionsAdministrationRequest</g)).toHaveLength(24);
+    expect(client.match(/schema: /g)).toHaveLength(24);
     expect(client).not.toMatch(/await fetch\(/);
   }, 90_000);
 
@@ -29,7 +29,67 @@ describe("conditions administration client generation", () => {
       files.find((file) => file.filename === `models/${name}.zod.ts`)?.content ?? "";
     expect(model("applyChangeRequest")).not.toMatch(/zod\s*\.object\(/);
     expect(model("applyChangeRequest")).toMatch(/zod\.strictObject\(/);
-    expect(model("instanceStatus")).not.toContain("strictObject");
+    for (const answer of ["instanceStatus", "decision", "changePreview", "configuration"])
+      expect(model(answer)).not.toContain("strictObject");
+    // What the host's own route takes is the same without who acts.
+    for (const [request = "", body = ""] of [
+      [model("denyFeedsRequest"), model("denyFeedsBody")],
+      [model("applyChangeRequest"), model("applyChangeBody")],
+    ]) {
+      expect(request).toMatch(/\bactor:/);
+      expect(body).not.toMatch(/\bactor:/);
+      expect(body).toMatch(/\breason:/);
+      expect(body).not.toMatch(/zod\s*\.object\(/);
+    }
+  }, 90_000);
+
+  it("checks in the client what the document says a request may be", async () => {
+    const { ApplyChangeRequest, PreviewChangeRequest, ResumeFeedsBody, SetCredentialsBody } =
+      await import("../../packages/core/src/conditions-administration/generated/models");
+    const configuration = { format: "openconditions-configuration/1", feeds: {} };
+    const takes = (body: unknown) => PreviewChangeRequest.safeParse(body).success;
+    expect([takes({ change: {} }), takes({ configuration })]).toEqual([true, true]);
+    expect([takes({}), takes({ change: {}, configuration })]).toEqual([false, false]);
+    // The names a request makes up as keys, at any depth and in either form.
+    expect(takes({ change: { feeds: { "nl-ndw-flow": { cadence: { main: 60 } } } } })).toBe(true);
+    expect(takes({ change: { feeds: { "NL ndw": {} } } })).toBe(false);
+    expect(takes({ change: { feeds: { a: { cadence: { "a b": 60 } } } } })).toBe(false);
+    expect(takes({ configuration: { ...configuration, feeds: { "../a": {} } } })).toBe(false);
+    const expected = { revision: 1, digest: "a".repeat(64) };
+    const who = { actor: "a", reason: "r" };
+    expect(ApplyChangeRequest.safeParse({ change: {}, expected, ...who }).success).toBe(true);
+    expect(ApplyChangeRequest.safeParse({ expected, ...who }).success).toBe(false);
+    const seen = { version: 0, identity: 0 };
+    const enters = (values: object, reason = "r") =>
+      SetCredentialsBody.safeParse({ values, seen, reason }).success;
+    expect([enters({ api_key: "x" }), enters({ "api key": "x" }), enters({}, "  ")]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(SetCredentialsBody.safeParse({ values: {}, reason: "r" }).success).toBe(false);
+    expect(ResumeFeedsBody.safeParse({ feeds: [{ id: "a" }], reason: "r" }).success).toBe(false);
+  });
+
+  it("stops at a rule the client would leave unchecked", async () => {
+    const source = JSON.parse(await readFile(join(schema, "admin.openapi.json"), "utf8"));
+    const deny = (change: (body: Record<string, never>) => void) => {
+      const document = structuredClone(source);
+      change(document.paths["/admin/v1/deny"].post.requestBody.content["application/json"].schema);
+      return generateArtifacts({ document });
+    };
+    await expect(
+      deny((body) => Object.assign(body.properties.ids, { contains: { const: "a" } })),
+    ).rejects.toThrow(/did not generate/);
+    await expect(
+      deny((body) =>
+        Object.assign(body.properties.reason, {
+          type: "object",
+          propertyNames: { type: "string", minLength: 2 },
+          additionalProperties: {},
+        }),
+      ),
+    ).rejects.toThrow(/restricts names/);
   }, 90_000);
 
   it("opens the codes that come with a text, and no others", async () => {
@@ -46,7 +106,7 @@ describe("conditions administration client generation", () => {
     expect([problem("version"), problem("later")]).toEqual([true, true]);
     const outcome = (lastOutcome: string) =>
       InstanceStatus.shape.feeds.safeParse([
-        { id: "a", role: "primary", approved: true, data: { lastOutcome } },
+        { id: "a", role: "primary", approved: true, adoption: "none", data: { lastOutcome } },
       ]).success;
     expect([outcome("held"), outcome("later")]).toEqual([true, false]);
   });

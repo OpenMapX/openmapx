@@ -10,8 +10,12 @@ export const pauseFeedsRequestIdsMax = 1000;
 export const pauseFeedsRequestActorMin = 1;
 export const pauseFeedsRequestActorMax = 200;
 
+export const pauseFeedsRequestActorRegExp = new RegExp("\\S");
 export const pauseFeedsRequestReasonMin = 1;
 export const pauseFeedsRequestReasonMax = 1000;
+
+export const pauseFeedsRequestReasonRegExp = new RegExp("\\S");
+export const pauseFeedsRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
 
 export const PauseFeedsRequest = zod.strictObject({
   ids: zod
@@ -22,12 +26,21 @@ export const PauseFeedsRequest = zod.strictObject({
     .string()
     .min(pauseFeedsRequestActorMin)
     .max(pauseFeedsRequestActorMax)
+    .regex(pauseFeedsRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(pauseFeedsRequestReasonMin)
     .max(pauseFeedsRequestReasonMax)
+    .regex(pauseFeedsRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(pauseFeedsRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type PauseFeedsRequest = zod.input<typeof PauseFeedsRequest>;

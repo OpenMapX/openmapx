@@ -2,12 +2,14 @@
 
 `admin.openapi.json` is an unmodified copy of OpenConditions' administration API document:
 
-- Source: <https://github.com/OpenConditions/openconditions>, `services/ingest/admin-openapi.json` at commit `ca2dc1ff088877d6cd693298f425c344a9bcd946`
+- Source: <https://github.com/OpenConditions/openconditions>, `services/ingest/admin-openapi.json` at commit `c49ccda2228184ff536edc96378a3051eb3f92cd`
 - API path: `/admin/v1`
-- SHA-256: `f4045377c2ab39201c3ae7603eef8dca449261d0643ff2776b92da7b1dd59130`
+- SHA-256: `7fc86a6e808c8b1d8a14698a6f5d6659ca62c53d730577c5bf0005f7a2308cbd`
 - License: AGPL-3.0-or-later, as the OpenConditions service that generates it
 
-`scripts/conditions-administration/contract.mjs` names the shapes the document repeats inline and removes the instance header, which the transport adds to every request. It also opens every list of codes in an answer that stands beside the service's own `message` or `what`: a new code is then shown with that text instead of refusing the whole answer. It changes no field. It stops when the document has other operations, or when a request accepts unknown fields.
+`scripts/conditions-administration/contract.mjs` prepares the document for the client generator. It removes the instance header, which the transport adds to every request, and gives each request a second shape without the actor for the host's own route. Answers are opened, since they may gain fields, and so is every list of codes in an answer that stands beside the service's own `message` or `what`: a new code is then shown with that text instead of refusing the whole answer. It changes no field. It stops when the document has other operations, or when a request accepts unknown fields.
+
+The client checks every rule of the document before it sends a request. The generator leaves out the patterns for names in an open object, so `codegen.mjs` adds them from the document. A rule that neither would check stops the generation.
 
 Answers may gain fields under `/admin/v1`, and the client drops the ones it does not know. A breaking change gets another path.
 

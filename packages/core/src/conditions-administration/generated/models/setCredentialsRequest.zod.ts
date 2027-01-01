@@ -5,25 +5,61 @@ import * as zod from "zod";
 
 export const setCredentialsRequestValuesMaxOne = 65536;
 
+export const setCredentialsRequestSeenVersionMin = 0;
+export const setCredentialsRequestSeenVersionMax = 9007199254740991;
+
+export const setCredentialsRequestSeenIdentityMin = 0;
+export const setCredentialsRequestSeenIdentityMax = 9007199254740991;
+
 export const setCredentialsRequestActorMin = 1;
 export const setCredentialsRequestActorMax = 200;
 
+export const setCredentialsRequestActorRegExp = new RegExp("\\S");
 export const setCredentialsRequestReasonMin = 1;
 export const setCredentialsRequestReasonMax = 1000;
 
+export const setCredentialsRequestReasonRegExp = new RegExp("\\S");
+export const setCredentialsRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+
 export const SetCredentialsRequest = zod.strictObject({
-  values: zod.record(zod.string(), zod.string().max(setCredentialsRequestValuesMaxOne)).optional(),
+  values: zod
+    .record(
+      zod.string().regex(new RegExp("^[a-z][a-z0-9_]{0,63}$")),
+      zod.string().max(setCredentialsRequestValuesMaxOne),
+    )
+    .optional(),
   access: zod.enum(["same", "changed"]).optional(),
+  seen: zod
+    .strictObject({
+      version: zod
+        .int()
+        .min(setCredentialsRequestSeenVersionMin)
+        .max(setCredentialsRequestSeenVersionMax),
+      identity: zod
+        .int()
+        .min(setCredentialsRequestSeenIdentityMin)
+        .max(setCredentialsRequestSeenIdentityMax),
+    })
+    .describe("The account's `version` and `identity` when whoever decides saw it"),
   actor: zod
     .string()
     .min(setCredentialsRequestActorMin)
     .max(setCredentialsRequestActorMax)
+    .regex(setCredentialsRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(setCredentialsRequestReasonMin)
     .max(setCredentialsRequestReasonMax)
+    .regex(setCredentialsRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(setCredentialsRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type SetCredentialsRequest = zod.input<typeof SetCredentialsRequest>;

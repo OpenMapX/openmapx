@@ -1,9 +1,8 @@
 import { resolve } from "node:path";
-import { buildContract } from "./contract.mjs";
 
-export function createCodegenConfig({ inputDocument, outputDirectory }) {
+export function createCodegenConfig({ contract, outputDirectory }) {
   return {
-    input: { target: buildContract(inputDocument) },
+    input: { target: contract },
     output: {
       target: resolve(outputDirectory, "generated/client.ts"),
       schemas: { path: resolve(outputDirectory, "generated/models"), type: "zod" },
@@ -18,7 +17,8 @@ export function createCodegenConfig({ inputDocument, outputDirectory }) {
         },
         includeZodSchemaInArguments: true,
         fetch: { runtimeValidation: true, includeHttpResponseReturnType: false },
-        zod: { version: 4, generateReusableSchemas: true },
+        // What the document checks and the client would not stops the generation.
+        zod: { version: 4, generateReusableSchemas: true, unsupported: "error" },
       },
     },
   };

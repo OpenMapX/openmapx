@@ -6,20 +6,33 @@ import * as zod from "zod";
 export const repairInstanceRequestActorMin = 1;
 export const repairInstanceRequestActorMax = 200;
 
+export const repairInstanceRequestActorRegExp = new RegExp("\\S");
 export const repairInstanceRequestReasonMin = 1;
 export const repairInstanceRequestReasonMax = 1000;
+
+export const repairInstanceRequestReasonRegExp = new RegExp("\\S");
+export const repairInstanceRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
 
 export const RepairInstanceRequest = zod.strictObject({
   actor: zod
     .string()
     .min(repairInstanceRequestActorMin)
     .max(repairInstanceRequestActorMax)
+    .regex(repairInstanceRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(repairInstanceRequestReasonMin)
     .max(repairInstanceRequestReasonMax)
+    .regex(repairInstanceRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(repairInstanceRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type RepairInstanceRequest = zod.input<typeof RepairInstanceRequest>;

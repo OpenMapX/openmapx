@@ -19,6 +19,7 @@ import {
 import type {
   ConditionsAdministration,
   ConditionsChange,
+  ConditionsDecision,
   ConditionsFeed,
 } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -146,6 +147,68 @@ export function FeedsTab({ administration }: { administration: ConditionsAdminis
     setCountry("all");
     update({ filter: null }, "replace");
   };
+  /** What to do with the answer, or the record, of a decision about feeds. */
+  const done = (message: string) => (decision: ConditionsDecision) => {
+    inForce(decision, t);
+    return message;
+  };
+  const pause = () => {
+    const settle = done(t("feeds.pausedDone", { count: pausable.length }));
+    act({
+      title: t("feeds.pause", { count: pausable.length }),
+      message: t("feeds.pauseNote", { feeds: ids(pausable).join(", ") }),
+      confirmLabel: t("action.pause"),
+      onDone: clear,
+      run: async (admin, given) =>
+        settle(
+          unwrapAdminResponse(
+            await pauseConditionsFeeds({ ids: ids(pausable), ...given }, admin.write),
+          ),
+        ),
+      found: settle,
+    });
+  };
+  const resume = () => {
+    const settle = done(t("feeds.resumedDone", { count: paused.length }));
+    act({
+      title: t("feeds.resume", { count: paused.length }),
+      message: t("feeds.resumeNote", { feeds: ids(paused).join(", ") }),
+      confirmLabel: t("action.resume"),
+      onDone: clear,
+      // As listed here: the service refuses it for a feed somebody stopped again since.
+      run: async (admin, given) =>
+        settle(
+          unwrapAdminResponse(
+            await resumeConditionsFeeds(
+              { feeds: paused.map(({ id, version }) => ({ id, version })), ...given },
+              admin.write,
+            ),
+          ),
+        ),
+      found: settle,
+    });
+  };
+  const deny = () => {
+    const denied = (count: number, revision: number | undefined) =>
+      t("feeds.deniedDone", { count, revision: String(revision ?? "—") });
+    act({
+      title: t("feeds.deny", { count: chosen.length }),
+      message: t("feeds.denyNote", { feeds: ids(chosen).join(", ") }),
+      confirmLabel: t("action.deny"),
+      risky: true,
+      onDone: clear,
+      run: async (admin, given) => {
+        const answer = unwrapAdminResponse(
+          await denyConditionsFeeds({ ids: ids(chosen), ...given }, admin.write),
+        );
+        return denied(answer.denied.length, answer.revision);
+      },
+      found: (decision) => {
+        const { result, revision } = inForce(decision, t);
+        return denied(result.denied?.length ?? 0, revision);
+      },
+    });
+  };
   const pageIds = ids(paged);
   const onPage = pageIds.filter((id) => selected.has(id)).length;
   return (
@@ -242,50 +305,12 @@ export function FeedsTab({ administration }: { administration: ConditionsAdminis
                 </Button>
               )}
               {pausable.length > 0 && (
-                <Button
-                  size="small"
-                  onClick={() =>
-                    act({
-                      title: t("feeds.pause", { count: pausable.length }),
-                      message: t("feeds.pauseNote", { feeds: ids(pausable).join(", ") }),
-                      confirmLabel: t("action.pause"),
-                      onDone: clear,
-                      run: async (admin, reason) => {
-                        inForce(
-                          unwrapAdminResponse(
-                            await pauseConditionsFeeds({ ids: ids(pausable), reason }, admin.write),
-                          ),
-                          t,
-                        );
-                        return t("feeds.pausedDone", { count: pausable.length });
-                      },
-                    })
-                  }
-                >
+                <Button size="small" onClick={pause}>
                   {t("feeds.pause", { count: pausable.length })}
                 </Button>
               )}
               {paused.length > 0 && (
-                <Button
-                  size="small"
-                  onClick={() =>
-                    act({
-                      title: t("feeds.resume", { count: paused.length }),
-                      message: t("feeds.resumeNote", { feeds: ids(paused).join(", ") }),
-                      confirmLabel: t("action.resume"),
-                      onDone: clear,
-                      run: async (admin, reason) => {
-                        inForce(
-                          unwrapAdminResponse(
-                            await resumeConditionsFeeds({ ids: ids(paused), reason }, admin.write),
-                          ),
-                          t,
-                        );
-                        return t("feeds.resumedDone", { count: paused.length });
-                      },
-                    })
-                  }
-                >
+                <Button size="small" onClick={resume}>
                   {t("feeds.resume", { count: paused.length })}
                 </Button>
               )}
@@ -320,28 +345,7 @@ export function FeedsTab({ administration }: { administration: ConditionsAdminis
                   {t("feeds.deselect", { count: inSelection.length })}
                 </Button>
               )}
-              <Button
-                size="small"
-                color="error"
-                onClick={() =>
-                  act({
-                    title: t("feeds.deny", { count: chosen.length }),
-                    message: t("feeds.denyNote", { feeds: ids(chosen).join(", ") }),
-                    confirmLabel: t("action.deny"),
-                    risky: true,
-                    onDone: clear,
-                    run: async (admin, reason) => {
-                      const { denied, revision } = unwrapAdminResponse(
-                        await denyConditionsFeeds({ ids: ids(chosen), reason }, admin.write),
-                      );
-                      return t("feeds.deniedDone", {
-                        count: denied.length,
-                        revision: String(revision),
-                      });
-                    },
-                  })
-                }
-              >
+              <Button size="small" color="error" onClick={deny}>
                 {t("feeds.deny", { count: chosen.length })}
               </Button>
               <Button size="small" color="inherit" onClick={clear}>

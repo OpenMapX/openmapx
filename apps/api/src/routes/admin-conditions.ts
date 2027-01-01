@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import {
   type AuditAction,
@@ -49,15 +50,21 @@ const REFUSALS: Readonly<Record<string, readonly [number, ConditionsErrorCode]>>
   provider: [502, "CONDITIONS_PROVIDER_FAILED"],
 };
 
-/** What the browser is told. The host's own credentials failing is never passed on as the administrator's. */
-function sendFailure(reply: FastifyReply, error: Failure) {
+/**
+ * What the browser is told. The host's own credentials failing is never passed
+ * on as the administrator's. Only a request that `decides` something has an
+ * outcome to be uncertain about.
+ */
+function sendFailure(reply: FastifyReply, error: Failure, decides: boolean) {
   const send = (status: number, code: ConditionsErrorCode, message: string) =>
     reply.code(status).send({ error: message, code });
   switch (error.failure) {
     case "unreachable":
       return send(502, "CONDITIONS_UNREACHABLE", "The conditions service does not answer");
     case "uncertain":
-      return send(502, "CONDITIONS_UNCERTAIN", "The answer of the conditions service was lost");
+      return decides
+        ? send(502, "CONDITIONS_UNCERTAIN", "The answer of the conditions service was lost")
+        : send(502, "CONDITIONS_FAILED", "The conditions service failed");
     case "invalid":
       return send(502, "CONDITIONS_INVALID_ANSWER", "The conditions service gave no usable answer");
     case "refused": {
@@ -136,6 +143,7 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
   async function call<T>(
     reply: FastifyReply,
     run: (options: CallOptions) => Promise<T>,
+    decides = false,
   ): Promise<T | FastifyReply> {
     const { view, target } = await readConditionsAdministration();
     if (!target)
@@ -147,49 +155,85 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
     try {
       return await run({ target });
     } catch (error) {
-      if (error instanceof ConditionsAdministrationError) return sendFailure(reply, error);
+      if (error instanceof ConditionsAdministrationError) return sendFailure(reply, error, decides);
       throw error;
     }
   }
 
-  /** As `call`, for a change: it is audited, and so is one whose answer was lost. */
+  /**
+   * As `call`, for a request that decides something. Where the service's answer is
+   * lost, it is asked once what became of the attempt: the service knows it by the
+   * name the page gave it, or one of this host's own. A decision is audited, and so
+   * is an attempt whose outcome stays unknown, with that name to find it by.
+   */
   async function change<T>(
     request: FastifyRequest,
     reply: FastifyReply,
     audit: {
       action: AuditAction;
       targetId?: string;
+      /** What was decided about by the service's own record, in place of `targetId`. */
+      target?: (answer: T) => string | undefined;
       details?: Record<string, unknown>;
       outcome: (answer: T) => Record<string, unknown>;
+      /** The answer as the decision on record gives it; absent where it does not. */
+      fromDecision?: (decision: ConditionsDecision) => T;
+      /** What the service finds the attempt by, where that is not the attempt's own name. */
+      key?: string;
+      shown?: (answer: T) => Promise<T>;
     },
-    run: (options: CallOptions, actor: string) => Promise<T>,
+    run: (options: CallOptions, who: { actor: string; request: string }) => Promise<T>,
   ): Promise<T | FastifyReply> {
     const actor = getAdminSession(request).user.id;
-    const { action, targetId, details } = audit;
-    const record = (outcome: Record<string, unknown>) =>
+    const given = { ...(request.query as object), ...(request.body as object) };
+    const attempt =
+      "request" in given && typeof given.request === "string" ? given.request : randomUUID();
+    const { action, targetId, target, details, outcome, fromDecision, shown, key } = audit;
+    const record = (result: Record<string, unknown>, about = targetId) =>
       writeAuditLog({
         actorId: actor,
         action,
-        targetId,
-        details: { ...details, ...outcome },
+        targetId: about,
+        details: { ...details, request: attempt, ...result },
         request,
       });
-    return call(reply, async (options) => {
-      try {
-        const answer = await run(options, actor);
-        await record(audit.outcome(answer));
-        return answer;
-      } catch (error) {
-        if (error instanceof ConditionsAdministrationError && error.failure === "uncertain")
-          await record({ outcome: "uncertain" });
-        throw error;
-      }
-    });
+    return call(
+      reply,
+      async (options) => {
+        const answer = await run(options, { actor, request: attempt }).catch(
+          async (error: unknown) => {
+            if (!(error instanceof ConditionsAdministrationError) || error.failure !== "uncertain")
+              throw error;
+            const found = await conditions.getAttempt(key ?? attempt, options).catch(() => null);
+            if (fromDecision && found?.state === "decided" && found.decision)
+              return fromDecision(found.decision);
+            await record({ outcome: "uncertain" });
+            throw error;
+          },
+        );
+        await record(outcome(answer), target?.(answer));
+        return shown ? shown(answer) : answer;
+      },
+      true,
+    );
   }
+
   const decided = ({ id, outcome, revision }: ConditionsDecision) => ({
     decision: id,
     outcome,
     ...(revision === undefined ? {} : { revision }),
+  });
+  /** A request that is answered with the decision it came to. */
+  const decision = {
+    outcome: decided,
+    fromDecision: (found: ConditionsDecision) => found,
+    shown: named,
+  };
+  /** One about an account: audited under the one the service says it changed. */
+  const accountDecision = (account: string) => ({
+    ...decision,
+    targetId: account,
+    target: ({ review }: ConditionsDecision) => review.account ?? account,
   });
   const taken = (intake: ConditionsIntake) => ({
     outcome: intake.unsupported === undefined ? "received" : "unsupported",
@@ -233,13 +277,16 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
     call(reply, conditions.listAccounts),
   );
 
+  register(app, "getConditionsAttempt", (request, reply) =>
+    call(reply, async (options) => {
+      const { decision, ...attempt } = await conditions.getAttempt(request.params.key, options);
+      return { ...attempt, ...(decision ? { decision: await named(decision) } : {}) };
+    }),
+  );
+
   register(app, "checkConditionsRelease", (request, reply) =>
-    change(
-      request,
-      reply,
-      { action: "conditions.release.check", outcome: taken },
-      (options, actor) =>
-        conditions.checkRelease({ ...request.body, actor }, { ...options, timeoutMs: SLOW_MS }),
+    change(request, reply, { action: "conditions.release.check", outcome: taken }, (options, who) =>
+      conditions.checkRelease({ ...request.body, ...who }, { ...options, timeoutMs: SLOW_MS }),
     ),
   );
   register(
@@ -259,9 +306,9 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
         request,
         reply,
         { action: "conditions.release.import", outcome: taken },
-        (options, actor) =>
+        (options, who) =>
           conditions.conditionsAdministrationRequest(
-            conditions.getImportReleaseUrl({ ...request.query, actor }),
+            conditions.getImportReleaseUrl({ ...request.query, ...who }),
             {
               ...options,
               method: "POST",
@@ -281,36 +328,27 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
     (request, reply) => call(reply, (options) => conditions.previewChange(request.body, options)),
     { bodyLimit: CHANGE_BYTES },
   );
+
   register(
     app,
     "applyConditionsChange",
-    (request, reply) =>
-      change(
+    (request, reply) => {
+      const { digest, revision } = request.body.expected;
+      return change(
         request,
         reply,
         {
+          ...decision,
           action: "conditions.change.apply",
-          targetId: request.body.expected.digest,
-          details: { baseRevision: request.body.expected.revision },
-          outcome: decided,
+          targetId: digest,
+          // The service keeps each decision under its preview, whoever asked for it first.
+          key: digest,
+          details: { baseRevision: revision },
         },
-        async (options, actor) => {
-          const applied = await conditions
-            .applyChange({ ...request.body, actor }, { ...options, timeoutMs: SLOW_MS })
-            .catch(async (error: unknown) => {
-              if (
-                !(error instanceof ConditionsAdministrationError) ||
-                error.failure !== "uncertain"
-              )
-                throw error;
-              // The service keeps each decision under its preview. Ask before worrying anybody.
-              return conditions
-                .getDecision(request.body.expected.digest, options)
-                .catch(() => Promise.reject(error));
-            });
-          return named(applied);
-        },
-      ),
+        (options, who) =>
+          conditions.applyChange({ ...request.body, ...who }, { ...options, timeoutMs: SLOW_MS }),
+      );
+    },
     { bodyLimit: CHANGE_BYTES },
   );
 
@@ -325,34 +363,38 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
           ...(request.body.uses ? { uses: request.body.uses } : {}),
         },
         outcome: ({ revision, denied }) => ({ revision, denied: denied.length }),
+        fromDecision: ({ revision, baseRevision, result }) => ({
+          revision: revision ?? baseRevision,
+          denied: result.denied ?? [],
+          unchanged: [],
+        }),
       },
-      (options, actor) => conditions.denyFeeds({ ...request.body, actor }, options),
+      (options, who) => conditions.denyFeeds({ ...request.body, ...who }, options),
     ),
   );
-  for (const [operation, action, run] of [
-    ["pauseConditionsFeeds", "conditions.feed.pause", conditions.pauseFeeds],
-    ["resumeConditionsFeeds", "conditions.feed.resume", conditions.resumeFeeds],
-  ] as const)
-    register(app, operation, (request, reply) =>
-      change(
-        request,
-        reply,
-        { action, details: feedDetails(request.body.ids), outcome: decided },
-        async (options, actor) => named(await run({ ...request.body, actor }, options)),
-      ),
-    );
-  register(app, "repairConditions", (request, reply) =>
+  register(app, "pauseConditionsFeeds", (request, reply) =>
     change(
       request,
       reply,
-      { action: "conditions.repair", outcome: decided },
-      async (options, actor) =>
-        named(
-          await conditions.repairInstance(
-            { ...request.body, actor },
-            { ...options, timeoutMs: SLOW_MS },
-          ),
-        ),
+      { ...decision, action: "conditions.feed.pause", details: feedDetails(request.body.ids) },
+      (options, who) => conditions.pauseFeeds({ ...request.body, ...who }, options),
+    ),
+  );
+  register(app, "resumeConditionsFeeds", (request, reply) =>
+    change(
+      request,
+      reply,
+      {
+        ...decision,
+        action: "conditions.feed.resume",
+        details: feedDetails(request.body.feeds.map(({ id }) => id)),
+      },
+      (options, who) => conditions.resumeFeeds({ ...request.body, ...who }, options),
+    ),
+  );
+  register(app, "repairConditions", (request, reply) =>
+    change(request, reply, { ...decision, action: "conditions.repair" }, (options, who) =>
+      conditions.repairInstance({ ...request.body, ...who }, { ...options, timeoutMs: SLOW_MS }),
     ),
   );
 
@@ -366,18 +408,15 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
         request,
         reply,
         {
+          ...accountDecision(account),
           action: "conditions.credential.set",
-          targetId: account,
           details: { fields: Object.keys(values).length },
-          outcome: decided,
         },
-        async (options, actor) =>
-          named(
-            await conditions.setCredentials(
-              account,
-              { ...request.body, actor },
-              { ...options, secrets: Object.values(values) },
-            ),
+        (options, who) =>
+          conditions.setCredentials(
+            account,
+            { ...request.body, ...who },
+            { ...options, secrets: Object.values(values) },
           ),
       );
     },
@@ -388,49 +427,42 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
     return change(
       request,
       reply,
-      { action: "conditions.credential.revoke", targetId: account, outcome: decided },
-      async (options, actor) =>
-        named(await conditions.revokeCredentials(account, { ...request.body, actor }, options)),
+      { ...accountDecision(account), action: "conditions.credential.revoke" },
+      (options, who) => conditions.revokeCredentials(account, { ...request.body, ...who }, options),
     );
   });
   register(app, "beginConditionsLogin", (request, reply) =>
     call(reply, (options) => conditions.beginLogin(request.params.account, options)),
   );
-  register(app, "completeConditionsLogin", (request, reply) =>
-    change(
+  register(app, "completeConditionsLogin", (request, reply) => {
+    const { account } = request.params;
+    return change(
       request,
       reply,
-      {
-        action: "conditions.login.complete",
-        targetId: request.params.account,
-        outcome: decided,
-      },
-      async (options, actor) =>
-        named(
-          await conditions.completeLogin(
-            { ...request.body, actor },
-            {
-              ...options,
-              secrets: [request.body.login, request.body.answer],
-              timeoutMs: SLOW_MS,
-            },
-          ),
+      { ...accountDecision(account), action: "conditions.login.complete" },
+      (options, who) =>
+        conditions.completeLogin(
+          account,
+          { ...request.body, ...who },
+          {
+            ...options,
+            secrets: [request.body.login, request.body.answer],
+            timeoutMs: SLOW_MS,
+          },
         ),
-    ),
-  );
+    );
+  });
   register(app, "importConditionsLogin", (request, reply) => {
     const { account } = request.params;
     return change(
       request,
       reply,
-      { action: "conditions.login.import", targetId: account, outcome: decided },
-      async (options, actor) =>
-        named(
-          await conditions.importLogin(
-            account,
-            { ...request.body, actor },
-            { ...options, secrets: [request.body.refreshToken], timeoutMs: SLOW_MS },
-          ),
+      { ...accountDecision(account), action: "conditions.login.import" },
+      (options, who) =>
+        conditions.importLogin(
+          account,
+          { ...request.body, ...who },
+          { ...options, secrets: [request.body.refreshToken], timeoutMs: SLOW_MS },
         ),
     );
   });

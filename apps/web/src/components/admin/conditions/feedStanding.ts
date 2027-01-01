@@ -5,10 +5,41 @@ type Feed = ConditionsStatus["feeds"][number];
 /** The service has no room for what the feed would bring. */
 export const noRoom = (feed: Feed) => feed.data?.lastOutcome === "held";
 
+/** The process that should work for the feed is not there, or cannot. */
+export const withoutProcess = ({ adoption }: Feed) =>
+  adoption === "absent" || adoption === "refused";
+
 /** A selected feed that nothing is fetched for. */
 export const standsStill = (feed: Feed) =>
-  !feed.approved || !!feed.blocked || !!feed.waiting || !!feed.problem || noRoom(feed);
+  !feed.approved ||
+  !!feed.blocked ||
+  !!feed.waiting ||
+  !!feed.problem ||
+  withoutProcess(feed) ||
+  noRoom(feed);
 
 /** One that stands still without the administrator having decided so. */
 export const needsAttention = (feed: Feed) =>
   standsStill(feed) && feed.blocked !== "paused" && feed.blocked !== "unused";
+
+/** How current what is stored of a feed is, as far as anybody can say. */
+export type Currency = "current" | "expired" | "never" | "on_demand" | "unknown";
+export function currencyOf({ data, accessMode }: Pick<Feed, "data" | "accessMode">): Currency {
+  // It is asked when a read needs it: as old as the last one, which is no fault.
+  if (accessMode === "on_demand") return "on_demand";
+  if (!data) return "never";
+  if (!data.freshUntil) return "unknown";
+  return Date.parse(data.freshUntil) > Date.now() ? "current" : "expired";
+}
+
+/** How many feeds stand each way, in the given order, without those nobody stands. */
+export function countBy<Key extends string>(
+  feeds: readonly Feed[],
+  keys: readonly Key[],
+  keyOf: (feed: Feed) => Key,
+): [key: Key, count: number][] {
+  return keys.flatMap((key) => {
+    const count = feeds.filter((feed) => keyOf(feed) === key).length;
+    return count > 0 ? [[key, count] as [Key, number]] : [];
+  });
+}

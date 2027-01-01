@@ -9,21 +9,18 @@ import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
+import { currencyOf } from "./feedStanding";
 
 type Feed = ConditionsStatus["feeds"][number];
 type Data = Pick<Feed, "data" | "accessMode">;
-
-/** A feed that is asked when a read needs it is as old as the last one, which is no fault. */
-const onDemand = ({ accessMode }: Data) => accessMode === "on_demand";
-const expired = (feed: Data) =>
-  !onDemand(feed) && !!feed.data?.freshUntil && Date.parse(feed.data.freshUntil) <= Date.now();
 
 /** Until when what a feed brought counts as current. */
 function Currency({ feed }: { feed: Data }) {
   const t = useTranslations("adminConditions");
   const format = useAdminFormat();
-  if (onDemand(feed)) return <span>{t("data.onDemand")}</span>;
-  const late = expired(feed);
+  const currency = currencyOf(feed);
+  if (currency === "on_demand") return <span>{t("data.onDemand")}</span>;
+  const late = currency === "expired";
   const until = feed.data?.freshUntil;
   return (
     <Box
@@ -58,7 +55,8 @@ export function FeedDataSummary({ data, accessMode }: Data) {
 }
 
 /** What is out of date comes first, then what never came. Within each, the service's order stays. */
-const rank = (feed: Feed) => (expired(feed) ? 0 : onDemand(feed) || feed.data?.freshUntil ? 2 : 1);
+const RANK = { expired: 0, never: 1, unknown: 1, current: 2, on_demand: 2 } as const;
+const rank = (feed: Feed) => RANK[currencyOf(feed)];
 
 /** How current the data of every selected feed is. */
 export function FeedDataTable({ feeds }: { feeds: readonly Feed[] }) {

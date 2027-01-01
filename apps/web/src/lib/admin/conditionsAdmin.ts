@@ -1,8 +1,10 @@
 "use client";
 
-import { ApiClientError, isApiRequestAbortedError } from "@openmapx/core";
+import { ApiClientError } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import {
+  type ConditionsAttempt,
+  type ConditionsDecision,
   type ConditionsErrorCode,
   type ConditionsPreviewBody,
   conditionsErrorCodeSchema,
@@ -21,13 +23,37 @@ const STATUS_INTERVAL_MS = 15_000;
 /** A list of every feed with its terms. */
 const PREVIEW_BYTES = 32 * 1024 * 1024;
 
-/** What the host's route says went wrong; a request the browser gave up on is uncertain as well. */
+/** What the host's route says went wrong. */
 export function conditionsErrorCode(error: unknown): ConditionsErrorCode | null {
-  if (isApiRequestAbortedError(error)) return "CONDITIONS_UNCERTAIN";
   if (!(error instanceof ApiClientError)) return null;
   const refusal = conditionsErrorSchema.safeParse(error.payload);
   const code = conditionsErrorCodeSchema.safeParse(refusal.data?.code);
   return code.data ?? null;
+}
+
+/** The codes that say that nothing was decided: it did not get there, or the service said no. */
+const UNDECIDED: ReadonlySet<ConditionsErrorCode> = new Set([
+  "CONDITIONS_NOT_ADMINISTRABLE",
+  "CONDITIONS_UNREACHABLE",
+  "CONDITIONS_NOT_ACCEPTED",
+  "CONDITIONS_STALE",
+  "CONDITIONS_BUSY",
+  "CONDITIONS_NOT_FOUND",
+  "CONDITIONS_REFUSED",
+  "CONDITIONS_TOO_LARGE",
+  "CONDITIONS_PROVIDER_FAILED",
+]);
+
+/**
+ * Whether what was asked for may hold although it failed here: the connection
+ * broke, nobody waited any longer, or something in between failed or answered
+ * what cannot be read.
+ */
+function mayHaveDecided(error: unknown): boolean {
+  if (error instanceof AdminDisplayError) return false;
+  if (!(error instanceof ApiClientError)) return true;
+  const code = conditionsErrorCode(error);
+  return code === null ? error.status >= 500 : !UNDECIDED.has(code);
 }
 
 /** A failure without one of the codes, such as a lost connection. */
@@ -150,12 +176,29 @@ export function useConditionsAdmin() {
 }
 export type ConditionsAdmin = ReturnType<typeof useConditionsAdmin>;
 
+/** An attempt whose answer was lost. What came of it is unknown until the service says so. */
+export interface LostAnswer {
+  /** What the service finds it by: the name this page gave it, or the preview it applies. */
+  key: string;
+  /** `lost` before anybody looked. After that, what the service last said of it. */
+  state: "lost" | Exclude<ConditionsAttempt["state"], "decided">;
+  /** What already holds of one that is being worked on. */
+  decision?: ConditionsDecision;
+  lookedUpAt?: Date;
+}
+
+/** A name nobody else uses. `crypto.randomUUID` is missing where the page is read without TLS. */
+const attemptName = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+
 /**
  * Runs one action at a time and says how it went. Unlike a mutation it keeps
  * neither arguments nor answers in a cache, so a credential typed into a
  * dialog is gone with the dialog.
  */
-export function useConditionsAction() {
+export function useConditionsAction(earlier: LostAnswer | null = null) {
   const admin = useConditionsAdmin();
   const errorText = useConditionsError();
   const mounted = useRef(true);
@@ -166,27 +209,76 @@ export function useConditionsAction() {
     };
   }, []);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ text: string; code: ConditionsErrorCode | null } | null>(
-    null,
-  );
+  const [error, setError] = useState<string | null>(null);
+  const [lost, setLost] = useState(earlier);
   const reset = useCallback(() => setError(null), []);
-  const run = useCallback(
+  /** For what decides nothing: a failure is one, and nothing stays unknown. */
+  const ask = useCallback(
     async <T>(action: () => Promise<T>): Promise<T | undefined> => {
       setPending(true);
       setError(null);
       try {
         return await action();
       } catch (thrown) {
-        if (mounted.current)
-          setError({ text: errorText(thrown), code: conditionsErrorCode(thrown) });
+        if (mounted.current) setError(errorText(thrown));
         return undefined;
       } finally {
-        // A lost answer may have changed something as well.
+        // What failed here may have changed something as well.
         void admin.refresh();
         if (mounted.current) setPending(false);
       }
     },
     [admin, errorText],
   );
-  return { admin, pending, error, reset, run };
+  /**
+   * For what decides something. `action` sends the name it is given along. When
+   * its answer is lost, `lost` says so until `lookUp` finds what came of it, and
+   * whoever shows it offers no second attempt before. `key` is what the service
+   * finds it by where that is not its name.
+   */
+  const run = useCallback(
+    <T>(action: (request: string) => Promise<T>, key?: string) => {
+      const request = attemptName();
+      setLost(null);
+      return ask(async () => {
+        try {
+          return await action(request);
+        } catch (thrown) {
+          if (!mayHaveDecided(thrown)) throw thrown;
+          setLost({ key: key ?? request, state: "lost" });
+          return undefined;
+        }
+      });
+    },
+    [ask],
+  );
+  /** Asks what came of the lost attempt. `settle` gets its decision, as `run` would have. */
+  const lookUp = useCallback(
+    async <T>(settle: (decision: ConditionsDecision) => T): Promise<T | undefined> => {
+      if (!lost) return undefined;
+      return ask(async () => {
+        const { state, decision } = sdk.unwrapAdminResponse(
+          await sdk.getConditionsAttempt(lost.key, {
+            client: admin.client,
+            timeoutMs: READ_TIMEOUT_MS,
+          }),
+        );
+        if (state === "decided" && decision) {
+          setLost(null);
+          return settle(decision);
+        }
+        setLost({
+          key: lost.key,
+          state: state === "running" ? "running" : "none",
+          decision,
+          lookedUpAt: new Date(),
+        });
+        return undefined;
+      });
+    },
+    [admin.client, ask, lost],
+  );
+  /** Whether an earlier attempt may still take effect, so that nothing new may be sent. */
+  const open = lost !== null && lost.state !== "none";
+  return { admin, pending, error, reset, lost, open, run, ask, lookUp };
 }

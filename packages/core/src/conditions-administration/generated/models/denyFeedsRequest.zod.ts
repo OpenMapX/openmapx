@@ -12,8 +12,12 @@ export const denyFeedsRequestUsesMin = 1;
 export const denyFeedsRequestActorMin = 1;
 export const denyFeedsRequestActorMax = 200;
 
+export const denyFeedsRequestActorRegExp = new RegExp("\\S");
 export const denyFeedsRequestReasonMin = 1;
 export const denyFeedsRequestReasonMax = 1000;
+
+export const denyFeedsRequestReasonRegExp = new RegExp("\\S");
+export const denyFeedsRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
 
 export const DenyFeedsRequest = zod.strictObject({
   ids: zod
@@ -29,12 +33,21 @@ export const DenyFeedsRequest = zod.strictObject({
     .string()
     .min(denyFeedsRequestActorMin)
     .max(denyFeedsRequestActorMax)
+    .regex(denyFeedsRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(denyFeedsRequestReasonMin)
     .max(denyFeedsRequestReasonMax)
+    .regex(denyFeedsRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(denyFeedsRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type DenyFeedsRequest = zod.input<typeof DenyFeedsRequest>;

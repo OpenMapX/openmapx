@@ -27,6 +27,7 @@ const feed = (id: string, name: string, over: Partial<FeedView> = {}): FeedView 
   country: id.slice(0, 2).toUpperCase(),
   state: "not_selected",
   selected: false,
+  version: "0.0",
   role: "primary",
   own: false,
   cadenceSec: 300,
@@ -44,6 +45,8 @@ const selected = (
 ): Partial<FeedDetail> => ({
   state,
   selected: true,
+  // Advances when it is stopped, as the service counts it.
+  version: state === "paused" ? "1.3" : "1.2",
   role: settings.role ?? "primary",
   settings: {
     role: "primary",
@@ -172,7 +175,10 @@ export const decisions: readonly Decision[] = [
     revision: 12,
     preview: "a".repeat(64),
     outcome: "committed",
-    review: {},
+    review: {
+      change: { feeds: { "fi-digitraffic-events": {} } },
+      feeds: [{ id: "fi-digitraffic-events", actions: ["approve"], role: "primary" }],
+    },
     result: { waiting: [], restricted: [] },
   },
   {
@@ -184,7 +190,7 @@ export const decisions: readonly Decision[] = [
     baseRevision: 10,
     revision: 11,
     outcome: "restricted",
-    review: {},
+    review: { ids: ["us-wzdx-archive-events"], uses: ["display", "redistribute"] },
     result: { denied: ["us-wzdx-archive-events"] },
   },
 ];
@@ -231,6 +237,7 @@ export const status: InstanceStatus = {
       id: "fi-digitraffic-events",
       role: "primary",
       approved: true,
+      adoption: "taken_up",
       accessMode: "bulk",
       running: { since: "2027-01-01T10:12:04.000Z", role: "primary", current: true },
       data: {
@@ -244,6 +251,7 @@ export const status: InstanceStatus = {
       id: "fi-fintraffic-flow",
       role: "primary",
       approved: true,
+      adoption: "none",
       accessMode: "bulk",
       blocked: "paused",
       data: {
@@ -252,11 +260,18 @@ export const status: InstanceStatus = {
         freshUntil: "2026-12-28T07:40:00.000Z",
       },
     },
-    { id: "nl-ndw-events", role: "primary", approved: false, accessMode: "bulk" },
+    {
+      id: "nl-ndw-events",
+      role: "primary",
+      approved: false,
+      adoption: "none",
+      accessMode: "bulk",
+    },
     {
       id: "nl-ndw-flow",
       role: "heavy",
       approved: true,
+      adoption: "refused",
       accessMode: "bulk",
       problem,
     },
@@ -264,6 +279,7 @@ export const status: InstanceStatus = {
       id: "osm-parking",
       role: "primary",
       approved: true,
+      adoption: "taken_up",
       accessMode: "on_demand",
       data: {
         lastOutcome: "changed",
@@ -276,6 +292,7 @@ export const status: InstanceStatus = {
       id: "sg-lta-events",
       role: "primary",
       approved: true,
+      adoption: "taken_up",
       accessMode: "bulk",
       waiting: {
         reason: "missing",
@@ -291,6 +308,15 @@ export const status: InstanceStatus = {
 /** What becomes of a restored instance until everything is collected again. */
 export const recovery: NonNullable<InstanceStatus["recovery"]> = {
   state: "held",
+  origin: "setup",
+  holds: ["restrictions_current", "previous_stopped"],
+  needs: {
+    logins: ["eumetsat"],
+    credentials: ["sg-lta.api_key"],
+    settings: [{ name: "SEGMENT_REGIONS", was: "netherlands" }],
+    peers: ["peer.example.org"],
+    issuerKeys: 1,
+  },
   exportedAt: "2026-12-20T09:00:00.000Z",
   exportedRevision: 9,
   restoredAt: "2027-01-01T09:00:00.000Z",
@@ -310,6 +336,10 @@ export const preview: ChangePreview = {
   revision: 12,
   digest: DIGESTS.preview,
   change: { feeds: { "nl-ndw-events": {} } },
+  unchanged: false,
+  differences: [
+    { part: "feed", feed: "nl-ndw-events", setting: "selected", was: false, now: true },
+  ],
   feeds: [
     {
       id: "nl-ndw-events",
@@ -331,6 +361,10 @@ export const preview: ChangePreview = {
 export const releasePreview: ChangePreview = {
   ...preview,
   change: { release: { digest: DIGESTS.staged } },
+  differences: [
+    { part: "release", setting: "digest", was: DIGESTS.installed, now: DIGESTS.staged },
+    { part: "release", setting: "previous", was: DIGESTS.previous, now: DIGESTS.installed },
+  ],
   release: {
     from: { digest: DIGESTS.installed, sequence: 11, origin: "image" },
     to: {
@@ -371,8 +405,12 @@ export const accounts: readonly Account[] = [
     account: "eumetsat",
     fields: [],
     authority: "none",
+    version: 0,
+    identity: 0,
     login: { state: "none" },
     feeds: ["eumetsat-slstr-fires"],
+    selected: ["eumetsat-slstr-fires"],
+    approved: ["eumetsat-slstr-fires"],
     waiting: [
       {
         id: "eumetsat-slstr-fires",
@@ -404,8 +442,11 @@ export const accounts: readonly Account[] = [
     ],
     authority: "entered",
     version: 2,
+    identity: 1,
     updatedAt: "2026-12-12T12:00:00.000Z",
     feeds: ["de-nw-koeln-events"],
+    selected: ["de-nw-koeln-events"],
+    approved: ["de-nw-koeln-events"],
     waiting: [],
   },
   {
@@ -428,7 +469,11 @@ export const accounts: readonly Account[] = [
       },
     ],
     authority: "none",
+    version: 0,
+    identity: 0,
     feeds: ["sg-lta-events", "sg-lta-flow"],
+    selected: ["sg-lta-events"],
+    approved: ["sg-lta-events"],
     waiting: [
       {
         id: "sg-lta-events",

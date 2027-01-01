@@ -10,7 +10,7 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { setConditionsCredentials, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
-import type { ConditionsAccountStanding } from "@openmapx/core/api-contracts";
+import type { ConditionsAccountStanding, ConditionsDecision } from "@openmapx/core/api-contracts";
 import type { CredentialSetup } from "@openmapx/integration-framework";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
@@ -19,7 +19,9 @@ import { useConditionsAction } from "@/lib/admin/conditionsAdmin";
 import { CredentialSetupGuide } from "../integrations/CredentialSetupGuide";
 import { useAdminToast } from "../shared/AdminToast";
 import { type Access, AccessChoice } from "./AccessChoice";
+import { useConditionsActions } from "./ConditionsActions";
 import { inForce } from "./conditionsDecision";
+import { LostAnswerAlert } from "./LostAnswer";
 
 /** The provider's own words on how to get access, as far as they have the expected form. */
 function setupOf(value: unknown): CredentialSetup | null {
@@ -52,39 +54,56 @@ export function CredentialsDialog({
   const t = useTranslations("adminConditions");
   const common = useTranslations("common");
   const showToast = useAdminToast();
-  const { pending, error, run, admin } = useConditionsAction();
+  const { pending, error, lost, open, run, lookUp, admin } = useConditionsAction();
+  const { leave } = useConditionsActions();
+  const title = t("accounts.enterFor", { account: account.account });
   const [values, setValues] = useState<Record<string, string>>({});
   const [access, setAccess] = useState<Access | null>(null);
   const [reason, setReason] = useState("");
   // The service has to be told once it held something for the account.
-  const asksAccess = account.version !== undefined;
+  const asksAccess = account.version > 0;
   const complete =
     account.fields.every(({ field, optional }) => optional || (values[field] ?? "").trim()) &&
     account.fields.some(({ field }) => (values[field] ?? "").trim());
+  const close = () => {
+    leave(title, lost);
+    onClose();
+  };
+  const settle = (decision: ConditionsDecision | undefined) => {
+    if (!decision) return;
+    showToast(t("accounts.saved", { account: account.account }));
+    onClose();
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
     setValues({});
-    const done = await run(async () =>
-      inForce(
-        unwrapAdminResponse(
-          await setConditionsCredentials(
-            account.account,
-            { values: given, ...(access ? { access } : {}), reason: reason.trim() },
-            admin.write,
+    settle(
+      await run(async (request) =>
+        inForce(
+          unwrapAdminResponse(
+            await setConditionsCredentials(
+              account.account,
+              {
+                values: given,
+                ...(access ? { access } : {}),
+                // What this dialog shows. The service refuses it once the account is another.
+                seen: { version: account.version, identity: account.identity },
+                reason: reason.trim(),
+                request,
+              },
+              admin.write,
+            ),
           ),
+          t,
         ),
-        t,
       ),
     );
-    if (!done) return;
-    showToast(t("accounts.saved", { account: account.account }));
-    onClose();
   };
   return (
-    <Dialog open onClose={onClose} busy={pending} maxWidth="sm" fullWidth>
+    <Dialog open onClose={close} busy={pending} maxWidth="sm" fullWidth>
       <form onSubmit={(event) => void submit(event)} autoComplete="off">
-        <DialogTitle>{t("accounts.enterFor", { account: account.account })}</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 1 }}>
             <Typography variant="body2">{t("accounts.enterNote")}</Typography>
@@ -105,7 +124,7 @@ export function CredentialsDialog({
                     type={multiline ? undefined : "password"}
                     multiline={multiline}
                     maxRows={6}
-                    disabled={pending}
+                    disabled={pending || open}
                     value={values[field] ?? ""}
                     onChange={(event) =>
                       setValues((all) => ({ ...all, [field]: event.target.value }))
@@ -130,32 +149,48 @@ export function CredentialsDialog({
                 </Stack>
               );
             })}
-            {asksAccess && <AccessChoice value={access} onChange={setAccess} disabled={pending} />}
+            {asksAccess && (
+              <AccessChoice
+                value={access}
+                onChange={setAccess}
+                approved={account.approved}
+                disabled={pending || open}
+              />
+            )}
             <TextField
               required
               multiline
               label={t("reason")}
               helperText={t("reasonHelp")}
               value={reason}
-              disabled={pending}
+              disabled={pending || open}
               onChange={(event) => setReason(event.target.value)}
               slotProps={{ htmlInput: { maxLength: 1000 } }}
             />
-            {error && (
-              <Alert severity={error.code === "CONDITIONS_UNCERTAIN" ? "warning" : "error"}>
-                {error.text} {t("accounts.enterAgain")}
-              </Alert>
+            {lost ? (
+              <LostAnswerAlert
+                lost={lost}
+                pending={pending}
+                failed={error !== null}
+                onLookUp={() => void lookUp((decision) => inForce(decision, t)).then(settle)}
+              />
+            ) : (
+              error && (
+                <Alert severity="error">
+                  {error} {t("accounts.enterAgain")}
+                </Alert>
+              )
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose} disabled={pending}>
-            {common("cancel")}
+          <Button onClick={close} disabled={pending}>
+            {common(open ? "close" : "cancel")}
           </Button>
           <Button
             type="submit"
             variant="contained"
-            disabled={pending || !complete || !reason.trim() || (asksAccess && !access)}
+            disabled={pending || open || !complete || !reason.trim() || (asksAccess && !access)}
             startIcon={pending ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             {t("accounts.save")}

@@ -5,6 +5,8 @@ import {
   conditionsAccountStandingSchema,
   conditionsAdministrationSchema,
   conditionsApplyBodySchema,
+  conditionsAttemptKeySchema,
+  conditionsAttemptSchema,
   conditionsConfigurationSchema,
   conditionsCostsSchema,
   conditionsCredentialsBodySchema,
@@ -25,6 +27,8 @@ import {
   conditionsPreviewSchema,
   conditionsReasonBodySchema,
   conditionsReasonSchema,
+  conditionsRequestSchema,
+  conditionsResumeBodySchema,
   conditionsRollbackSchema,
   conditionsStatusSchema,
 } from "./common";
@@ -95,7 +99,9 @@ export const conditionsAdminOperations = {
     method: "POST",
     path: `${base}/release/import`,
     auth: "admin",
-    request: { query: z.strictObject({ reason: conditionsReasonSchema }) },
+    request: {
+      query: z.strictObject({ reason: conditionsReasonSchema, request: conditionsRequestSchema }),
+    },
     requestBody: { kind: "bytes", mediaType: "application/octet-stream" },
     responses: responses(conditionsIntakeSchema),
   },
@@ -125,6 +131,9 @@ export const conditionsAdminOperations = {
   getConditionsDecision: find("/decisions/:preview", conditionsDecisionSchema, {
     params: z.strictObject({ preview: conditionsDigestSchema }),
   }),
+  getConditionsAttempt: find("/attempts/:key", conditionsAttemptSchema, {
+    params: z.strictObject({ key: conditionsAttemptKeySchema }),
+  }),
   denyConditionsFeeds: send("POST", "/deny", conditionsDenialSchema, {
     body: conditionsDenyBodySchema,
   }),
@@ -132,7 +141,7 @@ export const conditionsAdminOperations = {
     body: conditionsFeedsBodySchema,
   }),
   resumeConditionsFeeds: send("POST", "/resume", conditionsDecisionSchema, {
-    body: conditionsFeedsBodySchema,
+    body: conditionsResumeBodySchema,
   }),
   repairConditions: send("POST", "/repair", conditionsDecisionSchema, {
     body: conditionsReasonBodySchema,

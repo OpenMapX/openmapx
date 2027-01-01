@@ -8,14 +8,17 @@ import { useTranslations } from "next-intl";
 
 export type Access = "same" | "changed";
 
-/** Whether new credentials open the same account. Another one means that its feeds are reviewed again. */
+/** Whether new credentials open the same account. Another one ends the approvals that rest on it. */
 export function AccessChoice({
   value,
   onChange,
+  approved,
   disabled,
 }: {
   value: Access | null;
   onChange: (value: Access) => void;
+  /** The feeds whose approval ends with another account. */
+  approved: readonly string[];
   disabled: boolean;
 }) {
   const t = useTranslations("adminConditions");
@@ -26,7 +29,9 @@ export function AccessChoice({
         <FormControlLabel value="same" control={<Radio />} label={t("access.same")} />
         <FormControlLabel value="changed" control={<Radio />} label={t("access.changed")} />
       </RadioGroup>
-      <FormHelperText sx={{ mx: 0 }}>{t("access.help")}</FormHelperText>
+      <FormHelperText sx={{ mx: 0 }}>
+        {t("access.help", { count: approved.length, feeds: approved.join(", ") })}
+      </FormHelperText>
     </FormControl>
   );
 }

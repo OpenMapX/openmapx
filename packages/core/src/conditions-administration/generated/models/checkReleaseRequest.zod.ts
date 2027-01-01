@@ -6,20 +6,33 @@ import * as zod from "zod";
 export const checkReleaseRequestActorMin = 1;
 export const checkReleaseRequestActorMax = 200;
 
+export const checkReleaseRequestActorRegExp = new RegExp("\\S");
 export const checkReleaseRequestReasonMin = 1;
 export const checkReleaseRequestReasonMax = 1000;
+
+export const checkReleaseRequestReasonRegExp = new RegExp("\\S");
+export const checkReleaseRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
 
 export const CheckReleaseRequest = zod.strictObject({
   actor: zod
     .string()
     .min(checkReleaseRequestActorMin)
     .max(checkReleaseRequestActorMax)
+    .regex(checkReleaseRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(checkReleaseRequestReasonMin)
     .max(checkReleaseRequestReasonMax)
+    .regex(checkReleaseRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(checkReleaseRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type CheckReleaseRequest = zod.input<typeof CheckReleaseRequest>;

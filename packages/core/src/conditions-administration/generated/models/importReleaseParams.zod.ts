@@ -6,12 +6,25 @@ import * as zod from "zod";
 export const importReleaseParamsActorMin = 1;
 export const importReleaseParamsActorMax = 200;
 
+export const importReleaseParamsActorRegExp = new RegExp("\\S");
 export const importReleaseParamsReasonMin = 1;
 export const importReleaseParamsReasonMax = 1000;
 
+export const importReleaseParamsReasonRegExp = new RegExp("\\S");
+export const importReleaseParamsRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+
 export const ImportReleaseParams = zod.object({
-  actor: zod.string().min(importReleaseParamsActorMin).max(importReleaseParamsActorMax),
-  reason: zod.string().min(importReleaseParamsReasonMin).max(importReleaseParamsReasonMax),
+  actor: zod
+    .string()
+    .min(importReleaseParamsActorMin)
+    .max(importReleaseParamsActorMax)
+    .regex(importReleaseParamsActorRegExp),
+  reason: zod
+    .string()
+    .min(importReleaseParamsReasonMin)
+    .max(importReleaseParamsReasonMax)
+    .regex(importReleaseParamsReasonRegExp),
+  request: zod.string().regex(importReleaseParamsRequestRegExp).optional(),
 });
 
 export type ImportReleaseParams = zod.input<typeof ImportReleaseParams>;

@@ -1,24 +1,31 @@
 import z from "zod/v4";
 import {
   Account,
-  ApplyChangeRequest,
+  AccountId,
+  ApplyChangeBody,
+  Attempt,
+  AttemptKey,
   ChangePreview,
-  CompleteLoginRequest,
+  CompleteLoginBody,
   Configuration,
   Costs,
   Decision,
   Denial,
-  DenyFeedsRequest,
+  DenyFeedsBody,
   FeedDetail,
+  FeedId,
   FeedView,
-  ImportLoginRequest,
+  ImportLoginBody,
   InstanceStatus,
   Intake,
   LoginStart,
-  PauseFeedsRequest,
+  PauseFeedsBody,
   PreviewChangeRequest,
+  PreviewDigest,
+  RepairInstanceBody,
+  ResumeFeedsBody,
   Rollback,
-  SetCredentialsRequest,
+  SetCredentialsBody,
 } from "../../../conditions-administration/generated/models";
 
 /**
@@ -53,43 +60,44 @@ export const conditionsAdministrationSchema = z.strictObject({
   }),
 });
 
-export const conditionsReasonSchema = z.string().trim().min(1).max(1_000);
-export const conditionsReasonBodySchema = z.strictObject({ reason: conditionsReasonSchema });
-export const conditionsFeedIdSchema = z
-  .string()
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
-  .max(200);
-export const conditionsAccountSchema = z
-  .string()
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
-  .max(200);
-export const conditionsDigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
-
+/** Why, and the name the page gives its attempt: what every request that decides says at least. */
+export const conditionsReasonBodySchema = RepairInstanceBody;
+export const conditionsReasonSchema = RepairInstanceBody.shape.reason;
+export const conditionsRequestSchema = RepairInstanceBody.shape.request;
 /** A decision, with the administrator's name where this host still knows the account. */
 export const conditionsDecisionSchema = Decision.extend({ actorName: z.string().optional() });
 export const conditionsStatusSchema = InstanceStatus.extend({
   decisions: z.array(conditionsDecisionSchema),
 });
+export const conditionsAttemptSchema = Attempt.extend({
+  decision: conditionsDecisionSchema.optional(),
+});
 
+/** A preview decides nothing, so nobody is named with it. */
 export const conditionsPreviewBodySchema = PreviewChangeRequest;
-export const conditionsApplyBodySchema = ApplyChangeRequest.omit({ actor: true });
-export const conditionsFeedsBodySchema = PauseFeedsRequest.omit({ actor: true });
-export const conditionsDenyBodySchema = DenyFeedsRequest.omit({ actor: true });
-export const conditionsCredentialsBodySchema = SetCredentialsRequest.omit({ actor: true });
-export const conditionsLoginAnswerBodySchema = CompleteLoginRequest.omit({ actor: true });
-export const conditionsLoginImportBodySchema = ImportLoginRequest.omit({ actor: true });
 
 export {
   Account as conditionsAccountStandingSchema,
+  AccountId as conditionsAccountSchema,
+  ApplyChangeBody as conditionsApplyBodySchema,
+  AttemptKey as conditionsAttemptKeySchema,
   ChangePreview as conditionsPreviewSchema,
+  CompleteLoginBody as conditionsLoginAnswerBodySchema,
   Configuration as conditionsConfigurationSchema,
   Costs as conditionsCostsSchema,
   Denial as conditionsDenialSchema,
+  DenyFeedsBody as conditionsDenyBodySchema,
   FeedDetail as conditionsFeedDetailSchema,
+  FeedId as conditionsFeedIdSchema,
   FeedView as conditionsFeedSchema,
+  ImportLoginBody as conditionsLoginImportBodySchema,
   Intake as conditionsIntakeSchema,
   LoginStart as conditionsLoginStartSchema,
+  PauseFeedsBody as conditionsFeedsBodySchema,
+  PreviewDigest as conditionsDigestSchema,
+  ResumeFeedsBody as conditionsResumeBodySchema,
   Rollback as conditionsRollbackSchema,
+  SetCredentialsBody as conditionsCredentialsBodySchema,
 };
 
 /** Every failure of the family says which kind it is, so that the page can say what to do. */
@@ -128,11 +136,13 @@ export type ConditionsErrorCode = z.infer<typeof conditionsErrorCodeSchema>;
 export type ConditionsError = z.infer<typeof conditionsErrorSchema>;
 export type ConditionsStatus = z.infer<typeof conditionsStatusSchema>;
 export type ConditionsDecision = z.infer<typeof conditionsDecisionSchema>;
+export type ConditionsAttempt = z.infer<typeof conditionsAttemptSchema>;
 export type ConditionsFeed = z.infer<typeof FeedView>;
 export type ConditionsFeedDetail = z.infer<typeof FeedDetail>;
 export type ConditionsPreview = z.infer<typeof ChangePreview>;
 export type ConditionsPreviewBody = z.infer<typeof PreviewChangeRequest>;
-export type ConditionsChange = NonNullable<ConditionsPreviewBody["change"]>;
+export type ConditionsChange = Extract<ConditionsPreviewBody, { change: unknown }>["change"];
+export type ConditionsApplyBody = z.infer<typeof ApplyChangeBody>;
 export type ConditionsConfiguration = z.infer<typeof Configuration>;
 export type ConditionsCosts = z.infer<typeof Costs>;
 export type ConditionsCapacity = NonNullable<ConditionsCosts["capacity"]>;

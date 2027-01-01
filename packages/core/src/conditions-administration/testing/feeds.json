@@ -89,7 +89,8 @@
         }
       ],
       "keepsRaw": true
-    }
+    },
+    "version": "0.0"
   },
   {
     "id": "fi-digitraffic-events",
@@ -166,7 +167,8 @@
         }
       ],
       "keepsRaw": true
-    }
+    },
+    "version": "0.0"
   },
   {
     "id": "fi-fintraffic-flow",
@@ -269,7 +271,8 @@
         }
       ],
       "keepsRaw": true
-    }
+    },
+    "version": "0.0"
   },
   {
     "id": "nl-ndw-events",
@@ -341,7 +344,8 @@
         }
       ],
       "keepsRaw": true
-    }
+    },
+    "version": "0.0"
   },
   {
     "id": "nl-ndw-flow",
@@ -450,7 +454,8 @@
         }
       ],
       "keepsRaw": true
-    }
+    },
+    "version": "0.0"
   },
   {
     "id": "osm-parking",
@@ -542,7 +547,8 @@
       ],
       "maxPerMinute": 30,
       "keepsRaw": true
-    }
+    },
+    "version": "0.0"
   },
   {
     "id": "sg-lta-events",
@@ -628,6 +634,7 @@
         }
       ],
       "keepsRaw": true
-    }
+    },
+    "version": "0.0"
   }
 ]

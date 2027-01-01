@@ -129,6 +129,10 @@ const send = (options: InjectOptions) =>
 const expected = { revision: 12, digest: sample.DIGESTS.preview };
 const change = { feeds: { "nl-ndw-events": {} } };
 const apply = { change, expected, reason: "roadworks" };
+/** An account nothing was entered for yet. */
+const seen = { version: 0, identity: 0 };
+/** What a page calls one attempt of its own. */
+const ATTEMPT = "attempt-of-a-page-0001";
 
 /** A valid request for every registered operation. */
 const REQUESTS: Record<keyof typeof conditionsAdminOperations, InjectOptions> = {
@@ -153,13 +157,18 @@ const REQUESTS: Record<keyof typeof conditionsAdminOperations, InjectOptions> = 
   getConditionsDecision: { method: "GET", url: `/decisions/${sample.DIGESTS.preview}` },
   denyConditionsFeeds: { method: "POST", url: "/deny", payload: { ids: ["a"], reason: "r" } },
   pauseConditionsFeeds: { method: "POST", url: "/pause", payload: { ids: ["a"], reason: "r" } },
-  resumeConditionsFeeds: { method: "POST", url: "/resume", payload: { ids: ["a"], reason: "r" } },
+  resumeConditionsFeeds: {
+    method: "POST",
+    url: "/resume",
+    payload: { feeds: [{ id: "a", version: "1.3" }], reason: "r" },
+  },
+  getConditionsAttempt: { method: "GET", url: `/attempts/${ATTEMPT}` },
   repairConditions: { method: "POST", url: "/repair", payload: { reason: "r" } },
   listConditionsAccounts: { method: "GET", url: "/accounts" },
   setConditionsCredentials: {
     method: "PUT",
     url: "/accounts/sg-lta/credentials",
-    payload: { values: { api_key: SECRET }, reason: "r" },
+    payload: { values: { api_key: SECRET }, seen, reason: "r" },
   },
   revokeConditionsCredentials: {
     method: "POST",
@@ -170,12 +179,12 @@ const REQUESTS: Record<keyof typeof conditionsAdminOperations, InjectOptions> = 
   completeConditionsLogin: {
     method: "POST",
     url: "/accounts/eumetsat/login/complete",
-    payload: { login: "sealed", answer: SECRET, reason: "r" },
+    payload: { login: "sealed", answer: SECRET, seen, reason: "r" },
   },
   importConditionsLogin: {
     method: "POST",
     url: "/accounts/eumetsat/login/import",
-    payload: { refreshToken: SECRET, reason: "r" },
+    payload: { refreshToken: SECRET, seen, reason: "r" },
   },
 };
 const at = (operation: keyof typeof REQUESTS): InjectOptions => ({
@@ -357,7 +366,12 @@ describe("changes", () => {
         action: "conditions.change.apply",
         actorId: adminId,
         targetId: sample.DIGESTS.preview,
-        details: { baseRevision: 12, decision: 12, outcome: "refused" },
+        details: {
+          baseRevision: 12,
+          decision: 12,
+          outcome: "refused",
+          request: expect.stringMatching(/^[\w-]{16,64}$/),
+        },
       }),
     );
   });
@@ -366,14 +380,82 @@ describe("changes", () => {
     answer = (request, body, response) =>
       request.method === "POST"
         ? response.destroy()
-        : json(200, sample.decisions[0])(request, body, response);
+        : json(200, { state: "decided", decision: sample.decisions[0] })(request, body, response);
     const response = await send(at("applyConditionsChange"));
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ outcome: "committed", actorName: "Test Admin" });
     expect(received.map(({ request }) => request.url)).toEqual([
       "/admin/v1/apply",
-      `/admin/v1/decisions/${sample.DIGESTS.preview}`,
+      `/admin/v1/attempts/${sample.DIGESTS.preview}`,
     ]);
+  });
+
+  it.each([
+    "denyConditionsFeeds",
+    "pauseConditionsFeeds",
+    "resumeConditionsFeeds",
+    "repairConditions",
+    "setConditionsCredentials",
+    "revokeConditionsCredentials",
+    "completeConditionsLogin",
+    "importConditionsLogin",
+  ] as const)("finds what %s came to by the name of the attempt", async (operation) => {
+    const found = { ...sample.decisions[1], result: { denied: ["a"] } };
+    // The service did decide, and failed at the answer.
+    answer = (request, body, response) =>
+      request.method === "GET"
+        ? json(200, { state: "decided", decision: found })(request, body, response)
+        : json(500, { error: "internal", message: "see its log" })(request, body, response);
+    const request = at(operation);
+    const payload = { ...(request.payload as object), request: ATTEMPT };
+    const response = await send({ ...request, payload });
+    expect(response.statusCode).toBe(200);
+    expect(received).toHaveLength(2);
+    expect(JSON.parse(received[0]?.body.toString() ?? "")).toMatchObject({ request: ATTEMPT });
+    expect(received[1]?.request.url).toBe(`/admin/v1/attempts/${ATTEMPT}`);
+    expect(response.json()).toMatchObject(
+      operation === "denyConditionsFeeds" ? { revision: 11, denied: ["a"] } : { id: 11 },
+    );
+    expect(mocks.audit.mock.calls[0]?.[0].details).toMatchObject({ request: ATTEMPT });
+  });
+
+  it("does not take an attempt that is still tried, or that it cannot ask about, for decided", async () => {
+    for (const state of [
+      json(200, { state: "running", decision: sample.decisions[1] }),
+      json(200, { state: "none" }),
+      json(500, {}),
+    ]) {
+      mocks.audit.mockClear();
+      answer = (request, body, response) =>
+        request.method === "GET" ? state(request, body, response) : response.destroy();
+      const response = await send(at("applyConditionsChange"));
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({ code: "CONDITIONS_UNCERTAIN" });
+      expect(mocks.audit).toHaveBeenCalledOnce();
+      expect(mocks.audit.mock.calls[0]?.[0].details).toMatchObject({ outcome: "uncertain" });
+    }
+    // The page asks again itself, as often as it likes.
+    answer = json(200, { state: "running" });
+    expect((await send(at("getConditionsAttempt"))).json()).toEqual({ state: "running" });
+  });
+
+  it("looks up what came of a change whose answer cannot be read, and records it", async () => {
+    const unreadable = json(200, { later: "format" });
+    let known: unknown = { state: "none" };
+    answer = (request, body, response) =>
+      (request.method === "GET" ? json(200, known) : unreadable)(request, body, response);
+    const lost = await send(at("repairConditions"));
+    expect(lost.json()).toMatchObject({ code: "CONDITIONS_UNCERTAIN" });
+    expect(mocks.audit.mock.calls[0]?.[0].details).toMatchObject({ outcome: "uncertain" });
+    known = { state: "decided", decision: sample.decisions[1] };
+    expect((await send(at("repairConditions"))).json()).toMatchObject({ id: 11 });
+  });
+
+  it("calls nothing uncertain that decides nothing", async () => {
+    answer = (_request, _body, response) => response.destroy();
+    for (const operation of ["previewConditionsChange", "beginConditionsLogin"] as const)
+      expect((await send(at(operation))).json()).toMatchObject({ code: "CONDITIONS_FAILED" });
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it.each(["applyConditionsChange", "denyConditionsFeeds", "setConditionsCredentials"] as const)(
@@ -395,9 +477,45 @@ describe("changes", () => {
       expect.objectContaining({
         action: "conditions.credential.set",
         targetId: "sg-lta",
-        details: { fields: 1, decision: 12, outcome: "committed", revision: 12 },
+        details: {
+          fields: 1,
+          decision: 12,
+          outcome: "committed",
+          revision: 12,
+          request: expect.any(String),
+        },
       }),
     );
+  });
+
+  it("audits an account under the one the service says it changed", async () => {
+    answer = json(200, { ...sample.decisions[0], action: "login", review: { account: "other" } });
+    const response = await send(at("completeConditionsLogin"));
+    expect(response.statusCode).toBe(200);
+    // And the service is told which one the page was about, so that it can refuse another.
+    expect(received[0]?.request.url).toBe("/admin/v1/logins/eumetsat/complete");
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "conditions.login.complete", targetId: "other" }),
+    );
+  });
+
+  it("refuses what the service's contract does, before the service is called", async () => {
+    const configuration = { format: "openconditions-configuration/1", feeds: {} };
+    for (const [operation, payload] of [
+      ["previewConditionsChange", {}],
+      ["previewConditionsChange", { change, configuration }],
+      ["previewConditionsChange", { change: { feeds: { "Not-An-Id": {} } } }],
+      ["applyConditionsChange", { ...apply, change: { feeds: { a: { cadence: { "?": 60 } } } } }],
+      ["setConditionsCredentials", { values: { "API-Key": "x" }, seen, reason: "r" }],
+      ["setConditionsCredentials", { values: { api_key: "x" }, reason: "r" }],
+      ["resumeConditionsFeeds", { ids: ["a"], reason: "r" }],
+      ["repairConditions", { reason: "   " }],
+    ] as const)
+      expect([operation, (await send({ ...at(operation), payload })).statusCode]).toEqual([
+        operation,
+        400,
+      ]);
+    expect(received).toHaveLength(0);
   });
 
   it("streams a release bundle on with the reason and the administrator", async () => {
@@ -412,14 +530,18 @@ describe("changes", () => {
     expect((await send(at("importConditionsRelease"))).statusCode).toBe(200);
     expect(received[0]?.body.toString()).toBe("bundle");
     const url = new URL(received[0]?.request.url ?? "", target.baseUrl);
-    expect(Object.fromEntries(url.searchParams)).toEqual({ actor: adminId, reason: "r" });
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      actor: adminId,
+      reason: "r",
+      request: expect.any(String),
+    });
   });
 
   it("bounds every body before the service is called", async () => {
     const large = (bytes: number) => "x".repeat(bytes);
     for (const [operation, payload] of [
       ["previewConditionsChange", { change, pad: large(4 * 1024 * 1024) }],
-      ["setConditionsCredentials", { values: { a: large(512 * 1024) }, reason: "r" }],
+      ["setConditionsCredentials", { values: { a: large(512 * 1024) }, seen, reason: "r" }],
       ["denyConditionsFeeds", { ids: ["a"], reason: large(1024 * 1024) }],
     ] as const)
       expect((await send({ ...at(operation), payload })).statusCode).toBe(413);
@@ -469,13 +591,21 @@ describe("a service that is not there", () => {
   );
 
   it("limits what one administrator may ask", async () => {
-    mocks.session.mockResolvedValue(mockAdminSession());
-    answer = json(200, sample.status);
-    const statuses = [];
-    for (let index = 0; index < 101; index += 1)
-      statuses.push((await send(at("getConditionsStatus"))).statusCode);
-    expect(statuses.filter((status) => status === 200)).toHaveLength(100);
-    expect(statuses.at(-1)).toBe(429);
+    // The bucket refills as time passes. Here it does when the test says so.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      mocks.session.mockResolvedValue(mockAdminSession());
+      answer = json(200, sample.status);
+      const ask = async () => (await send(at("getConditionsStatus"))).statusCode;
+      const statuses = [];
+      for (let index = 0; index < 101; index += 1) statuses.push(await ask());
+      expect(statuses.filter((status) => status === 200)).toHaveLength(100);
+      expect(statuses.at(-1)).toBe(429);
+      clock.mockReturnValue(Date.now() + 600);
+      expect([await ask(), await ask()]).toEqual([200, 429]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("passes on how long to wait", async () => {

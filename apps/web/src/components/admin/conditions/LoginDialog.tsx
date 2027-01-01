@@ -19,7 +19,11 @@ import {
   importConditionsLogin,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
-import type { ConditionsAccountStanding, ConditionsLoginStart } from "@openmapx/core/api-contracts";
+import type {
+  ConditionsAccountStanding,
+  ConditionsDecision,
+  ConditionsLoginStart,
+} from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
@@ -27,7 +31,9 @@ import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useConditionsAction } from "@/lib/admin/conditionsAdmin";
 import { useAdminToast } from "../shared/AdminToast";
 import { type Access, AccessChoice } from "./AccessChoice";
+import { useConditionsActions } from "./ConditionsActions";
 import { inForce } from "./conditionsDecision";
+import { LostAnswerAlert } from "./LostAnswer";
 
 /** Logs in to a provider that issues tokens, or takes over a token the operator already has. */
 export function LoginDialog({
@@ -41,30 +47,47 @@ export function LoginDialog({
   const common = useTranslations("common");
   const format = useAdminFormat();
   const showToast = useAdminToast();
-  const { pending, error, run, admin } = useConditionsAction();
+  const { pending, error, lost, open, run, ask, lookUp, admin } = useConditionsAction();
+  const { leave } = useConditionsActions();
+  const title = t("login.for", { account: account.account });
   const [start, setStart] = useState<ConditionsLoginStart | null>(null);
   const [withToken, setWithToken] = useState(false);
   const [secret, setSecret] = useState("");
   const [access, setAccess] = useState<Access | null>(null);
   const [reason, setReason] = useState("");
-  const asksAccess = account.version !== undefined;
+  const asksAccess = account.version > 0;
   const address = start ? safeHref(start.url) : undefined;
 
   const begin = async () => {
     setWithToken(false);
     setSecret("");
-    const answer = await run(async () =>
+    const answer = await ask(async () =>
       unwrapAdminResponse(await beginConditionsLogin(account.account, admin.write)),
     );
     if (answer) setStart(answer);
   };
+  const close = () => {
+    leave(title, lost);
+    onClose();
+  };
+  const settle = (decision: ConditionsDecision | undefined) => {
+    if (!decision) return;
+    showToast(t("login.done", { account: account.account }));
+    onClose();
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const given = secret.trim();
-    const why = { ...(access ? { access } : {}), reason: reason.trim() };
     setSecret("");
-    const done = await run(async () =>
-      inForce(
+    const done = await run(async (request) => {
+      const why = {
+        ...(access ? { access } : {}),
+        // What this dialog shows. The service refuses it once the account is another.
+        seen: { version: account.version, identity: account.identity },
+        reason: reason.trim(),
+        request,
+      };
+      return inForce(
         withToken
           ? unwrapAdminResponse(
               await importConditionsLogin(
@@ -81,21 +104,17 @@ export function LoginDialog({
               ),
             ),
         t,
-      ),
-    );
-    if (!done) {
-      // A code is good for one try. A new one needs a new start.
-      setStart(null);
-      return;
-    }
-    showToast(t("login.done", { account: account.account }));
-    onClose();
+      );
+    });
+    // A code is good for one try. A new one needs a new start.
+    if (!done) setStart(null);
+    settle(done);
   };
-  const entering = withToken || !!start;
+  const entering = (withToken || !!start) && !open;
   return (
-    <Dialog open onClose={onClose} busy={pending} maxWidth="sm" fullWidth>
+    <Dialog open onClose={close} busy={pending} maxWidth="sm" fullWidth>
       <form onSubmit={(event) => void submit(event)} autoComplete="off">
-        <DialogTitle>{t("login.for", { account: account.account })}</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 1 }}>
             <Typography variant="body2">{t("login.about")}</Typography>
@@ -109,7 +128,7 @@ export function LoginDialog({
                 {account.login.error}
               </Alert>
             )}
-            {!entering && (
+            {!entering && !open && (
               <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
                 <Button variant="contained" disabled={pending} onClick={() => void begin()}>
                   {t("login.begin")}
@@ -150,7 +169,12 @@ export function LoginDialog({
                   slotProps={{ htmlInput: { autoComplete: "off", maxLength: 8192 } }}
                 />
                 {asksAccess && (
-                  <AccessChoice value={access} onChange={setAccess} disabled={pending} />
+                  <AccessChoice
+                    value={access}
+                    onChange={setAccess}
+                    approved={account.approved}
+                    disabled={pending}
+                  />
                 )}
                 <TextField
                   required
@@ -164,16 +188,21 @@ export function LoginDialog({
                 />
               </>
             )}
-            {error && (
-              <Alert severity={error.code === "CONDITIONS_UNCERTAIN" ? "warning" : "error"}>
-                {error.text}
-              </Alert>
+            {lost ? (
+              <LostAnswerAlert
+                lost={lost}
+                pending={pending}
+                failed={error !== null}
+                onLookUp={() => void lookUp((decision) => inForce(decision, t)).then(settle)}
+              />
+            ) : (
+              error && <Alert severity="error">{error}</Alert>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose} disabled={pending}>
-            {common("cancel")}
+          <Button onClick={close} disabled={pending}>
+            {common(open ? "close" : "cancel")}
           </Button>
           {entering && (
             <Button

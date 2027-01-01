@@ -72,6 +72,7 @@ function LimitsForm({ capacity }: { capacity: Capacity }) {
       Math.abs(east ?? 999) <= 180 &&
       Math.abs(south ?? 999) <= 90 &&
       Math.abs(north ?? 999) <= 90 &&
+      (west ?? 0) < (east ?? 0) &&
       (south ?? 0) < (north ?? 0));
   const valid = AMOUNTS.every(positive) && boxFits;
   const submit = (event: FormEvent) => {
@@ -150,7 +151,7 @@ export function LimitsTab({ instance }: { instance: string }) {
   const errorText = useConditionsError();
   const { queries } = useConditionsAdmin();
   const { review } = useConditionsActions();
-  const { admin, run, pending, error } = useConditionsAction();
+  const { admin, ask, pending, error } = useConditionsAction();
   const costs = useQuery(queries.costs());
   const configuration = useQuery(queries.configuration());
   const [preset, setPreset] = useState<(typeof PRESETS)[number]>("regional");
@@ -160,7 +161,7 @@ export function LimitsTab({ instance }: { instance: string }) {
 
   const startFromPreset = async () => {
     const area = capacity?.area?.join(",");
-    const file = await run(async () =>
+    const file = await ask(async () =>
       unwrapAdminResponse(await getConditionsPreset(preset, area ? { area } : {}, admin.write)),
     );
     if (file) review(t("preset.review", { preset }), { configuration: file });
@@ -172,9 +173,10 @@ export function LimitsTab({ instance }: { instance: string }) {
       if (file.size > MAX_FILE_BYTES) throw new Error("too large");
       const given: unknown = JSON.parse(await file.text());
       // The same shape the service takes, so that a wrong file is refused here.
-      review(t("file.review", { file: file.name }), {
-        configuration: conditionsPreviewBodySchema.parse({ configuration: given }).configuration,
-      });
+      review(
+        t("file.review", { file: file.name }),
+        conditionsPreviewBodySchema.parse({ configuration: given }),
+      );
     } catch {
       setFileError(t("file.unreadable", { file: file.name }));
     }
@@ -242,13 +244,18 @@ export function LimitsTab({ instance }: { instance: string }) {
               </MenuItem>
             ))}
           </TextField>
-          <Button variant="outlined" disabled={pending} onClick={() => void startFromPreset()}>
+          <Button
+            variant="outlined"
+            // The area it is made for is the one that is set.
+            disabled={pending || !configuration.data}
+            onClick={() => void startFromPreset()}
+          >
             {t("preset.apply")}
           </Button>
         </Stack>
         {error && (
           <Alert severity="error" sx={{ mt: 1.5 }}>
-            {error.text}
+            {error}
           </Alert>
         )}
       </Paper>

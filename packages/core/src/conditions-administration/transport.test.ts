@@ -2,7 +2,15 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyChange, denyFeeds, getCosts, setCredentials } from "./index";
+import {
+  applyChange,
+  denyFeeds,
+  getCosts,
+  listDecisions,
+  repairInstance,
+  setCredentials,
+} from "./index";
+import { decisions } from "./testing";
 import { ConditionsAdministrationError, type ConditionsAdministrationTarget } from "./transport";
 
 const token = "management-token-that-no-answer-may-carry-0001";
@@ -88,7 +96,7 @@ describe("conditions administration transport", () => {
     const error = await failure(
       setCredentials(
         "sg-lta",
-        { values: { key: "s3cret-value" }, ...who },
+        { values: { key: "s3cret-value" }, seen: { version: 0, identity: 0 }, ...who },
         {
           ...target,
           secrets: ["s3cret-value"],
@@ -131,6 +139,45 @@ describe("conditions administration transport", () => {
     const change = { change: {}, expected: { revision: 1, digest: "a".repeat(64) }, ...who };
     expect((await failure(applyChange(change, target))).failure).toBe("uncertain");
     expect((await failure(getCosts(target))).failure).toBe("invalid");
+  });
+
+  it("leaves a change uncertain that the service failed at, but not one a provider refused", async () => {
+    let answer: [number, object] = [500, { error: "internal", message: "see its log" }];
+    const target = await serve((_request, response) => json(response, ...answer));
+    const repair = () => failure(repairInstance(who, target));
+    // It may fail after it has decided.
+    expect(await repair()).toMatchObject({ failure: "uncertain", status: 500, kind: "internal" });
+    answer = [503, {}];
+    expect((await repair()).failure).toBe("uncertain");
+    answer = [502, { error: "provider", message: "the provider refused it" }];
+    expect(await repair()).toMatchObject({ failure: "refused", kind: "provider" });
+    answer = [422, { error: "invalid", message: "no" }];
+    expect((await repair()).failure).toBe("refused");
+  });
+
+  it("gives no more of an answer than the contract describes, and no secret in what it does", async () => {
+    const decision = {
+      ...decisions[0],
+      // As a later service, or a faulty one, might have it.
+      token,
+      reason: `entered s3cret-value with ${token}`,
+      review: { account: "sg-lta", values: { key: "s3cret-value" } },
+      result: { version: 2, refreshToken: "s3cret-value", blockers: [] },
+    };
+    const target = await serve((_request, response) => json(response, 200, decision));
+    const answer = await setCredentials(
+      "sg-lta",
+      { values: { key: "s3cret-value" }, seen: { version: 1, identity: 1 }, ...who },
+      { ...target, secrets: ["s3cret-value"] },
+    );
+    expect(answer.review).toEqual({ account: "sg-lta" });
+    expect(answer.result).toEqual({ version: 2, blockers: [] });
+    expect(answer.reason).toBe("entered [redacted] with [redacted]");
+    expect(JSON.stringify(answer)).not.toContain("s3cret-value");
+
+    await new Promise((resolve) => server?.close(resolve));
+    const list = await serve((_request, response) => json(response, 200, [decision]));
+    expect(JSON.stringify(await listDecisions({}, list))).not.toContain(token);
   });
 
   it("does not repeat a refusal that is not one", async () => {

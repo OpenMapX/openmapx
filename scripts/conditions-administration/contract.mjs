@@ -8,6 +8,7 @@ const OPERATIONS = [
   "completeLogin",
   "denyFeeds",
   "exportConfiguration",
+  "getAttempt",
   "getCosts",
   "getDecision",
   "getFeed",
@@ -27,30 +28,36 @@ const OPERATIONS = [
   "setCredentials",
 ];
 
-/** The names shared answers and parts of them get, by the place they are first found. */
+/** The names of the answers the document describes inline, because requests take the same shape closed. */
 const NAMES = {
-  Decision: ["getDecision"],
-  Intake: ["checkRelease"],
-  InstanceStatus: ["getStatus"],
-  FeedDetail: ["getFeed"],
-  Configuration: ["exportConfiguration"],
-  Costs: ["getCosts"],
-  ChangePreview: ["previewChange"],
-  Denial: ["denyFeeds"],
-  LoginStart: ["beginLogin"],
-  Rollback: ["getRollback"],
-  FeedView: ["listFeeds", "items"],
-  Account: ["listAccounts", "items"],
-  CapacityPreview: ["previewChange", "properties", "capacity"],
+  Configuration: "exportConfiguration",
+  Rollback: "getRollback",
+};
+
+/** The names for what stands in a path, by the operation and parameter that describe it. */
+const PATH_PARTS = {
+  FeedId: ["getFeed", "id"],
+  AccountId: ["setCredentials", "account"],
+  PreviewDigest: ["getDecision", "preview"],
+  AttemptKey: ["getAttempt", "key"],
 };
 
 const JSON_TYPE = "application/json";
+const REFERENCE = "#/components/schemas/";
+
+const isObject = (value) => value !== null && typeof value === "object";
+
+/** The shapes a request can have: a document says by `anyOf` where there is more than one. */
+const formsOf = (schema) => schema.anyOf ?? [schema];
 
 /** Whether a request's every object refuses what it does not know, as the publisher declares it. */
 function assertClosed(schema, where) {
-  if (!schema || typeof schema !== "object") return;
+  if (!isObject(schema)) return;
+  if (schema.$ref) throw new Error(`The administration request ${where} shares ${schema.$ref}`);
   if (schema.properties && schema.additionalProperties !== false)
     throw new Error(`The administration request ${where} accepts unknown fields`);
+  if (schema.propertyNames?.enum)
+    throw new Error(`The administration request ${where} lists the names it takes`);
   for (const [key, value] of Object.entries(schema)) assertClosed(value, `${where}.${key}`);
 }
 
@@ -60,7 +67,7 @@ function assertClosed(schema, where) {
  * refused as a whole. Its text says what an unknown code means.
  */
 function openCodes(schema) {
-  if (!schema || typeof schema !== "object") return;
+  if (!isObject(schema)) return;
   const { properties } = schema;
   if (properties?.message?.type === "string" || properties?.what?.type === "string")
     for (const property of Object.values(properties))
@@ -68,13 +75,32 @@ function openCodes(schema) {
   for (const value of Object.values(schema)) openCodes(value);
 }
 
+/** An answer may gain fields anywhere, whatever a request with the same shape refuses. */
+function openAnswer(schema) {
+  if (!isObject(schema)) return;
+  if (schema.properties && schema.additionalProperties === false)
+    delete schema.additionalProperties;
+  for (const value of Object.values(schema)) openAnswer(value);
+}
+
+/** What the host's own route takes: the same without who acts, whom the session names. */
+function withoutActor(schema) {
+  const forms = formsOf(schema).map(({ properties, required, ...form }) => {
+    const { actor: _, ...rest } = properties;
+    return { ...form, properties: rest, required: required.filter((name) => name !== "actor") };
+  });
+  return schema.anyOf ? { ...schema, anyOf: forms } : forms[0];
+}
+
 /**
  * The publisher's document with a name for each answer and request, so that
- * one shape is generated once. The document describes them inline, and nothing
- * about them changes here but the codes that are opened.
+ * one shape is generated once. Each request with an actor gets a second shape
+ * without it, for the host's own route. Nothing else changes here but what an
+ * answer may gain: fields, and the codes that are opened.
  */
 export function buildContract(document) {
   const source = structuredClone(document);
+  const { schemas } = source.components;
   const operations = new Map(
     Object.values(source.paths).flatMap((item) =>
       Object.values(item).map((operation) => [operation.operationId, operation]),
@@ -84,38 +110,55 @@ export function buildContract(document) {
   if (!isDeepStrictEqual(found, OPERATIONS))
     throw new Error(`The administration document has other operations: ${found.join(", ")}`);
 
-  const answerOf = (id) => operations.get(id).responses[200].content[JSON_TYPE];
-  for (const id of operations.keys()) openCodes(answerOf(id).schema);
-  const named = Object.entries(NAMES).map(([name, [id, ...path]]) => {
-    const schema = path.reduce((value, key) => value?.[key], answerOf(id).schema);
-    if (!schema) throw new Error(`The administration document has no ${name}`);
-    return [name, structuredClone(schema)];
-  });
-  // A named shape is replaced wherever it appears, in another one too.
-  const replace = (value, self) => {
-    if (!value || typeof value !== "object") return value;
-    for (const [name, schema] of named)
-      if (name !== self && isDeepStrictEqual(value, schema))
-        return { $ref: `#/components/schemas/${name}` };
-    return Array.isArray(value)
-      ? value.map((entry) => replace(entry))
-      : Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, replace(entry)]));
-  };
-  const schemas = Object.fromEntries(named.map(([name, schema]) => [name, replace(schema, name)]));
+  const answers = [...operations.values()].map(
+    ({ responses }) => responses[200].content[JSON_TYPE],
+  );
+  for (const schema of [...Object.values(schemas), ...answers.map((answer) => answer.schema)]) {
+    openCodes(schema);
+    openAnswer(schema);
+  }
+  for (const [name, id] of Object.entries(NAMES)) {
+    const { schema } = operations.get(id).responses[200].content[JSON_TYPE];
+    schemas[name] = schema;
+    for (const answer of answers)
+      if (isDeepStrictEqual(answer.schema, schema)) answer.schema = { $ref: REFERENCE + name };
+  }
+  for (const [name, [id, part]] of Object.entries(PATH_PARTS))
+    schemas[name] = operations.get(id).parameters.find((given) => given.name === part).schema;
   for (const [id, operation] of operations) {
     // The transport names the instance on every request.
     operation.parameters = operation.parameters?.filter(
       ({ $ref }) => $ref !== "#/components/parameters/instance",
     );
-    const answer = answerOf(id);
-    answer.schema = replace(answer.schema);
     const body = operation.requestBody?.content?.[JSON_TYPE];
     if (!body) continue;
-    const name = `${id[0].toUpperCase()}${id.slice(1)}Request`;
-    assertClosed(body.schema, name);
-    schemas[name] = body.schema;
-    body.schema = { $ref: `#/components/schemas/${name}` };
+    const name = `${id[0].toUpperCase()}${id.slice(1)}`;
+    assertClosed(body.schema, `${name}Request`);
+    schemas[`${name}Request`] = body.schema;
+    if (formsOf(body.schema).every(({ properties }) => properties.actor))
+      schemas[`${name}Body`] = withoutActor(structuredClone(body.schema));
+    body.schema = { $ref: `${REFERENCE}${name}Request` };
   }
-  source.components.schemas = { ...source.components.schemas, ...schemas };
   return source;
+}
+
+/**
+ * Takes the patterns that the names in an open object have to match out of a
+ * shape, in the order the generator writes those objects. It knows no such rule
+ * and would leave it out without a word, so the client checks it by what is found here.
+ */
+export function takeKeyPatterns(schema, found = []) {
+  if (!isObject(schema) || schema.$ref) return found;
+  if (schema.propertyNames) {
+    // A list of names stands in answers alone, where a name may be added to it.
+    const { type, pattern, enum: _, description: __, ...rest } = schema.propertyNames;
+    if (type !== "string" || Object.keys(rest).length > 0)
+      throw new Error(
+        "The administration document restricts names in a way the client cannot check",
+      );
+    found.push(pattern ?? null);
+    delete schema.propertyNames;
+  }
+  for (const value of Object.values(schema)) takeKeyPatterns(value, found);
+  return found;
 }

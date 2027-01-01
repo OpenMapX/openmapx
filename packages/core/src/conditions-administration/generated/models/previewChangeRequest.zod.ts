@@ -3,386 +3,414 @@
 // Upstream contract: AGPL-3.0-or-later; see schema/NOTICE.md.
 import * as zod from "zod";
 
-export const previewChangeRequestChangeReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
-export const previewChangeRequestChangeFeedsOneCadenceOneExclusiveMin = 0;
-export const previewChangeRequestChangeFeedsOneCadenceOneMax = 2678400;
+export const previewChangeRequestOneChangeReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
+export const previewChangeRequestOneChangeFeedsOneCadenceOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeFeedsOneCadenceOneMax = 2678400;
 
-export const previewChangeRequestChangeFeedsOneOptionsPerMinuteExclusiveMin = 0;
-export const previewChangeRequestChangeFeedsOneOptionsPerMinuteMax = 9007199254740991;
+export const previewChangeRequestOneChangeFeedsOneOptionsPerMinuteExclusiveMin = 0;
+export const previewChangeRequestOneChangeFeedsOneOptionsPerMinuteMax = 9007199254740991;
 
-export const previewChangeRequestChangeFeedsOneOptionsOutputsItemMax = 40;
+export const previewChangeRequestOneChangeFeedsOneOptionsOutputsItemMax = 40;
 
-export const previewChangeRequestChangeFeedsOneOptionsOutputsMax = 20;
+export const previewChangeRequestOneChangeFeedsOneOptionsOutputsMax = 20;
 
-export const previewChangeRequestChangeFeedsOneOptionsUsesMin = 1;
+export const previewChangeRequestOneChangeFeedsOneOptionsUsesMin = 1;
 
-export const previewChangeRequestChangeFeedsOneReviewMax = 100;
+export const previewChangeRequestOneChangeFeedsOneReviewMax = 100;
 
-export const previewChangeRequestChangeLocalOneDomainMax = 40;
+export const previewChangeRequestOneChangeLocalOneDomainMax = 40;
 
-export const previewChangeRequestChangeLocalOneRegionMax = 10;
+export const previewChangeRequestOneChangeLocalOneRegionMax = 10;
 
-export const previewChangeRequestChangeCapacityAreaOne0ItemMin = -180;
-export const previewChangeRequestChangeCapacityAreaOne0ItemMax = 180;
+export const previewChangeRequestOneChangeCapacityAreaOne0ItemMin = -180;
+export const previewChangeRequestOneChangeCapacityAreaOne0ItemMax = 180;
 
-export const previewChangeRequestChangeCapacityAreaOne1ItemMin = -90;
-export const previewChangeRequestChangeCapacityAreaOne1ItemMax = 90;
+export const previewChangeRequestOneChangeCapacityAreaOne1ItemMin = -90;
+export const previewChangeRequestOneChangeCapacityAreaOne1ItemMax = 90;
 
-export const previewChangeRequestChangeCapacityAreaOne2ItemMin = -180;
-export const previewChangeRequestChangeCapacityAreaOne2ItemMax = 180;
+export const previewChangeRequestOneChangeCapacityAreaOne2ItemMin = -180;
+export const previewChangeRequestOneChangeCapacityAreaOne2ItemMax = 180;
 
-export const previewChangeRequestChangeCapacityAreaOne3ItemMin = -90;
-export const previewChangeRequestChangeCapacityAreaOne3ItemMax = 90;
+export const previewChangeRequestOneChangeCapacityAreaOne3ItemMin = -90;
+export const previewChangeRequestOneChangeCapacityAreaOne3ItemMax = 90;
 
-export const previewChangeRequestChangeCapacityDatabaseBytesOneExclusiveMin = 0;
-export const previewChangeRequestChangeCapacityDatabaseBytesOneMax = 9007199254740991;
+export const previewChangeRequestOneChangeCapacityDatabaseBytesOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityDatabaseBytesOneMax = 9007199254740991;
 
-export const previewChangeRequestChangeCapacityReserveBytesOneExclusiveMin = 0;
-export const previewChangeRequestChangeCapacityReserveBytesOneMax = 9007199254740991;
+export const previewChangeRequestOneChangeCapacityReserveBytesOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityReserveBytesOneMax = 9007199254740991;
 
-export const previewChangeRequestChangeCapacityDatabaseWritesPerDayOneExclusiveMin = 0;
-export const previewChangeRequestChangeCapacityDatabaseWritesPerDayOneMax = 9007199254740991;
+export const previewChangeRequestOneChangeCapacityDatabaseWritesPerDayOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityDatabaseWritesPerDayOneMax = 9007199254740991;
 
-export const previewChangeRequestChangeCapacityDeviceWritesPerDayOneExclusiveMin = 0;
-export const previewChangeRequestChangeCapacityDeviceWritesPerDayOneMax = 9007199254740991;
+export const previewChangeRequestOneChangeCapacityDeviceWritesPerDayOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityDeviceWritesPerDayOneMax = 9007199254740991;
 
-export const previewChangeRequestChangeCapacityDeviceWriteFactorOneExclusiveMin = 0;
-export const previewChangeRequestChangeCapacityDeviceWriteFactorOneMax = 1000;
+export const previewChangeRequestOneChangeCapacityDeviceWriteFactorOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityDeviceWriteFactorOneMax = 1000;
 
-export const previewChangeRequestChangeCapacityDownloadPerDayOneExclusiveMin = 0;
-export const previewChangeRequestChangeCapacityDownloadPerDayOneMax = 9007199254740991;
+export const previewChangeRequestOneChangeCapacityDownloadPerDayOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityDownloadPerDayOneMax = 9007199254740991;
 
-export const previewChangeRequestConfigurationReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
-export const previewChangeRequestConfigurationReleaseSequenceExclusiveMin = 0;
-export const previewChangeRequestConfigurationReleaseSequenceMax = 9007199254740991;
+export const previewChangeRequestOneRetainedItemRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const previewChangeRequestOneRetainedMax = 1000;
 
-export const previewChangeRequestConfigurationFeedsCadenceOneExclusiveMin = 0;
-export const previewChangeRequestConfigurationFeedsCadenceOneMax = 2678400;
+export const previewChangeRequestTwoConfigurationReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
+export const previewChangeRequestTwoConfigurationReleaseSequenceExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationReleaseSequenceMax = 9007199254740991;
 
-export const previewChangeRequestConfigurationFeedsOptionsPerMinuteExclusiveMin = 0;
-export const previewChangeRequestConfigurationFeedsOptionsPerMinuteMax = 9007199254740991;
+export const previewChangeRequestTwoConfigurationFeedsCadenceOneExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationFeedsCadenceOneMax = 2678400;
 
-export const previewChangeRequestConfigurationFeedsOptionsOutputsItemMax = 40;
+export const previewChangeRequestTwoConfigurationFeedsOptionsPerMinuteExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationFeedsOptionsPerMinuteMax = 9007199254740991;
 
-export const previewChangeRequestConfigurationFeedsOptionsOutputsMax = 20;
+export const previewChangeRequestTwoConfigurationFeedsOptionsOutputsItemMax = 40;
 
-export const previewChangeRequestConfigurationFeedsOptionsUsesMin = 1;
+export const previewChangeRequestTwoConfigurationFeedsOptionsOutputsMax = 20;
 
-export const previewChangeRequestConfigurationFeedsReviewMax = 100;
+export const previewChangeRequestTwoConfigurationFeedsOptionsUsesMin = 1;
 
-export const previewChangeRequestConfigurationLocalItemDomainMax = 40;
+export const previewChangeRequestTwoConfigurationFeedsReviewMax = 100;
 
-export const previewChangeRequestConfigurationLocalItemRegionMax = 10;
+export const previewChangeRequestTwoConfigurationLocalItemDomainMax = 40;
 
-export const previewChangeRequestConfigurationCapacityArea0ItemMin = -180;
-export const previewChangeRequestConfigurationCapacityArea0ItemMax = 180;
+export const previewChangeRequestTwoConfigurationLocalItemRegionMax = 10;
 
-export const previewChangeRequestConfigurationCapacityArea1ItemMin = -90;
-export const previewChangeRequestConfigurationCapacityArea1ItemMax = 90;
+export const previewChangeRequestTwoConfigurationCapacityArea0ItemMin = -180;
+export const previewChangeRequestTwoConfigurationCapacityArea0ItemMax = 180;
 
-export const previewChangeRequestConfigurationCapacityArea2ItemMin = -180;
-export const previewChangeRequestConfigurationCapacityArea2ItemMax = 180;
+export const previewChangeRequestTwoConfigurationCapacityArea1ItemMin = -90;
+export const previewChangeRequestTwoConfigurationCapacityArea1ItemMax = 90;
 
-export const previewChangeRequestConfigurationCapacityArea3ItemMin = -90;
-export const previewChangeRequestConfigurationCapacityArea3ItemMax = 90;
+export const previewChangeRequestTwoConfigurationCapacityArea2ItemMin = -180;
+export const previewChangeRequestTwoConfigurationCapacityArea2ItemMax = 180;
 
-export const previewChangeRequestConfigurationCapacityDatabaseBytesExclusiveMin = 0;
-export const previewChangeRequestConfigurationCapacityDatabaseBytesMax = 9007199254740991;
+export const previewChangeRequestTwoConfigurationCapacityArea3ItemMin = -90;
+export const previewChangeRequestTwoConfigurationCapacityArea3ItemMax = 90;
 
-export const previewChangeRequestConfigurationCapacityReserveBytesExclusiveMin = 0;
-export const previewChangeRequestConfigurationCapacityReserveBytesMax = 9007199254740991;
+export const previewChangeRequestTwoConfigurationCapacityDatabaseBytesExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityDatabaseBytesMax = 9007199254740991;
 
-export const previewChangeRequestConfigurationCapacityDatabaseWritesPerDayExclusiveMin = 0;
-export const previewChangeRequestConfigurationCapacityDatabaseWritesPerDayMax = 9007199254740991;
+export const previewChangeRequestTwoConfigurationCapacityReserveBytesExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityReserveBytesMax = 9007199254740991;
 
-export const previewChangeRequestConfigurationCapacityDeviceWritesPerDayExclusiveMin = 0;
-export const previewChangeRequestConfigurationCapacityDeviceWritesPerDayMax = 9007199254740991;
+export const previewChangeRequestTwoConfigurationCapacityDatabaseWritesPerDayExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityDatabaseWritesPerDayMax = 9007199254740991;
 
-export const previewChangeRequestConfigurationCapacityDeviceWriteFactorExclusiveMin = 0;
-export const previewChangeRequestConfigurationCapacityDeviceWriteFactorMax = 1000;
+export const previewChangeRequestTwoConfigurationCapacityDeviceWritesPerDayExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityDeviceWritesPerDayMax = 9007199254740991;
 
-export const previewChangeRequestConfigurationCapacityDownloadPerDayExclusiveMin = 0;
-export const previewChangeRequestConfigurationCapacityDownloadPerDayMax = 9007199254740991;
+export const previewChangeRequestTwoConfigurationCapacityDeviceWriteFactorExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityDeviceWriteFactorMax = 1000;
 
-export const PreviewChangeRequest = zod.strictObject({
-  change: zod
-    .strictObject({
-      release: zod
-        .strictObject({
-          digest: zod.string().regex(previewChangeRequestChangeReleaseDigestRegExp).optional(),
-          pinned: zod.boolean().optional(),
-          downgrade: zod.literal(true).optional(),
-        })
-        .optional(),
-      feeds: zod
-        .record(
-          zod.string(),
-          zod.union([
-            zod.strictObject({
-              role: zod.enum(["primary", "heavy"]).optional(),
-              paused: zod.boolean().optional(),
-              cadence: zod
-                .record(
-                  zod.string(),
-                  zod.union([
-                    zod
+export const previewChangeRequestTwoConfigurationCapacityDownloadPerDayExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityDownloadPerDayMax = 9007199254740991;
+
+export const previewChangeRequestTwoRetainedItemRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const previewChangeRequestTwoRetainedMax = 1000;
+
+export const PreviewChangeRequest = zod.union([
+  zod.strictObject({
+    change: zod
+      .strictObject({
+        release: zod
+          .strictObject({
+            digest: zod.string().regex(previewChangeRequestOneChangeReleaseDigestRegExp).optional(),
+            pinned: zod.boolean().optional(),
+            downgrade: zod.literal(true).optional(),
+          })
+          .optional(),
+        feeds: zod
+          .record(
+            zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
+            zod.union([
+              zod.strictObject({
+                role: zod.enum(["primary", "heavy"]).optional(),
+                paused: zod.boolean().optional(),
+                cadence: zod
+                  .record(
+                    zod.string().regex(new RegExp("^[a-zA-Z0-9_-]{1,64}$")),
+                    zod.union([
+                      zod
+                        .int()
+                        .gt(previewChangeRequestOneChangeFeedsOneCadenceOneExclusiveMin)
+                        .max(previewChangeRequestOneChangeFeedsOneCadenceOneMax),
+                      zod.null(),
+                    ]),
+                  )
+                  .optional(),
+                options: zod
+                  .strictObject({
+                    perMinute: zod
                       .int()
-                      .gt(previewChangeRequestChangeFeedsOneCadenceOneExclusiveMin)
-                      .max(previewChangeRequestChangeFeedsOneCadenceOneMax),
-                    zod.null(),
-                  ]),
-                )
-                .optional(),
-              options: zod
-                .strictObject({
-                  perMinute: zod
-                    .int()
-                    .gt(previewChangeRequestChangeFeedsOneOptionsPerMinuteExclusiveMin)
-                    .max(previewChangeRequestChangeFeedsOneOptionsPerMinuteMax)
-                    .optional(),
-                  keepRaw: zod.literal(false).optional(),
-                  outputs: zod
-                    .array(
-                      zod.string().max(previewChangeRequestChangeFeedsOneOptionsOutputsItemMax),
-                    )
-                    .max(previewChangeRequestChangeFeedsOneOptionsOutputsMax)
-                    .optional(),
-                  uses: zod
-                    .array(zod.enum(["display", "routing"]))
-                    .min(previewChangeRequestChangeFeedsOneOptionsUsesMin)
-                    .optional(),
-                })
-                .optional(),
-              review: zod.string().max(previewChangeRequestChangeFeedsOneReviewMax).optional(),
-              retained: zod.literal(true).optional(),
-              approve: zod.literal(false).optional(),
-            }),
-            zod.null(),
-          ]),
-        )
-        .optional(),
-      local: zod
-        .record(
-          zod.string(),
-          zod.union([
-            zod.strictObject({
-              domain: zod.string().max(previewChangeRequestChangeLocalOneDomainMax),
-              region: zod.string().max(previewChangeRequestChangeLocalOneRegionMax),
-              definition: zod.record(zod.string(), zod.unknown()),
-            }),
-            zod.null(),
-          ]),
-        )
-        .optional(),
-      capacity: zod
-        .strictObject({
-          area: zod
-            .union([
-              zod.tuple([
-                zod
-                  .number()
-                  .min(previewChangeRequestChangeCapacityAreaOne0ItemMin)
-                  .max(previewChangeRequestChangeCapacityAreaOne0ItemMax),
-                zod
-                  .number()
-                  .min(previewChangeRequestChangeCapacityAreaOne1ItemMin)
-                  .max(previewChangeRequestChangeCapacityAreaOne1ItemMax),
-                zod
-                  .number()
-                  .min(previewChangeRequestChangeCapacityAreaOne2ItemMin)
-                  .max(previewChangeRequestChangeCapacityAreaOne2ItemMax),
-                zod
-                  .number()
-                  .min(previewChangeRequestChangeCapacityAreaOne3ItemMin)
-                  .max(previewChangeRequestChangeCapacityAreaOne3ItemMax),
-              ]),
+                      .gt(previewChangeRequestOneChangeFeedsOneOptionsPerMinuteExclusiveMin)
+                      .max(previewChangeRequestOneChangeFeedsOneOptionsPerMinuteMax)
+                      .optional(),
+                    keepRaw: zod.literal(false).optional(),
+                    outputs: zod
+                      .array(
+                        zod
+                          .string()
+                          .max(previewChangeRequestOneChangeFeedsOneOptionsOutputsItemMax),
+                      )
+                      .max(previewChangeRequestOneChangeFeedsOneOptionsOutputsMax)
+                      .optional(),
+                    uses: zod
+                      .array(zod.enum(["display", "routing"]))
+                      .min(previewChangeRequestOneChangeFeedsOneOptionsUsesMin)
+                      .optional(),
+                  })
+                  .optional(),
+                review: zod.string().max(previewChangeRequestOneChangeFeedsOneReviewMax).optional(),
+                retained: zod.literal(true).optional(),
+                approve: zod.literal(false).optional(),
+              }),
               zod.null(),
-            ])
-            .optional(),
-          databaseBytes: zod
-            .union([
-              zod
-                .int()
-                .gt(previewChangeRequestChangeCapacityDatabaseBytesOneExclusiveMin)
-                .max(previewChangeRequestChangeCapacityDatabaseBytesOneMax),
+            ]),
+          )
+          .optional(),
+        local: zod
+          .record(
+            zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
+            zod.union([
+              zod.strictObject({
+                domain: zod.string().max(previewChangeRequestOneChangeLocalOneDomainMax),
+                region: zod.string().max(previewChangeRequestOneChangeLocalOneRegionMax),
+                definition: zod.record(zod.string(), zod.unknown()),
+              }),
               zod.null(),
-            ])
-            .optional(),
-          reserveBytes: zod
-            .union([
-              zod
-                .int()
-                .gt(previewChangeRequestChangeCapacityReserveBytesOneExclusiveMin)
-                .max(previewChangeRequestChangeCapacityReserveBytesOneMax),
-              zod.null(),
-            ])
-            .optional(),
-          databaseWritesPerDay: zod
-            .union([
-              zod
-                .int()
-                .gt(previewChangeRequestChangeCapacityDatabaseWritesPerDayOneExclusiveMin)
-                .max(previewChangeRequestChangeCapacityDatabaseWritesPerDayOneMax),
-              zod.null(),
-            ])
-            .optional(),
-          deviceWritesPerDay: zod
-            .union([
-              zod
-                .int()
-                .gt(previewChangeRequestChangeCapacityDeviceWritesPerDayOneExclusiveMin)
-                .max(previewChangeRequestChangeCapacityDeviceWritesPerDayOneMax),
-              zod.null(),
-            ])
-            .optional(),
-          deviceWriteFactor: zod
-            .union([
-              zod
-                .number()
-                .gt(previewChangeRequestChangeCapacityDeviceWriteFactorOneExclusiveMin)
-                .max(previewChangeRequestChangeCapacityDeviceWriteFactorOneMax),
-              zod.null(),
-            ])
-            .optional(),
-          downloadPerDay: zod
-            .union([
-              zod
-                .int()
-                .gt(previewChangeRequestChangeCapacityDownloadPerDayOneExclusiveMin)
-                .max(previewChangeRequestChangeCapacityDownloadPerDayOneMax),
-              zod.null(),
-            ])
-            .optional(),
-        })
-        .optional(),
-    })
-    .optional()
-    .describe("Touches only what it names"),
-  configuration: zod
-    .strictObject({
-      format: zod.literal("openconditions-configuration/1"),
-      instance: zod.string().optional(),
-      release: zod
-        .strictObject({
-          digest: zod
-            .string()
-            .regex(previewChangeRequestConfigurationReleaseDigestRegExp)
-            .optional(),
-          sequence: zod
-            .int()
-            .gt(previewChangeRequestConfigurationReleaseSequenceExclusiveMin)
-            .max(previewChangeRequestConfigurationReleaseSequenceMax)
-            .optional(),
-          pinned: zod.boolean().optional(),
-        })
-        .optional(),
-      feeds: zod.record(
-        zod.string(),
-        zod.strictObject({
-          role: zod.enum(["primary", "heavy"]).optional(),
-          paused: zod.boolean().optional(),
-          cadence: zod
-            .record(
-              zod.string(),
-              zod.union([
+            ]),
+          )
+          .optional(),
+        capacity: zod
+          .strictObject({
+            area: zod
+              .union([
+                zod.tuple([
+                  zod
+                    .number()
+                    .min(previewChangeRequestOneChangeCapacityAreaOne0ItemMin)
+                    .max(previewChangeRequestOneChangeCapacityAreaOne0ItemMax),
+                  zod
+                    .number()
+                    .min(previewChangeRequestOneChangeCapacityAreaOne1ItemMin)
+                    .max(previewChangeRequestOneChangeCapacityAreaOne1ItemMax),
+                  zod
+                    .number()
+                    .min(previewChangeRequestOneChangeCapacityAreaOne2ItemMin)
+                    .max(previewChangeRequestOneChangeCapacityAreaOne2ItemMax),
+                  zod
+                    .number()
+                    .min(previewChangeRequestOneChangeCapacityAreaOne3ItemMin)
+                    .max(previewChangeRequestOneChangeCapacityAreaOne3ItemMax),
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            databaseBytes: zod
+              .union([
                 zod
                   .int()
-                  .gt(previewChangeRequestConfigurationFeedsCadenceOneExclusiveMin)
-                  .max(previewChangeRequestConfigurationFeedsCadenceOneMax),
+                  .gt(previewChangeRequestOneChangeCapacityDatabaseBytesOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityDatabaseBytesOneMax),
                 zod.null(),
-              ]),
-            )
-            .optional(),
-          options: zod
-            .strictObject({
-              perMinute: zod
-                .int()
-                .gt(previewChangeRequestConfigurationFeedsOptionsPerMinuteExclusiveMin)
-                .max(previewChangeRequestConfigurationFeedsOptionsPerMinuteMax)
-                .optional(),
-              keepRaw: zod.literal(false).optional(),
-              outputs: zod
-                .array(
-                  zod.string().max(previewChangeRequestConfigurationFeedsOptionsOutputsItemMax),
-                )
-                .max(previewChangeRequestConfigurationFeedsOptionsOutputsMax)
-                .optional(),
-              uses: zod
-                .array(zod.enum(["display", "routing"]))
-                .min(previewChangeRequestConfigurationFeedsOptionsUsesMin)
-                .optional(),
-            })
-            .optional(),
-          review: zod.string().max(previewChangeRequestConfigurationFeedsReviewMax).optional(),
-        }),
+              ])
+              .optional(),
+            reserveBytes: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityReserveBytesOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityReserveBytesOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            databaseWritesPerDay: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityDatabaseWritesPerDayOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityDatabaseWritesPerDayOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            deviceWritesPerDay: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityDeviceWritesPerDayOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityDeviceWritesPerDayOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            deviceWriteFactor: zod
+              .union([
+                zod
+                  .number()
+                  .gt(previewChangeRequestOneChangeCapacityDeviceWriteFactorOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityDeviceWriteFactorOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            downloadPerDay: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityDownloadPerDayOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityDownloadPerDayOneMax),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .optional(),
+      })
+      .describe("Touches only what it names"),
+    retained: zod
+      .array(zod.string().regex(previewChangeRequestOneRetainedItemRegExp))
+      .max(previewChangeRequestOneRetainedMax)
+      .optional()
+      .describe(
+        "The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves",
       ),
-      local: zod
-        .array(
+  }),
+  zod.strictObject({
+    configuration: zod
+      .strictObject({
+        format: zod.literal("openconditions-configuration/1"),
+        instance: zod.string().optional(),
+        release: zod
+          .strictObject({
+            digest: zod
+              .string()
+              .regex(previewChangeRequestTwoConfigurationReleaseDigestRegExp)
+              .optional(),
+            sequence: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationReleaseSequenceExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationReleaseSequenceMax)
+              .optional(),
+            pinned: zod.boolean().optional(),
+          })
+          .optional(),
+        feeds: zod.record(
+          zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
           zod.strictObject({
-            domain: zod.string().max(previewChangeRequestConfigurationLocalItemDomainMax),
-            region: zod.string().max(previewChangeRequestConfigurationLocalItemRegionMax),
-            definition: zod.record(zod.string(), zod.unknown()),
+            role: zod.enum(["primary", "heavy"]).optional(),
+            paused: zod.boolean().optional(),
+            cadence: zod
+              .record(
+                zod.string().regex(new RegExp("^[a-zA-Z0-9_-]{1,64}$")),
+                zod.union([
+                  zod
+                    .int()
+                    .gt(previewChangeRequestTwoConfigurationFeedsCadenceOneExclusiveMin)
+                    .max(previewChangeRequestTwoConfigurationFeedsCadenceOneMax),
+                  zod.null(),
+                ]),
+              )
+              .optional(),
+            options: zod
+              .strictObject({
+                perMinute: zod
+                  .int()
+                  .gt(previewChangeRequestTwoConfigurationFeedsOptionsPerMinuteExclusiveMin)
+                  .max(previewChangeRequestTwoConfigurationFeedsOptionsPerMinuteMax)
+                  .optional(),
+                keepRaw: zod.literal(false).optional(),
+                outputs: zod
+                  .array(
+                    zod
+                      .string()
+                      .max(previewChangeRequestTwoConfigurationFeedsOptionsOutputsItemMax),
+                  )
+                  .max(previewChangeRequestTwoConfigurationFeedsOptionsOutputsMax)
+                  .optional(),
+                uses: zod
+                  .array(zod.enum(["display", "routing"]))
+                  .min(previewChangeRequestTwoConfigurationFeedsOptionsUsesMin)
+                  .optional(),
+              })
+              .optional(),
+            review: zod.string().max(previewChangeRequestTwoConfigurationFeedsReviewMax).optional(),
           }),
-        )
-        .optional(),
-      capacity: zod
-        .strictObject({
-          area: zod
-            .tuple([
-              zod
-                .number()
-                .min(previewChangeRequestConfigurationCapacityArea0ItemMin)
-                .max(previewChangeRequestConfigurationCapacityArea0ItemMax),
-              zod
-                .number()
-                .min(previewChangeRequestConfigurationCapacityArea1ItemMin)
-                .max(previewChangeRequestConfigurationCapacityArea1ItemMax),
-              zod
-                .number()
-                .min(previewChangeRequestConfigurationCapacityArea2ItemMin)
-                .max(previewChangeRequestConfigurationCapacityArea2ItemMax),
-              zod
-                .number()
-                .min(previewChangeRequestConfigurationCapacityArea3ItemMin)
-                .max(previewChangeRequestConfigurationCapacityArea3ItemMax),
-            ])
-            .optional(),
-          databaseBytes: zod
-            .int()
-            .gt(previewChangeRequestConfigurationCapacityDatabaseBytesExclusiveMin)
-            .max(previewChangeRequestConfigurationCapacityDatabaseBytesMax)
-            .optional(),
-          reserveBytes: zod
-            .int()
-            .gt(previewChangeRequestConfigurationCapacityReserveBytesExclusiveMin)
-            .max(previewChangeRequestConfigurationCapacityReserveBytesMax)
-            .optional(),
-          databaseWritesPerDay: zod
-            .int()
-            .gt(previewChangeRequestConfigurationCapacityDatabaseWritesPerDayExclusiveMin)
-            .max(previewChangeRequestConfigurationCapacityDatabaseWritesPerDayMax)
-            .optional(),
-          deviceWritesPerDay: zod
-            .int()
-            .gt(previewChangeRequestConfigurationCapacityDeviceWritesPerDayExclusiveMin)
-            .max(previewChangeRequestConfigurationCapacityDeviceWritesPerDayMax)
-            .optional(),
-          deviceWriteFactor: zod
-            .number()
-            .gt(previewChangeRequestConfigurationCapacityDeviceWriteFactorExclusiveMin)
-            .max(previewChangeRequestConfigurationCapacityDeviceWriteFactorMax)
-            .optional(),
-          downloadPerDay: zod
-            .int()
-            .gt(previewChangeRequestConfigurationCapacityDownloadPerDayExclusiveMin)
-            .max(previewChangeRequestConfigurationCapacityDownloadPerDayMax)
-            .optional(),
-        })
-        .optional(),
-    })
-    .optional()
-    .describe("What an export wrote: feeds it does not name are deselected"),
-});
+        ),
+        local: zod
+          .array(
+            zod.strictObject({
+              domain: zod.string().max(previewChangeRequestTwoConfigurationLocalItemDomainMax),
+              region: zod.string().max(previewChangeRequestTwoConfigurationLocalItemRegionMax),
+              definition: zod.record(zod.string(), zod.unknown()),
+            }),
+          )
+          .optional(),
+        capacity: zod
+          .strictObject({
+            area: zod
+              .tuple([
+                zod
+                  .number()
+                  .min(previewChangeRequestTwoConfigurationCapacityArea0ItemMin)
+                  .max(previewChangeRequestTwoConfigurationCapacityArea0ItemMax),
+                zod
+                  .number()
+                  .min(previewChangeRequestTwoConfigurationCapacityArea1ItemMin)
+                  .max(previewChangeRequestTwoConfigurationCapacityArea1ItemMax),
+                zod
+                  .number()
+                  .min(previewChangeRequestTwoConfigurationCapacityArea2ItemMin)
+                  .max(previewChangeRequestTwoConfigurationCapacityArea2ItemMax),
+                zod
+                  .number()
+                  .min(previewChangeRequestTwoConfigurationCapacityArea3ItemMin)
+                  .max(previewChangeRequestTwoConfigurationCapacityArea3ItemMax),
+              ])
+              .optional(),
+            databaseBytes: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityDatabaseBytesExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityDatabaseBytesMax)
+              .optional(),
+            reserveBytes: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityReserveBytesExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityReserveBytesMax)
+              .optional(),
+            databaseWritesPerDay: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityDatabaseWritesPerDayExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityDatabaseWritesPerDayMax)
+              .optional(),
+            deviceWritesPerDay: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityDeviceWritesPerDayExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityDeviceWritesPerDayMax)
+              .optional(),
+            deviceWriteFactor: zod
+              .number()
+              .gt(previewChangeRequestTwoConfigurationCapacityDeviceWriteFactorExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityDeviceWriteFactorMax)
+              .optional(),
+            downloadPerDay: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityDownloadPerDayExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityDownloadPerDayMax)
+              .optional(),
+          })
+          .optional(),
+      })
+      .describe(
+        "What an export wrote: feeds, limits and definitions it does not name are taken out",
+      ),
+    retained: zod
+      .array(zod.string().regex(previewChangeRequestTwoRetainedItemRegExp))
+      .max(previewChangeRequestTwoRetainedMax)
+      .optional()
+      .describe(
+        "The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves",
+      ),
+  }),
+]);
 
 export type PreviewChangeRequest = zod.input<typeof PreviewChangeRequest>;
 export type PreviewChangeRequestOutput = zod.output<typeof PreviewChangeRequest>;

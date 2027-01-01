@@ -1,19 +1,49 @@
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generate } from "orval";
 import { collectArtifacts, writeOrCheckArtifacts as writeOrCheck } from "../codegen/artifacts.mjs";
 import { createCodegenConfig } from "./codegen.config.mjs";
+import { buildContract, takeKeyPatterns } from "./contract.mjs";
+
+const MODEL = /^(\w+)\.zod\.ts$/;
 
 /** Orval makes every object open or every object closed. The publisher's answers
  * may gain fields, and its requests refuse unknown ones (see contract.mjs). */
-const closeRequests = ({ filename, content }) => ({
-  filename,
-  content: /^models\/\w+Request\.zod\.ts$/.test(filename)
+const closeRequests = (model, content) =>
+  /(?:Request|Body)$/.test(model)
     ? content.replaceAll(/\bzod(\s*)\.object\(/g, "zod$1.strictObject(")
-    : content,
-});
+    : content;
+
+/** Has each open object of a model check the names in it, as the document does. */
+function checkNames(model, content, patterns) {
+  const wanted = patterns.get(model.toLowerCase()) ?? [];
+  let next = 0;
+  const checked = content.replaceAll(/(\brecord\(\s*)zod\s*\.string\(\)/g, (written, open) => {
+    const pattern = wanted[next++];
+    return pattern ? `${open}zod.string().regex(new RegExp(${JSON.stringify(pattern)}))` : written;
+  });
+  if (next !== wanted.length)
+    throw new Error(`${model} has ${next} open objects where the document has ${wanted.length}`);
+  return checked;
+}
+
+/** Applies both to what Orval wrote, before it is formatted. */
+async function finishModels(directory, patterns) {
+  const written = await readdir(directory).catch((error) => {
+    // Orval wrote nothing. What is missing is said where the files are collected.
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const filename of written) {
+    const model = MODEL.exec(filename)?.[1];
+    if (!model) continue;
+    const path = join(directory, filename);
+    const content = closeRequests(model, await readFile(path, "utf8"));
+    await writeFile(path, checkNames(model, content, patterns));
+  }
+}
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const packageDirectory = join(root, "packages/core/src/conditions-administration");
@@ -32,7 +62,7 @@ export async function generateArtifacts({
     const snapshot = await readFile(inputPath);
     if (
       createHash("sha256").update(snapshot).digest("hex") !==
-      "f4045377c2ab39201c3ae7603eef8dca449261d0643ff2776b92da7b1dd59130"
+      "7fc86a6e808c8b1d8a14698a6f5d6659ca62c53d730577c5bf0005f7a2308cbd"
     )
       throw new Error(
         "Conditions administration snapshot SHA-256 differs; review the contract and update its provenance deliberately.",
@@ -44,14 +74,22 @@ export async function generateArtifacts({
   const directory = await mkdtemp(join(scratchRoot, "generation-"));
   try {
     await cp(join(packageDirectory, "transport.ts"), join(directory, "transport.ts"));
-    await generate(createCodegenConfig({ inputDocument, outputDirectory: directory }));
-    const files = await collectArtifacts(join(directory, "generated"), generatedDirectory, [
+    const contract = buildContract(inputDocument);
+    const patterns = new Map(
+      Object.entries(contract.components.schemas).map(([name, schema]) => [
+        name.toLowerCase(),
+        takeKeyPatterns(schema),
+      ]),
+    );
+    await generate(createCodegenConfig({ contract, outputDirectory: directory }));
+    await finishModels(join(directory, "generated/models"), patterns);
+    return await collectArtifacts(join(directory, "generated"), generatedDirectory, [
       "client.ts",
       "models/instanceStatus.zod.ts",
       "models/changePreview.zod.ts",
       "models/decision.zod.ts",
+      "models/attempt.zod.ts",
     ]);
-    return files.map(closeRequests);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

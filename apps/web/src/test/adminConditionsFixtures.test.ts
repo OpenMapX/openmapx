@@ -19,6 +19,7 @@ const PATHS: Partial<Record<keyof typeof conditionsAdminOperations, string>> = {
   getConditionsRollback: "/release/rollback",
   previewConditionsChange: "/preview",
   applyConditionsChange: "/apply",
+  getConditionsAttempt: `/attempts/${"a".repeat(64)}`,
 };
 
 describe("OpenConditions journey fixtures", () => {

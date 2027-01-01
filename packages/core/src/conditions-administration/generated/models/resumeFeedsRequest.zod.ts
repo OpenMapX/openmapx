@@ -3,31 +3,53 @@
 // Upstream contract: AGPL-3.0-or-later; see schema/NOTICE.md.
 import * as zod from "zod";
 
-export const resumeFeedsRequestIdsItemRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
-export const resumeFeedsRequestIdsMin = 1;
-export const resumeFeedsRequestIdsMax = 1000;
+export const resumeFeedsRequestFeedsItemIdRegExp = new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const resumeFeedsRequestFeedsItemVersionRegExp = new RegExp("^\\d+\\.\\d+$");
+export const resumeFeedsRequestFeedsMin = 1;
+export const resumeFeedsRequestFeedsMax = 1000;
 
 export const resumeFeedsRequestActorMin = 1;
 export const resumeFeedsRequestActorMax = 200;
 
+export const resumeFeedsRequestActorRegExp = new RegExp("\\S");
 export const resumeFeedsRequestReasonMin = 1;
 export const resumeFeedsRequestReasonMax = 1000;
 
+export const resumeFeedsRequestReasonRegExp = new RegExp("\\S");
+export const resumeFeedsRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+
 export const ResumeFeedsRequest = zod.strictObject({
-  ids: zod
-    .array(zod.string().regex(resumeFeedsRequestIdsItemRegExp))
-    .min(resumeFeedsRequestIdsMin)
-    .max(resumeFeedsRequestIdsMax),
+  feeds: zod
+    .array(
+      zod.strictObject({
+        id: zod.string().regex(resumeFeedsRequestFeedsItemIdRegExp),
+        version: zod
+          .string()
+          .regex(resumeFeedsRequestFeedsItemVersionRegExp)
+          .describe("The feed's `version` when whoever decides saw it"),
+      }),
+    )
+    .min(resumeFeedsRequestFeedsMin)
+    .max(resumeFeedsRequestFeedsMax),
   actor: zod
     .string()
     .min(resumeFeedsRequestActorMin)
     .max(resumeFeedsRequestActorMax)
+    .regex(resumeFeedsRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(resumeFeedsRequestReasonMin)
     .max(resumeFeedsRequestReasonMax)
+    .regex(resumeFeedsRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(resumeFeedsRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type ResumeFeedsRequest = zod.input<typeof ResumeFeedsRequest>;

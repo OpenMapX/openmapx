@@ -13,7 +13,11 @@ import {
   importConditionsRelease,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
-import type { ConditionsIntake, ConditionsStatus } from "@openmapx/core/api-contracts";
+import type {
+  ConditionsDecision,
+  ConditionsIntake,
+  ConditionsStatus,
+} from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -66,6 +70,9 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
   const publisherOf = (known: { origin?: string; publisher?: string }) =>
     known.publisher ?? (known.origin === "image" ? t("release.thisImage") : "—");
 
+  /** A check or a bundle leaves a record only where the publisher took something back. */
+  const withdrew = ({ revision }: ConditionsDecision) =>
+    t("importers.withdrawalFound", { revision: String(revision ?? "—") });
   const upload = (file: File | undefined) => {
     setTooLarge(false);
     if (!file) return;
@@ -77,16 +84,16 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
       title: t("importers.upload"),
       message: t("importers.uploadNote", { file: file.name, size: format.bytes(file.size) }),
       confirmLabel: t("importers.upload"),
-      run: async (admin, reason) => {
-        setIntake(
-          unwrapAdminResponse(await importConditionsRelease(file, { reason }, admin.write)),
-        );
+      run: async (admin, given) => {
+        setIntake(unwrapAdminResponse(await importConditionsRelease(file, given, admin.write)));
         return t("importers.uploaded");
       },
+      found: withdrew,
+      recorded: false,
     });
   };
   const goBack = async () => {
-    const answer = await back.run(async () =>
+    const answer = await back.ask(async () =>
       unwrapAdminResponse(await getConditionsRollback(back.admin.write)),
     );
     if (answer) review(t("importers.back"), answer);
@@ -150,7 +157,7 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
       <Box role="status" sx={{ "&:empty": { mb: -2 } }}>
         {intake && <Intake intake={intake} />}
       </Box>
-      {back.error && <Alert severity="error">{back.error.text}</Alert>}
+      {back.error && <Alert severity="error">{back.error}</Alert>}
       {tooLarge && (
         <Alert severity="error">
           {t("importers.tooLarge", { size: format.bytes(MAX_BUNDLE_BYTES) })}
@@ -174,12 +181,14 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
                   title: t("importers.check"),
                   message: t("importers.checkNote"),
                   confirmLabel: t("importers.check"),
-                  run: async (admin, reason) => {
+                  run: async (admin, given) => {
                     setIntake(
-                      unwrapAdminResponse(await checkConditionsRelease({ reason }, admin.write)),
+                      unwrapAdminResponse(await checkConditionsRelease(given, admin.write)),
                     );
                     return t("importers.checked");
                   },
+                  found: withdrew,
+                  recorded: false,
                 })
               }
             >

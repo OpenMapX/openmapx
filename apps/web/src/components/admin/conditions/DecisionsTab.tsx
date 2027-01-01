@@ -79,7 +79,9 @@ export function DecisionsTab() {
                   <span>{who(decision)}</span>
                 </TableCell>
                 <TableCell role="cell" data-label={t("decisions.what")}>
-                  <span>{t("decisions.action", { action: decision.action })}</span>
+                  <span>
+                    {t("decisions.action", { action: decision.action.replaceAll("-", "_") })}
+                  </span>
                 </TableCell>
                 <TableCell role="cell" data-label={t("decisions.why")}>
                   <span>{decision.reason || "—"}</span>

@@ -602,6 +602,13 @@ export async function getConditionsAdministrationRequest<T>(
 ): Promise<T> {
   return getConditionsAdministrationBound<T>(url, options);
 }
+const getConditionsAttemptBound = bindAdminOperation("getConditionsAttempt");
+export async function getConditionsAttemptRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsAttemptBound<T>(url, options);
+}
 const getConditionsCostsBound = bindAdminOperation("getConditionsCosts");
 export async function getConditionsCostsRequest<T>(
   url: string,

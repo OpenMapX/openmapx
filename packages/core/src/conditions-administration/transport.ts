@@ -19,7 +19,7 @@ export interface ConditionsAdministrationRequestOptions {
   target?: ConditionsAdministrationTarget;
   signal?: AbortSignal;
   timeoutMs?: number;
-  /** Values of the request that no error may repeat, such as a credential. */
+  /** Values of the request that no answer may repeat, such as a credential. */
   secrets?: readonly string[];
   schema?: ZodType;
   method?: string;
@@ -28,11 +28,14 @@ export interface ConditionsAdministrationRequestOptions {
 }
 
 export type ConditionsAdministrationFailure =
-  /** The service answered and refused; `status` and `kind` say how. */
+  /** The service answered and refused, and nothing was decided; `status` and `kind` say how. */
   | "refused"
   /** No connection was made, so nothing was sent. */
   | "unreachable"
-  /** The request was sent and its answer is missing or unreadable: it may have taken effect. */
+  /**
+   * The request was sent, and its answer is missing, unreadable or a failure of
+   * the service: it may have taken effect.
+   */
   | "uncertain"
   /** A read whose answer is missing or is not the contract's. */
   | "invalid";
@@ -74,12 +77,27 @@ function connectionCode(error: unknown): string | undefined {
   return undefined;
 }
 
-/** A refusal is written for a person and repeats no value. This holds even if it ever did. */
+/** What a provider or publisher answered is a refusal of theirs, which the service passes on and decides nothing by. */
+const PROVIDER = "provider";
+
+/** The service writes for a person and repeats no value. This holds even if it ever did. */
 function withoutSecrets(text: string, secrets: readonly string[]): string {
   return secrets
     .filter((secret) => secret.length > 0)
-    .reduce((value, secret) => value.replaceAll(secret, "[redacted]"), text)
-    .slice(0, MAX_MESSAGE_LENGTH);
+    .reduce((value, secret) => value.replaceAll(secret, "[redacted]"), text);
+}
+
+/** The same for every text of an answer, whatever field it stands in. */
+function cleanAnswer(value: unknown, secrets: readonly string[]): unknown {
+  if (typeof value === "string") return withoutSecrets(value, secrets);
+  if (Array.isArray(value)) return value.map((entry) => cleanAnswer(entry, secrets));
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      withoutSecrets(key, secrets),
+      cleanAnswer(entry, secrets),
+    ]),
+  );
 }
 
 export async function conditionsAdministrationRequest<T>(
@@ -89,6 +107,7 @@ export async function conditionsAdministrationRequest<T>(
   const { target, schema, method = "GET", body, signal, secrets = [] } = options;
   if (!target || !schema || !PATH.test(path))
     throw new Error("A conditions administration request needs a target, a schema and a path");
+  const known = [target.token, ...secrets];
   const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const lost = (message: string) =>
     new ConditionsAdministrationError(method === "GET" ? "invalid" : "uncertain", message);
@@ -120,14 +139,23 @@ export async function conditionsAdministrationRequest<T>(
         sensitive: true,
       }).catch(() => undefined),
     );
+    const kind = refusal.success ? refusal.data.error.slice(0, 64) : null;
+    // It can fail after it decided, as at the answer itself.
+    if (method !== "GET" && response.status >= 500 && kind !== PROVIDER)
+      throw new ConditionsAdministrationError(
+        "uncertain",
+        "The service failed",
+        response.status,
+        kind,
+      );
     const retryAfter = Number(response.headers.get("retry-after") ?? Number.NaN);
     throw new ConditionsAdministrationError(
       "refused",
       refusal.success
-        ? withoutSecrets(refusal.data.message, [target.token, ...secrets])
+        ? withoutSecrets(refusal.data.message, known).slice(0, MAX_MESSAGE_LENGTH)
         : "The service refused the request",
       response.status,
-      refusal.success ? refusal.data.error.slice(0, 64) : null,
+      kind,
       Number.isSafeInteger(retryAfter) && retryAfter >= 0 ? retryAfter : null,
     );
   }
@@ -140,7 +168,8 @@ export async function conditionsAdministrationRequest<T>(
   } catch {
     throw lost("The service's answer could not be read");
   }
+  // Parsing leaves out what the contract does not describe.
   const parsed = schema.safeParse(answer);
   if (!parsed.success) throw lost("The service's answer does not follow its contract");
-  return parsed.data as T;
+  return cleanAnswer(parsed.data, known) as T;
 }

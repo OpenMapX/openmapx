@@ -8,26 +8,57 @@ export const completeLoginRequestLoginMax = 8192;
 export const completeLoginRequestAnswerMin = 1;
 export const completeLoginRequestAnswerMax = 8192;
 
+export const completeLoginRequestSeenVersionMin = 0;
+export const completeLoginRequestSeenVersionMax = 9007199254740991;
+
+export const completeLoginRequestSeenIdentityMin = 0;
+export const completeLoginRequestSeenIdentityMax = 9007199254740991;
+
 export const completeLoginRequestActorMin = 1;
 export const completeLoginRequestActorMax = 200;
 
+export const completeLoginRequestActorRegExp = new RegExp("\\S");
 export const completeLoginRequestReasonMin = 1;
 export const completeLoginRequestReasonMax = 1000;
+
+export const completeLoginRequestReasonRegExp = new RegExp("\\S");
+export const completeLoginRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
 
 export const CompleteLoginRequest = zod.strictObject({
   login: zod.string().max(completeLoginRequestLoginMax),
   answer: zod.string().min(completeLoginRequestAnswerMin).max(completeLoginRequestAnswerMax),
   access: zod.enum(["same", "changed"]).optional(),
+  seen: zod
+    .strictObject({
+      version: zod
+        .int()
+        .min(completeLoginRequestSeenVersionMin)
+        .max(completeLoginRequestSeenVersionMax),
+      identity: zod
+        .int()
+        .min(completeLoginRequestSeenIdentityMin)
+        .max(completeLoginRequestSeenIdentityMax),
+    })
+    .describe("The account's `version` and `identity` when whoever decides saw it"),
   actor: zod
     .string()
     .min(completeLoginRequestActorMin)
     .max(completeLoginRequestActorMax)
+    .regex(completeLoginRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(completeLoginRequestReasonMin)
     .max(completeLoginRequestReasonMax)
+    .regex(completeLoginRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(completeLoginRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type CompleteLoginRequest = zod.input<typeof CompleteLoginRequest>;

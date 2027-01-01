@@ -4,7 +4,8 @@ import * as sample from "../../../packages/core/src/conditions-administration/te
  * `FIXTURE_CONDITIONS_STATE`, what the OpenConditions page finds: `normal`
  * (the default), `single` (the second process is off), `held` (a restored
  * instance that waits), `blocked` (a change passes a declared limit),
- * `uncertain` (the answer of an apply is lost), `unreachable` (the service
+ * `uncertain` (the answer of an apply is lost and the service still works on
+ * it), `unreachable` (the service
  * does not answer), `remote` or `not_installed`.
  */
 export const CONDITIONS_STATES = [
@@ -69,6 +70,15 @@ export function conditionsFixture(
       ? { body: feed }
       : { status: 404, body: { error: "there is no such feed", code: "CONDITIONS_NOT_FOUND" } };
   }
+  if (/^GET \/attempts\/[\w-]{16,64}$/.test(route))
+    return state === "uncertain"
+      ? {
+          body: {
+            state: "running",
+            decision: { ...decisions[0], outcome: "restricted", result: {} },
+          },
+        }
+      : { body: { state: "decided", decision: decisions[0] } };
   switch (route) {
     case "GET /status":
       return {
@@ -77,16 +87,18 @@ export function conditionsFixture(
           decisions,
           // What was fetched last is as recent as the page that shows it.
           feeds: sample.status.feeds.map((feed) =>
-            feed.data?.lastOutcome === "changed" && feed.accessMode === "bulk"
-              ? {
-                  ...feed,
-                  data: {
-                    lastOutcome: "changed",
-                    confirmedAt: new Date(Date.now() - 60_000).toISOString(),
-                    freshUntil: new Date(Date.now() + 540_000).toISOString(),
-                  },
-                }
-              : feed,
+            state === "single" && feed.role === "heavy"
+              ? { ...feed, adoption: "absent", problem: undefined }
+              : feed.data?.lastOutcome === "changed" && feed.accessMode === "bulk"
+                ? {
+                    ...feed,
+                    data: {
+                      lastOutcome: "changed",
+                      confirmedAt: new Date(Date.now() - 60_000).toISOString(),
+                      freshUntil: new Date(Date.now() + 540_000).toISOString(),
+                    },
+                  }
+                : feed,
           ),
           ...(state === "held" ? { recovery: sample.recovery } : {}),
           ...(state === "single" ? { roles: sample.status.roles.slice(0, 1) } : {}),

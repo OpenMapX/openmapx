@@ -6,20 +6,33 @@ import * as zod from "zod";
 export const revokeCredentialsRequestActorMin = 1;
 export const revokeCredentialsRequestActorMax = 200;
 
+export const revokeCredentialsRequestActorRegExp = new RegExp("\\S");
 export const revokeCredentialsRequestReasonMin = 1;
 export const revokeCredentialsRequestReasonMax = 1000;
+
+export const revokeCredentialsRequestReasonRegExp = new RegExp("\\S");
+export const revokeCredentialsRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
 
 export const RevokeCredentialsRequest = zod.strictObject({
   actor: zod
     .string()
     .min(revokeCredentialsRequestActorMin)
     .max(revokeCredentialsRequestActorMax)
+    .regex(revokeCredentialsRequestActorRegExp)
     .describe("Who decides, as the caller authenticated them; recorded as api:<actor>"),
   reason: zod
     .string()
     .min(revokeCredentialsRequestReasonMin)
     .max(revokeCredentialsRequestReasonMax)
+    .regex(revokeCredentialsRequestReasonRegExp)
     .describe("Why, for the record"),
+  request: zod
+    .string()
+    .regex(revokeCredentialsRequestRequestRegExp)
+    .optional()
+    .describe(
+      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+    ),
 });
 
 export type RevokeCredentialsRequest = zod.input<typeof RevokeCredentialsRequest>;
