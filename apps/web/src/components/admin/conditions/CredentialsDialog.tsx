@@ -60,22 +60,31 @@ export function CredentialsDialog({
   const [values, setValues] = useState<Record<string, string>>({});
   const [access, setAccess] = useState<Access | null>(null);
   const [reason, setReason] = useState("");
-  // The service has to be told once it held something for the account.
-  const asksAccess = account.version > 0;
+  // The deployment may have supplied this account before the first managed set.
+  const asksAccess = account.accessRequired;
+  const deployed = account.authority === "deployment";
+  const conflict = account.authority === "both";
   const complete =
-    account.fields.every(({ field, optional }) => optional || (values[field] ?? "").trim()) &&
-    account.fields.some(({ field }) => (values[field] ?? "").trim());
+    deployed ||
+    (!conflict &&
+      account.fields.every(({ field, optional }) => optional || (values[field] ?? "").trim()) &&
+      account.fields.some(({ field }) => (values[field] ?? "").trim()));
   const close = () => {
     leave(title, lost);
     onClose();
   };
   const settle = (decision: ConditionsDecision | undefined) => {
     if (!decision) return;
-    showToast(t("accounts.saved", { account: account.account }));
+    showToast(
+      deployed
+        ? t("accounts.accessRecorded", { account: account.account })
+        : t("accounts.saved", { account: account.account }),
+    );
     onClose();
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!complete || pending || open || !reason.trim() || (asksAccess && !access)) return;
     const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
     setValues({});
     settle(
@@ -85,7 +94,7 @@ export function CredentialsDialog({
             await setConditionsCredentials(
               account.account,
               {
-                values: given,
+                ...(deployed ? {} : { values: given }),
                 ...(access ? { access } : {}),
                 // What this dialog shows. The service refuses it once the account is another.
                 seen: { version: account.version, identity: account.identity },
@@ -106,50 +115,52 @@ export function CredentialsDialog({
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 1 }}>
-            <Typography variant="body2">{t("accounts.enterNote")}</Typography>
-            {account.authority === "deployment" && (
-              <Alert severity="warning">{t("accounts.deploymentNote")}</Alert>
+            {!deployed && !conflict && (
+              <Typography variant="body2">{t("accounts.enterNote")}</Typography>
             )}
-            {account.authority === "both" && (
-              <Alert severity="error">{t("accounts.bothNote")}</Alert>
-            )}
-            {account.fields.map(({ field, title, description, optional, setup, purpose, held }) => {
-              const guide = setupOf(setup);
-              const multiline = purpose === "tls";
-              return (
-                <Stack key={field} sx={{ gap: 0.5 }}>
-                  <TextField
-                    label={title}
-                    required={!optional}
-                    type={multiline ? undefined : "password"}
-                    multiline={multiline}
-                    maxRows={6}
-                    disabled={pending || open}
-                    value={values[field] ?? ""}
-                    onChange={(event) =>
-                      setValues((all) => ({ ...all, [field]: event.target.value }))
-                    }
-                    helperText={[
-                      t(held ? "accounts.fieldHeld" : "accounts.fieldEmpty"),
-                      description,
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    slotProps={{
-                      htmlInput: {
-                        autoComplete: "off",
-                        autoCorrect: "off",
-                        autoCapitalize: "off",
-                        spellCheck: false,
-                        maxLength: 65_536,
-                      },
-                    }}
-                  />
-                  {guide && <CredentialSetupGuide setup={guide} />}
-                </Stack>
-              );
-            })}
-            {asksAccess && (
+            {deployed && <Alert severity="warning">{t("accounts.deploymentNote")}</Alert>}
+            {conflict && <Alert severity="error">{t("accounts.bothNote")}</Alert>}
+            {!deployed &&
+              !conflict &&
+              account.fields.map(
+                ({ field, title, description, optional, setup, purpose, held }) => {
+                  const guide = setupOf(setup);
+                  const multiline = purpose === "tls";
+                  return (
+                    <Stack key={field} sx={{ gap: 0.5 }}>
+                      <TextField
+                        label={title}
+                        required={!optional}
+                        type={multiline ? undefined : "password"}
+                        multiline={multiline}
+                        maxRows={6}
+                        disabled={pending || open}
+                        value={values[field] ?? ""}
+                        onChange={(event) =>
+                          setValues((all) => ({ ...all, [field]: event.target.value }))
+                        }
+                        helperText={[
+                          t(held ? "accounts.fieldHeld" : "accounts.fieldEmpty"),
+                          description,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        slotProps={{
+                          htmlInput: {
+                            autoComplete: "off",
+                            autoCorrect: "off",
+                            autoCapitalize: "off",
+                            spellCheck: false,
+                            maxLength: 65_536,
+                          },
+                        }}
+                      />
+                      {guide && <CredentialSetupGuide setup={guide} />}
+                    </Stack>
+                  );
+                },
+              )}
+            {!conflict && asksAccess && (
               <AccessChoice
                 value={access}
                 onChange={setAccess}
@@ -177,7 +188,7 @@ export function CredentialsDialog({
             ) : (
               error && (
                 <Alert severity="error">
-                  {error} {t("accounts.enterAgain")}
+                  {error} {!deployed && t("accounts.enterAgain")}
                 </Alert>
               )
             )}
@@ -193,7 +204,7 @@ export function CredentialsDialog({
             disabled={pending || open || !complete || !reason.trim() || (asksAccess && !access)}
             startIcon={pending ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
-            {t("accounts.save")}
+            {deployed ? t("accounts.recordAccess") : t("accounts.save")}
           </Button>
         </DialogActions>
       </form>

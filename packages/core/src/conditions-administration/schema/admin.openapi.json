@@ -116,6 +116,10 @@
             "type": "string",
             "enum": ["entered", "deployment", "both", "none"]
           },
+          "accessRequired": {
+            "type": "boolean",
+            "description": "Replacing credentials requires a decision on whether the account and permissions remain the same"
+          },
           "version": {
             "type": "integer",
             "minimum": 0,
@@ -201,6 +205,7 @@
           "account",
           "fields",
           "authority",
+          "accessRequired",
           "version",
           "identity",
           "feeds",

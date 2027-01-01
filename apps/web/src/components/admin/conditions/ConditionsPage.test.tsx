@@ -1114,6 +1114,7 @@ describe("an answer that is lost", () => {
       begin: async (user) => {
         await user.click(await screen.findByRole("button", { name: "Credentials for sg-lta" }));
         await user.type(await screen.findByLabelText(/LTA DataMall AccountKey/), "key");
+        await user.click(await screen.findByRole("radio", { name: /same account with the same/ }));
       },
       confirm: "Save credentials",
       done: "Credentials of sg-lta saved",
@@ -1211,11 +1212,15 @@ describe("credentials", () => {
     expect(field).toHaveAttribute("type", "password");
     await user.type(field, SECRET);
     await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "own key");
+    // Previously supplied by the deployment. The managed version is still zero.
+    expect(button("Save credentials", within(dialog))).toBeDisabled();
+    await user.click(within(dialog).getByRole("radio", { name: /another account/ }));
     await user.click(button("Save credentials", within(dialog)));
     expect(await within(dialog).findByText(/the key is too short/)).toBeVisible();
     expect(field).toHaveValue("");
     expect(requests("PUT", "/accounts/sg-lta/credentials")[0]?.body).toEqual({
       values: { api_key: SECRET },
+      access: "changed",
       seen: { version: 0, identity: 0 },
       reason: "own key",
       request: NAME,
@@ -1226,6 +1231,39 @@ describe("credentials", () => {
       (entry) => JSON.stringify(entry.state),
     );
     expect(cached.join()).not.toContain(SECRET);
+  });
+
+  it("records the deployment's access change without taking a second set of credentials", async () => {
+    const user = userEvent.setup();
+    replies["GET /accounts"] = () =>
+      Response.json(
+        sample.accounts.map((account) =>
+          account.account === "sg-lta"
+            ? {
+                ...account,
+                authority: "deployment",
+                waiting: [],
+                fields: account.fields.map((field) => ({ ...field, held: true })),
+              }
+            : account,
+        ),
+      );
+    replies["PUT /accounts/sg-lta/credentials"] = () => Response.json(sample.decisions[0]);
+    open("?tab=accounts");
+    await user.click(await screen.findByRole("button", { name: "Credentials for sg-lta" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByLabelText(/LTA DataMall AccountKey/)).not.toBeInTheDocument();
+    await user.type(dialog.getByRole("textbox", { name: /Reason/ }), "provider changed");
+    const save = button("Record access", dialog);
+    expect(save).toBeDisabled();
+    await user.click(dialog.getByRole("radio", { name: /another account/ }));
+    await user.click(save);
+    expect(requests("PUT", "/accounts/sg-lta/credentials")[0]?.body).toEqual({
+      access: "changed",
+      seen: { version: 0, identity: 0 },
+      reason: "provider changed",
+      request: NAME,
+    });
   });
 
   it("asks whether a replacement opens the same account", async () => {

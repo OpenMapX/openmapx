@@ -55,6 +55,11 @@ export const Account = zod.object({
     }),
   ),
   authority: zod.enum(["entered", "deployment", "both", "none"]),
+  accessRequired: zod
+    .boolean()
+    .describe(
+      "Replacing credentials requires a decision on whether the account and permissions remain the same",
+    ),
   version: zod
     .int()
     .min(accountVersionMin)

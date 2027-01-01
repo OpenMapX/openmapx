@@ -407,6 +407,7 @@ export const accounts: readonly Account[] = [
   {
     account: "eumetsat",
     fields: [],
+    accessRequired: false,
     authority: "none",
     version: 0,
     identity: 0,
@@ -443,6 +444,7 @@ export const accounts: readonly Account[] = [
         variable: "MOBILITHEK_KEY",
       },
     ],
+    accessRequired: true,
     authority: "entered",
     version: 2,
     identity: 1,
@@ -471,6 +473,7 @@ export const accounts: readonly Account[] = [
         variable: "SG_LTA_API_KEY",
       },
     ],
+    accessRequired: true,
     authority: "none",
     version: 0,
     identity: 0,

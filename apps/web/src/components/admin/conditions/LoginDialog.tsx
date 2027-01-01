@@ -55,7 +55,7 @@ export function LoginDialog({
   const [secret, setSecret] = useState("");
   const [access, setAccess] = useState<Access | null>(null);
   const [reason, setReason] = useState("");
-  const asksAccess = account.version > 0;
+  const asksAccess = account.accessRequired;
   const address = start ? safeHref(start.url) : undefined;
 
   const begin = async () => {
