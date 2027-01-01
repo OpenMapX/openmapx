@@ -7,7 +7,12 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
-import { account, savedList, user } from "../db/schema.js";
+import { account, savedList, shareLink, user } from "../db/schema.js";
+import {
+  listSnapshotFrom,
+  SHARE_SNAPSHOT_VERSION,
+  validateRouteShare,
+} from "../services/share-links.js";
 import { collectOpenMapxDataSnapshot, streamDrizzleRows } from "./openmapx-collectors.js";
 
 const enabled = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1";
@@ -232,6 +237,114 @@ describe.skipIf(!enabled)("primary OpenMapX streaming snapshot", () => {
       } finally {
         await database.delete(user).where(inArray(user.id, [subjectId, foreignId]));
       }
+    }
+  }, 30_000);
+
+  it("exports a shared list of the largest size", async () => {
+    if (!database) throw new Error("database fixture is unavailable");
+    const suffix = randomUUID();
+    const userId = `share-export-${suffix}`;
+    const before = new Date("2025-01-01T00:00:00.000Z");
+    const links = { list: randomUUID(), live: randomUUID(), route: randomUUID() };
+    await database.insert(user).values({
+      id: userId,
+      name: "Sharing Subject",
+      email: `share-${suffix}@example.test`,
+      createdAt: before,
+      updatedAt: before,
+    });
+    try {
+      const base = { userId, createdAt: before, updatedAt: before };
+      await database.insert(shareLink).values([
+        {
+          ...base,
+          id: links.list,
+          tokenHash: `list-${suffix}`,
+          targetType: "list",
+          targetId: randomUUID(),
+          mode: "snapshot",
+          label: "Everything",
+          snapshotVersion: SHARE_SNAPSHOT_VERSION,
+          snapshot: listSnapshotFrom(
+            { name: "Everything", icon: null },
+            Array.from({ length: 1000 }, (_, index) => ({
+              name: `Place ${index + 1}`,
+              address: "a".repeat(500),
+              lat: 52,
+              lng: 13,
+              note: "left out",
+              placeId: null,
+            })),
+          ),
+        },
+        {
+          ...base,
+          id: links.live,
+          tokenHash: `live-${suffix}`,
+          targetType: "list",
+          targetId: randomUUID(),
+          mode: "live",
+          label: "Live",
+        },
+        {
+          ...base,
+          id: links.route,
+          tokenHash: `route-${suffix}`,
+          targetType: "route",
+          mode: "snapshot",
+          label: "Route",
+          snapshotVersion: SHARE_SNAPSHOT_VERSION,
+          snapshot: validateRouteShare({
+            version: 2,
+            mode: "cycling",
+            waypoints: [
+              { lat: 52, lng: 13 },
+              { lat: 53, lng: 14 },
+            ],
+          }),
+        },
+      ]);
+      const collected = await collectOpenMapxDataSnapshot({
+        userId,
+        cutoffAt: new Date("2026-01-01T00:00:00.000Z"),
+        database: database as never,
+        offlinePrincipalKey: Buffer.alloc(32, 7),
+      });
+      try {
+        const member = async (logicalId: string) => {
+          const entry = collected.entries.find((one) => one.logicalId === logicalId);
+          if (!entry) throw new Error(`${logicalId} is missing`);
+          return (await consume(entry.source as AsyncIterable<Uint8Array>)).toString();
+        };
+        const access = (await member("sharing"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+        const portable = JSON.parse(await member("preferences")) as Record<string, unknown>[];
+        for (const [records, idField] of [
+          [access, "sourceId"],
+          [portable, "id"],
+        ] as const) {
+          expect(records).toHaveLength(1003);
+          const link = (id: string) => records.find((record) => record[idField] === id);
+          expect(link(links.list)?.snapshot).toEqual({
+            name: "Everything",
+            icon: null,
+            placeCount: 1000,
+          });
+          expect(link(links.live)?.snapshot).toBeNull();
+          expect(link(links.route)?.snapshot).toMatchObject({ mode: "cycling" });
+          const places = records.filter((record) => record.shareLinkId === links.list);
+          expect(places.map((place) => place.position)).toEqual(
+            Array.from({ length: 1000 }, (_, index) => index + 1),
+          );
+          expect(places.at(-1)).toMatchObject({ name: "Place 1000", address: "a".repeat(500) });
+        }
+      } finally {
+        await collected.disposeSources?.();
+      }
+    } finally {
+      await database.delete(user).where(eq(user.id, userId));
     }
   }, 30_000);
 });
