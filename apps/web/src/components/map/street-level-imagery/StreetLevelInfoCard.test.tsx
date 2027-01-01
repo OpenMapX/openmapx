@@ -22,6 +22,7 @@ it("retains image source and branding when optional capture time and reverse geo
     isPano: false,
     assets: { sd: "https://image.test/frame" },
     author: "Actual Photographer",
+    pageUrl: "https://www.mapillary.com/app/?pKey=1",
     contributors: [
       {
         sourceId: "mapillary",
@@ -58,8 +59,9 @@ it("retains image source and branding when optional capture time and reverse geo
   );
   expect(screen.getByRole("img", { name: "Mapillary" })).toHaveAttribute(
     "src",
-    "/mapillary-logo.svg",
+    "/mapillary-logo.png",
   );
+  expect(document.querySelector('a[href="https://www.mapillary.com/app/?pKey=1"]')).toBeVisible();
   expect(screen.getByText("Actual Photographer")).toBeVisible();
 });
 

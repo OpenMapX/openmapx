@@ -1,5 +1,5 @@
 import { createMockIntegrationContext, nth } from "@openmapx/integration-framework/testing";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DISCOVERY,
   FEED_DOCUMENTS,
@@ -7,9 +7,17 @@ import {
   LEAN_FEED_DOCUMENTS,
   LEAN_IN_ZONE,
   REALTIME_BOOKING,
+  SERVICE_TIME,
   SYSTEM_INFORMATION,
 } from "./__fixtures__/feed.js";
 import { createGofsRideProvider } from "./provider.js";
+
+beforeEach(() => {
+  vi.setSystemTime(new Date(SERVICE_TIME));
+  return () => {
+    vi.useRealTimers();
+  };
+});
 
 const feedConfig = { id: "example", name: "Example Taxi", url: "https://feed.example/gofs.json" };
 const inZone = [-73.57, 45.5] as [number, number];

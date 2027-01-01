@@ -1,4 +1,8 @@
-import type { StreetLevelImage, StreetLevelSearchQuery } from "../types/streetLevel";
+import type {
+  StreetLevelCapabilities,
+  StreetLevelImage,
+  StreetLevelSearchQuery,
+} from "../types/streetLevel";
 import { apiClient } from "./client";
 
 /**
@@ -7,9 +11,11 @@ import { apiClient } from "./client";
  * schematic, and navigation must never fail over a photo.
  */
 export async function searchStreetLevelImages(
-  providerId: string,
+  provider: Pick<StreetLevelCapabilities, "id" | "allowsNavigationUse">,
   query: StreetLevelSearchQuery,
 ): Promise<StreetLevelImage[]> {
+  if (!provider.allowsNavigationUse) return [];
+  const providerId = provider.id;
   const params: Record<string, string> = {
     lng: String(query.lngLat[0]),
     lat: String(query.lngLat[1]),

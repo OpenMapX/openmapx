@@ -1,8 +1,12 @@
 "use client";
 
-import type { StreetLevelCapabilities } from "@openmapx/core";
+import { type StreetLevelCapabilities, useNavigationStore } from "@openmapx/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+
+function navigationProviders(providers: StreetLevelCapabilities[]) {
+  return providers.filter((p) => p.allowsNavigationUse === true);
+}
 
 /** Stable identity so consumers' effect dependencies don't fire every render. */
 const NO_PROVIDERS: StreetLevelCapabilities[] = [];
@@ -15,6 +19,7 @@ export function useStreetLevelProviders(): {
   providers: StreetLevelCapabilities[];
   isLoading: boolean;
 } {
+  const navigating = useNavigationStore((s) => s.status !== "idle");
   const { apiUrl } = useEnv();
 
   const { data, isLoading } = useQuery({
@@ -24,6 +29,7 @@ export function useStreetLevelProviders(): {
       if (!response.ok) return [];
       return (await response.json()) as StreetLevelCapabilities[];
     },
+    select: navigating ? navigationProviders : undefined,
     staleTime: Number.POSITIVE_INFINITY,
   });
 

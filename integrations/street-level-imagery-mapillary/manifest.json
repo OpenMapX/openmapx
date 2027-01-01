@@ -68,7 +68,7 @@
       "providerCountry": "IE",
       "providerPrivacyUrl": "https://www.mapillary.com/privacy",
       "endUserExposure": "server-only",
-      "personalData": false,
+      "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
       "licensing": {

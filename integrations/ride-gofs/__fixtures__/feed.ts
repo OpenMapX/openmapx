@@ -100,6 +100,9 @@ export const OPERATING_RULES = {
   },
 };
 
+// Weekday afternoon in Toronto within both example service calendars.
+export const SERVICE_TIME = "2026-08-11T18:00:00Z";
+
 export const CALENDARS = {
   last_updated: 1786269849,
   ttl: 3600,

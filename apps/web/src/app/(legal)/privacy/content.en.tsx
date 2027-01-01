@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Privacy Policy
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Last updated: December 28, 2026
+        Last updated: January 1, 2027
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="en" />
@@ -117,11 +117,15 @@ export default function PrivacyContent(props: PolicyProps) {
         <p>
           Where available, signing in with{" "}
           <Link href="https://osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap (UK)</Link> or{" "}
-          <Link href="https://www.mapillary.com/privacy">Mapillary (Meta, US)</Link> opens that
-          provider in your browser. It sees your connection and authorization request. We receive an
-          ID and public profile details such as name and image, generate an internal email
-          placeholder and store provider tokens encrypted until you unlink or delete the account.
-          Mobile sign-in can exchange a single-use code valid for two minutes for an app session.
+          <Link href="https://www.mapillary.com/privacy">
+            Mapillary (Meta Platforms Ireland, or Meta Platforms, Inc. for UK and South Korean
+            residents)
+          </Link>{" "}
+          opens that provider in your browser. It sees your connection and authorization request. We
+          receive an ID and public profile details such as name and image, generate an internal
+          email placeholder and store provider tokens encrypted until you unlink or delete the
+          account. Mobile sign-in can exchange a single-use code valid for two minutes for an app
+          session.
         </p>
         <p>
           <strong>Saved data.</strong> We can read synchronized lists, places, labels, notes,

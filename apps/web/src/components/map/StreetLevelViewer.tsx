@@ -6,7 +6,12 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
-import { safeHref, useDirectionsStore, useStreetLevelStore } from "@openmapx/core";
+import {
+  safeHref,
+  useDirectionsStore,
+  useNavigationStore,
+  useStreetLevelStore,
+} from "@openmapx/core";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useEffect } from "react";
@@ -28,6 +33,7 @@ function StreetLevelLoadGate() {
   const cancelPendingImageLoad = useStreetLevelStore((s) => s.cancelPendingImageLoad);
   const { providers, isLoading } = useStreetLevelProviders();
 
+  const navigating = useNavigationStore((s) => s.status !== "idle");
   const provider = providers.find((p) => p.id === pendingImage?.providerId);
 
   // A provider served entirely through our own proxy exposes nothing to a
@@ -41,10 +47,10 @@ function StreetLevelLoadGate() {
   // A deep link can name a provider the operator has disabled. Cancel rather
   // than leaving an empty viewer behind with no way to understand why.
   useEffect(() => {
-    if (pendingImage && !isLoading && providers.length > 0 && !provider) {
+    if (pendingImage && !isLoading && (navigating || providers.length > 0) && !provider) {
       cancelPendingImageLoad();
     }
-  }, [pendingImage, isLoading, providers.length, provider, cancelPendingImageLoad]);
+  }, [pendingImage, isLoading, providers.length, provider, cancelPendingImageLoad, navigating]);
 
   // Hold the dialog back until we know which provider we are asking about,
   // otherwise the copy interpolates an empty provider name.
@@ -89,19 +95,28 @@ function StreetLevelLoadGate() {
 
 export function StreetLevelViewer() {
   const activeImage = useStreetLevelStore((s) => s.activeImage);
+  const navigating = useNavigationStore((s) => s.status !== "idle");
+  const { providers, isLoading } = useStreetLevelProviders();
+  const blocked =
+    navigating &&
+    activeImage !== null &&
+    !providers.some((p) => p.id === activeImage.providerId && p.allowsNavigationUse);
+  useEffect(() => {
+    if (blocked && !isLoading) useStreetLevelStore.getState().closeViewer();
+  }, [blocked, isLoading]);
   const closeDirections = useDirectionsStore((s) => s.close);
 
   // Ensure directions panel is closed whenever the viewer opens so the
   // SearchBar (which returns null while directionsOpen=true) is always visible.
   useEffect(() => {
-    if (activeImage !== null) closeDirections();
-  }, [activeImage, closeDirections]);
+    if (activeImage !== null && !blocked) closeDirections();
+  }, [activeImage, blocked, closeDirections]);
 
-  if (!activeImage) return <StreetLevelLoadGate />;
+  if (!activeImage || blocked) return <StreetLevelLoadGate />;
   return (
     <>
       <StreetLevelLoadGate />
-      <StreetLevelViewerInner />
+      <StreetLevelViewerInner key={navigating ? "navigation" : "browse"} />
     </>
   );
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { useStreetLevelStore } from "@openmapx/core";
+import { useNavigationStore, useStreetLevelStore } from "@openmapx/core";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,11 +52,28 @@ function resetStore() {
 
 beforeEach(resetStore);
 afterEach(() => {
+  useNavigationStore.setState({ status: "idle" });
   vi.clearAllMocks();
   resetStore();
 });
 
 describe("StreetLevelViewer consent gate", () => {
+  it("closes a restricted viewer and rejects pending and previously accepted links during guidance", async () => {
+    providersMock.mockReturnValue({ providers: [], isLoading: false });
+    const ref = { providerId: "mapillary", imageId: "1" };
+    useStreetLevelStore.setState({ activeImage: ref });
+    useNavigationStore.setState({ status: "navigating" });
+    const view = render(<StreetLevelViewer />);
+    expect(useStreetLevelStore.getState().activeImage).toBeNull();
+    act(() => useStreetLevelStore.getState().requestImageLoad(ref));
+    expect(useStreetLevelStore.getState().pendingImage).toBeNull();
+    act(() => {
+      useStreetLevelStore.setState({ acceptedProviders: ["mapillary"] });
+      useStreetLevelStore.getState().requestImageLoad(ref);
+    });
+    expect(useStreetLevelStore.getState().activeImage).toBeNull();
+    expect(view.queryByTestId("viewer-inner")).toBeNull();
+  });
   it("auto-confirms a server-only provider without a dialog, opening the viewer", async () => {
     providersMock.mockReturnValue({ providers: [serverOnly], isLoading: false });
 

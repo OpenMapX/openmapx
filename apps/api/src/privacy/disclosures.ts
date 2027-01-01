@@ -93,7 +93,8 @@ export const TRUSTED_RECIPIENTS: Readonly<Record<string, TrustedRecipient>> = Ob
     id: "mapillary",
     name: "Mapillary",
     role: "independent-controller",
-    country: "US",
+    // Mapillary's controller depends on residence, which sign-in does not establish.
+    country: null,
     privacyUrl: "https://www.mapillary.com/privacy",
   },
 });

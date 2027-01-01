@@ -10,7 +10,7 @@ export const ATTRIBUTION_LOGO_ASSETS: Record<
     name: "OpenWeather",
     href: "https://openweathermap.org/",
   },
-  mapillary: { src: "/mapillary-logo.svg", name: "Mapillary", href: "https://www.mapillary.com/" },
+  mapillary: { src: "/mapillary-logo.png", name: "Mapillary", href: "https://www.mapillary.com/" },
   maptiler: {
     src: "/attribution/maptiler.svg",
     name: "MapTiler",

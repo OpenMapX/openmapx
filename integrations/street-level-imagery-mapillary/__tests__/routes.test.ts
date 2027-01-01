@@ -244,6 +244,7 @@ describe("street-level-imagery-mapillary /search", () => {
             computed_geometry: { type: "Point", coordinates: [6.68, 51.18] },
             compass_angle: 283,
             captured_at: 1_600_000_000_000,
+            creator: { username: "mapper" },
             thumb_1024_url: "https://scontent.example/1024.jpg",
             thumb_2048_url: "https://scontent.example/2048.jpg",
           },
@@ -262,6 +263,11 @@ describe("street-level-imagery-mapillary /search", () => {
     const sent = nth((reply.send as ReturnType<typeof vi.fn>).mock.calls, 0)[0] as {
       assets: { thumb?: string; sd?: string };
     }[];
+    expect(url.searchParams.get("fields")?.split(",")).toContain("creator");
+    expect(nth(sent, 0)).toMatchObject({
+      author: "mapper",
+      pageUrl: "https://www.mapillary.com/app/?pKey=1",
+    });
     expect(nth(sent, 0).assets.thumb).toBe("https://scontent.example/1024.jpg");
     expect(nth(sent, 0).assets.sd).toBe("https://scontent.example/2048.jpg");
   });

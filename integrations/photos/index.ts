@@ -37,6 +37,7 @@ export function setup(ctx: HostIntegrationContext): void {
     const name = scalarQueries(req.query).name?.trim();
     const placeId = scalarQueries(req.query).placeId?.trim();
 
+    const navigating = scalarQueries(req.query).navigation === "true";
     const nameKey = name ? `:${name.slice(0, 40)}` : "";
     const placeKey = placeId ? `:${placeId.slice(0, 40)}` : "";
 
@@ -47,9 +48,11 @@ export function setup(ctx: HostIntegrationContext): void {
         .update(JSON.stringify(await disallowedPhotoIntegrationIds(source)))
         .digest("hex")
         .slice(0, 16);
-      const cacheKey = `cache:photos:v3:${lat.toFixed(4)}:${lng.toFixed(4)}:${limit}${nameKey}${placeKey}:${policyKey}:${ctx.getProviderOrderFingerprint("photos")}`;
+      const cacheKey = `cache:photos:v3:${navigating ? "navigation:" : ""}${lat.toFixed(4)}:${lng.toFixed(4)}:${limit}${nameKey}${placeKey}:${policyKey}:${ctx.getProviderOrderFingerprint("photos")}`;
       const photos = await ctx.cache.withCache(cacheKey, 3600, async (signal) => {
-        const providers = await getPhotoProviders(source);
+        const providers = (await getPhotoProviders(source)).filter(
+          (provider) => !navigating || provider.id !== "mapillary",
+        );
         if (providers.length === 0) return [];
         // If placeId is provided, resolve OSM tags for tag-based photo lookups
         let osmTags: Record<string, string> | undefined;
@@ -65,6 +68,7 @@ export function setup(ctx: HostIntegrationContext): void {
         photos: projectPhotos(photos).filter(
           (photo) =>
             isDisplayablePhoto(photo) &&
+            (!navigating || photo.source !== "mapillary") &&
             !disallowed.has(photo.source) &&
             !(photo.contributors ?? []).some((receipt) => disallowed.has(receipt.sourceId)),
         ),

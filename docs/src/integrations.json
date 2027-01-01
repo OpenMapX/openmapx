@@ -3697,7 +3697,7 @@
     "domains": [
       "photos"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "photos"
     ],
@@ -3721,7 +3721,7 @@
           }
         ],
         "credit": null,
-        "sent": "Bounding box coordinates (~660 m around point), result limit",
+        "sent": "The server sends the area around the place and the requested number of results.",
         "exposure": "server-only",
         "commercial": "conditional",
         "privacy": "https://www.mapillary.com/privacy",
@@ -5011,7 +5011,7 @@
   {
     "id": "street-level-imagery-mapillary",
     "name": "Mapillary Street-Level Imagery",
-    "description": "Street-level imagery and navigation",
+    "description": "Browse Mapillary street imagery",
     "domains": [
       "street-level-imagery",
       "map-overlay"

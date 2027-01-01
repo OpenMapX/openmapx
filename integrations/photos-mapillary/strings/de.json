@@ -4,7 +4,7 @@
   "dataSources": {
     "mapillary": {
       "purpose": "Straßenfotos in der Nähe eines Ortes für das Ortsdetail-Panel",
-      "dataSent": "Begrenzungsrahmen-Koordinaten (~660 m um den Punkt), Ergebnislimit",
+      "dataSent": "Der Server sendet den Kartenausschnitt um den Ort und die gewünschte Anzahl der Ergebnisse.",
       "dataReceived": "Bilder mit ID, Koordinaten, Vorschaubild-URLs, Aufnahmezeitstempel, Erstellername"
     }
   }

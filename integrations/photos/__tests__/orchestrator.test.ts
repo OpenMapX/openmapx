@@ -166,11 +166,31 @@ describe("photo search cache key", () => {
       send: () => reply,
       type: () => reply,
     };
-    return async () => {
-      await route.handler(routeRequest({ query: { lat: "52.5", lng: "13.4" }, body: null }), reply);
+    return async (navigation = "false") => {
+      await route.handler(
+        routeRequest({ query: { navigation, lat: "52.5", lng: "13.4" }, body: null }),
+        reply,
+      );
       return keys.at(-1) ?? "";
     };
   }
+
+  it("separates navigation caches and skips Mapillary before dispatch", async () => {
+    const restricted = photoProvider("mapillary");
+    const allowed = photoProvider("panoramax");
+    const ctx = hostLike([
+      loadedIntegration("photos-mapillary", ["photos"], true, [restricted]),
+      loadedIntegration("photos-panoramax", ["photos"], true, [allowed]),
+    ]);
+    const read = keyRecorder(ctx);
+    expect(await read("true")).not.toBe(await read());
+    ctx.cache.withCache = async (_key, _ttl, load) => load(new AbortController().signal);
+    await read("true");
+    expect(restricted.search).not.toHaveBeenCalled();
+    expect(allowed.search).toHaveBeenCalledOnce();
+    await read();
+    expect(restricted.search).toHaveBeenCalledOnce();
+  });
 
   it("follows only the photo integrations the policy disallows, hashed", async () => {
     const integrations = [
