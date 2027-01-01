@@ -1163,6 +1163,8 @@
     "menu": "Menü",
     "chooseOrigin": "Startpunkt wählen",
     "chooseDestination": "Ziel wählen",
+    "chooseTypedStop": "Wähle einen Vorschlag für „{text}“",
+    "keepStop": "{stop} behalten",
     "useMyLocation": "Meinen Standort verwenden",
     "myLocation": "Mein Standort",
     "addStop": "Zwischenstopp hinzufügen",

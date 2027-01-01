@@ -27,6 +27,7 @@ import { closePlaceSelection } from "@/lib/closeSurfaces";
 import { haptics } from "@/lib/haptics";
 import { initializeMapClickModes } from "@/lib/mapClickModes";
 import { bindMapLongPress, cameFromTouch, consumeLongPressClick } from "@/lib/mapTouch";
+import { hasTypedStop } from "@/stores/waypointDraftStore";
 
 // Configure before any map listener mounts. Read live mode state at the first
 // callback for each click; capture may clear that state before later callbacks.
@@ -88,10 +89,13 @@ export function MapClickHandler() {
       const activeLayers = [...INTERACTIVE_LAYER_IDS].filter((id) => !!map.getLayer(id));
       if (hasInteractiveHit(map, e.point, activeLayers)) return;
 
-      // When directions panel is open, fill the next empty waypoint
+      // When directions panel is open, fill the next empty waypoint. A click
+      // beside the form must not replace text someone typed.
       const dirStore = useDirectionsStore.getState();
       if (dirStore.isOpen) {
-        const emptyIdx = dirStore.waypoints.findIndex((wp) => wp.coords === null);
+        const emptyIdx = dirStore.waypoints.findIndex(
+          (wp) => wp.coords === null && !hasTypedStop(wp.id),
+        );
         if (emptyIdx !== -1) {
           const coords: [number, number] = [e.lngLat.lng, e.lngLat.lat];
           dirStore.setWaypoint(
