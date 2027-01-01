@@ -676,6 +676,11 @@ configure_environment
     leakedRoleAfterRemoval?: boolean;
     leakedDatabaseAfterRemoval?: boolean;
     leakedExtensionVolumeAfterRemoval?: boolean;
+    /** The service the lock names for the extension's own configuration. */
+    configurationService?: string;
+    /** How often the service refuses the preview before it is ready. */
+    refusedPreviews?: number;
+    applyFails?: boolean;
   }) {
     const dir = mkdtempSync(join(tmpdir(), "store-ext-smoke-test-"));
     scratch.push(dir);
@@ -700,6 +705,7 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({
   options: {
     settings: { type: "boolean" },
+    configuration: { type: "boolean" },
     api: { type: "string" },
     "admin-cookie-file": { type: "string" },
     "compose-file": { type: "string" },
@@ -710,6 +716,11 @@ const { values } = parseArgs({
 if (values.settings) {
   appendFileSync(${JSON.stringify(join(dir, "settings-ran"))}, "yes");
   process.stdout.write("programSetting=alpha,beta\\n");
+  process.exit(0);
+}
+if (values.configuration) {
+  const id = /(?:^| )instanceId=(\\S+)/.exec(process.env.INSTALL_SMOKE_STORE_EXTENSION_SETTINGS)?.[1];
+  if (id) process.stdout.write(JSON.stringify({ instance: id, feeds: { demo: {} } }));
   process.exit(0);
 }
 if (process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "0") {
@@ -747,6 +758,9 @@ appendFileSync(${JSON.stringify(phasesLog)}, values.phase + "\\n");
             manifest: "https://releases.example.org/v1.0.0/extension.json",
             manifestSha256: "a".repeat(64),
             acceptanceSha256: digest,
+            ...(options.configurationService
+              ? { configurationService: options.configurationService }
+              : {}),
           },
         },
       }),
@@ -807,7 +821,17 @@ case "$1" in
     [[ "$state" == "installed" ]] && echo "openmapx-community-demo-svc"
     ;;
   exec)
-    if [[ "$*" == *"pg_roles"* ]]; then
+    if [[ "$*" == *"cat >/tmp/smoke-configuration.json"* ]]; then
+      cat > ${JSON.stringify(join(dir, "applied-configuration.json"))}
+    elif [[ "$*" == *"instance.js preview"* ]]; then
+      echo x >> ${JSON.stringify(join(dir, "previews"))}
+      if (( $(wc -l < ${JSON.stringify(join(dir, "previews"))}) <= ${options.refusedPreviews ?? 0} )); then
+        exit 1
+      fi
+      echo '{"token":"1.${"c".repeat(64)}"}'
+    elif [[ "$*" == *"instance.js apply"* ]]; then
+      exit ${options.applyFails ? "1" : "0"}
+    elif [[ "$*" == *"pg_roles"* ]]; then
       echo "openmapx_api"
       echo "postgres"
       if [[ "$state" == "installed" || "$state" == "kept" ]] || [[ "$state" == "removed" && ${options.leakedRoleAfterRemoval ? "1" : "0"} == "1" ]]; then
@@ -908,6 +932,7 @@ case_store_extension
       docker: readIf(dockerLog),
       cli: readIf(cliLog),
       setFiles: readIf(setFilesLog),
+      configuration: readIf(join(dir, "applied-configuration.json")),
     };
   }
 
@@ -933,6 +958,41 @@ case_store_extension
     expect(run.docker).toContain("pg_catalog.pg_database");
     expect(run.docker).toContain("network ls --format {{.Name}}");
     expect(run.docker).toContain("volume ls --format {{.Name}}");
+  });
+
+  it("previews and applies the program's configuration once, in the service the lock names", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      settings: "instanceId=smoke.example.org",
+      configurationService: "demo-svc",
+      refusedPreviews: 2,
+    });
+    expect(run.result.status, run.result.stderr).toBe(0);
+    expect(run.phases).toEqual(["install", "reinstall", "removed"]);
+    expect(JSON.parse(run.configuration)).toMatchObject({ instance: "smoke.example.org" });
+    const commands = run.docker.split("\n").filter((line) => line.includes("instance.js"));
+    expect(commands).toEqual([
+      ...Array.from(
+        { length: 3 },
+        () =>
+          "exec demo-svc-ctr node dist/instance.js preview --file /tmp/smoke-configuration.json --json",
+      ),
+      `exec demo-svc-ctr node dist/instance.js apply --file /tmp/smoke-configuration.json --preview 1.${"c".repeat(64)} --reason install smoke --actor install-smoke`,
+    ]);
+  });
+
+  it.each([
+    { settings: "instanceId=smoke.example.org", applyFails: true, error: "was not applied" },
+    { settings: "", error: "printed no configuration" },
+  ])("stops before the checks when the configuration is not in force: $error", (options) => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      configurationService: "demo-svc",
+      ...options,
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain(options.error);
+    expect(run.phases).toEqual([]);
   });
 
   it("deduplicates settings by key so dispatcher settings override --settings lines", () => {

@@ -2,6 +2,7 @@
   "catalogCommit": "95d5ad4d4215cc84332cc47d72533ad13c1bd12f",
   "extensions": {
     "openconditions": {
+      "configurationService": "openconditions-ingest",
       "previous": {
         "version": "0.11.0",
         "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.11.0/extension.json",
