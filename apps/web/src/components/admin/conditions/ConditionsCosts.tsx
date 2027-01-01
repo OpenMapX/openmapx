@@ -81,6 +81,12 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
   const { paged, paginationProps } = useClientPagination<Feed>(ranked);
   const space = capacity.headroom;
   const format = useAdminFormat();
+  const acquisition = ({ what, coverage, area }: Feed["acquires"]) => {
+    const places = coverage.join(", ") || "—";
+    return what === "cell"
+      ? t("costs.cell", { coverage: places })
+      : t("costs.acquires", { coverage: places, area: area ?? NO_AREA });
+  };
   const share = (value: number) => {
     // Only an exact boundary should appear as all or none.
     if (value > 0 && value < 0.01) return "<" + format.percent(0.01);
@@ -203,12 +209,7 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
                   <span>{range(feed.ageSec, "seconds")}</span>
                 </TableCell>
                 <TableCell role="cell" data-label={t("costs.area")}>
-                  <span>
-                    {t(feed.acquires.what === "cell" ? "costs.cell" : "costs.acquires", {
-                      coverage: feed.acquires.coverage.join(", ") || "—",
-                      area: feed.acquires.area ?? NO_AREA,
-                    })}
-                  </span>
+                  <span>{acquisition(feed.acquires)}</span>
                   {feed.acquires.area && (
                     <Typography component="div" variant="caption">
                       {feed.acquires.insideArea === undefined
