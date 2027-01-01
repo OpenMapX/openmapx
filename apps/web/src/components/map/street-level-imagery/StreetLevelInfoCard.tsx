@@ -101,7 +101,6 @@ export function StreetLevelInfoCard({
     );
   const showAuthor =
     image.author && !visible.some((html) => parseAttributionHtml(html).text === image.author);
-  const sourcePage = safeHref(image.pageUrl);
   const captureDate = formatCaptureDate(image.capturedAt, locale);
 
   const showOnMap = () => {
@@ -225,8 +224,13 @@ export function StreetLevelInfoCard({
           }}
         />
         <Typography variant="body2">
-          {sourcePage ? (
-            <Link color="inherit" href={sourcePage} target="_blank" rel="noopener noreferrer">
+          {image.pageUrl ? (
+            <Link
+              color="inherit"
+              href={safeHref(image.pageUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {provider.name}
             </Link>
           ) : (
