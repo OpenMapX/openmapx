@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { idbGet } from "../../idbStore";
 import { useMobileRuntimeContext } from "../../mobile/MobileRuntimeProvider";
 import { shellFeatureBoundary } from "../../mobile/mobileShellEnvironment";
+import { primeSpeechSynthesis } from "../useNavigationVoice";
 import type { TripOffer } from "./tripCheckpoint";
 import { settledOwner } from "./tripOwner";
 
@@ -61,6 +62,8 @@ export function useTripResume(): TripResume {
     // A change in another tab can reach the auth client before React redraws the prompt.
     const wanted = () => offered.current === pending && settledOwner() === pending.ownerId;
     if (!wanted()) return;
+    // The trip is read and its code loaded after this tap, too late for iOS Safari to allow speech.
+    primeSpeechSynthesis();
     // Without the code that guides, the prompt stays and can be answered again.
     pageTrip?.resume(pending, wanted).then(
       () => setSaved((now) => (now === pending ? null : now)),
