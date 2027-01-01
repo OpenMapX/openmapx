@@ -18,6 +18,7 @@ import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { ErrorState } from "../shared/ErrorState";
 import { InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
+import { CostReasons } from "./ConditionsCosts";
 import { decisionBlockers } from "./conditionsDecision";
 
 const OUTCOME_COLOR = { committed: "success", restricted: "warning", refused: "error" } as const;
@@ -79,9 +80,15 @@ export function DecisionsTab() {
                   <span>{who(decision)}</span>
                 </TableCell>
                 <TableCell role="cell" data-label={t("decisions.what")}>
-                  <span>
+                  <Stack sx={{ gap: 0.5 }}>
                     {t("decisions.action", { action: decision.action.replaceAll("-", "_") })}
-                  </span>
+                    {!!decision.result.uncertainCost?.length && (
+                      <div>
+                        <strong>{t("decisions.acceptedCosts")}</strong>
+                        <CostReasons reasons={decision.result.uncertainCost} />
+                      </div>
+                    )}
+                  </Stack>
                 </TableCell>
                 <TableCell role="cell" data-label={t("decisions.why")}>
                   <span>{decision.reason || "—"}</span>

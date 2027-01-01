@@ -5719,6 +5719,9 @@
       "code": "{publisher} bringt {count, plural, one {# Importer} other {# Importer}} mit, die dein Image nicht enthält",
       "codeNote": "Importer laufen ohne Zugangsdaten, Netzwerkzugriff oder andere Dateien. Diese Grenzen fangen Fehler ab, keinen böswilligen Herausgeber. Ein Importer entscheidet, welche Datensätze deine Instanz zeigt.",
       "acceptCode": "Ich vertraue {publisher} und akzeptiere diese Importer",
+      "uncertain": "Aufwand schwer abschätzbar",
+      "costNote": "OpenConditions prüft die Last beim Anwenden erneut. Der Abruf läuft weiter, auch wenn Downloads oder Schreibvorgänge ein Tageslimit überschreiten. Mit weniger Feeds oder Ausgaben sinkt das Risiko.",
+      "acceptCost": "Ich akzeptiere für diese Änderung das Risiko eines höheren Ressourcenbedarfs",
       "blocked": "Das lässt sich erst anwenden, wenn Folgendes behoben ist",
       "refusedBy": "Warum es nicht wirksam ist",
       "outcome": "{outcome, select, restricted {Nur die Einschränkungen sind wirksam, mit Revision {revision}. Der Rest ist nicht wirksam.} refused {Abgelehnt. Es hat sich nichts geändert.} other {Mit Revision {revision} wirksam.}}",
@@ -5753,13 +5756,14 @@
       "upTo": "Bis zu {high}",
       "range": "{low} bis {high}",
       "memory": "Arbeitsspeicher für Importer",
+      "large": "Große Datenmenge",
       "perFeed": "Aufwand je Feed",
       "age": "Alter der Daten",
       "area": "Abgerufenes Gebiet",
       "acquires": "{coverage}{area, select, inside {, innerhalb deines Gebiets} beyond {, mehr als dein Gebiet} unknown {, Ausdehnung unbekannt} other {}}",
       "warning": "{code, select, may_exceed {{limit}: Die Grenze kann überschritten werden.} unknown {{limit}: Ob die Grenze eingehalten wird, lässt sich nicht sagen, weil ein Teil unbekannt ist.} over_budget {{feed} braucht womöglich mehr Anfragen pro Tag, als der Herausgeber erlaubt.} beyond_area {{feed} wird ganz abgerufen, wie klein dein Gebiet auch ist.} no_limit {{limit}: Es ist keine Grenze festgelegt. Nichts hält den Dienst auf, bevor der Datenträger voll ist.} other {}}"
     },
-    "blocker": "{code, select, no_release {Es ist keine Importer-Version installiert.} withdrawn {Der Herausgeber hat diese Version zurückgezogen.} not_offered {Der Herausgeber bietet diese Version nicht mehr an.} older_release {Diese Version ist älter als die installierte.} trust_expired {Die Angaben des Herausgebers sind abgelaufen.} no_importer {Kein Importer der Version liest diesen Feed.} slot_mismatch {Der Importer passt nicht zu diesem Dienst.} state_unreadable {Die Version kann den gespeicherten Stand des Feeds nicht lesen.} no_way_back {Von dieser Version gäbe es keinen Weg zurück.} unknown_feed {Die Version kennt diesen Feed nicht.} setting {Eine Einstellung passt nicht zu diesem Feed.} requalify {Diese Einstellung braucht zuerst eine neue Prüfung.} code_approval {Neue Importer brauchen deine Zustimmung.} over_capacity {Es überschreitet eine von dir festgelegte Grenze.} catalogue {Die Version widerspricht einem Feed, den diese Instanz selbst definiert.} preflight {Der Probelauf der Änderung ist fehlgeschlagen.} undecided {Über den Rest der Änderung ist noch nicht entschieden.} other {{code}}}",
+    "blocker": "{code, select, no_release {Es ist keine Importer-Version installiert.} withdrawn {Der Herausgeber hat diese Version zurückgezogen.} not_offered {Der Herausgeber bietet diese Version nicht mehr an.} older_release {Diese Version ist älter als die installierte.} trust_expired {Die Angaben des Herausgebers sind abgelaufen.} no_importer {Kein Importer der Version liest diesen Feed.} slot_mismatch {Der Importer passt nicht zu diesem Dienst.} state_unreadable {Die Version kann den gespeicherten Stand des Feeds nicht lesen.} no_way_back {Von dieser Version gäbe es keinen Weg zurück.} unknown_feed {Die Version kennt diesen Feed nicht.} setting {Eine Einstellung passt nicht zu diesem Feed.} requalify {Diese Einstellung braucht zuerst eine neue Prüfung.} code_approval {Neue Importer brauchen deine Zustimmung.} over_capacity {Es überschreitet eine von dir festgelegte Grenze.} uncertain_cost {Die Zustimmung zum ungewissen Ressourcenbedarf fehlt.} catalogue {Die Version widerspricht einem Feed, den diese Instanz selbst definiert.} preflight {Der Probelauf der Änderung ist fehlgeschlagen.} undecided {Über den Rest der Änderung ist noch nicht entschieden.} other {{code}}}",
     "release": {
       "thisImage": "dieses Image",
       "none": "Keine",
@@ -5861,7 +5865,7 @@
     },
     "limits": {
       "title": "Grenzen",
-      "about": "Der Dienst lehnt eine Änderung ab, die eine Grenze überschreiten würde, und hält Arbeit zurück, bevor die Datenbank voll ist. Ohne Datenbankgrenze stoppt ihn nichts, bevor der Datenträger voll ist.",
+      "about": "OpenConditions prüft vor jeder Erhöhung der Last die Schätzwerte. Der Abruf läuft weiter, wenn Downloads oder Schreibvorgänge ein Tageslimit überschreiten. Lege Datenbankgröße und Reserve fest, damit der Dienst den Abruf pausiert, bevor der Datenträger voll ist.",
       "review": "Grenzen prüfen",
       "name": "{limit, select, databaseBytes {Datenbankgröße (GB)} reserveBytes {Reserve (GB)} databaseWritesPerDay {Datenbankschreiblast pro Tag (GB)} deviceWritesPerDay {Datenträgerschreiblast pro Tag (GB)} downloadPerDay {Downloads pro Tag (GB)} deviceWriteFactor {Schreibfaktor des Datenträgers} west {West} south {Süd} east {Ost} north {Nord} other {{limit}}}",
       "help": "{limit, select, databaseBytes {Lass auf dem Datenträger Platz für Protokolle und temporäre Dateien.} reserveBytes {Bleibt für Steuerung und Reparatur frei. Ohne Angabe ist es ein Zehntel.} databaseWritesPerDay {Ohne Angabe gilt keine Grenze} deviceWritesPerDay {Setzt den Schreibfaktor des Datenträgers voraus} downloadPerDay {Ohne Angabe gilt keine Grenze} deviceWriteFactor {So viele Bytes schreibt der Datenträger je Byte des Datenbankprotokolls, nach deiner Messung} other {}}",
@@ -5896,6 +5900,7 @@
       "outcome": "Ergebnis",
       "actor": "{origin, select, api {Ehemaliger Administrator ({name})} cli {{name}, auf dem Host} image {Der Dienst beim Start} other {{origin}: {name}}}",
       "action": "{action, select, update {Version installiert} rollback {Zu einer früheren Version zurückgekehrt} pin {Geändert, ob die Version beibehalten wird} configure {Feeds oder Einstellungen geändert} deny {Feeds gesperrt} pause {Feeds pausiert} resume {Feeds fortgesetzt} erase {Datensätze gelöscht} repair {Repariert} credentials {Zugangsdaten geändert} revoke {Zugangsdaten widerrufen} login {Angemeldet} withdraw {Der Herausgeber hat etwas zurückgezogen} restore {Wiederhergestellt} setup_export {Einrichtung exportiert} start {Beim Start des Dienstes übernommen} other {{action}}}",
+      "acceptedCosts": "Akzeptierte Risiken",
       "came": "{outcome, select, committed {Wirksam ab {revision}} restricted {Nur Einschränkungen, ab {revision}} refused {Abgelehnt} other {{outcome}}}"
     },
     "data": {

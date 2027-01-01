@@ -43,6 +43,19 @@ function useRange() {
 }
 const unitOf = (measure: Measure) => (measure === "requestsPerDay" ? "count" : "bytes");
 
+/** The service supplies the reasons in English, including feed IDs and estimates. */
+export function CostReasons({ reasons }: { reasons: readonly string[] }) {
+  return (
+    <Stack component="ul" sx={{ m: 0, pl: 2.5, listStyle: "disc", overflowWrap: "anywhere" }}>
+      {reasons.map((reason) => (
+        <li key={reason} lang="en">
+          {reason}
+        </li>
+      ))}
+    </Stack>
+  );
+}
+
 /** What a selection takes, all together and feed by feed, with what each figure rests on. */
 export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) {
   const t = useTranslations("adminConditions");
@@ -125,7 +138,14 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
           >
             {paged.map((feed) => (
               <TableRow key={feed.id} role="row">
-                <TableCell role="cell">{feed.id}</TableCell>
+                <TableCell role="cell">
+                  {feed.id}
+                  {feed.large && (
+                    <Typography component="div" variant="caption" sx={{ color: "text.secondary" }}>
+                      {t("costs.large")}
+                    </Typography>
+                  )}
+                </TableCell>
                 <TableCell role="cell" data-label={t("costs.name", { measure })}>
                   <span>{range(feed[measure], unitOf(measure))}</span>
                 </TableCell>

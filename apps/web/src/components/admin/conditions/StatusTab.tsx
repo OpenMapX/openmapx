@@ -287,6 +287,7 @@ export function StatusTab({
                 <TableCell role="cell" data-label={t("waiting.why")}>
                   <Box>
                     {feed.blocked && <div>{t("state", { state: feed.blocked })}</div>}
+                    {feed.unused && <div lang="en">{feed.unused}</div>}
                     {!feed.approved && !feed.blocked && <div>{t("waiting.notApproved")}</div>}
                     {feed.waiting && (
                       <div>

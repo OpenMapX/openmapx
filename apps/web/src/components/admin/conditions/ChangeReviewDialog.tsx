@@ -24,7 +24,7 @@ import type {
 } from "@openmapx/core/api-contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { DialogHeader } from "@/components/ui/DialogHeader";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -38,7 +38,7 @@ import {
 import { useAdminToast } from "../shared/AdminToast";
 import { ErrorState } from "../shared/ErrorState";
 import { MetaRow } from "../shared/MetaRow";
-import { ConditionsCosts } from "./ConditionsCosts";
+import { ConditionsCosts, CostReasons } from "./ConditionsCosts";
 import { ConditionsTermChanges, ConditionsTerms } from "./ConditionsTerms";
 import { type Blocker, decisionBlockers } from "./conditionsDecision";
 import { HeldUses } from "./HeldUses";
@@ -302,12 +302,14 @@ export function ChangeReviewDialog({
   const [body, setBody] = useState(initial);
   const [attempt, setAttempt] = useState(0);
   const [reason, setReason] = useState("");
-  /** Accepted for one preview only: another one is another question. */
-  const [accepted, setAccepted] = useState<{ digest: string; terms: boolean; code: boolean }>({
-    digest: "",
-    terms: false,
-    code: false,
-  });
+  const costDetails = useId();
+  // Capacity can change without changing the digest. Consent belongs to this response only.
+  const [accepted, setAccepted] = useState<{
+    preview: ConditionsPreview;
+    terms: boolean;
+    code: boolean;
+    uncertainCost: boolean;
+  } | null>(null);
   const [stale, setStale] = useState(false);
   const [outcome, setOutcome] = useState<ConditionsDecision | null>(null);
   // What was read stays in sight until the next one is here. Only that one can be applied.
@@ -316,20 +318,24 @@ export function ChangeReviewDialog({
     placeholderData: keepPreviousData,
   });
   const preview = query.data;
-  const settled = !query.isFetching && !query.isError;
+  const settled = query.isSuccess && !query.isPlaceholderData && query.fetchStatus === "idle";
 
-  const given = accepted.digest === preview?.digest ? accepted : { terms: false, code: false };
+  const given =
+    accepted && accepted.preview === preview && settled
+      ? accepted
+      : { terms: false, code: false, uncertainCost: false };
   const accept = (part: Partial<typeof given>) =>
-    preview && setAccepted({ digest: preview.digest, ...given, ...part });
+    preview && settled && setAccepted({ ...given, ...part, preview });
+  const uncertain = preview?.capacity?.uncertain ?? [];
   const approved = preview?.feeds.filter((feed) => feed.actions.includes("approve")) ?? [];
   const code = preview?.release?.code ?? [];
   const publisher = preview?.release?.to.publisher;
   const nothing = preview?.unchanged === true;
+  const canDecide = preview && !nothing && preview.blockers.length === 0 && !outcome && !open;
   const ready =
-    !!preview &&
+    canDecide &&
     settled &&
-    !nothing &&
-    preview.blockers.length === 0 &&
+    (uncertain.length === 0 || given.uncertainCost) &&
     reason.trim().length > 0 &&
     (approved.length === 0 || given.terms) &&
     (code.length === 0 || given.code);
@@ -358,6 +364,7 @@ export function ChangeReviewDialog({
               ...(code.length > 0 && publisher
                 ? { code: { publisher, digests: code.map(({ digest }) => digest) } }
                 : {}),
+              ...(given.uncertainCost ? { uncertainCost: true } : {}),
               reason: reason.trim(),
               request,
             },
@@ -458,17 +465,19 @@ export function ChangeReviewDialog({
               {preview.capacity && (
                 <Section title={t("review.costs")}>
                   <ConditionsCosts capacity={preview.capacity} />
+                  {!canDecide && uncertain.length > 0 && <CostReasons reasons={uncertain} />}
                 </Section>
               )}
             </>
           )}
-          {preview && !nothing && preview.blockers.length === 0 && !outcome && !open && (
+          {canDecide && (
             <Section title={t("review.decide")}>
               {approved.length > 0 && (
                 <FormControlLabel
                   control={
                     <Checkbox
                       checked={given.terms}
+                      disabled={!settled || pending}
                       onChange={(event) => accept({ terms: event.target.checked })}
                     />
                   }
@@ -492,10 +501,31 @@ export function ChangeReviewDialog({
                     control={
                       <Checkbox
                         checked={given.code}
+                        disabled={!settled || pending}
                         onChange={(event) => accept({ code: event.target.checked })}
                       />
                     }
                     label={t("review.acceptCode", { publisher: publisher ?? "—" })}
+                  />
+                </Alert>
+              )}
+              {uncertain.length > 0 && (
+                <Alert severity="warning">
+                  <AlertTitle>{t("review.uncertain")}</AlertTitle>
+                  <div id={costDetails}>
+                    <CostReasons reasons={uncertain} />
+                    {t("review.costNote")}
+                  </div>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={given.uncertainCost}
+                        disabled={!settled || pending}
+                        onChange={(event) => accept({ uncertainCost: event.target.checked })}
+                        slotProps={{ input: { "aria-describedby": costDetails } }}
+                      />
+                    }
+                    label={t("review.acceptCost")}
                   />
                 </Alert>
               )}

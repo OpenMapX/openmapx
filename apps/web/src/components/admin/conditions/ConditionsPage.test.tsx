@@ -1,7 +1,7 @@
 import type { ConditionsAdministration } from "@openmapx/core/api-contracts";
 import * as sample from "@openmapx/core/conditions-administration/testing";
 import { de, en } from "@openmapx/i18n";
-import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -187,6 +187,19 @@ describe("status", () => {
     expect(waiting.getByText(/Dieser Feed wartet auf Zugangsdaten: sg-lta.api_key/)).toBeVisible();
     expect(waiting.getByText(/ist kein Platz/)).toBeVisible();
     expect(screen.getByLabelText("6 Feeds brauchen Aufmerksamkeit")).toBeVisible();
+  });
+
+  it("shows why an unused feed is not polled", async () => {
+    const unused = "a peer grant alone does not start collection";
+    replies["GET /status"] = () =>
+      Response.json({
+        ...sample.status,
+        feeds: [{ ...sample.status.feeds[1], blocked: "unused", unused }],
+      });
+    open("", "de");
+    const waiting = within(await screen.findByRole("table", { name: "Stillstehende Feeds" }));
+    expect(waiting.getByText("Liefert nichts Ausgewähltes")).toBeVisible();
+    expect(waiting.getByText(unused)).toHaveAttribute("lang", "en");
   });
 
   it("shows how current the data of each selected feed is, what is out of date first", async () => {
@@ -536,6 +549,81 @@ describe("the review of a change", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("requires consent to the listed costs separately from feed terms", async () => {
+    const user = userEvent.setup();
+    const uncertain = [
+      "nobody can tell yet what nl-ndw-events will write and keep here, and it is a lot of data",
+      "downloads may come to 600 of 500 bytes",
+    ];
+    const capacity = {
+      ...sample.capacity,
+      feeds: sample.capacity.feeds.map((feed) => ({ ...feed, large: feed.id === "nl-ndw-events" })),
+      uncertain,
+    };
+    replies["POST /preview"] = () => Response.json({ ...sample.preview, capacity });
+    const dialog = await reviewFeed(user);
+    const review = within(dialog);
+    await accept(user, dialog);
+    const apply = button("Apply", review);
+    expect(apply).toBeDisabled();
+    for (const reason of uncertain) expect(review.getByText(reason)).toHaveAttribute("lang", "en");
+    const row = review.getByRole("row", { name: /nl-ndw-events.*High data volume/ });
+    expect(row).toBeVisible();
+    const consent = review.getByRole("checkbox", { name: /I accept the risk/ });
+    expect(consent).not.toBeChecked();
+    expect(consent).toHaveAccessibleDescription(/downloads may come to 600 of 500 bytes/);
+    await user.click(consent);
+    expect(apply).toBeEnabled();
+    await user.click(consent);
+    expect(apply).toBeDisabled();
+    expect(requests("POST", "/apply")).toHaveLength(0);
+    await user.click(consent);
+    await user.click(apply);
+    await waitFor(() => expect(requests("POST", "/apply")).toHaveLength(1));
+    expect(requests("POST", "/apply")[0]?.body).toEqual({
+      change: { feeds: { "nl-ndw-events": {} } },
+      expected: { revision: 12, digest: sample.DIGESTS.preview },
+      uncertainCost: true,
+      reason: "roadworks",
+      request: NAME,
+    });
+  });
+
+  it("shows a cost refusal and asks before retrying with newly uncertain costs", async () => {
+    const user = userEvent.setup();
+    // Capacity is measured again at apply time and is not part of the digest.
+    replies["POST /preview"] = () => Response.json(sample.releasePreview);
+    const message = "database writes may exceed the limit";
+    replies["POST /apply"] = () =>
+      Response.json({
+        ...sample.decisions[0],
+        outcome: "refused",
+        revision: undefined,
+        result: { blockers: [{ code: "uncertain_cost", message, remedy: "select fewer feeds" }] },
+      });
+    open("?tab=importers");
+    await user.click(await screen.findByRole("button", { name: "Review installation" }));
+    const review = within(await screen.findByRole("dialog"));
+    await user.click(await review.findByRole("checkbox", { name: /I trust OpenConditions/ }));
+    await user.type(review.getByRole("textbox", { name: /Reason/ }), "update");
+    await user.click(button("Apply", review));
+    expect(await review.findByText(/The uncertain costs were not accepted/)).toBeVisible();
+    expect(requests("POST", "/apply")[0]?.body).not.toHaveProperty("uncertainCost");
+    expect(review.getByText(message)).toHaveAttribute("lang", "en");
+    expect(review.getByText("select fewer feeds")).toBeVisible();
+    replies["POST /preview"] = () =>
+      Response.json({
+        ...sample.releasePreview,
+        capacity: { ...sample.capacity, uncertain: [message] },
+      });
+    await user.click(button("Preview again", review));
+    expect(await review.findByRole("checkbox", { name: /I accept the risk/ })).not.toBeChecked();
+    expect(review.getByText(message)).toBeVisible();
+    await user.click(review.getByRole("checkbox", { name: /I trust OpenConditions/ }));
+    expect(button("Apply", review)).toBeDisabled();
+    expect(requests("POST", "/apply")).toHaveLength(1);
+  });
+
   it("shows what is taken away first, and asks for approval of new code by its publisher", async () => {
     const user = userEvent.setup();
     replies["POST /preview"] = () => Response.json(sample.releasePreview);
@@ -648,9 +736,12 @@ describe("the review of a change", () => {
     const user = userEvent.setup();
     const held = { uses: ["display", "retain"], shareAlike: true, reason: "terms" };
     const [approved] = sample.preview.feeds;
+    // The same digest can come with different cost estimates on a fresh preview.
+    let estimate = "storage is unknown";
     replies["POST /preview"] = () =>
       Response.json({
         ...sample.preview,
+        capacity: { ...sample.capacity, uncertain: [estimate] },
         feeds: [
           { ...approved, held },
           { ...approved, id: "fi-fintraffic-flow", actions: ["pause"], held },
@@ -690,17 +781,35 @@ describe("the review of a change", () => {
     expect(
       within(dialog).getByText(/7 fused readings again and send a copy to 2 subscribed peers/),
     ).toBeVisible();
-    await user.click(restore);
+    const consent = () => within(dialog).getByRole("checkbox", { name: /I accept the risk/ });
+    await accept(user, dialog);
+    await user.click(consent());
+    expect(button("Apply", within(dialog))).toBeEnabled();
+    estimate = "downloads may exceed the limit";
+    // The old answer stays visible while offline, but must never authorize the new body.
+    const online = onlineManager.isOnline();
+    try {
+      onlineManager.setOnline(false);
+      await user.click(restore);
+      expect(consent()).not.toBeChecked();
+      expect(button("Apply", within(dialog))).toBeDisabled();
+    } finally {
+      onlineManager.setOnline(online);
+    }
     await waitFor(() => expect(requests("POST", "/preview")).toHaveLength(2));
     const expected = { configuration: file, retained: ["nl-ndw-events"] };
     expect(requests("POST", "/preview").map(({ body }) => body)).toEqual([
       { configuration: file },
       expected,
     ]);
+    expect(await within(dialog).findByText(estimate)).toBeVisible();
+    expect(consent()).not.toBeChecked();
     await accept(user, dialog);
+    expect(button("Apply", within(dialog))).toBeDisabled();
+    await user.click(consent());
     await user.click(button("Apply", within(dialog)));
     await waitFor(() => expect(requests("POST", "/apply")).toHaveLength(1));
-    expect(requests("POST", "/apply")[0]?.body).toMatchObject(expected);
+    expect(requests("POST", "/apply")[0]?.body).toMatchObject({ ...expected, uncertainCost: true });
   });
 
   it("names the credentials, the duties and every part of the terms it has no words for", async () => {
@@ -1149,6 +1258,18 @@ describe("limits, costs and decisions", () => {
     expect(table.getByText("Ada")).toBeVisible();
     expect(table.getByText("operator, on the host")).toBeVisible();
     expect(table.getByText("Only restrictions, at 11")).toBeVisible();
+  });
+
+  it("lists the costs recorded by the service with the decision that accepted them", async () => {
+    const uncertainCost = ["storage is unknown", "downloads may exceed the limit"];
+    replies["GET /decisions"] = () =>
+      Response.json([{ ...sample.decisions[0], result: { uncertainCost } }, sample.decisions[1]]);
+    open("?tab=decisions", "de");
+    const table = within(await screen.findByRole("table", { name: "Entscheidungen" }));
+    const row = within(table.getByRole("row", { name: /Finnish roadworks/ }));
+    expect(row.getByText("Akzeptierte Risiken")).toBeVisible();
+    for (const cost of uncertainCost) expect(row.getByText(cost)).toHaveAttribute("lang", "en");
+    expect(table.getAllByText("Akzeptierte Risiken")).toHaveLength(1);
   });
 
   it("says why the release of an image was not installed", async () => {
