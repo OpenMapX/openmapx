@@ -53,13 +53,22 @@ import {
 import {
   preflightRestore,
   replayErasureRequests,
-  requiredDependentStops,
   restoreBackup,
   validateRestoreDataProtection,
 } from "../src/lib/backup-restore";
 import { PROVIDER_POLICY_BASELINE } from "../src/lib/provider-baseline";
 import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
 import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
+
+/** What `docker compose config` prints: who uses the platform database. */
+const STACK = JSON.stringify({
+  services: {
+    postgis: {},
+    ...Object.fromEntries(
+      ["api", "data-manager", "martin"].map((id) => [id, { depends_on: { postgis: {} } }]),
+    ),
+  },
+});
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
@@ -1152,6 +1161,7 @@ describe("backup volume modes", () => {
           stdout: JSON.stringify({
             name: "openmapx",
             volumes: { "openmapx-files": { name: "openmapx_openmapx-files" } },
+            services: { timeline: {}, postgis: {} },
           }),
           stderr: "",
         });
@@ -1546,6 +1556,9 @@ describe("backup volume modes", () => {
           stdout: Readable.from(["dump"]),
         });
       }
+      if (command === "docker" && args.includes("config")) {
+        return Promise.resolve({ exitCode: 0, stdout: STACK, stderr: "" });
+      }
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
           exitCode: 0,
@@ -1566,7 +1579,9 @@ describe("backup volume modes", () => {
     const planned = calls.findIndex(([, args]) => args.includes("rolcanlogin"));
     const stopApi = calls.findIndex(([, args]) => / stop api(?: |$)/.test(args));
     const restore = calls.findIndex(([, args]) => args.includes(" createdb "));
-    const replay = calls.findIndex(([, args]) => args.includes(" psql ") && args.includes(" -At "));
+    const replay = calls.findIndex(
+      ([, args]) => args.includes(" -U openmapx_api ") && args.includes(" -At "),
+    );
     const tar = calls.findIndex(([, args]) => args.includes("openmapx_openmapx-files:/target"));
     const startApi = calls.findIndex(([, args]) => / start api(?: |$)/.test(args));
 
@@ -1609,6 +1624,9 @@ describe("backup volume modes", () => {
       });
       writeBackupFiles(dir, { "timeline__openmapx-db.dump": "archive" });
       vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+        if (command === "docker" && args.includes("config")) {
+          return Promise.resolve({ exitCode: 0, stdout: STACK, stderr: "" });
+        }
         if (command === "docker" && args.includes("ps")) {
           return Promise.resolve({ exitCode: 0, stdout: '{"Service":"timeline"}\n', stderr: "" });
         }
@@ -1650,6 +1668,9 @@ describe("backup volume modes", () => {
     });
     writeBackupFiles(dir, { "postgis.dump": "archive" });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+      if (command === "docker" && args.includes("config")) {
+        return Promise.resolve({ exitCode: 0, stdout: STACK, stderr: "" });
+      }
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
           exitCode: 0,
@@ -1711,6 +1732,9 @@ describe("backup volume modes", () => {
     });
     writeFileSync(join(dir, "postgis.sql.gz"), "dump");
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+      if (command === "docker" && args.includes("config")) {
+        return Promise.resolve({ exitCode: 0, stdout: STACK, stderr: "" });
+      }
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
           exitCode: 0,
@@ -1761,6 +1785,9 @@ describe("backup volume modes", () => {
         return Object.assign(Promise.resolve({ exitCode: 0, stdout: "", stderr: "" }), {
           stdout: Readable.from(["dump"]),
         });
+      }
+      if (command === "docker" && args.includes("config")) {
+        return Promise.resolve({ exitCode: 0, stdout: STACK, stderr: "" });
       }
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
@@ -1826,6 +1853,9 @@ describe("backup volume modes", () => {
           stdout: Readable.from(["dump"]),
         });
       }
+      if (command === "docker" && args.includes("config")) {
+        return Promise.resolve({ exitCode: 0, stdout: STACK, stderr: "" });
+      }
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
           exitCode: 0,
@@ -1833,7 +1863,7 @@ describe("backup volume modes", () => {
           stderr: "",
         });
       }
-      if (command === "docker" && args.includes("-At")) {
+      if (command === "docker" && args.includes("-At") && args.includes("openmapx_api")) {
         return Promise.resolve({
           exitCode: 0,
           stdout: '{"id":"deleted-user"}\n',
@@ -1908,6 +1938,9 @@ describe("backup volume modes", () => {
     });
     writeBackupFiles(dir, { "postgis.dump": "dump" });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+      if (command === "docker" && args.includes("config")) {
+        return Promise.resolve({ exitCode: 0, stdout: STACK, stderr: "" });
+      }
       if (command === "docker" && args.includes("ps")) {
         const keyPath = join(tmp, "infra", "docker", "secrets", "erasure-journal-key");
         rmSync(keyPath);
@@ -2303,47 +2336,6 @@ describe("restore data-protection preflight", () => {
         now: new Date("2026-08-31T00:00:00.000Z"),
       }),
     ).toThrow(/coverage/i);
-  });
-
-  it("stops every running client of the platform database while it is restored", () => {
-    expect(
-      requiredDependentStops(
-        protectedManifest("2026-08-02T00:00:00.000Z"),
-        new Set(["api", "data-manager", "martin", "postgis"]),
-      ),
-    ).toEqual(["api", "data-manager", "martin"]);
-    expect(
-      requiredDependentStops(
-        protectedManifest("2026-08-02T00:00:00.000Z"),
-        new Set(["api", "postgis"]),
-      ),
-    ).toEqual(["api"]);
-    expect(
-      requiredDependentStops(
-        { ...protectedManifest("2026-08-02T00:00:00.000Z"), components: [] },
-        new Set(["api"]),
-      ),
-    ).toEqual([]);
-  });
-
-  it("stops every built-in service whose manifest connects it to the platform database", () => {
-    const clients = coreServices
-      .findServiceManifestDirs(join(import.meta.dirname, "..", "..", "..", "services"))
-      .flatMap((directory) => {
-        const manifest = JSON.parse(readFileSync(join(directory, "service.json"), "utf8")) as {
-          id: string;
-          container: { environment?: Record<string, string> };
-        };
-        const url = manifest.container.environment?.DATABASE_URL ?? "";
-        return /^postgres(?:ql)?:\/\/.+\/openmapx$/.test(url) ? [manifest.id] : [];
-      });
-    expect(clients).toContain(coreServices.CORE_SERVICE_ID.api);
-    expect(
-      requiredDependentStops(
-        protectedManifest("2026-08-02T00:00:00.000Z"),
-        new Set(clients),
-      ).sort(),
-    ).toEqual([...clients].sort());
   });
 });
 

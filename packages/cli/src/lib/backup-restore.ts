@@ -2,6 +2,7 @@ import { createReadStream, existsSync, lstatSync, readdirSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { assertErasureJournalKey, readErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import {
@@ -182,20 +183,61 @@ function containsOpenMapXDatabase(manifest: BackupManifest): boolean {
 }
 
 /**
- * Services outside the restore manifest that must be stopped while the
- * account database is restored: every client of the platform database, whose
- * sessions would keep the restored database from replacing it. Keeping the
- * API stopped also prevents a deleted account from becoming observable
- * between pg_restore and erasure replay.
+ * The services besides the databases themselves that a restore of `databases`
+ * stops: every client of each, as the running stack describes them. Their
+ * sessions would keep the restored database from replacing the live one, and
+ * a client that stayed up would go on with what it read before, such as a
+ * permission that the restored data has to ask for again. Keeping the API
+ * stopped also prevents a deleted account from becoming observable between
+ * pg_restore and erasure replay.
  */
-export function requiredDependentStops(
-  manifest: BackupManifest,
-  running: ReadonlySet<string>,
-): string[] {
-  if (!containsOpenMapXDatabase(manifest)) return [];
-  return [CORE_SERVICE_ID.api, CORE_SERVICE_ID.dataManager, "martin"].filter((id) =>
-    running.has(id),
+async function databaseClientsOf(
+  ctx: ComposeContext,
+  databases: readonly string[],
+): Promise<Map<string, string[]>> {
+  if (databases.length === 0) return new Map();
+  const model = coreServices.parseStackModel(
+    await dockerCompose(ctx, ["config", "--format", "json"]),
   );
+  return new Map(
+    databases.map((id) => [
+      id,
+      coreServices.databaseClients(model, id).filter((client) => !databases.includes(client)),
+    ]),
+  );
+}
+
+/** How long the sessions of stopped clients have to end. */
+const CLIENTS_GONE_MS = 10_000;
+
+/**
+ * Refuses to go on while a role still has a session in the database although
+ * every client this stack describes is stopped: something else uses it, and
+ * would go on with the restored data without having been told.
+ */
+async function assertNoClients(
+  ctx: ComposeContext,
+  serviceId: string,
+  { postgresUser, postgresDb }: Pick<BackupDatabaseComponent, "postgresUser" | "postgresDb">,
+): Promise<void> {
+  const deadline = Date.now() + CLIENTS_GONE_MS;
+  for (;;) {
+    const roles = await readLiveDatabase(
+      ctx,
+      serviceId,
+      postgresUser,
+      "postgres",
+      `SELECT DISTINCT a.usename FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid WHERE a.datname = '${postgresDb}' AND a.backend_type = 'client backend' AND NOT r.rolsuper ORDER BY 1`,
+    );
+    if (roles === null) throw new Error(`The sessions in ${postgresDb} could not be read`);
+    const connected = roles.split("\n").filter(Boolean);
+    if (connected.length === 0) return;
+    if (Date.now() >= deadline)
+      throw new Error(
+        `Something outside this stack is still connected to ${postgresDb} as ${connected.join(", ")}. Stop it, then run the restore again`,
+      );
+    await delay(500);
+  }
 }
 
 export function validateRestoreDataProtection(
@@ -592,7 +634,19 @@ export async function restoreBackup(
     .filter((service) => service.volumes.length > 0)
     .map((service) => service.id)
     .filter((id) => running.has(id));
-  const dependentStops = requiredDependentStops(pre.manifest, running);
+  const databaseIds = pre.targets
+    .filter((target) => target.databases.length > 0)
+    .map((target) => target.id);
+  const clients = await databaseClientsOf(ctx, databaseIds);
+  const dependentStops = [...new Set([...clients.values()].flat())].filter((id) => running.has(id));
+  /** The clients that may not see the platform database before its replay. */
+  const platformClients = new Set(
+    pre.targets
+      .filter(({ databases }) =>
+        databases.some(({ postgresDb }) => postgresDb === PLATFORM_DATABASE),
+      )
+      .flatMap(({ id }) => clients.get(id) ?? []),
+  );
   const requiredStops = [...new Set([...runningTarTargets, ...dependentStops])];
   if (requiredStops.length > 0 && !input.stopRunning) {
     throw new Error(
@@ -717,14 +771,22 @@ export async function restoreBackup(
   const stopped: string[] = [];
   const protectedDatabases: Array<{ serviceId: string; component: BackupDatabaseComponent }> = [];
   let protectedDatabaseSafe = true;
+  /** What the restored data asks of the operator. Nothing else says it. */
+  const notices: string[] = [];
+  const passOnNotices = () => {
+    for (const notice of notices.splice(0)) log.warn(notice);
+  };
   const servicesWithBrokenVolumes = new Set<string>();
   try {
     for (const id of dependentStops) {
-      log.dim(`  stopping ${id} to isolate account-database restore…`);
+      log.dim(`  stopping ${id}, which uses a database to restore…`);
       await dockerCompose(ctx, ["stop", id]);
       active.delete(id);
       stopped.push(id);
     }
+
+    for (const svc of pre.targets)
+      for (const database of svc.databases) await assertNoClients(ctx, svc.id, database);
 
     // The API is now isolated. Re-read the key-bound journal immediately
     // before restoring the account database so a swapped key/journal cannot
@@ -745,9 +807,11 @@ export async function restoreBackup(
         if (passes === undefined) throw new Error(`No restore plan for ${vol.file}`);
         // The live database stays in place until the restored one replaces it.
         const platform = db === PLATFORM_DATABASE;
-        await pgRestoreFromFile(ctx, svc.id, file, user, db, passes, {
+        const told = await pgRestoreFromFile(ctx, svc.id, file, user, db, passes, {
+          backup: input.backupId,
+          takenAt: pre.stored.createdAt,
           // The marker arrives with the restored data in the swap's transaction.
-          ...(platform ? { marker: input.backupId, dropFenceOf } : {}),
+          ...(platform ? { marker: true, dropFenceOf } : {}),
           before: () => {
             if (platform) protectedDatabaseSafe = false;
           },
@@ -755,6 +819,7 @@ export async function restoreBackup(
             if (platform) protectedDatabaseSafe = true;
           },
         });
+        notices.push(...told);
         if (platform) {
           protectedDatabases.push({ serviceId: svc.id, component: vol });
           input.onSwapped?.(db);
@@ -804,9 +869,7 @@ export async function restoreBackup(
     }
     protectedDatabaseSafe = true;
 
-    const leaveClientsStopped = new Set(
-      input.leaveStopped ? dependentStops.filter((id) => !runningTarTargets.includes(id)) : [],
-    );
+    const leaveClientsStopped = new Set(input.leaveStopped ? dependentStops : []);
     for (const id of [...stopped].reverse()) {
       if (active.has(id) || leaveClientsStopped.has(id)) continue;
       log.dim(`  starting ${id}…`);
@@ -821,17 +884,16 @@ export async function restoreBackup(
     log.ok(
       `Restore of ${kleur.bold(input.backupId)} complete: ${pre.targets.length} services, ${componentCount} components`,
     );
+    passOnNotices();
     return { stopped: [...new Set(stopped)].filter((id) => !active.has(id)) };
   } catch (err) {
     log.err(`Restore failed: ${(err as Error).message}`);
+    passOnNotices();
     if (!input.leaveStopped) {
       // Best-effort restart of everything we stopped, even on failure.
       for (const id of [...stopped].reverse()) {
-        // Both refuse to start on the unreplayed database anyway.
-        if (
-          (id === CORE_SERVICE_ID.api || id === CORE_SERVICE_ID.dataManager) &&
-          !protectedDatabaseSafe
-        ) {
+        // The restored database still holds what has to be erased again.
+        if (platformClients.has(id) && !protectedDatabaseSafe) {
           log.warn(
             `Leaving ${id} stopped because the account database was not safely replayed after restore; run \`openmapx backup replay-erasures\``,
           );
@@ -978,7 +1040,9 @@ function databaseContainer(
 /**
  * Restores a database backup into a scratch database, then swaps it in for
  * the live one; see `restoreIntoScratchDatabase`. The custom-format archive
- * is restored entry by entry in sessions of each entry's owner.
+ * is restored entry by entry in sessions of each entry's owner. Its schemas
+ * are told of the restore before anything can connect to them. Resolves with
+ * what they ask of the operator.
  */
 async function pgRestoreFromFile(
   ctx: ComposeContext,
@@ -987,15 +1051,30 @@ async function pgRestoreFromFile(
   user: string,
   db: string,
   passes: readonly coreServices.RestorePass[],
-  swap: { marker?: string; dropFenceOf?: string | null; before(): void; failed(): void },
-): Promise<void> {
+  swap: {
+    backup: string;
+    takenAt: string;
+    marker?: boolean;
+    dropFenceOf?: string | null;
+    before(): void;
+    failed(): void;
+  },
+): Promise<string[]> {
   const container = databaseContainer(ctx, serviceId, file);
+  let notices: string[] = [];
   const kept = await coreServices.restoreIntoScratchDatabase(container, {
     superuser: user,
     db,
     load: async (scratch) => {
       await coreServices.restoreArchivePasses(container, passes, user, scratch);
-      if (swap.marker === undefined) return;
+      const told = await coreServices.announceRestore(container, {
+        superuser: user,
+        database: scratch,
+        backup: swap.backup,
+        takenAt: swap.takenAt,
+      });
+      notices = told.map(({ notice }) => notice);
+      if (!swap.marker) return;
       if (swap.dropFenceOf) {
         log.dim(
           `  dropping host update ${swap.dropFenceOf}'s prepared fence, if any, from the restored database`,
@@ -1013,7 +1092,7 @@ async function pgRestoreFromFile(
       // As the API's role, which owns the table.
       const marked = await container.run(
         ["psql", "-X", "-U", API_DATABASE_ROLE, "-d", scratch, "-v", "ON_ERROR_STOP=1"],
-        { input: insertReplayMarkerScript(swap.marker) },
+        { input: insertReplayMarkerScript(swap.backup) },
         false,
       );
       if (marked.exitCode !== 0)
@@ -1026,6 +1105,7 @@ async function pgRestoreFromFile(
     log.warn(
       `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}, because it could not be removed. Once you no longer need it, ${removePreviousHint(serviceId, user, db)}; the next restore of ${db} refuses until then. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
     );
+  return notices;
 }
 
 /** Runs a command in the service container with `preamble` and the archive on stdin. */

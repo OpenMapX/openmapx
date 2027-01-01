@@ -54,6 +54,8 @@ function recordedDocker(
     driver?: string;
     exits?: Record<string, number>;
     duringRestore?: () => void;
+    /** The schemas of the loaded database that want to be told of a restore. */
+    toldSchemas?: string;
     containers?: Map<string, { name: string; labels: string[] }>;
     volumes?: Map<string, string[]>;
     /** Whether the image the test runs is present; `run` never pulls it, `image pull` does. */
@@ -78,7 +80,7 @@ function recordedDocker(
   const consume = async (stdin: Readable | undefined) => {
     if (!stdin) return undefined;
     const chunks: Buffer[] = [];
-    for await (const chunk of stdin) chunks.push(chunk as Buffer);
+    for await (const chunk of stdin) chunks.push(Buffer.from(chunk));
     return Buffer.concat(chunks).toString("utf8");
   };
   const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "" });
@@ -162,8 +164,13 @@ function recordedDocker(
     }
     if (verb === "exec") {
       const program = args.find((arg) =>
-        ["pg_isready", "createdb", "pg_restore"].includes(arg),
+        ["pg_isready", "createdb", "pg_restore", "psql"].includes(arg),
       ) as string;
+      if (program === "psql") {
+        const sql = (await consume(call.stdin)) ?? "";
+        record.stdin = sql;
+        if (sql.includes("pg_proc")) return ok(options.toldSchemas ?? "");
+      }
       if (program === "pg_restore") {
         options.duringRestore?.();
         record.stdin = await consume(call.stdin);
@@ -414,6 +421,27 @@ describe("the restore test", () => {
     expect(coreServices.readBackupChecks(infra).backups.b1?.restoreTest?.ok).toBe(false);
     expect(lines.join("\n")).toContain("pg_restore: error: could not execute query");
     expect(lines.join("\n")).not.toContain("secret");
+  });
+
+  it("tells the rehearsed database of the restore too, and fails where the restore would", async () => {
+    const toldSchemas = `${JSON.stringify({ schema: "conditions", role: "postgres" })}\n`;
+    const docker = recordedDocker({ toldSchemas });
+    await expect(test(docker)).resolves.toMatchObject({ ok: true });
+    const told = docker.calls.filter(({ args }) => args.includes("psql")).at(-1);
+    expect(told?.stdin).toMatch(
+      /^SELECT "conditions"\.after_restore\('b1', '20.+'::timestamptz\);/,
+    );
+    expect(told?.args).toEqual(
+      expect.arrayContaining(["-d", "verify", "PGOPTIONS=-c search_path=pg_catalog,pg_temp"]),
+    );
+
+    const failing = recordedDocker({ toldSchemas, exits: { psql: 3 } });
+    await expect(test(failing)).resolves.toMatchObject({
+      ok: false,
+      message: "A schema of the restored database could not be told of the restore",
+      reason: "restore_failed",
+    });
+    expect(failing.verbs().slice(-2)).toEqual(["rm", "volume rm"]);
   });
 
   it("records a throwaway database Docker could not prepare as a Docker failure", async () => {
