@@ -180,7 +180,7 @@ export const InstanceStatus = zod.object({
         .enum(["bulk", "on_demand"])
         .optional()
         .describe("on_demand: its data is as old as the last read that needed it"),
-      blocked: zod.enum(["paused", "withdrawn", "recovering", "unused"]).optional(),
+      blocked: zod.enum(["paused", "withdrawn", "recovering", "unused", "received"]).optional(),
       unused: zod
         .string()
         .optional()

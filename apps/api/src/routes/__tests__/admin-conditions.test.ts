@@ -341,6 +341,34 @@ describe("changes", () => {
     expect(decisions[1].actor).toBe("cli:operator");
   });
 
+  it("carries peer supply through status, catalogue, detail, preview and decision", async () => {
+    const id = "fi-digitraffic-events";
+    const peer = { id, blocked: "received", state: "received" };
+    const status = { id, role: "primary", approved: true, adoption: "none", blocked: "received" };
+    answer = json(200, { ...sample.status, feeds: [status] });
+    expect((await send(at("getConditionsStatus"))).json().feeds).toMatchObject([status]);
+
+    const feed = { ...sample.feedDetail(id), ...peer };
+    answer = json(200, [feed]);
+    expect((await send(at("listConditionsFeeds"))).json()).toMatchObject([peer]);
+    answer = json(200, feed);
+    expect((await send(at("getConditionsFeed"))).json()).toMatchObject(peer);
+
+    const restricts = [{ id, why: "received", what: "it is received" }];
+    answer = json(200, {
+      ...sample.preview,
+      feeds: [{ id, actions: ["pause"], role: "primary", state: "received" }],
+      restricts,
+    });
+    expect((await send(at("previewConditionsChange"))).json()).toMatchObject({
+      feeds: [{ id, state: "received" }],
+      restricts,
+    });
+
+    answer = json(200, { ...sample.decisions[0], result: { restricted: restricts } });
+    expect((await send(at("getConditionsDecision"))).json().result.restricted).toEqual(restricts);
+  });
+
   it("has what was taken back leave the caches at once", async () => {
     mocks.clearWithdrawn.mockClear();
     await send(at("getConditionsStatus"));

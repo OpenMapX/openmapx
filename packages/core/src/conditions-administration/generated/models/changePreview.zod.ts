@@ -273,6 +273,7 @@ export const ChangePreview = zod.object({
         "withdrawn",
         "recovering",
         "unused",
+        "received",
         "review_required",
         "not_selected",
         "disabled",

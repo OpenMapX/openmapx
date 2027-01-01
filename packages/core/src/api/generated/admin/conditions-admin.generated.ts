@@ -8204,6 +8204,7 @@ export const ListConditionsFeeds200ItemState = {
   withdrawn: "withdrawn",
   recovering: "recovering",
   unused: "unused",
+  received: "received",
   review_required: "review_required",
   not_selected: "not_selected",
   disabled: "disabled",
@@ -8227,6 +8228,7 @@ export const ListConditionsFeeds200ItemBlocked = {
   withdrawn: "withdrawn",
   recovering: "recovering",
   unused: "unused",
+  received: "received",
 } as const;
 
 /**
@@ -8604,6 +8606,7 @@ export const GetConditionsFeed200State = {
   withdrawn: "withdrawn",
   recovering: "recovering",
   unused: "unused",
+  received: "received",
   review_required: "review_required",
   not_selected: "not_selected",
   disabled: "disabled",
@@ -8627,6 +8630,7 @@ export const GetConditionsFeed200Blocked = {
   withdrawn: "withdrawn",
   recovering: "recovering",
   unused: "unused",
+  received: "received",
 } as const;
 
 /**
@@ -10590,6 +10594,7 @@ export const PreviewConditionsChange200FeedsItemState = {
   withdrawn: "withdrawn",
   recovering: "recovering",
   unused: "unused",
+  received: "received",
   review_required: "review_required",
   not_selected: "not_selected",
   disabled: "disabled",
@@ -14052,6 +14057,7 @@ export const GetConditionsStatus200FeedsItemBlocked = {
   withdrawn: "withdrawn",
   recovering: "recovering",
   unused: "unused",
+  received: "received",
 } as const;
 
 export type GetConditionsStatus200FeedsItemRunningRole =

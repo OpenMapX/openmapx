@@ -1113,6 +1113,7 @@
                     "withdrawn",
                     "recovering",
                     "unused",
+                    "received",
                     "review_required",
                     "not_selected",
                     "disabled",
@@ -1301,7 +1302,15 @@
                 },
                 "why": {
                   "type": "string",
-                  "enum": ["terms", "deselected", "paused", "withdrawn", "recovering", "unused"]
+                  "enum": [
+                    "terms",
+                    "deselected",
+                    "paused",
+                    "withdrawn",
+                    "recovering",
+                    "unused",
+                    "received"
+                  ]
                 },
                 "what": {
                   "type": "string"
@@ -1843,7 +1852,15 @@
                     },
                     "why": {
                       "type": "string",
-                      "enum": ["terms", "deselected", "paused", "withdrawn", "recovering", "unused"]
+                      "enum": [
+                        "terms",
+                        "deselected",
+                        "paused",
+                        "withdrawn",
+                        "recovering",
+                        "unused",
+                        "received"
+                      ]
                     },
                     "what": {
                       "type": "string"
@@ -2018,6 +2035,7 @@
               "withdrawn",
               "recovering",
               "unused",
+              "received",
               "review_required",
               "not_selected",
               "disabled",
@@ -2038,7 +2056,7 @@
           },
           "blocked": {
             "type": "string",
-            "enum": ["paused", "withdrawn", "recovering", "unused"]
+            "enum": ["paused", "withdrawn", "recovering", "unused", "received"]
           },
           "disabled": {
             "type": "string"
@@ -2309,6 +2327,7 @@
               "withdrawn",
               "recovering",
               "unused",
+              "received",
               "review_required",
               "not_selected",
               "disabled",
@@ -2329,7 +2348,7 @@
           },
           "blocked": {
             "type": "string",
-            "enum": ["paused", "withdrawn", "recovering", "unused"]
+            "enum": ["paused", "withdrawn", "recovering", "unused", "received"]
           },
           "disabled": {
             "type": "string"
@@ -2632,7 +2651,7 @@
                 },
                 "blocked": {
                   "type": "string",
-                  "enum": ["paused", "withdrawn", "recovering", "unused"]
+                  "enum": ["paused", "withdrawn", "recovering", "unused", "received"]
                 },
                 "unused": {
                   "description": "Why what is selected of it serves nothing, which is why it is not asked",

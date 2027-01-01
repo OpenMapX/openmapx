@@ -47,6 +47,7 @@ export const FeedDetail = zod.object({
     "withdrawn",
     "recovering",
     "unused",
+    "received",
     "review_required",
     "not_selected",
     "disabled",
@@ -58,7 +59,7 @@ export const FeedDetail = zod.object({
     .string()
     .describe("Moves on whenever its approval is given or ended, or its work stopped"),
   role: zod.enum(["primary", "heavy"]),
-  blocked: zod.enum(["paused", "withdrawn", "recovering", "unused"]).optional(),
+  blocked: zod.enum(["paused", "withdrawn", "recovering", "unused", "received"]).optional(),
   disabled: zod.string().optional(),
   own: zod.boolean(),
   cadenceSec: zod.number(),
