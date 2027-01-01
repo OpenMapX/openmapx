@@ -554,6 +554,40 @@ describe("changes", () => {
     },
   );
 
+  it.each(["id", "committed"])(
+    "preserves protocol fields when the submitted value is %s",
+    async (secret) => {
+      answer = json(200, {
+        ...sample.decisions[0],
+        action: "credentials",
+        reason: "entered " + secret,
+      });
+      const response = await send({
+        ...at("setConditionsCredentials"),
+        payload: { values: { api_key: secret }, seen, reason: "replacement" },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        id: 12,
+        outcome: "committed",
+        reason: "entered [redacted]",
+      });
+      expect(mocks.audit).toHaveBeenCalledOnce();
+      expect(mocks.audit.mock.calls[0]?.[0].details).toMatchObject({
+        decision: 12,
+        outcome: "committed",
+      });
+    },
+  );
+
+  it("reports uncertainty when a decision contains a submitted value in a dynamic key", async () => {
+    answer = json(200, { ...sample.decisions[0], result: { counts: { [SECRET]: 1 } } });
+    const response = await send(at("setConditionsCredentials"));
+    expect(response.json()).toMatchObject({ code: "CONDITIONS_UNCERTAIN" });
+    expect(response.body).not.toContain(SECRET);
+    expect(mocks.audit.mock.calls[0]?.[0].details).toMatchObject({ outcome: "uncertain" });
+  });
+
   it("records which account was changed and never a field's value", async () => {
     answer = json(200, { ...sample.decisions[0], action: "credentials" });
     expect((await send(at("setConditionsCredentials"))).statusCode).toBe(200);

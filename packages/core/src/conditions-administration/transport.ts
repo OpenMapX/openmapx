@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import { type ZodType, z } from "zod";
 import { readBoundedJsonResponse } from "../http/fetchJson";
 import { Refusal } from "./generated/models/refusal.zod";
 
@@ -87,16 +87,27 @@ function withoutSecrets(text: string, secrets: readonly string[]): string {
     .reduce((value, secret) => value.replaceAll(secret, "[redacted]"), text);
 }
 
-/** The same for every text of an answer, whatever field it stands in. */
-function cleanAnswer(value: unknown, secrets: readonly string[]): unknown {
+/** Field names and enumerated values come from the contract. Renaming a
+ * record key, however, could silently merge two distinct entries. */
+function cleanAnswer(value: unknown, secrets: readonly string[], schema: unknown): unknown {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable)
+    return cleanAnswer(value, secrets, schema.unwrap());
+  if (schema instanceof z.ZodEnum || schema instanceof z.ZodLiteral) return value;
   if (typeof value === "string") return withoutSecrets(value, secrets);
-  if (Array.isArray(value)) return value.map((entry) => cleanAnswer(entry, secrets));
   if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    const item = schema instanceof z.ZodArray ? schema.element : undefined;
+    return value.map((entry) => cleanAnswer(entry, secrets, item));
+  }
+  const shape = schema instanceof z.ZodObject ? schema.shape : undefined;
+  const entrySchema = schema instanceof z.ZodRecord ? schema.valueType : undefined;
   return Object.fromEntries(
-    Object.entries(value).map(([key, entry]) => [
-      withoutSecrets(key, secrets),
-      cleanAnswer(entry, secrets),
-    ]),
+    Object.entries(value).map(([key, entry]) => {
+      const fixed = shape && Object.hasOwn(shape, key);
+      if (!fixed && withoutSecrets(key, secrets) !== key)
+        throw new Error("Cannot safely represent a record key");
+      return [key, cleanAnswer(entry, secrets, fixed ? shape[key] : entrySchema)];
+    }),
   );
 }
 
@@ -139,7 +150,7 @@ export async function conditionsAdministrationRequest<T>(
         sensitive: true,
       }).catch(() => undefined),
     );
-    const kind = refusal.success ? refusal.data.error.slice(0, 64) : null;
+    const kind = refusal.success ? withoutSecrets(refusal.data.error, known).slice(0, 64) : null;
     // It can fail after it decided, as at the answer itself.
     if (method !== "GET" && response.status >= 500 && kind !== PROVIDER)
       throw new ConditionsAdministrationError(
@@ -171,5 +182,9 @@ export async function conditionsAdministrationRequest<T>(
   // Parsing leaves out what the contract does not describe.
   const parsed = schema.safeParse(answer);
   if (!parsed.success) throw lost("The service's answer does not follow its contract");
-  return cleanAnswer(parsed.data, known) as T;
+  try {
+    return schema.parse(cleanAnswer(parsed.data, known, schema)) as T;
+  } catch {
+    throw lost("The service's answer could not be represented safely");
+  }
 }
