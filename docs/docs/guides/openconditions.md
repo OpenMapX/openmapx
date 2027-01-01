@@ -40,7 +40,7 @@ Check that `openconditions-ingest` and `openconditions-contributions-api` start 
 Sign in as an administrator and open **Admin → Data → OpenConditions**. The page controls the service installed on this server. If it can't, it says why and what to do.
 
 1. In **Feeds**, search for a name, ID or operator, or filter by kind and country. Open a feed to read its licence, permitted uses, required notice, request limits and the servers it contacts. `fi-digitraffic-events` supplies Finnish road events without a key.
-2. Under **Settings**, choose which parts to keep and whether to collect for display, routing or both. Traffic feeds can be large, so check the expected load in the review.
+2. Under **Settings**, choose which parts of the feed to keep and whether to collect for display, routing or both. Traffic feeds can be large, so check the expected load in the review.
 3. Choose **Review and approve**. The review shows what is taken away first, then the terms, the requests and the load, and contacts no publisher. Confirm the terms, enter a reason and choose **Apply**. Polling starts within seconds.
 4. If the feed needs a key, open **Credentials** and choose **Enter** for its account. The service stores the values encrypted and uses them without a restart. Nobody can read them back. Some providers ask for a login on their own page instead. A few feeds also need an option such as a subscription ID, which stays under **Admin → System → Services → openconditions-ingest → Configuration**.
 5. In **Status**, check that the feed is taken up and isn't listed under **Feeds that stand still**. Then look for a known observation in its coverage. Verify [OSM query access](./osm-data-queries.md#openconditions) if the feed needs map data.
@@ -60,7 +60,7 @@ You can also set an account's credentials as variables of the service in the [pr
 | Update or go back to other importers       | **Importers**                     | Importers are code, so a publisher or importer you haven't accepted yet needs its own confirmation. Nothing is installed until then. |
 | See who decided what                       | **Decisions**                     | Lists decisions made here and on the host with their reasons.                                                                        |
 
-A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Data → Coverage & freshness** shows how current the data is.
+A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Status** lists the last poll of every selected feed and until when its data counts as current. **Data → Coverage & freshness** compares sources by region.
 
 Only signed-in administrators can use this page. OpenMapX creates the service's administration token itself and keeps it on the server. Never expose port 4101 of the ingest container outside the Docker network. The [`instance` command](https://github.com/OpenConditions/openconditions/blob/main/docs/feeds.md#approve-feeds) in that container makes the same decisions from the host, for example while the API is down. Some tasks are only available there, such as [saving the setup](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#save-the-setup) and resuming a restored instance.
 

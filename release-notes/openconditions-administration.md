@@ -18,6 +18,6 @@ Operators who run OpenConditions locally, and every database created by an earli
 
 ## Required action
 
-Install with an empty database, as for the other changes to the baseline. Render the configuration and start the API and the ingest service, so that both receive the token. Update OpenConditions to a release after 0.12.0 and approve the feeds you want. Until then, nothing is polled. Remove these settings from `infra/docker/.env`, each with the prefix `SERVICE_OPENCONDITIONS_INGEST_` or `SERVICE_OPENCONDITIONS_INGEST_HEAVY_`: `OPENCONDITIONS_INGEST_FEEDS`, `OPENCONDITIONS_INGEST_FEEDS_EXCLUDE`, `OPENCONDITIONS_HEAVY_FEEDS`, `OPENCONDITIONS_FEEDS_DIR`, `OPENCONDITIONS_FEEDS_REMOTE_URL` and `OPENCONDITIONS_FEEDS_REMOTE_ENABLED`.
+Install with an empty database, as for the other changes to the baseline. Render the configuration and start the API and the ingest service, so that both receive the token. Update OpenConditions to a release after 0.12.0 and approve the feeds you want. Nothing is polled until you do. Remove these settings from `infra/docker/.env`, each with the prefix `SERVICE_OPENCONDITIONS_INGEST_` or `SERVICE_OPENCONDITIONS_INGEST_HEAVY_`: `OPENCONDITIONS_INGEST_FEEDS`, `OPENCONDITIONS_INGEST_FEEDS_EXCLUDE`, `OPENCONDITIONS_HEAVY_FEEDS`, `OPENCONDITIONS_FEEDS_DIR`, `OPENCONDITIONS_FEEDS_REMOTE_URL` and `OPENCONDITIONS_FEEDS_REMOTE_ENABLED`.
 
 Keep each provider account's credentials either on the page or in `infra/docker/.env`. If both supply values, the service uses neither.
