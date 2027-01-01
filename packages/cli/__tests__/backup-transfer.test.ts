@@ -150,6 +150,7 @@ beforeEach(() => {
   extraction.afterFirstChunk = null;
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   rmSync(cwd, { recursive: true, force: true });
 });
@@ -510,6 +511,7 @@ describe("backup import", () => {
   );
 
   it("reports a verified pair on import", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: FIXTURE_NOW });
     const file = fixture("fixture-backup.omxbackup.age");
     const sidecar = fixtureSidecar();
     writeSidecarBeside(file, sidecar);
@@ -767,6 +769,7 @@ describe("backup import", () => {
   });
 
   it("prints the backup's name, time and release", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: FIXTURE_NOW });
     const result = await runCli([
       "backup",
       "import",
