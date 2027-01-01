@@ -46,6 +46,8 @@ const EXCLUDED_PREFIXES = [
   "scripts/check-extension-coupling",
   // The host administers one known publisher's service; this file names it.
   "packages/core/src/services/conditions-administration.ts",
+  // The publisher's own document, copied byte for byte.
+  "packages/core/src/conditions-administration/schema/",
 ];
 
 function normalizePath(file: string): string {

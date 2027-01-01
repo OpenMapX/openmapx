@@ -2,6 +2,7 @@ import { type ApiClient, ApiNativeDownloadUnavailableError, apiClient } from "./
 import { accountAdminOperations } from "./contracts/account-admin";
 import { activityAdminOperations } from "./contracts/activity-admin";
 import type { AdminOperation } from "./contracts/admin";
+import { conditionsAdminOperations } from "./contracts/conditions-admin";
 import { dataManagerAdminOperations } from "./contracts/data-manager-admin";
 import { extensionAdminOperations } from "./contracts/extension-admin";
 import { integrationAdminOperations } from "./contracts/integration-admin";
@@ -63,6 +64,7 @@ const operations = {
   ...serviceAdminOperations,
   ...extensionAdminOperations,
   ...privacyAdminOperations,
+  ...conditionsAdminOperations,
 };
 type OperationId = keyof typeof operations;
 /** Canonical operation identity and every status validator live in the closure. */

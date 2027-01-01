@@ -531,6 +531,9 @@ const DERIVED_ACTIONS: Record<string, (file: string) => string[]> = {
     lookupValues(file, "ASSISTED_ACTION_AUDIT"),
   "apps/api/src/utils/auth-audit-hook.ts route.action": (file) =>
     captures(file, /\baction: "([^"]+)"/g),
+  // One helper audits every change of the family.
+  "apps/api/src/routes/admin-conditions.ts action": (file) =>
+    captures(file, /"(conditions\.[a-z_.]+)"/g),
   // The writer itself stores whatever its callers pass.
   "apps/api/src/utils/audit-log.ts action": () => [],
 };

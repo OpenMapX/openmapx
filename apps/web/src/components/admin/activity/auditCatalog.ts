@@ -83,6 +83,22 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
     ],
   },
   {
+    group: "conditions",
+    actions: [
+      "conditions.change.apply",
+      "conditions.feed.pause",
+      "conditions.feed.resume",
+      "conditions.feed.deny",
+      "conditions.credential.set",
+      "conditions.credential.revoke",
+      "conditions.login.complete",
+      "conditions.login.import",
+      "conditions.release.check",
+      "conditions.release.import",
+      "conditions.repair",
+    ],
+  },
+  {
     group: "transit",
     actions: [
       "transit.catalog.propose",
@@ -146,6 +162,8 @@ export const DESTRUCTIVE_AUDIT_ACTIONS: ReadonlySet<string> = new Set<AuditActio
   "extension.remove",
   "extension.purge",
   "extension.source.remove",
+  "conditions.feed.deny",
+  "conditions.credential.revoke",
   "transit.source.remove",
   "job.cancel",
   "data_manager.job.cancel",
