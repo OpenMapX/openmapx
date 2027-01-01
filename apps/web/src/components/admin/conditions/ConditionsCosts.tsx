@@ -146,10 +146,10 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
         <Typography variant="subtitle2">{t("costs.space")}</Typography>
         <Typography variant="body2">
           {t("costs.spaceDetail", {
-            total: bytes(space.requiredBytes),
+            requiredSpace: bytes(space.requiredBytes),
             database: bytes(capacity.databaseBytes),
             reserved: bytes(space.reservedBytes),
-            stage: bytes(space.stageBytes),
+            stagingSpace: bytes(space.stageBytes),
             wal: bytes(space.walBytes),
             maintenance: bytes(space.maintenanceBytes),
             growth: bytes(space.growthBytes),

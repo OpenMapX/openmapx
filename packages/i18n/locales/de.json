@@ -5777,7 +5777,7 @@
       "acquires": "Gesamter Feed ({coverage}){area, select, inside {, innerhalb deines Gebiets} beyond {, reicht über dein Gebiet hinaus} unknown {, Ausdehnung unbekannt} other {}}",
       "warning": "{code, select, may_exceed {{limit}: Die Grenze kann überschritten werden.} unknown {{limit}: Ob die Grenze eingehalten wird, lässt sich nicht sagen, weil ein Teil unbekannt ist.} over_budget {{feed} braucht womöglich mehr Anfragen pro Tag, als der Herausgeber erlaubt.} beyond_area {{feed} wird ganz abgerufen, wie klein dein Gebiet auch ist.} no_limit {{limit}: Es ist keine Grenze festgelegt. Nichts hält den Dienst auf, bevor der Datenträger voll ist.} other {}}",
       "space": "Benötigter Datenbankplatz",
-      "spaceDetail": "{total} einschließlich Reserve. Die Datenbank belegt {database}. Offene Reservierungen benötigen {reserved}, Zwischendaten {stage}, das Transaktionsprotokoll {wal}, Wartung {maintenance} und Wachstum {growth}.",
+      "spaceDetail": "{requiredSpace} einschließlich Reserve. Die Datenbank belegt {database}. Offene Reservierungen benötigen {reserved}, Zwischendaten {stagingSpace}, das Transaktionsprotokoll {wal}, Wartung {maintenance} und Wachstum {growth}.",
       "lag": "Zeit seit der letzten stündlichen Zusammenfassung: {lag}",
       "trial": "{status, select, required {Probelauf erforderlich} running {Probelauf läuft} failed {Probelauf fehlgeschlagen} qualified {Probelauf bestanden} other {Status des Probelaufs unbekannt}}",
       "cell": "Eine Zelle je Anfrage ({coverage})",

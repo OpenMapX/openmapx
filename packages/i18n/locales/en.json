@@ -5777,7 +5777,7 @@
       "acquires": "Whole feed ({coverage}){area, select, inside {, within your area} beyond {, extends beyond your area} unknown {, extent unknown} other {}}",
       "warning": "{code, select, may_exceed {{limit}: this may pass the limit.} unknown {{limit}: nobody can say whether this stays within the limit, because part of it is unknown.} over_budget {{feed} may need more requests a day than its publisher allows.} beyond_area {{feed} is fetched whole, however small your area is.} no_limit {{limit}: no limit is declared, so nothing stops the service before the disk is full.} other {}}",
       "space": "Database space needed",
-      "spaceDetail": "{total} including reserve. The database uses {database}. Outstanding reservations need {reserved}, staging {stage}, the write-ahead log {wal}, maintenance {maintenance} and growth {growth}.",
+      "spaceDetail": "{requiredSpace} including reserve. The database uses {database}. Outstanding reservations need {reserved}, staging {stagingSpace}, the write-ahead log {wal}, maintenance {maintenance} and growth {growth}.",
       "lag": "Time since the last hourly summary: {lag}",
       "trial": "{status, select, required {Trial required} running {Trial in progress} failed {Trial failed} qualified {Trial passed} other {Trial status unknown}}",
       "cell": "One cell per request ({coverage})",
