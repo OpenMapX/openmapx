@@ -678,6 +678,8 @@ configure_environment
     leakedExtensionVolumeAfterRemoval?: boolean;
     /** The service the lock names for the extension's own configuration. */
     configurationService?: string;
+    acceptedUncertainCosts?: string[];
+    previewUncertainCosts?: string[];
     /** How often the service refuses the preview before it is ready. */
     refusedPreviews?: number;
     /** Whether the program is from before extensions had a configuration to apply. */
@@ -762,7 +764,10 @@ appendFileSync(${JSON.stringify(phasesLog)}, values.phase + "\\n");
             manifestSha256: "a".repeat(64),
             acceptanceSha256: digest,
             ...(options.configurationService
-              ? { configurationService: options.configurationService }
+              ? {
+                  configurationService: options.configurationService,
+                  acceptedUncertainCosts: options.acceptedUncertainCosts,
+                }
               : {}),
           },
         },
@@ -831,7 +836,7 @@ case "$1" in
       if (( $(wc -l < ${JSON.stringify(join(dir, "previews"))}) <= ${options.refusedPreviews ?? 0} )); then
         exit 1
       fi
-      echo '{"token":"1.${"c".repeat(64)}"}'
+      echo '{"token":"1.${"c".repeat(64)}","capacity":{"uncertain":${JSON.stringify(options.previewUncertainCosts ?? [])}}}'
     elif [[ "$*" == *"instance.js apply"* ]]; then
       exit ${options.applyFails ? "1" : "0"}
     elif [[ "$*" == *"pg_roles"* ]]; then
@@ -996,6 +1001,26 @@ case_store_extension
     expect(run.result.status).not.toBe(0);
     expect(run.result.stderr).toContain(options.error);
     expect(run.phases).toEqual([]);
+  });
+
+  it("accepts only the uncertain costs reviewed for the test installation", () => {
+    const options = {
+      ext: "demo-ext",
+      settings: "instanceId=smoke.example.org",
+      configurationService: "demo-svc",
+      acceptedUncertainCosts: ["large fixture"],
+      previewUncertainCosts: ["large fixture"],
+    };
+    const accepted = setupStoreExtensionHarness(options);
+    expect(accepted.result.status, accepted.result.stderr).toBe(0);
+    expect(accepted.docker).toContain("--accept-uncertain-cost");
+    const changed = setupStoreExtensionHarness({
+      ...options,
+      previewUncertainCosts: ["large fixture", "another source"],
+    });
+    expect(changed.result.status).not.toBe(0);
+    expect(changed.result.stderr).toContain("unreviewed cost");
+    expect(changed.docker).not.toContain("instance.js apply");
   });
 
   it("says that a pinned release from before the administration cannot pass, and installs nothing", () => {

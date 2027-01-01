@@ -674,7 +674,8 @@ require_configurable_release() {
 # instanceId of INSTALL_SMOKE_STORE_EXTENSION_SETTINGS. It is applied once: a
 # reinstall that kept the data has to find it again.
 apply_extension_configuration() {
-  local program="$1" service container token="" output
+  local program="$1" service container token="" output reviewed
+  local -a consent=()
   local file="$work/acceptance/configuration.json" inside=/tmp/smoke-configuration.json
   service="$(node -e '
     const pin = require(process.argv[2]).extensions[process.argv[1]];
@@ -696,13 +697,27 @@ apply_extension_configuration() {
     ((SECONDS < deadline)) || fail "the configuration cannot be applied: $output"
     sleep 5
   done
-  token="$(PREVIEW="$output" node -e '
-    const { token } = JSON.parse(process.env.PREVIEW);
+  # Only this disposable installation accepts the exact costs reviewed in its lock.
+  # A new warning needs review even when the feed selection has not changed.
+  reviewed="$(node -e '
+    const pin = require(process.argv[2]).extensions[process.argv[1]];
+    const { token, capacity } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
     if (!/^\d+\.[0-9a-f]{64}$/.test(token)) process.exit(1);
-    console.log(token);
-  ')" || fail "the preview of the configuration has no token"
+    const costs = capacity?.uncertain ?? [];
+    if (!Array.isArray(costs) || (costs.length &&
+        JSON.stringify(costs) !== JSON.stringify(pin.acceptedUncertainCosts))) {
+      console.error("unreviewed cost in the test installation");
+      process.exit(1);
+    }
+    console.log(token, costs.length ? "accepted" : "none");
+  ' "$extension_id" "$root/scripts/ci/extension-acceptance.json" <<<"$output")" ||
+    fail "the configuration preview needs review"
+  token="${reviewed%% *}"
+  if [[ "${reviewed#* }" == accepted ]]; then
+    consent+=(--accept-uncertain-cost)
+  fi
   docker exec "$container" node dist/instance.js apply --file "$inside" \
-    --preview "$token" --reason "install smoke" --actor install-smoke ||
+    --preview "$token" --reason "install smoke" --actor install-smoke ${consent[@]+"${consent[@]}"} ||
     fail "the previewed configuration was not applied"
 }
 

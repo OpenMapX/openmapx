@@ -3,6 +3,9 @@
   "extensions": {
     "openconditions": {
       "configurationService": "openconditions-ingest",
+      "acceptedUncertainCosts": [
+        "nobody can tell yet what fi-digitraffic-maintenance will write and keep here, and it is a lot of data"
+      ],
       "previous": {
         "version": "0.11.0",
         "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.11.0/extension.json",
