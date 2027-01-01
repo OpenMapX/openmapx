@@ -71,6 +71,8 @@ export interface NaturalEventFeatureCollection {
   features: NaturalEventFeature[];
   /** The feed ids behind the features, for the map credits. */
   sources: string[];
+  /** Events may be missing: a source did not answer, or there are more than one read takes. */
+  partial?: true;
 }
 
 function magnitudeLabel(hazard: NaturalHazard): string | null {
@@ -211,12 +213,15 @@ export function setup(ctx: HostIntegrationContext): void {
             : status === "closed"
               ? found.filter((h) => h.ended)
               : found;
-        return toFeatureCollection(kept);
+        return { ...toFeatureCollection(kept), ...(partial ? { partial: true as const } : {}) };
       });
       const since =
         status === "open" && days !== undefined ? Date.now() - days * DAY_MS : undefined;
       reply.header("Cache-Control", `public, max-age=${CACHE_TTL_S}`);
-      return reply.send(select(fc, categories, since));
+      return reply.send({
+        ...select(fc, categories, since),
+        ...(fc.partial ? { partial: true } : {}),
+      });
     } catch (err) {
       ctx.log.error("Failed to read natural events", err);
       reply.header("Cache-Control", "no-store");

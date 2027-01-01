@@ -390,3 +390,17 @@ describe("GET /earthquakes", () => {
     expect(sent.headers["Cache-Control"]).toBe("no-store");
   });
 });
+
+it("says that something may be missing from an answer, and when it may no longer be shown", async () => {
+  const expiresAt = "2030-01-01T00:00:00Z";
+  const answer = (partial?: "area") =>
+    provider({
+      getNaturalHazards: async () => ({
+        hazards: [quake({ expiresAt })],
+        ...(partial ? { partial } : {}),
+      }),
+    });
+  const cut = (await callEarthquakes([answer("area")])).body;
+  expect(cut).toMatchObject({ partial: true, features: [{ properties: { expiresAt } }] });
+  expect((await callEarthquakes([answer()])).body).not.toHaveProperty("partial");
+});

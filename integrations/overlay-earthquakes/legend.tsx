@@ -54,6 +54,7 @@ export function EarthquakeLegend() {
   const showHeatmap = useEarthquakeStore((s) => s.showHeatmap);
   const lastUpdated = useEarthquakeStore((s) => s.lastUpdated);
   const unavailable = useEarthquakeStore((s) => s.unavailable);
+  const partial = useEarthquakeStore((s) => s.partial);
   const setLayerVisible = useOverlayVisibilitySetter("earthquakes");
   const setTimeRange = useEarthquakeStore((s) => s.setTimeRange);
   const setMinMagnitude = useEarthquakeStore((s) => s.setMinMagnitude);
@@ -107,6 +108,7 @@ export function EarthquakeLegend() {
         items={MAG_SIZES.map((item) => ({ ...item, color: RECENCY_LEGEND[0].color }))}
       />
       {unavailable && !loading && <LegendStatus state="unavailable" />}
+      {partial && !unavailable && !loading && <LegendStatus state="partial" />}
       <LegendStatus state="updated" at={lastUpdated} />
     </OverlayLegend>
   );

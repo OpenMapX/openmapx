@@ -142,6 +142,7 @@ export function NaturalEventLayer() {
   const setEventCount = useNaturalEventStore((s) => s.setEventCount);
   const setLastUpdated = useNaturalEventStore((s) => s.setLastUpdated);
   const setUnavailable = useNaturalEventStore((s) => s.setUnavailable);
+  const setPartial = useNaturalEventStore((s) => s.setPartial);
 
   useOverlayExclusion("natural-events", layerVisible);
 
@@ -186,6 +187,7 @@ export function NaturalEventLayer() {
       const data = await res.json();
       if (!request.isCurrent()) return;
       setUnavailable(false);
+      setPartial((data as { partial?: unknown }).partial === true);
       setLastUpdated(Date.now());
 
       const captured = captureHazardFeatures(data, resolveContributors, (feature) =>
@@ -209,6 +211,7 @@ export function NaturalEventLayer() {
     setLoading,
     setLastUpdated,
     setUnavailable,
+    setPartial,
   ]);
 
   useMapLayerGroup(

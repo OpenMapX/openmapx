@@ -250,6 +250,7 @@ export function WeatherAlertLayer() {
   const setAlertCount = useWeatherAlertStore((s) => s.setAlertCount);
   const setLastUpdated = useWeatherAlertStore((s) => s.setLastUpdated);
   const setUnavailable = useWeatherAlertStore((s) => s.setUnavailable);
+  const setPartial = useWeatherAlertStore((s) => s.setPartial);
 
   const resolveContributors = useContributorResolver();
   useRenderedMapAttributions("weather-alerts", ALL_LAYER_IDS, layerVisible);
@@ -339,6 +340,7 @@ export function WeatherAlertLayer() {
       const at = Date.now();
       lastLoadRef.current = { at, data: captured };
       setUnavailable(false);
+      setPartial((data as { partial?: unknown }).partial === true);
       setLastUpdated(at);
       expireStale();
     } catch {
@@ -360,6 +362,7 @@ export function WeatherAlertLayer() {
     setLoading,
     setLastUpdated,
     setUnavailable,
+    setPartial,
   ]);
 
   useMapLayerGroup(

@@ -56,6 +56,8 @@ interface EarthquakeFeatureCollection {
   features: EarthquakeFeature[];
   /** The feed ids behind the features, for the map credits. */
   sources: string[];
+  /** Earthquakes may be missing: a source did not answer, or there are more than one read takes. */
+  partial?: true;
 }
 
 export function depthCategory(depth: number): string {
@@ -203,12 +205,18 @@ export function setup(ctx: HostIntegrationContext): void {
         if (partial === "unavailable" && found.length === 0) {
           throw new Error("every hazards provider failed");
         }
-        return hazardsToFeatureCollection(found, 0);
+        return {
+          ...hazardsToFeatureCollection(found, 0),
+          ...(partial ? { partial: true as const } : {}),
+        };
       });
       // A provider can be denied a source at any moment. The server forgets its
       // kept answers then. A browser or proxy would not hear of it.
       reply.header("Cache-Control", "private, no-cache");
-      return reply.send(enrichFeatures(filterByMagnitude(fc, minMagnitude)));
+      return reply.send({
+        ...enrichFeatures(filterByMagnitude(fc, minMagnitude)),
+        ...(fc.partial ? { partial: true } : {}),
+      });
     } catch (err) {
       ctx.log.error("Failed to read earthquakes", err);
       reply.header("Cache-Control", "no-store");

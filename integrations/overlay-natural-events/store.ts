@@ -23,10 +23,13 @@ export const useNaturalEventStore = createOverlayStore({
     lastUpdated: null as number | null,
     /** The last refresh failed: no hazards source answered, which is not "no events". */
     unavailable: false,
+    /** The last answer says that something may be missing from it. */
+    partial: false,
   },
   actions: (set) => ({
     setLoading: (loading: boolean) => set({ loading }),
     setUnavailable: (unavailable: boolean) => set({ unavailable }),
+    setPartial: (partial: boolean) => set({ partial }),
     setDays: (days: number | null) => set({ days }),
     toggleCategory: (id: string) =>
       set((state) => {

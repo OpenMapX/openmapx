@@ -519,7 +519,7 @@
       "unavailable": "Not available right now",
       "empty": "Nothing in this area",
       "zoom": "Zoom in to see this layer",
-      "partial": "Some sources didn't answer",
+      "partial": "May be incomplete",
       "stale": "May be out of date",
       "staleSince": "May be out of date, updated {time}",
       "updated": "Updated {time}"
@@ -958,10 +958,7 @@
     "freshness": {
       "needsRefresh": "Couldn't refresh; this information may be out of date"
     },
-    "missing": {
-      "source": "Some conditions here may be missing",
-      "area": "There is more here than the map shows. Zoom in to see all"
-    },
+    "moreHere": "There is more here than the map shows. Zoom in to see all",
     "report": {
       "unconfirmed": "Unconfirmed user report"
     },

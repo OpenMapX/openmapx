@@ -227,10 +227,8 @@ export function RoadConditionsLegend() {
           checked={showIncidents}
           onChange={toggleIncidents}
         >
-          {fetchStatus === "partial" || fetchStatus === "cut" ? (
-            <LegendStatus state="partial">
-              {t(fetchStatus === "cut" ? "missing.area" : "missing.source")}
-            </LegendStatus>
+          {fetchStatus === "cut" ? (
+            <LegendStatus state="partial">{t("moreHere")}</LegendStatus>
           ) : fetchStatus !== "ready" ? (
             <LegendStatus state={fetchStatus === "error" ? "unavailable" : fetchStatus} />
           ) : null}

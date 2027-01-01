@@ -107,7 +107,7 @@ describe("RoadConditionsLegend time-horizon control", () => {
   });
 
   it("shows loading, partial, stale, and unavailable fetch feedback without hiding controls", () => {
-    const own = { partial: "roadConditions.missing.source", cut: "roadConditions.missing.area" };
+    const own = { partial: "map.legendStatus.partial", cut: "roadConditions.moreHere" };
     for (const [status, text] of Object.entries(own)) {
       useRoadConditionsStore.setState({
         viewportFetchStatus: status as keyof typeof own,

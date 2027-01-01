@@ -37,6 +37,7 @@ export function NaturalEventLegend() {
   const eventCount = useNaturalEventStore((s) => s.eventCount);
   const lastUpdated = useNaturalEventStore((s) => s.lastUpdated);
   const unavailable = useNaturalEventStore((s) => s.unavailable);
+  const partial = useNaturalEventStore((s) => s.partial);
 
   return (
     <OverlayLegend
@@ -79,6 +80,8 @@ export function NaturalEventLegend() {
             <LegendStatus state="loading" />
           ) : unavailable ? (
             <LegendStatus state="unavailable" />
+          ) : partial ? (
+            <LegendStatus state="partial" />
           ) : (
             eventCount === 0 && lastUpdated != null && <LegendStatus state="empty" />
           )}

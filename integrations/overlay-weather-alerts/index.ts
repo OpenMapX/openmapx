@@ -51,6 +51,8 @@ export interface AlertFeatureCollection {
   features: NormalizedFeature[];
   /** The feed ids behind the features, for the map credits. */
   sources: string[];
+  /** Alerts may be missing: a source did not answer, or there are more than one read takes. */
+  partial?: true;
 }
 
 function geometryType(geometry: GeoJSON.Geometry): "polygon" | "point" {
@@ -131,7 +133,7 @@ export function setup(ctx: HostIntegrationContext): void {
         if (partial === "unavailable" && alerts.length === 0) {
           throw new Error("every hazards provider failed");
         }
-        return alertsToFeatureCollection(alerts);
+        return { ...alertsToFeatureCollection(alerts), ...(partial ? { partial: true } : {}) };
       });
       // The route's own cache is the only reuse: MeteoAlarm allows ten minutes behind its
       // site, OC spends five, this cache one and the layer the rest, so no browser cache.

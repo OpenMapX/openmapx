@@ -272,6 +272,7 @@ export function EarthquakeLayer() {
   const setLoading = useEarthquakeStore((s) => s.setLoading);
   const setLastUpdated = useEarthquakeStore((s) => s.setLastUpdated);
   const setUnavailable = useEarthquakeStore((s) => s.setUnavailable);
+  const setPartial = useEarthquakeStore((s) => s.setPartial);
   useOverlayExclusion("earthquakes", layerVisible);
   const t = useTranslations("earthquakes");
   const popup = useMapOverlayPopup(layerVisible);
@@ -319,6 +320,7 @@ export function EarthquakeLayer() {
         captured.features.some((feature) => Number(feature.properties?.ageMs) < PULSE_MAX_AGE_MS),
       );
       setUnavailable(false);
+      setPartial((data as { partial?: unknown }).partial === true);
       setLastUpdated(Date.now());
     } catch {
       // A network failure leaves the layer as it was; an aborted request says nothing.
@@ -338,6 +340,7 @@ export function EarthquakeLayer() {
     setLoading,
     setLastUpdated,
     setUnavailable,
+    setPartial,
   ]);
 
   useMapLayerGroup(
