@@ -38,7 +38,13 @@ const integration = describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "
 const FLOW_PROVIDER = join(import.meta.dirname, "fixtures", "flow-tile-provider.sql");
 /** What `flow_provider.grant_consumer_roles()` grants the tile function's role:
  * the tables `flow_provider.segment_flow` reads, and nothing else. */
-const TILE_CONTRACT_TABLES = ["public_license_policy", "road_segment", "segment_speed", "source"];
+const TILE_CONTRACT_TABLES = [
+  "public_license_policy",
+  "road_segment",
+  "segment_speed",
+  "segment_speed_publication",
+  "source",
+];
 const passwords = productionPostgisPasswords();
 
 let container: StartedPostgreSqlContainer;
@@ -1414,6 +1420,8 @@ integration("code planted for another role", () => {
         VALUES
           ('s1', 0, 0.5, 30, 50, 0.6, 'heavy', 'measured', ARRAY['open'], ARRAY['ODbL-1.0']),
           ('s1', 0.5, 1, 50, 50, 1, 'free_flow', 'measured', ARRAY['open'], ARRAY['ODbL-1.0']);
+        INSERT INTO flow_provider.segment_speed_publication (published_at, travel_times_ready)
+          VALUES (now(), true);
         INSERT INTO flow_provider.public_license_policy VALUES ('ODbL-1.0');
         CREATE TABLE flow_provider.oauth_grant (
           source_id text PRIMARY KEY, refresh_token text NOT NULL, access_token text,

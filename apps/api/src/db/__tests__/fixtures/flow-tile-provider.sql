@@ -47,6 +47,13 @@ CREATE TABLE "flow_provider"."segment_speed" (
 	CONSTRAINT "segment_speed_los_check" CHECK ("los" IN ('free_flow', 'heavy', 'queuing', 'stationary', 'blocked', 'unknown')),
 	CONSTRAINT "segment_speed_confidence_check" CHECK ("confidence" IN ('measured', 'estimated'))
 );
+CREATE TABLE "flow_provider"."segment_speed_publication" (
+	"singleton" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"published_at" timestamp with time zone NOT NULL,
+	"graph_generation" text,
+	"travel_times_ready" boolean NOT NULL,
+	CONSTRAINT "segment_speed_publication_singleton_check" CHECK ("flow_provider"."segment_speed_publication"."singleton" IS TRUE)
+);
 CREATE TABLE "flow_provider"."source" (
 	"id" text PRIMARY KEY NOT NULL,
 	"domain" text NOT NULL,
@@ -100,9 +107,15 @@ RETURNS boolean LANGUAGE sql STABLE PARALLEL SAFE AS $$
       WHERE l.license IS NULL OR NOT EXISTS (
         SELECT 1 FROM flow_provider.public_license_policy p WHERE p.license = l.license));
 $$;
+CREATE FUNCTION flow_provider.segment_speeds_current()
+RETURNS boolean LANGUAGE sql STABLE PARALLEL SAFE AS $$
+  SELECT EXISTS (SELECT 1 FROM flow_provider.segment_speed_publication
+                  WHERE published_at > now() - interval '15 minutes');
+$$;
 CREATE FUNCTION flow_provider.segment_flow(z integer, x integer, y integer, query_params json)
 RETURNS bytea AS $$
 DECLARE bounds geometry := ST_TileEnvelope(z, x, y); mvt bytea;
+  speeds_current boolean := flow_provider.segment_speeds_current();
 BEGIN
   SELECT ST_AsMVT(t, 'segment_flow', 4096, 'geom') INTO mvt FROM (
     SELECT s.segment_id, s.dir, s.highway,
@@ -113,7 +126,7 @@ BEGIN
       COALESCE(sp.field_lineage_complete, jsonb_build_object('geometry',true,'speed',sp.current_kph IS NULL,'freeFlow',sp.free_flow_kph IS NULL,'ratio',sp.speed_ratio IS NULL,'los',sp.los IS NULL,'confidence',sp.confidence IS NULL))::text AS field_lineage_complete,
       ST_AsMVTGeom(ST_Transform(CASE WHEN sp.segment_id IS NULL THEN s.geom ELSE ST_LineSubstring(s.geom, sp.from_fraction, sp.to_fraction) END, 3857), bounds, 4096, 64, true) AS geom
     FROM flow_provider.road_segment s
-    LEFT JOIN flow_provider.segment_speed sp ON sp.segment_id = s.segment_id
+    LEFT JOIN flow_provider.segment_speed sp ON speeds_current AND sp.segment_id = s.segment_id
       AND flow_provider.flow_public_licenses(sp.permission_licenses)
       AND NOT EXISTS (SELECT 1 FROM flow_provider.source scope_source
         WHERE scope_source.id = ANY(sp.contributing) AND scope_source.withheld @> '{share_derived}')
@@ -128,9 +141,9 @@ BEGIN
   IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openmapx_tiles_owner') THEN
     GRANT USAGE ON SCHEMA "flow_provider" TO openmapx_tiles_owner;
     GRANT SELECT ON "flow_provider"."road_segment", "flow_provider"."segment_speed",
-      "flow_provider"."source", "flow_provider"."public_license_policy" TO openmapx_tiles_owner;
+      "flow_provider"."segment_speed_publication", "flow_provider"."source", "flow_provider"."public_license_policy" TO openmapx_tiles_owner;
     GRANT EXECUTE ON FUNCTION "flow_provider".segment_flow(integer, integer, integer, json),
-      "flow_provider".flow_public_licenses(text[]), "flow_provider".flow_osm_credit()
+      "flow_provider".segment_speeds_current(), "flow_provider".flow_public_licenses(text[]), "flow_provider".flow_osm_credit()
       TO openmapx_tiles_owner;
   END IF;
   IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openconditions_contributions') THEN
