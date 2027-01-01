@@ -4,20 +4,30 @@ impacts: [breaking, migration, security, operator-action]
 
 ## What changes
 
-**Admin → Data → OpenConditions** controls the OpenConditions service installed on this server: which feeds it polls and under which terms, provider credentials and logins, importer releases, costs and limits. Every change shows a review first and is recorded with the administrator and a reason. Remote servers can't be administered here.
+**Admin → Data → OpenConditions** controls the OpenConditions service installed on this server: which feeds it polls and under which terms, provider credentials and logins, importer releases, costs and limits. Changes of feeds, limits and importers show a review first, with every stored value before and after. Pausing, resuming, denying, credentials and repairs ask for a confirmation instead. Each decision is recorded with the administrator and a reason. Remote servers can't be administered here.
 
 OpenMapX creates a token for the service's administration API in `infra/docker/secrets/conditions-administration-token` and opens port 4101 of the ingest container on the network the API shares with extensions. Whoever holds the token controls the OpenConditions instance. The token is mounted into the API alone, and the browser never receives it. Extension code runs in the API process, so install only extensions you trust.
 
-OpenConditions releases after 0.12.0 poll no feed until you approve it. The settings that listed feeds, set a feeds directory or named a remote catalogue no longer exist, and keys no longer have to be set as service variables. Traffic tiles and coverage follow the database objects and poll results of those releases.
+OpenConditions releases after 0.12.0 poll no feed until you approve it. Keys no longer have to be set as service variables. Traffic tiles and coverage follow the database objects and poll results of those releases.
+
+`openmapx backup restore` stops every service that uses a restored database, including those of extensions and your own overrides, and `--leave-stopped` keeps all of them stopped. OpenConditions holds itself after a restore until you confirm that later denials, revocations and erasures have been repeated.
+
+Traffic tiles are no longer kept by Martin, a proxy or the browser, and the API drops its kept answers when OpenConditions withdraws a use of its data. A source you deny leaves open maps within two minutes.
 
 The audit log has new actions for these changes. They are part of the two baseline migrations, which were generated again.
 
 ## Who is affected
 
-Operators who run OpenConditions locally, and every database created by an earlier development build. No released installation exists.
+Operators who run OpenConditions locally, operators who restore backups, and every database created by an earlier development build. No released installation exists.
 
 ## Required action
 
-Install with an empty database, as for the other changes to the baseline. Render the configuration and start the API and the ingest service, so that both receive the token. Update OpenConditions to a release after 0.12.0 and approve the feeds you want. Nothing is polled until you do. Remove these settings from `infra/docker/.env`, each with the prefix `SERVICE_OPENCONDITIONS_INGEST_` or `SERVICE_OPENCONDITIONS_INGEST_HEAVY_`: `OPENCONDITIONS_INGEST_FEEDS`, `OPENCONDITIONS_INGEST_FEEDS_EXCLUDE`, `OPENCONDITIONS_HEAVY_FEEDS`, `OPENCONDITIONS_FEEDS_DIR`, `OPENCONDITIONS_FEEDS_REMOTE_URL` and `OPENCONDITIONS_FEEDS_REMOTE_ENABLED`.
-
-Keep each provider account's credentials either on the page or in `infra/docker/.env`. If both supply values, the service uses neither.
+1. Install with an empty database, as for the other changes to the baseline. Render the configuration and start the API and the ingest service, so that both receive the token.
+2. [Move OpenConditions on](https://docs.openmapx.org/guides/openconditions/#first-release) to a release after 0.12.0. It needs an empty database as well. Approve the feeds you want. Nothing is polled until you do.
+3. Remove these five settings from `infra/docker/.env`, each with the prefix `SERVICE_OPENCONDITIONS_INGEST_` and, if you use the second process, `SERVICE_OPENCONDITIONS_INGEST_HEAVY_`. They no longer exist and have no effect.
+   - `OPENCONDITIONS_INGEST_FEEDS` and `OPENCONDITIONS_INGEST_FEEDS_EXCLUDE`. Choose feeds on the page.
+   - `OPENCONDITIONS_FEEDS_REMOTE_URL` and `OPENCONDITIONS_FEEDS_REMOTE_ENABLED`. Feeds come with the importer release.
+   - `OPENCONDITIONS_PARSE_HEAP_MB`. Set `OPENCONDITIONS_IMPORTER_MEMORY_MB` if the default of 35% of the container's memory doesn't fit.
+4. Keep each provider account's credentials either on the page or in `infra/docker/.env`. If both supply values, the service uses neither.
+5. If a script calls `openmapx backup restore`, check that it may stop the additional services.
+6. If you replace Martin's configuration with an override, add `cache: disable` under `functions.segment_flow` there. Otherwise Martin goes on serving tiles that were taken back.
