@@ -360,6 +360,21 @@ export const ChangePreview = zod.object({
         })
         .optional(),
       retained: RetainedImpact.optional(),
+      sends: zod
+        .array(
+          zod.object({
+            account: zod.string(),
+            hosts: zod.array(zod.string()),
+            elsewhere: zod
+              .array(zod.string())
+              .optional()
+              .describe(
+                "Hosts that neither the release nor an approval in force takes this account to. Approving the feed needs each of them in credentialHosts",
+              ),
+          }),
+        )
+        .optional()
+        .describe("Whose credentials go along with the feed's requests, and where"),
       credentials: CredentialGap.optional(),
       interval: zod
         .object({

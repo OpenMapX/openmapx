@@ -77,6 +77,12 @@ export const applyChangeBodyOneCodePublisherMax = 200;
 export const applyChangeBodyOneCodeDigestsItemRegExp = new RegExp("^[0-9a-f]{64}$");
 export const applyChangeBodyOneCodeDigestsMax = 1000;
 
+export const applyChangeBodyOneCredentialHostsItemMin = 1;
+export const applyChangeBodyOneCredentialHostsItemMax = 300;
+
+export const applyChangeBodyOneCredentialHostsMinOne = 1;
+export const applyChangeBodyOneCredentialHostsMaxOne = 100;
+
 export const applyChangeBodyOneReasonMin = 1;
 export const applyChangeBodyOneReasonMax = 1000;
 
@@ -158,6 +164,12 @@ export const applyChangeBodyTwoCodePublisherMax = 200;
 
 export const applyChangeBodyTwoCodeDigestsItemRegExp = new RegExp("^[0-9a-f]{64}$");
 export const applyChangeBodyTwoCodeDigestsMax = 1000;
+
+export const applyChangeBodyTwoCredentialHostsItemMin = 1;
+export const applyChangeBodyTwoCredentialHostsItemMax = 300;
+
+export const applyChangeBodyTwoCredentialHostsMinOne = 1;
+export const applyChangeBodyTwoCredentialHostsMaxOne = 100;
 
 export const applyChangeBodyTwoReasonMin = 1;
 export const applyChangeBodyTwoReasonMax = 1000;
@@ -385,6 +397,23 @@ export const ApplyChangeBody = zod.union([
       .literal(true)
       .optional()
       .describe("Accepts the uncertain costs listed in the preview and records that choice"),
+    credentialHosts: zod
+      .record(
+        zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
+        zod
+          .array(
+            zod
+              .string()
+              .min(applyChangeBodyOneCredentialHostsItemMin)
+              .max(applyChangeBodyOneCredentialHostsItemMax),
+          )
+          .min(applyChangeBodyOneCredentialHostsMinOne)
+          .max(applyChangeBodyOneCredentialHostsMaxOne),
+      )
+      .optional()
+      .describe(
+        "Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials",
+      ),
     reason: zod
       .string()
       .min(applyChangeBodyOneReasonMin)
@@ -575,6 +604,23 @@ export const ApplyChangeBody = zod.union([
       .literal(true)
       .optional()
       .describe("Accepts the uncertain costs listed in the preview and records that choice"),
+    credentialHosts: zod
+      .record(
+        zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
+        zod
+          .array(
+            zod
+              .string()
+              .min(applyChangeBodyTwoCredentialHostsItemMin)
+              .max(applyChangeBodyTwoCredentialHostsItemMax),
+          )
+          .min(applyChangeBodyTwoCredentialHostsMinOne)
+          .max(applyChangeBodyTwoCredentialHostsMaxOne),
+      )
+      .optional()
+      .describe(
+        "Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials",
+      ),
     reason: zod
       .string()
       .min(applyChangeBodyTwoReasonMin)

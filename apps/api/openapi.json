@@ -41794,6 +41794,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -41854,6 +41864,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -44122,6 +44150,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -44182,6 +44220,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -45867,6 +45923,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -45927,6 +45993,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -47578,6 +47662,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -47638,6 +47732,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -48582,6 +48694,24 @@
                           true
                         ]
                       },
+                      "credentialHosts": {
+                        "description": "Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "additionalProperties": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 300
+                          }
+                        }
+                      },
                       "reason": {
                         "type": "string",
                         "minLength": 1,
@@ -48894,6 +49024,24 @@
                         "enum": [
                           true
                         ]
+                      },
+                      "credentialHosts": {
+                        "description": "Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "additionalProperties": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 300
+                          }
+                        }
                       },
                       "reason": {
                         "type": "string",
@@ -49981,6 +50129,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -50041,6 +50199,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -51676,6 +51852,16 @@
                                 "type": "string"
                               }
                             },
+                            "credentialHosts": {
+                              "description": "The hosts the operator accepted for the credentials of an account",
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
                             "unchanged": {
                               "type": "boolean",
                               "enum": [
@@ -51736,6 +51922,24 @@
                             },
                             "resealed": {
                               "type": "boolean"
+                            },
+                            "unreadable": {
+                              "description": "Why the installed release still cannot be read after a repair, and what to do",
+                              "type": "string"
+                            },
+                            "accounts": {
+                              "description": "The accounts whose entered credentials were given up",
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "logins": {
+                              "description": "The accounts whose login was given up",
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             },
                             "closedAttempts": {
                               "type": "integer",
@@ -55580,6 +55784,16 @@
                               "type": "string"
                             }
                           },
+                          "credentialHosts": {
+                            "description": "The hosts the operator accepted for the credentials of an account",
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
                           "unchanged": {
                             "type": "boolean",
                             "enum": [
@@ -55640,6 +55854,24 @@
                           },
                           "resealed": {
                             "type": "boolean"
+                          },
+                          "unreadable": {
+                            "description": "Why the installed release still cannot be read after a repair, and what to do",
+                            "type": "string"
+                          },
+                          "accounts": {
+                            "description": "The accounts whose entered credentials were given up",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "logins": {
+                            "description": "The accounts whose login was given up",
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "closedAttempts": {
                             "type": "integer",
@@ -57263,6 +57495,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -57323,6 +57565,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -61204,6 +61464,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -61264,6 +61534,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -63978,6 +64266,36 @@
                             ],
                             "additionalProperties": false,
                             "description": "Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown."
+                          },
+                          "sends": {
+                            "description": "Whose credentials go along with the feed's requests, and where",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "account": {
+                                  "type": "string"
+                                },
+                                "hosts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "elsewhere": {
+                                  "description": "Hosts that neither the release nor an approval in force takes this account to. Approving the feed needs each of them in credentialHosts",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "account",
+                                "hosts"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "credentials": {
                             "type": "object",
@@ -69021,6 +69339,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -69081,6 +69409,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -70745,6 +71091,16 @@
                             "type": "string"
                           }
                         },
+                        "credentialHosts": {
+                          "description": "The hosts the operator accepted for the credentials of an account",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
                         "unchanged": {
                           "type": "boolean",
                           "enum": [
@@ -70805,6 +71161,24 @@
                         },
                         "resealed": {
                           "type": "boolean"
+                        },
+                        "unreadable": {
+                          "description": "Why the installed release still cannot be read after a repair, and what to do",
+                          "type": "string"
+                        },
+                        "accounts": {
+                          "description": "The accounts whose entered credentials were given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "logins": {
+                          "description": "The accounts whose login was given up",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         },
                         "closedAttempts": {
                           "type": "integer",
@@ -71779,6 +72153,23 @@
                                   "missing_configuration",
                                   "held"
                                 ]
+                              },
+                              "held": {
+                                "description": "What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew.",
+                                "type": "object",
+                                "properties": {
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "reason",
+                                  "message"
+                                ],
+                                "additionalProperties": false
                               },
                               "confirmedAt": {
                                 "description": "When its publisher last confirmed what is stored",
@@ -73143,6 +73534,16 @@
                                   "type": "string"
                                 }
                               },
+                              "credentialHosts": {
+                                "description": "The hosts the operator accepted for the credentials of an account",
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
                               "unchanged": {
                                 "type": "boolean",
                                 "enum": [
@@ -73203,6 +73604,24 @@
                               },
                               "resealed": {
                                 "type": "boolean"
+                              },
+                              "unreadable": {
+                                "description": "Why the installed release still cannot be read after a repair, and what to do",
+                                "type": "string"
+                              },
+                              "accounts": {
+                                "description": "The accounts whose entered credentials were given up",
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "logins": {
+                                "description": "The accounts whose login was given up",
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
                               },
                               "closedAttempts": {
                                 "type": "integer",

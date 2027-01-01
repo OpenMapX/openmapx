@@ -1288,6 +1288,11 @@ export type SetConditionsCredentials200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type SetConditionsCredentials200ResultCredentialHosts = { [key: string]: string[] };
+
 export type SetConditionsCredentials200ResultCounts = { [key: string]: number };
 
 /**
@@ -1303,6 +1308,8 @@ export type SetConditionsCredentials200Result = {
   code?: SetConditionsCredentials200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: SetConditionsCredentials200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -1325,6 +1332,12 @@ export type SetConditionsCredentials200Result = {
   bytes?: number;
   counts?: SetConditionsCredentials200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -2504,6 +2517,11 @@ export type CompleteConditionsLogin200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type CompleteConditionsLogin200ResultCredentialHosts = { [key: string]: string[] };
+
 export type CompleteConditionsLogin200ResultCounts = { [key: string]: number };
 
 /**
@@ -2519,6 +2537,8 @@ export type CompleteConditionsLogin200Result = {
   code?: CompleteConditionsLogin200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: CompleteConditionsLogin200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -2541,6 +2561,12 @@ export type CompleteConditionsLogin200Result = {
   bytes?: number;
   counts?: CompleteConditionsLogin200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -3409,6 +3435,11 @@ export type ImportConditionsLogin200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type ImportConditionsLogin200ResultCredentialHosts = { [key: string]: string[] };
+
 export type ImportConditionsLogin200ResultCounts = { [key: string]: number };
 
 /**
@@ -3424,6 +3455,8 @@ export type ImportConditionsLogin200Result = {
   code?: ImportConditionsLogin200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: ImportConditionsLogin200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -3446,6 +3479,12 @@ export type ImportConditionsLogin200Result = {
   bytes?: number;
   counts?: ImportConditionsLogin200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -4287,6 +4326,11 @@ export type RevokeConditionsCredentials200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type RevokeConditionsCredentials200ResultCredentialHosts = { [key: string]: string[] };
+
 export type RevokeConditionsCredentials200ResultCounts = { [key: string]: number };
 
 /**
@@ -4302,6 +4346,8 @@ export type RevokeConditionsCredentials200Result = {
   code?: RevokeConditionsCredentials200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: RevokeConditionsCredentials200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -4324,6 +4370,12 @@ export type RevokeConditionsCredentials200Result = {
   bytes?: number;
   counts?: RevokeConditionsCredentials200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -4758,6 +4810,8 @@ export type ApplyConditionsChangeBody =
       };
       /** Accepts the uncertain costs listed in the preview and records that choice */
       uncertainCost?: true;
+      /** Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials */
+      credentialHosts?: { [key: string]: string[] };
       /**
        * Why, for the record
        * @minLength 1
@@ -4904,6 +4958,8 @@ export type ApplyConditionsChangeBody =
       };
       /** Accepts the uncertain costs listed in the preview and records that choice */
       uncertainCost?: true;
+      /** Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials */
+      credentialHosts?: { [key: string]: string[] };
       /**
        * Why, for the record
        * @minLength 1
@@ -5396,6 +5452,11 @@ export type ApplyConditionsChange200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type ApplyConditionsChange200ResultCredentialHosts = { [key: string]: string[] };
+
 export type ApplyConditionsChange200ResultCounts = { [key: string]: number };
 
 /**
@@ -5411,6 +5472,8 @@ export type ApplyConditionsChange200Result = {
   code?: ApplyConditionsChange200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: ApplyConditionsChange200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -5433,6 +5496,12 @@ export type ApplyConditionsChange200Result = {
   bytes?: number;
   counts?: ApplyConditionsChange200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -6272,6 +6341,11 @@ export type GetConditionsAttempt200DecisionResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type GetConditionsAttempt200DecisionResultCredentialHosts = { [key: string]: string[] };
+
 export type GetConditionsAttempt200DecisionResultCounts = { [key: string]: number };
 
 /**
@@ -6287,6 +6361,8 @@ export type GetConditionsAttempt200DecisionResult = {
   code?: GetConditionsAttempt200DecisionResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: GetConditionsAttempt200DecisionResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -6309,6 +6385,12 @@ export type GetConditionsAttempt200DecisionResult = {
   bytes?: number;
   counts?: GetConditionsAttempt200DecisionResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -8494,6 +8576,11 @@ export type ListConditionsDecisions200ItemResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type ListConditionsDecisions200ItemResultCredentialHosts = { [key: string]: string[] };
+
 export type ListConditionsDecisions200ItemResultCounts = { [key: string]: number };
 
 /**
@@ -8509,6 +8596,8 @@ export type ListConditionsDecisions200ItemResult = {
   code?: ListConditionsDecisions200ItemResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: ListConditionsDecisions200ItemResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -8531,6 +8620,12 @@ export type ListConditionsDecisions200ItemResult = {
   bytes?: number;
   counts?: ListConditionsDecisions200ItemResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -9355,6 +9450,11 @@ export type GetConditionsDecision200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type GetConditionsDecision200ResultCredentialHosts = { [key: string]: string[] };
+
 export type GetConditionsDecision200ResultCounts = { [key: string]: number };
 
 /**
@@ -9370,6 +9470,8 @@ export type GetConditionsDecision200Result = {
   code?: GetConditionsDecision200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: GetConditionsDecision200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -9392,6 +9494,12 @@ export type GetConditionsDecision200Result = {
   bytes?: number;
   counts?: GetConditionsDecision200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -11507,6 +11615,11 @@ export type PauseConditionsFeeds200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type PauseConditionsFeeds200ResultCredentialHosts = { [key: string]: string[] };
+
 export type PauseConditionsFeeds200ResultCounts = { [key: string]: number };
 
 /**
@@ -11522,6 +11635,8 @@ export type PauseConditionsFeeds200Result = {
   code?: PauseConditionsFeeds200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: PauseConditionsFeeds200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -11544,6 +11659,12 @@ export type PauseConditionsFeeds200Result = {
   bytes?: number;
   counts?: PauseConditionsFeeds200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -12871,6 +12992,13 @@ export type PreviewConditionsChange200FeedsItemRetained = {
   after: PreviewConditionsChange200FeedsItemRetainedAfter;
 };
 
+export type PreviewConditionsChange200FeedsItemSendsItem = {
+  account: string;
+  hosts: string[];
+  /** Hosts that neither the release nor an approval in force takes this account to. Approving the feed needs each of them in credentialHosts */
+  elsewhere?: string[];
+};
+
 export type PreviewConditionsChange200FeedsItemCredentials = {
   reason: string;
   names: string[];
@@ -12966,6 +13094,8 @@ export type PreviewConditionsChange200FeedsItem = {
   held?: PreviewConditionsChange200FeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: PreviewConditionsChange200FeedsItemRetained;
+  /** Whose credentials go along with the feed's requests, and where */
+  sends?: PreviewConditionsChange200FeedsItemSendsItem[];
   credentials?: PreviewConditionsChange200FeedsItemCredentials;
   interval?: PreviewConditionsChange200FeedsItemInterval;
   /** What is kept of the feed: removals leave the API, history, exports and peers */
@@ -15574,6 +15704,11 @@ export type RepairConditions200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type RepairConditions200ResultCredentialHosts = { [key: string]: string[] };
+
 export type RepairConditions200ResultCounts = { [key: string]: number };
 
 /**
@@ -15589,6 +15724,8 @@ export type RepairConditions200Result = {
   code?: RepairConditions200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: RepairConditions200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -15611,6 +15748,12 @@ export type RepairConditions200Result = {
   bytes?: number;
   counts?: RepairConditions200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -16465,6 +16608,11 @@ export type ResumeConditionsFeeds200ResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type ResumeConditionsFeeds200ResultCredentialHosts = { [key: string]: string[] };
+
 export type ResumeConditionsFeeds200ResultCounts = { [key: string]: number };
 
 /**
@@ -16480,6 +16628,8 @@ export type ResumeConditionsFeeds200Result = {
   code?: ResumeConditionsFeeds200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: ResumeConditionsFeeds200ResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -16502,6 +16652,12 @@ export type ResumeConditionsFeeds200Result = {
   bytes?: number;
   counts?: ResumeConditionsFeeds200ResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -17073,10 +17229,20 @@ export const GetConditionsStatus200FeedsItemDataLastOutcome = {
 } as const;
 
 /**
+ * What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew.
+ */
+export type GetConditionsStatus200FeedsItemDataHeld = {
+  reason: string;
+  message: string;
+};
+
+/**
  * How its last poll ended and how current its data is; absent before the first
  */
 export type GetConditionsStatus200FeedsItemData = {
   lastOutcome?: GetConditionsStatus200FeedsItemDataLastOutcome;
+  /** What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew. */
+  held?: GetConditionsStatus200FeedsItemDataHeld;
   /** When its publisher last confirmed what is stored */
   confirmedAt?: string;
   freshUntil?: string;
@@ -17694,6 +17860,11 @@ export type GetConditionsStatus200DecisionsItemResultCode = {
   digests: string[];
 };
 
+/**
+ * The hosts the operator accepted for the credentials of an account
+ */
+export type GetConditionsStatus200DecisionsItemResultCredentialHosts = { [key: string]: string[] };
+
 export type GetConditionsStatus200DecisionsItemResultCounts = { [key: string]: number };
 
 /**
@@ -17709,6 +17880,8 @@ export type GetConditionsStatus200DecisionsItemResult = {
   code?: GetConditionsStatus200DecisionsItemResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
+  /** The hosts the operator accepted for the credentials of an account */
+  credentialHosts?: GetConditionsStatus200DecisionsItemResultCredentialHosts;
   unchanged?: true;
   denied?: string[];
   blocked?: string[];
@@ -17731,6 +17904,12 @@ export type GetConditionsStatus200DecisionsItemResult = {
   bytes?: number;
   counts?: GetConditionsStatus200DecisionsItemResultCounts;
   resealed?: boolean;
+  /** Why the installed release still cannot be read after a repair, and what to do */
+  unreadable?: string;
+  /** The accounts whose entered credentials were given up */
+  accounts?: string[];
+  /** The accounts whose login was given up */
+  logins?: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991

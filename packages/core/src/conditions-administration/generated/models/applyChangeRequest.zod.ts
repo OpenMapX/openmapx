@@ -77,6 +77,12 @@ export const applyChangeRequestOneCodePublisherMax = 200;
 export const applyChangeRequestOneCodeDigestsItemRegExp = new RegExp("^[0-9a-f]{64}$");
 export const applyChangeRequestOneCodeDigestsMax = 1000;
 
+export const applyChangeRequestOneCredentialHostsItemMin = 1;
+export const applyChangeRequestOneCredentialHostsItemMax = 300;
+
+export const applyChangeRequestOneCredentialHostsMinOne = 1;
+export const applyChangeRequestOneCredentialHostsMaxOne = 100;
+
 export const applyChangeRequestOneActorMin = 1;
 export const applyChangeRequestOneActorMax = 200;
 
@@ -162,6 +168,12 @@ export const applyChangeRequestTwoCodePublisherMax = 200;
 
 export const applyChangeRequestTwoCodeDigestsItemRegExp = new RegExp("^[0-9a-f]{64}$");
 export const applyChangeRequestTwoCodeDigestsMax = 1000;
+
+export const applyChangeRequestTwoCredentialHostsItemMin = 1;
+export const applyChangeRequestTwoCredentialHostsItemMax = 300;
+
+export const applyChangeRequestTwoCredentialHostsMinOne = 1;
+export const applyChangeRequestTwoCredentialHostsMaxOne = 100;
 
 export const applyChangeRequestTwoActorMin = 1;
 export const applyChangeRequestTwoActorMax = 200;
@@ -393,6 +405,23 @@ export const ApplyChangeRequest = zod.union([
       .literal(true)
       .optional()
       .describe("Accepts the uncertain costs listed in the preview and records that choice"),
+    credentialHosts: zod
+      .record(
+        zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
+        zod
+          .array(
+            zod
+              .string()
+              .min(applyChangeRequestOneCredentialHostsItemMin)
+              .max(applyChangeRequestOneCredentialHostsItemMax),
+          )
+          .min(applyChangeRequestOneCredentialHostsMinOne)
+          .max(applyChangeRequestOneCredentialHostsMaxOne),
+      )
+      .optional()
+      .describe(
+        "Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials",
+      ),
     actor: zod
       .string()
       .min(applyChangeRequestOneActorMin)
@@ -589,6 +618,23 @@ export const ApplyChangeRequest = zod.union([
       .literal(true)
       .optional()
       .describe("Accepts the uncertain costs listed in the preview and records that choice"),
+    credentialHosts: zod
+      .record(
+        zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
+        zod
+          .array(
+            zod
+              .string()
+              .min(applyChangeRequestTwoCredentialHostsItemMin)
+              .max(applyChangeRequestTwoCredentialHostsItemMax),
+          )
+          .min(applyChangeRequestTwoCredentialHostsMinOne)
+          .max(applyChangeRequestTwoCredentialHostsMaxOne),
+      )
+      .optional()
+      .describe(
+        "Accepts, by account, the hosts the preview lists under sends.elsewhere. Each of them receives the account's credentials",
+      ),
     actor: zod
       .string()
       .min(applyChangeRequestTwoActorMin)

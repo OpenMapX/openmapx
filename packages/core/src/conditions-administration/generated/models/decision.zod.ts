@@ -425,6 +425,10 @@ export const Decision = zod.object({
         .array(zod.string())
         .optional()
         .describe("The uncertain costs the operator accepted"),
+      credentialHosts: zod
+        .record(zod.string(), zod.array(zod.string()))
+        .optional()
+        .describe("The hosts the operator accepted for the credentials of an account"),
       unchanged: zod.literal(true).optional(),
       denied: zod.array(zod.string()).optional(),
       blocked: zod.array(zod.string()).optional(),
@@ -445,6 +449,15 @@ export const Decision = zod.object({
         )
         .optional(),
       resealed: zod.boolean().optional(),
+      unreadable: zod
+        .string()
+        .optional()
+        .describe("Why the installed release still cannot be read after a repair, and what to do"),
+      accounts: zod
+        .array(zod.string())
+        .optional()
+        .describe("The accounts whose entered credentials were given up"),
+      logins: zod.array(zod.string()).optional().describe("The accounts whose login was given up"),
       closedAttempts: zod
         .int()
         .min(decisionResultClosedAttemptsMin)
