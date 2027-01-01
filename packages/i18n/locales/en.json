@@ -5937,6 +5937,7 @@
       "failed": "The service cannot be asked right now. Try again in a moment."
     },
     "host": {
+      "container": "The container is {container}.",
       "guide": "How to do this on the host"
     },
     "setup": {

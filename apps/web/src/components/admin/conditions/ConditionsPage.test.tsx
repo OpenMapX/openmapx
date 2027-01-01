@@ -276,6 +276,7 @@ describe("status", () => {
     open();
     const alert = (await screen.findByText("There is no setup export")).closest('[role="alert"]');
     expect(alert).toHaveTextContent("instance.js setup export --out /tmp/setup --recovery-key");
+    expect(alert).toHaveTextContent("The container is openmapx-ingest.");
     expect(alert).toHaveTextContent("How to do this on the host");
     cleanup();
     client.clear();

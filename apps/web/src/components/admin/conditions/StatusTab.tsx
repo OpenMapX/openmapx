@@ -103,7 +103,9 @@ export function StatusTab({
   );
   return (
     <Stack sx={{ gap: 2 }}>
-      {recovery && recovery.state !== "complete" && <RecoveryState recovery={recovery} />}
+      {recovery && recovery.state !== "complete" && (
+        <RecoveryState recovery={recovery} serviceId={administration.serviceId} />
+      )}
       {(unreadable || !release) && (
         <Alert severity="error" action={repair}>
           <AlertTitle>{t(unreadable ? "status.unreadable" : "status.noRelease")}</AlertTitle>
@@ -204,7 +206,7 @@ export function StatusTab({
           {repair}
         </Stack>
       </Paper>
-      <SetupExport setup={setup} />
+      <SetupExport setup={setup} serviceId={administration.serviceId} />
 
       <AdminTableSurface title={t("processes.title")}>
         <InventoryTable

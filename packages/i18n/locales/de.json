@@ -5937,6 +5937,7 @@
       "failed": "Der Dienst lässt sich gerade nicht fragen. Versuche es gleich noch einmal."
     },
     "host": {
+      "container": "Der Container heißt {container}.",
       "guide": "So geht es auf dem Host"
     },
     "setup": {
