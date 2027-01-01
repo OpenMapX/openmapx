@@ -954,7 +954,6 @@
       "advisory": "advisory"
     },
     "freshness": {
-      "stale": "This information may be out of date",
       "needsRefresh": "Couldn't refresh; this information may be out of date"
     },
     "report": {

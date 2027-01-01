@@ -4,7 +4,10 @@ import {
   fetchRoadConditionsWithStatus,
   projectEventsToRoute,
   type RoadConditionEvent,
+  roadConditionDeadline,
+  serverNow,
   useNavigationStore,
+  useUnexpired,
 } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
@@ -94,7 +97,9 @@ export function RouteConditionsLayer() {
     return drawn.routes[drawn.activeRouteIndex]?.geometry ?? [];
   }, [navigating, followsTrack, navRoute, drawn.routes, drawn.activeRouteIndex]);
 
-  const [events, setEvents] = useState<RoadConditionEvent[]>(EMPTY_EVENTS);
+  const [answered, setEvents] = useState<RoadConditionEvent[]>(EMPTY_EVENTS);
+  // Each situation ends at its own deadline, whether or not a refresh answers.
+  const events = useUnexpired(answered, roadConditionDeadline, serverNow);
   const hasRouteDataRef = useRef(false);
   const { publish: publishGeoJson, beginRequest } = useGeoJsonSourceDataBridge({
     mapRef,
@@ -139,12 +144,14 @@ export function RouteConditionsLayer() {
     let activeRequest: ReturnType<typeof beginRequest> | null = null;
     let stopRefreshing: (() => void) | undefined;
     const refreshOpenPopup = (needsRefresh: boolean) => {
-      if (popupRef.current && popupInputRef.current) {
-        popupRef.current.setHTML(
-          buildRoadConditionPopupHtml({ ...popupInputRef.current, atMs: Date.now(), needsRefresh })
-            .html,
-        );
-      }
+      if (!popupRef.current || !popupInputRef.current) return;
+      const { html, groupCount } = buildRoadConditionPopupHtml({
+        ...popupInputRef.current,
+        atMs: serverNow(),
+        needsRefresh,
+      });
+      if (groupCount === 0) closeIncidentPopup(map, popupRef);
+      else popupRef.current.setHTML(html);
     };
 
     // A changed route must not briefly display incidents projected on the old
@@ -223,7 +230,8 @@ export function RouteConditionsLayer() {
     // The whole route, not just the stretch ahead: while planning there is no
     // "ahead" yet, and while driving the overview still shows the full trip.
     const lookaheadMeters = Number.POSITIVE_INFINITY;
-    return projectEventsToRoute(events, geometry, 0, { lookaheadMeters });
+    const clock = new Date(serverNow());
+    return projectEventsToRoute([...events], geometry, 0, { lookaheadMeters, now: clock, clock });
   }, [events, geometry]);
 
   const displayGroups = useMemo(() => {
@@ -271,7 +279,7 @@ export function RouteConditionsLayer() {
     if (!layerVisible) return;
     const data: GeoJsonSourceData = {
       type: "FeatureCollection",
-      features: buildRoadConditionFeatures(displayGroups, locale, Date.now(), (events) =>
+      features: buildRoadConditionFeatures(displayGroups, locale, serverNow(), (events) =>
         roadConditionAttributions(events),
       ),
     };
@@ -294,7 +302,7 @@ export function RouteConditionsLayer() {
 
           const { lngLat } = interaction.event;
           const input: RoadConditionPopupInput = {
-            atMs: Date.now(),
+            atMs: serverNow(),
             needsRefresh: viewNeedsRefreshRef.current,
             hits,
             fallbackCoordinates: [lngLat.lng, lngLat.lat],

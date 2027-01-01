@@ -31,6 +31,7 @@ import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useNativeVoiceInput } from "@/lib/mobile/useNativeVoiceInput";
+import { useRouteIncidents } from "@/lib/navigation/useRouteIncidents";
 import { hasCapability } from "@/lib/platformCapabilities";
 import { useWakeLock as useBrowserWakeLock } from "@/lib/useWakeLock";
 import { assertGroupUsesPrefix, createMapIds, type MapIds } from "./mapIds";
@@ -263,11 +264,11 @@ const NO_INCIDENTS: { incidents: IncidentAlert[] } = { incidents: [] };
 const INCIDENT_LOOKAHEAD_M = 25_000;
 
 export function useNavIncidents(): { incidents: IncidentAlert[] } {
-  const known = useNavigationStore((s) =>
-    s.kind === "ground" && isLiveNavigationStatus(s.status) && s.connectivity === "online"
-      ? s.routeIncidents
-      : undefined,
+  const live = useNavigationStore(
+    (s) => s.kind === "ground" && isLiveNavigationStatus(s.status) && s.connectivity === "online",
   );
+  const held = useRouteIncidents();
+  const known = live ? held : undefined;
   const along = useNavigationStore((s) => (known ? (s.progress?.alongMeters ?? 0) : 0));
   return useMemo(() => {
     const incidents = known?.filter(({ alongMeters }) => {

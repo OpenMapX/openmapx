@@ -954,7 +954,6 @@
       "advisory": "Empfehlung"
     },
     "freshness": {
-      "stale": "Diese Angaben sind möglicherweise nicht mehr aktuell",
       "needsRefresh": "Aktualisierung fehlgeschlagen; diese Angaben sind möglicherweise nicht mehr aktuell"
     },
     "report": {

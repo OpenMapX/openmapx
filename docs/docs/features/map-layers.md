@@ -21,7 +21,7 @@ Zoom in to see more businesses and destinations. Labels compete for space. [Sear
 
 **Traffic** uses TomTom. **Traffic flow** and **Road conditions** need a provider such as [OpenConditions](../guides/openconditions.md) and are listed only while the instance has one. **Traffic** and **Traffic flow** switch each other off. Open **About traffic** in the legend for the source and limits. Opacity distinguishes measured, estimated and typical speeds. An uncolored road may lack data. A stationary queue and a closed road require different information. Check **Road conditions** for closures and [the route card](./directions.md#reading-traffic-information) for delays included in travel time.
 
-Filter **Road conditions** by incident type and severity. Select a marker or line to read the affected direction, restrictions, schedule and source update time. Choose **Show on map** to add available [message signs, road weather, maintenance vehicles and border crossings](./mobility-data.md). The browser remembers these choices.
+Filter **Road conditions** by incident type and severity. Select a marker or line to read the affected direction, restrictions, schedule and source update time. A condition leaves the map when its source stops vouching for it, even if the map can't refresh. Choose **Show on map** to add available [message signs, road weather, maintenance vehicles and border crossings](./mobility-data.md). The browser remembers these choices.
 
 **Transit lines** shows mapped routes. The [schematic transit map](./public-transit.md#schematic-transit-map) replaces them with a rail diagram. **Live transit** shows available vehicle positions. **Airports** adds locations and airport details.
 

@@ -92,7 +92,7 @@ function ok<T>(roadEvents: T) {
   return { ok: true as const, events: roadEvents };
 }
 
-const popupState = vi.hoisted(() => ({ html: "" }));
+const popupState = vi.hoisted(() => ({ html: "", removed: 0 }));
 vi.mock("maplibre-gl", () => ({
   Popup: class FakePopup {
     setLngLat() {
@@ -106,6 +106,7 @@ vi.mock("maplibre-gl", () => ({
       return this;
     }
     remove() {
+      popupState.removed++;
       return this;
     }
   },
@@ -139,6 +140,7 @@ beforeEach(() => {
   fetchMock.mockResolvedValue(ok(events));
   useRoadConditionsStore.setState({ routeFetchStatus: "idle" });
   popupState.html = "";
+  popupState.removed = 0;
   useMapAttributionStore.setState({ byLayer: {} });
   INTERACTIVE_LAYER_IDS.delete("omx-road-conditions-route-markers");
   INTERACTIVE_LAYER_IDS.delete("omx-road-conditions-route-line");
@@ -524,6 +526,62 @@ describe("RouteConditionsLayer", () => {
       });
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(popupState.html).toContain("roadConditions.freshness.needsRefresh");
+    } finally {
+      unmount?.();
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a situation at its deadline, with its popup and credit, while no refresh answers", async () => {
+    vi.useFakeTimers();
+    let unmount: (() => void) | undefined;
+    try {
+      const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+      const member = (id: string, expiresAt: string) => ({
+        ...nth(events, 0),
+        id,
+        groupId: "g",
+        contributors: [{ sourceId: id, name: `Publisher ${id}` }],
+        expiresAt,
+      });
+      fetchMock.mockResolvedValueOnce(
+        ok([member("short", inMs(5_000)), member("long", inMs(125_000))]),
+      );
+      fetchMock.mockResolvedValue({ ok: false, events: [] });
+      ({ unmount } = render(<RouteConditionsLayer />));
+      const flush = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      const drawn = () =>
+        JSON.stringify([...sourceFeatures("Point"), ...sourceFeatures("LineString")]);
+      await flush(0);
+      expect(drawn()).toContain("Publisher short");
+      const marker = nth(sourceFeatures("Point"), 0);
+      fake.setRenderedFeatures("omx-road-conditions-route-markers", [
+        {
+          ...marker,
+          layer: { id: "omx-road-conditions-route-markers", type: "symbol" },
+          source: SOURCE,
+          state: {},
+        } as never,
+      ]);
+      await act(async () => {
+        fake.emit("click", { point: { x: 10, y: 10 }, lngLat: { lng: 8, lat: 50.005 } });
+      });
+      expect(popupState.html).toContain("Publisher short");
+
+      await flush(5_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(drawn()).toContain("Publisher long");
+      expect(drawn()).not.toContain("Publisher short");
+      expect(popupState.removed).toBe(1);
+
+      await flush(115_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(drawn()).toContain("Publisher long");
+      await flush(5_000);
+      expect(drawn()).toBe("[]");
     } finally {
       unmount?.();
       vi.useRealTimers();
