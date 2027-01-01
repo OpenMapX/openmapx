@@ -1446,6 +1446,7 @@ describe("limits, costs and decisions", () => {
     open("?tab=limits");
     expect(await screen.findByText("Whole feed (FI), extends beyond your area")).toBeVisible();
     expect(screen.getByText("100% of current records inside your area")).toBeVisible();
+    expect(screen.getByText("Counts retries. Resets at midnight UTC.")).toBeVisible();
     expect(screen.getByText("One cell per request (NL)")).toBeVisible();
   });
 
