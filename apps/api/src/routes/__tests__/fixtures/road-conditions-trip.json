@@ -1,0 +1,996 @@
+{
+  "a road closed now": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:now",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:now",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    }
+  },
+  "a closure announced for later": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:later",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "scheduled",
+          "planned": true,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "planned",
+            "start": "2027-03-05T13:00:00.000Z"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-04-22T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:later",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "scheduled",
+          "planned": true,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "planned",
+            "start": "2027-03-05T13:00:00.000Z"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-04-22T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    }
+  },
+  "a night closure by day, at nine and at five": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:night",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active",
+            "start": "2027-01-18T00:00:00Z",
+            "end": "2027-01-31T00:00:00Z",
+            "periods": [
+              {
+                "startDate": "2027-01-18",
+                "endDate": "2027-01-31",
+                "startTime": "21:00",
+                "duration": "PT8H",
+                "scheduleTimezone": "Europe/Berlin"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:night",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active",
+            "start": "2027-01-18T00:00:00Z",
+            "end": "2027-01-31T00:00:00Z",
+            "periods": [
+              {
+                "startDate": "2027-01-18",
+                "endDate": "2027-01-31",
+                "startTime": "21:00",
+                "duration": "PT8H",
+                "scheduleTimezone": "Europe/Berlin"
+              }
+            ]
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    }
+  },
+  "works that close the road at night alone": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:works",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "roadworks",
+          "type": "works",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete",
+              "validity": {
+                "status": "active",
+                "start": "2027-01-18T00:00:00Z",
+                "end": "2027-01-31T00:00:00Z",
+                "periods": [
+                  {
+                    "startDate": "2027-01-18",
+                    "endDate": "2027-01-31",
+                    "startTime": "21:00",
+                    "duration": "PT8H",
+                    "scheduleTimezone": "Europe/Berlin"
+                  }
+                ]
+              }
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:works",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "roadworks",
+          "type": "works",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete",
+              "validity": {
+                "status": "active",
+                "start": "2027-01-18T00:00:00Z",
+                "end": "2027-01-31T00:00:00Z",
+                "periods": [
+                  {
+                    "startDate": "2027-01-18",
+                    "endDate": "2027-01-31",
+                    "startTime": "21:00",
+                    "duration": "PT8H",
+                    "scheduleTimezone": "Europe/Berlin"
+                  }
+                ]
+              }
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    }
+  },
+  "a ban that lorries alone have to follow": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:lorries",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "restriction",
+          "type": "access",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "access",
+              "kind": "access",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "classes",
+                "include": [
+                  {
+                    "class": "truck"
+                  },
+                  {
+                    "when": [
+                      {
+                        "dimension": "gross_weight",
+                        "operator": "gt",
+                        "value": {
+                          "value": 7500,
+                          "unit": "kg"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "compliance": "mandatory",
+              "normalization": "complete",
+              "mode": "prohibited"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:lorries",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "restriction",
+          "type": "access",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "access",
+              "kind": "access",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "classes",
+                "include": [
+                  {
+                    "class": "truck"
+                  },
+                  {
+                    "when": [
+                      {
+                        "dimension": "gross_weight",
+                        "operator": "gt",
+                        "value": {
+                          "value": 7500,
+                          "unit": "kg"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "compliance": "mandatory",
+              "normalization": "complete",
+              "mode": "prohibited"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    }
+  },
+  "a storm warning and an earthquake beside the road": {
+    "display": {
+      "events": []
+    },
+    "alerts": {
+      "events": []
+    }
+  },
+  "a closure that one user reported": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:crowd:report",
+          "contributors": [
+            {
+              "sourceId": "crowd",
+              "name": "crowd",
+              "attributionText": "crowd"
+            }
+          ],
+          "source": "crowd",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "crowd",
+          "evidence": {
+            "state": "self_reported",
+            "routingEligible": false
+          },
+          "attribution": {
+            "provider": "crowd"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:crowd:report",
+          "contributors": [
+            {
+              "sourceId": "crowd",
+              "name": "crowd",
+              "attributionText": "crowd"
+            }
+          ],
+          "source": "crowd",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "crowd",
+          "evidence": {
+            "state": "self_reported",
+            "routingEligible": false
+          },
+          "attribution": {
+            "provider": "crowd"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    }
+  },
+  "a peer's closure granted for display": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:peer",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": []
+    }
+  },
+  "a peer's closure granted for alerts as well": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:peer",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:peer",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ]
+    }
+  },
+  "an own closure beside a peer's feed that nobody here can credit": {
+    "display": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:own",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ],
+      "partial": "unavailable"
+    },
+    "alerts": {
+      "events": [
+        {
+          "id": "oc:situation:de-events:own",
+          "contributors": [
+            {
+              "sourceId": "de-events",
+              "name": "de-events",
+              "attributionText": "de-events"
+            }
+          ],
+          "source": "de-events",
+          "provider": "road-conditions-openconditions",
+          "kind": "closure",
+          "type": "closure",
+          "severity": {
+            "label": "major"
+          },
+          "certainty": "observed",
+          "temporality": "live",
+          "planned": false,
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[8.026643835187262, 50.11], [8.030850756532617, 50.11]]
+          },
+          "validity": {
+            "status": "active"
+          },
+          "effects": [
+            {
+              "id": "closure",
+              "kind": "closure",
+              "v": 1,
+              "scope": "road",
+              "applicability": {
+                "kind": "all"
+              },
+              "compliance": "mandatory",
+              "normalization": "complete"
+            }
+          ],
+          "origin": "feed",
+          "attribution": {
+            "provider": "de-events"
+          },
+          "fetchedAt": "2027-01-22T13:00:00.000Z",
+          "expiresAt": "2027-01-23T13:00:00.000Z",
+          "routingEvidence": {}
+        }
+      ],
+      "partial": "unavailable"
+    }
+  }
+}
