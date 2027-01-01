@@ -11,6 +11,11 @@ import { createRepoVitestAliases } from "./vitest.aliases";
 // vitest configs: this file owns discovery for every workspace.
 const alias = createRepoVitestAliases(__dirname);
 
+// Coverage instrumentation slows code down several times, most of all tests that
+// parse many files. `scripts/` is not part of the report, and its tests scan the
+// whole repository, so a coverage run leaves them to the plain one.
+const withCoverage = process.argv.some((arg) => /^--coverage(\.|=|$)/.test(arg));
+
 // Shared by both projects: workspace import aliases + global test APIs, plus the
 // @mui/material inline. MUI 9.1.0 vendored its own Transition whose .mjs build
 // imports `react-transition-group/TransitionGroupContext` as a bare,
@@ -25,11 +30,11 @@ const shared = {
     // legitimately slow tests: real crypto KDFs (mangrove-react keypair
     // decrypt) and the conformance test's 84 per-integration dynamic imports.
     // 15s keeps headroom while still catching a genuine hang.
-    testTimeout: 15_000,
+    testTimeout: withCoverage ? 60_000 : 15_000,
     // Suite hooks boot whole Fastify apps and their route plugin graphs once per
     // file, which under the same saturation outlasts a single test. A hook that
     // times out leaves its fixtures unassigned for the teardown hooks.
-    hookTimeout: 30_000,
+    hookTimeout: withCoverage ? 120_000 : 30_000,
     server: { deps: { inline: [/@mui\/material/] } },
   },
 };
@@ -129,7 +134,7 @@ export default defineConfig({
             "apps/mobile/store/**/*.test.ts",
             "integrations/**/*.test.ts",
             "packages/**/*.test.ts",
-            "scripts/**/*.test.ts",
+            ...(withCoverage ? [] : ["scripts/**/*.test.ts"]),
             "services/dawarich-app/**/*.test.ts",
             "services/dawarich-sidekiq/**/*.test.ts",
             "services/data-manager/**/*.test.ts",

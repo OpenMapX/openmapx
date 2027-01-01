@@ -137,7 +137,7 @@ pnpm test:database crash-points-nightly   # nightly crash points (Linux, sudo)
 pnpm test:database                   # every CI group, serially (not crash-points-nightly)
 pnpm build                           # production app/service/package outputs
 pnpm check-packed-packages           # clean tarball consumer smoke test
-pnpm test:coverage                   # V8 coverage report (written to coverage/)
+pnpm test:coverage                   # V8 coverage report (written to coverage/), without the tests in scripts/
 ```
 
 A local run takes the share of the processor cores that other work leaves free. Pass `--maxWorkers` to decide yourself. When several agents or worktrees share the machine, keep to one heavy job at a time: run the tests of the files you changed and check types with `pnpm exec turbo run check-types --filter=<package>`, which reuses results from every worktree. Leave complete suites, database groups and image builds to CI unless the change is about them.

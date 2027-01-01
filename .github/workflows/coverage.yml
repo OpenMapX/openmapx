@@ -4,8 +4,9 @@ name: Coverage
 # vitest.config.ts). Removed from the PR gate: the report is only consumed by
 # humans downloading the artifact, so a weekly run is enough. test:coverage
 # sets OPENMAPX_SKIP_SLOW_CRYPTO=1 because v8 instrumentation inflates the
-# real scrypt KDF tests ~4x past their timeout; the plain CI gate runs them
-# for real.
+# real scrypt KDF tests ~4x past their timeout. vitest.config.ts leaves out the
+# tests in scripts/ and allows more time for the same reason. The plain CI gate
+# runs all of them for real.
 on:
   schedule:
     - cron: "0 5 * * 1"
