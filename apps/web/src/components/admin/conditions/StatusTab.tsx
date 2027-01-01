@@ -28,7 +28,7 @@ import { useClientPagination } from "../shared/tableHooks";
 import { useConditionsActions } from "./ConditionsActions";
 import { inForce } from "./conditionsDecision";
 import { FeedDataTable } from "./FeedData";
-import { countBy, currencyOf, noRoom, standsStill, withoutProcess } from "./feedStanding";
+import { countBy, currencyOf, isHeld, standsStill, withoutProcess } from "./feedStanding";
 import { RecoveryState, SetupExport } from "./RestoreState";
 import { ServiceText } from "./ServiceText";
 
@@ -50,6 +50,22 @@ function Problem({ problem: { code, message } }: { problem: Problem }) {
         </Box>
       )}
     </>
+  );
+}
+
+type Hold = NonNullable<ConditionsStatus["feeds"][number]["data"]>["held"];
+
+/** Why the service keeps a feed's polls back, which decides what helps. */
+function Held({ held }: { held: Hold }) {
+  const t = useTranslations("adminConditions");
+  return (
+    <div>
+      {held ? (
+        <ServiceText text={t("waiting.held", { reason: held.reason })} message={held.message} />
+      ) : (
+        t("waiting.heldUnexplained")
+      )}
+    </div>
   );
 }
 
@@ -307,7 +323,7 @@ export function StatusTab({
                     {withoutProcess(feed) && !feed.problem && (
                       <div>{t("waiting.withoutProcess", { adoption: feed.adoption })}</div>
                     )}
-                    {noRoom(feed) && <div>{t("waiting.noRoom")}</div>}
+                    {isHeld(feed) && <Held held={feed.data?.held} />}
                   </Box>
                 </TableCell>
                 <TableCell role="cell" data-label={t("waiting.next")} align="right">

@@ -5560,7 +5560,8 @@
       "open": "Öffnen",
       "openFeed": "{feed} öffnen",
       "notApproved": "Nicht freigegeben. Bis du ihn prüfst, wird nichts abgerufen.",
-      "noRoom": "Für seine Daten ist kein Platz. Gib Speicher frei oder erhöhe die Grenze.",
+      "held": "{reason, select, no_limit {Er braucht eine Grenze für die Datenbank. Lege sie unter Aufwand und Grenzen fest.} no_room {Für seine Daten ist kein Platz. Gib Speicher frei oder erhöhe die Grenze. Danach geht es von selbst weiter.} unmeasured {Der Speicherplatz ließ sich nicht messen. Prüfe die Datenbank und die Datenträger.} rollups {Die stündlichen Zusammenfassungen sind mehr als einen Tag im Rückstand. Es geht weiter, sobald sie aufgeholt haben.} budget {Die ausgewählten Feeds überschreiten eine Tagesgrenze oder ein Messwert dafür fehlt. Prüfe Aufwand und Grenzen.} allowance {Ein Abruf hat mehr Anfragen, Daten oder Zeit gebraucht als erlaubt. Prüfe Aufwand und Grenzen.} trial {Sein erster gemessener Abruf ist nicht gelungen oder abgelaufen. Behebe die Ursache unter Aufwand und Grenzen, pausiere den Feed und setze ihn dann fort.} interval {Sein Herausgeber verlangt einen längeren Abstand. Es geht von selbst weiter.} interrupted {Sein letzter Abruf wurde unterbrochen. Der nächste beginnt von vorn.} other {}}",
+      "heldUnexplained": "OpenConditions hat seinen letzten Abruf zurückgehalten, ohne einen Grund zu nennen.",
       "noFeeds": "Kein Feed ist ausgewählt",
       "withoutProcess": "{adoption, select, absent {Der Prozess, der ihn abruft, läuft nicht.} refused {Der Prozess, der ihn abruft, kann ihn nicht übernehmen. Seine Probleme stehen oben.} other {{adoption}}}"
     },

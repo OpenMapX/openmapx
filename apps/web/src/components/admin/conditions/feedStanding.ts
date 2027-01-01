@@ -2,8 +2,8 @@ import type { ConditionsStatus } from "@openmapx/core/api-contracts";
 
 type Feed = ConditionsStatus["feeds"][number];
 
-/** The service has no room for what the feed would bring. */
-export const noRoom = (feed: Feed) => feed.data?.lastOutcome === "held";
+/** The service keeps back the feed's polls, for a reason it names beside it. */
+export const isHeld = (feed: Feed) => feed.data?.lastOutcome === "held";
 
 /** The process that should work for the feed is not there, or cannot. */
 export const withoutProcess = ({ adoption }: Feed) =>
@@ -16,7 +16,7 @@ export const standsStill = (feed: Feed) =>
   !!feed.waiting ||
   !!feed.problem ||
   withoutProcess(feed) ||
-  noRoom(feed);
+  isHeld(feed);
 
 /** One that stands still without the administrator having decided so. */
 export const needsAttention = (feed: Feed) =>

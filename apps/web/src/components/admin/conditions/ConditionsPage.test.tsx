@@ -198,7 +198,14 @@ describe("status", () => {
           { ...first, problem: { code: "later", message: "its importer needs a newer service" } },
           ...others.map((feed) =>
             feed.id === "fi-fintraffic-flow"
-              ? { ...feed, blocked: undefined, data: { lastOutcome: "held" } }
+              ? {
+                  ...feed,
+                  blocked: undefined,
+                  data: {
+                    lastOutcome: "held",
+                    held: { reason: "no_limit", message: "held: needs a database limit" },
+                  },
+                }
               : feed.id === "osm-parking"
                 ? { ...feed, problem: { code: "slot", message: "another description" } }
                 : feed,
@@ -212,8 +219,38 @@ describe("status", () => {
     expect(waiting.getByText(/passt nicht zu dem, was diese Version/)).toBeVisible();
     expect(waiting.getByText(/Nicht freigegeben/)).toBeVisible();
     expect(waiting.getByText(/Dieser Feed wartet auf Zugangsdaten: sg-lta.api_key/)).toBeVisible();
-    expect(waiting.getByText(/ist kein Platz/)).toBeVisible();
+    expect(waiting.getByText(/braucht eine Grenze für die Datenbank/)).toBeVisible();
     expect(screen.getByLabelText("6 Feeds brauchen Aufmerksamkeit")).toBeVisible();
+  });
+
+  it.each([
+    [{ reason: "trial", message: "held: qualification failed" }, /pause and resume the feed/],
+    [{ reason: "rollups", message: "held: rollups" }, /hourly summaries are more than a day/],
+    [{ reason: "no_room", message: "held: full" }, /There is no room for its data/],
+    [
+      { reason: "later", message: "held: for a reason of its own" },
+      "held: for a reason of its own",
+    ],
+    [undefined, /without naming a reason/],
+  ])("says what a held feed waits for: %j", async (held, text) => {
+    replies["GET /status"] = () =>
+      Response.json({
+        ...sample.status,
+        feeds: [
+          {
+            ...sample.status.feeds[1],
+            approved: true,
+            adoption: "taken_up",
+            blocked: undefined,
+            waiting: undefined,
+            data: { lastOutcome: "held", ...(held ? { held } : {}) },
+          },
+        ],
+      });
+    open();
+    const waiting = within(await screen.findByRole("table", { name: "Feeds that stand still" }));
+    expect(waiting.getByText(text)).toBeVisible();
+    if (held && held.reason !== "no_room") expect(waiting.queryByText(/no room/)).toBeNull();
   });
 
   it("shows why an unused feed is not polled", async () => {

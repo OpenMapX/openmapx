@@ -5560,7 +5560,8 @@
       "open": "Open",
       "openFeed": "Open {feed}",
       "notApproved": "Not approved. Nothing is fetched until you review it.",
-      "noRoom": "There is no room for its data. Free storage or raise the limit.",
+      "held": "{reason, select, no_limit {It needs a limit for the database. Set one under Costs and limits.} no_room {There is no room for its data. Free storage or raise the limit. It then goes on by itself.} unmeasured {The storage could not be measured. Check the database and the disks.} rollups {The hourly summaries are more than a day behind. It goes on once they have caught up.} budget {The selected feeds exceed a daily limit, or a measurement for it is missing. Check Costs and limits.} allowance {A poll took more requests, data or time than it may. Check Costs and limits.} trial {Its first measured poll did not succeed or has expired. Correct the cause under Costs and limits, then pause and resume the feed.} interval {Its publisher asks for a longer interval. It goes on by itself.} interrupted {Its last poll was interrupted. The next one starts over.} other {}}",
+      "heldUnexplained": "OpenConditions held its last poll back without naming a reason.",
       "noFeeds": "No feed is selected",
       "withoutProcess": "{adoption, select, absent {The process that polls it is not running.} refused {The process that polls it cannot take it up. See its problems above.} other {{adoption}}}"
     },
