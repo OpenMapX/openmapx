@@ -21,11 +21,7 @@ import type { SendingHttpClient } from "@openmapx/integration-framework/backup-t
 import type { FastifyInstance } from "fastify";
 import { redis } from "./redis";
 import { cacheInvalidation, withDeadline } from "./services/cache-invalidation";
-import {
-  policyChanged,
-  providerNamespace,
-  providerPolicyInstalled,
-} from "./services/provider-access";
+import { policyChanged, providerNamespace } from "./services/provider-access";
 import { BoundedSingleFlight } from "./utils/bounded-single-flight";
 import { httpCacheKey } from "./utils/http-cache-key";
 import {
@@ -524,7 +520,21 @@ export function createHttpClient(
   };
 }
 
+// These aggregators can combine records whose display permission, source or
+// routing graph changes without a host configuration change. There is no
+// permission receipt to validate on a hit, even for a request already in flight.
+const revocableAnswers = new Set([
+  "data-source",
+  "overlay-earthquakes",
+  "overlay-natural-events",
+  "overlay-traffic-flow",
+  "overlay-wildfires",
+  "road-conditions",
+  "routing",
+]);
+
 export function createCacheClient(prefix: string): CacheClient {
+  const revocable = revocableAnswers.has(prefix);
   const write = async (
     epoch: string | null,
     key: string,
@@ -572,15 +582,26 @@ export function createCacheClient(prefix: string): CacheClient {
       callerSignal?: AbortSignal,
       shouldCache?: (value: T) => boolean,
     ): Promise<T> {
-      // Managed routing graphs can be replaced in place without an endpoint
-      // change. Until there is an applied graph receipt, never reuse directions.
-      if (prefix === "routing" && providerPolicyInstalled()) {
+      const revision = providerNamespace();
+      if (revocable) {
+        // Do not join an earlier request or read or populate its shared entry.
+        // Leave explicit operational keys (such as a routing provider's pause)
+        // alone. A clear crossing a fresh request also invalidates its answer.
+        callerSignal?.throwIfAborted();
+        const epoch = await cacheInvalidation.captureEpoch();
         callerSignal?.throwIfAborted();
         const value = await fn(callerSignal ?? new AbortController().signal);
-        if (policyChanged()) throw new Error("Provider policy changed");
+        const current = await cacheInvalidation.captureEpoch();
+        callerSignal?.throwIfAborted();
+        if (
+          epoch === null ||
+          epoch !== current ||
+          policyChanged() ||
+          revision !== providerNamespace()
+        )
+          throw new Error("Provider policy changed");
         return value;
       }
-      const revision = providerNamespace();
       const k = `int:${prefix}:${providerNamespace()}${key}`;
       const epoch = await cacheInvalidation.captureEpoch();
       if (redis) {
