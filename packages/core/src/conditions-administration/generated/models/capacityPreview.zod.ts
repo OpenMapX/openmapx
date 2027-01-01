@@ -21,6 +21,15 @@ export const capacityPreviewTotalsDeviceWritesPerDayPartsMaxOne = 90071992547409
 export const capacityPreviewTotalsStoredBytesPartsMinOne = 0;
 export const capacityPreviewTotalsStoredBytesPartsMaxOne = 9007199254740991;
 
+export const capacityPreviewTotalsCpuMsPerDayPartsMinOne = 0;
+export const capacityPreviewTotalsCpuMsPerDayPartsMaxOne = 9007199254740991;
+
+export const capacityPreviewTotalsPeakMemoryBytesPartsMinOne = 0;
+export const capacityPreviewTotalsPeakMemoryBytesPartsMaxOne = 9007199254740991;
+
+export const capacityPreviewTotalsPeerEgressPerDayPartsMinOne = 0;
+export const capacityPreviewTotalsPeerEgressPerDayPartsMaxOne = 9007199254740991;
+
 export const capacityPreviewMemoryItemFeedsMin = 0;
 export const capacityPreviewMemoryItemFeedsMax = 9007199254740991;
 
@@ -38,6 +47,18 @@ export const capacityPreviewLimitsArea3ItemMax = 90;
 
 export const capacityPreviewLimitsDatabaseBytesExclusiveMin = 0;
 export const capacityPreviewLimitsDatabaseBytesMax = 9007199254740991;
+
+export const capacityPreviewLimitsPeerEgressPerDayExclusiveMin = 0;
+export const capacityPreviewLimitsPeerEgressPerDayMax = 9007199254740991;
+
+export const capacityPreviewLimitsMaintenanceBytesExclusiveMin = 0;
+export const capacityPreviewLimitsMaintenanceBytesMax = 9007199254740991;
+
+export const capacityPreviewLimitsPeakMemoryBytesExclusiveMin = 0;
+export const capacityPreviewLimitsPeakMemoryBytesMax = 9007199254740991;
+
+export const capacityPreviewLimitsCpuMsPerDayExclusiveMin = 0;
+export const capacityPreviewLimitsCpuMsPerDayMax = 9007199254740991;
 
 export const capacityPreviewLimitsReserveBytesExclusiveMin = 0;
 export const capacityPreviewLimitsReserveBytesMax = 9007199254740991;
@@ -80,6 +101,53 @@ export const CapacityPreview = zod.object({
         .boolean()
         .describe("Its answers are large, or each poll writes the readings of a whole network"),
       ageSec: zod
+        .object({
+          low: zod.number(),
+          expected: zod.number().optional(),
+          high: zod
+            .number()
+            .optional()
+            .describe("Absent where it is at least `low` and nobody can say more"),
+          basis: zod
+            .enum(["declared", "measured", "unknown"])
+            .describe(
+              "declared by the catalogue, measured by this instance, or known to nobody here",
+            ),
+        })
+        .describe("A range"),
+      expands: zod.boolean(),
+      qualification: zod.enum(["required", "running", "failed", "qualified"]).optional(),
+      cpuMs: zod
+        .object({
+          low: zod.number(),
+          expected: zod.number().optional(),
+          high: zod
+            .number()
+            .optional()
+            .describe("Absent where it is at least `low` and nobody can say more"),
+          basis: zod
+            .enum(["declared", "measured", "unknown"])
+            .describe(
+              "declared by the catalogue, measured by this instance, or known to nobody here",
+            ),
+        })
+        .describe("A range"),
+      bytesPerOutput: zod
+        .object({
+          low: zod.number(),
+          expected: zod.number().optional(),
+          high: zod
+            .number()
+            .optional()
+            .describe("Absent where it is at least `low` and nobody can say more"),
+          basis: zod
+            .enum(["declared", "measured", "unknown"])
+            .describe(
+              "declared by the catalogue, measured by this instance, or known to nobody here",
+            ),
+        })
+        .describe("A range"),
+      recoveryBytes: zod
         .object({
           low: zod.number(),
           expected: zod.number().optional(),
@@ -185,6 +253,51 @@ export const CapacityPreview = zod.object({
             ),
         })
         .describe("A range"),
+      cpuMsPerDay: zod
+        .object({
+          low: zod.number(),
+          expected: zod.number().optional(),
+          high: zod
+            .number()
+            .optional()
+            .describe("Absent where it is at least `low` and nobody can say more"),
+          basis: zod
+            .enum(["declared", "measured", "unknown"])
+            .describe(
+              "declared by the catalogue, measured by this instance, or known to nobody here",
+            ),
+        })
+        .describe("A range"),
+      peakMemoryBytes: zod
+        .object({
+          low: zod.number(),
+          expected: zod.number().optional(),
+          high: zod
+            .number()
+            .optional()
+            .describe("Absent where it is at least `low` and nobody can say more"),
+          basis: zod
+            .enum(["declared", "measured", "unknown"])
+            .describe(
+              "declared by the catalogue, measured by this instance, or known to nobody here",
+            ),
+        })
+        .describe("A range"),
+      peerEgressPerDay: zod
+        .object({
+          low: zod.number(),
+          expected: zod.number().optional(),
+          high: zod
+            .number()
+            .optional()
+            .describe("Absent where it is at least `low` and nobody can say more"),
+          basis: zod
+            .enum(["declared", "measured", "unknown"])
+            .describe(
+              "declared by the catalogue, measured by this instance, or known to nobody here",
+            ),
+        })
+        .describe("A range"),
     }),
   ),
   totals: zod.object({
@@ -253,6 +366,45 @@ export const CapacityPreview = zod.object({
         )
         .describe("How many of the feeds each basis has"),
     }),
+    cpuMsPerDay: zod.object({
+      low: zod.number(),
+      high: zod.number().optional(),
+      parts: zod
+        .record(
+          zod.string(),
+          zod
+            .int()
+            .min(capacityPreviewTotalsCpuMsPerDayPartsMinOne)
+            .max(capacityPreviewTotalsCpuMsPerDayPartsMaxOne),
+        )
+        .describe("How many of the feeds each basis has"),
+    }),
+    peakMemoryBytes: zod.object({
+      low: zod.number(),
+      high: zod.number().optional(),
+      parts: zod
+        .record(
+          zod.string(),
+          zod
+            .int()
+            .min(capacityPreviewTotalsPeakMemoryBytesPartsMinOne)
+            .max(capacityPreviewTotalsPeakMemoryBytesPartsMaxOne),
+        )
+        .describe("How many of the feeds each basis has"),
+    }),
+    peerEgressPerDay: zod.object({
+      low: zod.number(),
+      high: zod.number().optional(),
+      parts: zod
+        .record(
+          zod.string(),
+          zod
+            .int()
+            .min(capacityPreviewTotalsPeerEgressPerDayPartsMinOne)
+            .max(capacityPreviewTotalsPeerEgressPerDayPartsMaxOne),
+        )
+        .describe("How many of the feeds each basis has"),
+    }),
   }),
   memory: zod.array(
     zod.object({
@@ -265,6 +417,15 @@ export const CapacityPreview = zod.object({
     }),
   ),
   databaseBytes: zod.number(),
+  headroom: zod.object({
+    reservedBytes: zod.number(),
+    stageBytes: zod.number(),
+    walBytes: zod.number(),
+    maintenanceBytes: zod.number(),
+    growthBytes: zod.number(),
+    requiredBytes: zod.number(),
+    rollupLagSec: zod.number().optional(),
+  }),
   limits: zod.object({
     area: zod
       .tuple([
@@ -278,6 +439,26 @@ export const CapacityPreview = zod.object({
       .int()
       .gt(capacityPreviewLimitsDatabaseBytesExclusiveMin)
       .max(capacityPreviewLimitsDatabaseBytesMax)
+      .optional(),
+    peerEgressPerDay: zod
+      .int()
+      .gt(capacityPreviewLimitsPeerEgressPerDayExclusiveMin)
+      .max(capacityPreviewLimitsPeerEgressPerDayMax)
+      .optional(),
+    maintenanceBytes: zod
+      .int()
+      .gt(capacityPreviewLimitsMaintenanceBytesExclusiveMin)
+      .max(capacityPreviewLimitsMaintenanceBytesMax)
+      .optional(),
+    peakMemoryBytes: zod
+      .int()
+      .gt(capacityPreviewLimitsPeakMemoryBytesExclusiveMin)
+      .max(capacityPreviewLimitsPeakMemoryBytesMax)
+      .optional(),
+    cpuMsPerDay: zod
+      .int()
+      .gt(capacityPreviewLimitsCpuMsPerDayExclusiveMin)
+      .max(capacityPreviewLimitsCpuMsPerDayMax)
       .optional(),
     reserveBytes: zod
       .int()

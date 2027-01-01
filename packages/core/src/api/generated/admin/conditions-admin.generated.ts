@@ -804,8 +804,8 @@ export type SetConditionsCredentialsBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -886,6 +886,10 @@ export type SetConditionsCredentials200ReviewChangeLocal = {
 export type SetConditionsCredentials200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -1238,8 +1242,8 @@ export type SetConditionsCredentials200ResultIntakeRelease = {
 
 export type SetConditionsCredentials200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -1351,9 +1355,15 @@ export type SetConditionsCredentials200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: SetConditionsCredentials200Outcome;
@@ -2010,8 +2020,8 @@ export type CompleteConditionsLoginBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -2092,6 +2102,10 @@ export type CompleteConditionsLogin200ReviewChangeLocal = {
 export type CompleteConditionsLogin200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -2444,8 +2458,8 @@ export type CompleteConditionsLogin200ResultIntakeRelease = {
 
 export type CompleteConditionsLogin200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -2557,9 +2571,15 @@ export type CompleteConditionsLogin200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: CompleteConditionsLogin200Outcome;
@@ -2905,8 +2925,8 @@ export type ImportConditionsLoginBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -2987,6 +3007,10 @@ export type ImportConditionsLogin200ReviewChangeLocal = {
 export type ImportConditionsLogin200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -3339,8 +3363,8 @@ export type ImportConditionsLogin200ResultIntakeRelease = {
 
 export type ImportConditionsLogin200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -3452,9 +3476,15 @@ export type ImportConditionsLogin200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: ImportConditionsLogin200Outcome;
@@ -3771,8 +3801,8 @@ export type RevokeConditionsCredentialsBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -3855,6 +3885,10 @@ export type RevokeConditionsCredentials200ReviewChangeLocal = {
 export type RevokeConditionsCredentials200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -4207,8 +4241,8 @@ export type RevokeConditionsCredentials200ResultIntakeRelease = {
 
 export type RevokeConditionsCredentials200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -4320,9 +4354,15 @@ export type RevokeConditionsCredentials200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: RevokeConditionsCredentials200Outcome;
@@ -4678,6 +4718,10 @@ export type ApplyConditionsChangeBody =
         capacity?: {
           area?: [number, number, number, number] | null;
           databaseBytes?: number | null;
+          peerEgressPerDay?: number | null;
+          maintenanceBytes?: number | null;
+          peakMemoryBytes?: number | null;
+          cpuMsPerDay?: number | null;
           reserveBytes?: number | null;
           databaseWritesPerDay?: number | null;
           deviceWritesPerDay?: number | null;
@@ -4722,8 +4766,8 @@ export type ApplyConditionsChangeBody =
        */
       reason: string;
       /**
-       * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-       * @pattern ^[\w-]{16,64}$
+       * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+       * @pattern ^[\w-]{16,63}$
        */
       request?: string;
     }
@@ -4788,6 +4832,26 @@ export type ApplyConditionsChangeBody =
            * @maximum 9007199254740991
            * @exclusiveMinimum 0
            */
+          peerEgressPerDay?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
+          maintenanceBytes?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
+          peakMemoryBytes?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
+          cpuMsPerDay?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
           reserveBytes?: number;
           /**
            * @maximum 9007199254740991
@@ -4848,8 +4912,8 @@ export type ApplyConditionsChangeBody =
        */
       reason: string;
       /**
-       * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-       * @pattern ^[\w-]{16,64}$
+       * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+       * @pattern ^[\w-]{16,63}$
        */
       request?: string;
     };
@@ -4930,6 +4994,10 @@ export type ApplyConditionsChange200ReviewChangeLocal = {
 export type ApplyConditionsChange200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -5282,8 +5350,8 @@ export type ApplyConditionsChange200ResultIntakeRelease = {
 
 export type ApplyConditionsChange200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -5395,9 +5463,15 @@ export type ApplyConditionsChange200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: ApplyConditionsChange200Outcome;
@@ -5706,7 +5780,7 @@ export type ApplyConditionsChange503 = {
 };
 
 /**
- * decided: it ended, in `decision`. running: it is being worked on; `decision` is what of it is in force so far. none: it is not under way here and left no record, so it did not arrive, ended without a decision, or the service stopped before it came to one
+ * decided: the recorded decision. running: work is under way here and any decision shown is already in force. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive.
  */
 export type GetConditionsAttempt200State =
   (typeof GetConditionsAttempt200State)[keyof typeof GetConditionsAttempt200State];
@@ -5795,6 +5869,10 @@ export type GetConditionsAttempt200DecisionReviewChangeLocal = {
 export type GetConditionsAttempt200DecisionReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -6147,8 +6225,8 @@ export type GetConditionsAttempt200DecisionResultIntakeRelease = {
 
 export type GetConditionsAttempt200DecisionResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -6260,9 +6338,15 @@ export type GetConditionsAttempt200Decision = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: GetConditionsAttempt200DecisionOutcome;
@@ -6274,7 +6358,7 @@ export type GetConditionsAttempt200Decision = {
 };
 
 export type GetConditionsAttempt200 = {
-  /** decided: it ended, in `decision`. running: it is being worked on; `decision` is what of it is in force so far. none: it is not under way here and left no record, so it did not arrive, ended without a decision, or the service stopped before it came to one */
+  /** decided: the recorded decision. running: work is under way here and any decision shown is already in force. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive. */
   state: GetConditionsAttempt200State;
   decision?: GetConditionsAttempt200Decision;
 };
@@ -6664,6 +6748,26 @@ export type ExportConditionsConfiguration200Capacity = {
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
    */
+  peerEgressPerDay?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  maintenanceBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  peakMemoryBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  cpuMsPerDay?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
   reserveBytes?: number;
   /**
    * @maximum 9007199254740991
@@ -7038,6 +7142,88 @@ export type GetConditionsCosts200CapacityFeedsItemAgeSec = {
   basis: GetConditionsCosts200CapacityFeedsItemAgeSecBasis;
 };
 
+export type GetConditionsCosts200CapacityFeedsItemQualification =
+  (typeof GetConditionsCosts200CapacityFeedsItemQualification)[keyof typeof GetConditionsCosts200CapacityFeedsItemQualification];
+
+export const GetConditionsCosts200CapacityFeedsItemQualification = {
+  required: "required",
+  running: "running",
+  failed: "failed",
+  qualified: "qualified",
+} as const;
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type GetConditionsCosts200CapacityFeedsItemCpuMsBasis =
+  (typeof GetConditionsCosts200CapacityFeedsItemCpuMsBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemCpuMsBasis];
+
+export const GetConditionsCosts200CapacityFeedsItemCpuMsBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type GetConditionsCosts200CapacityFeedsItemCpuMs = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: GetConditionsCosts200CapacityFeedsItemCpuMsBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis =
+  (typeof GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis];
+
+export const GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type GetConditionsCosts200CapacityFeedsItemBytesPerOutput = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis =
+  (typeof GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis];
+
+export const GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type GetConditionsCosts200CapacityFeedsItemRecoveryBytes = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis;
+};
+
 /**
  * declared by the catalogue, measured by this instance, or known to nobody here
  */
@@ -7182,6 +7368,78 @@ export type GetConditionsCosts200CapacityFeedsItemStoredBytes = {
   basis: GetConditionsCosts200CapacityFeedsItemStoredBytesBasis;
 };
 
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis =
+  (typeof GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis];
+
+export const GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type GetConditionsCosts200CapacityFeedsItemCpuMsPerDay = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis =
+  (typeof GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis];
+
+export const GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type GetConditionsCosts200CapacityFeedsItemPeakMemoryBytes = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis =
+  (typeof GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis];
+
+export const GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type GetConditionsCosts200CapacityFeedsItemPeerEgressPerDay = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis;
+};
+
 export type GetConditionsCosts200CapacityFeedsItem = {
   id: string;
   /**
@@ -7197,6 +7455,14 @@ export type GetConditionsCosts200CapacityFeedsItem = {
   large: boolean;
   /** A range */
   ageSec: GetConditionsCosts200CapacityFeedsItemAgeSec;
+  expands: boolean;
+  qualification?: GetConditionsCosts200CapacityFeedsItemQualification;
+  /** A range */
+  cpuMs: GetConditionsCosts200CapacityFeedsItemCpuMs;
+  /** A range */
+  bytesPerOutput: GetConditionsCosts200CapacityFeedsItemBytesPerOutput;
+  /** A range */
+  recoveryBytes: GetConditionsCosts200CapacityFeedsItemRecoveryBytes;
   /** A range */
   recoverySec: GetConditionsCosts200CapacityFeedsItemRecoverySec;
   historyDays?: number;
@@ -7210,6 +7476,12 @@ export type GetConditionsCosts200CapacityFeedsItem = {
   deviceWritesPerDay: GetConditionsCosts200CapacityFeedsItemDeviceWritesPerDay;
   /** A range */
   storedBytes: GetConditionsCosts200CapacityFeedsItemStoredBytes;
+  /** A range */
+  cpuMsPerDay: GetConditionsCosts200CapacityFeedsItemCpuMsPerDay;
+  /** A range */
+  peakMemoryBytes: GetConditionsCosts200CapacityFeedsItemPeakMemoryBytes;
+  /** A range */
+  peerEgressPerDay: GetConditionsCosts200CapacityFeedsItemPeerEgressPerDay;
 };
 
 /**
@@ -7274,12 +7546,51 @@ export type GetConditionsCosts200CapacityTotalsStoredBytes = {
   parts: GetConditionsCosts200CapacityTotalsStoredBytesParts;
 };
 
+/**
+ * How many of the feeds each basis has
+ */
+export type GetConditionsCosts200CapacityTotalsCpuMsPerDayParts = { [key: string]: number };
+
+export type GetConditionsCosts200CapacityTotalsCpuMsPerDay = {
+  low: number;
+  high?: number;
+  /** How many of the feeds each basis has */
+  parts: GetConditionsCosts200CapacityTotalsCpuMsPerDayParts;
+};
+
+/**
+ * How many of the feeds each basis has
+ */
+export type GetConditionsCosts200CapacityTotalsPeakMemoryBytesParts = { [key: string]: number };
+
+export type GetConditionsCosts200CapacityTotalsPeakMemoryBytes = {
+  low: number;
+  high?: number;
+  /** How many of the feeds each basis has */
+  parts: GetConditionsCosts200CapacityTotalsPeakMemoryBytesParts;
+};
+
+/**
+ * How many of the feeds each basis has
+ */
+export type GetConditionsCosts200CapacityTotalsPeerEgressPerDayParts = { [key: string]: number };
+
+export type GetConditionsCosts200CapacityTotalsPeerEgressPerDay = {
+  low: number;
+  high?: number;
+  /** How many of the feeds each basis has */
+  parts: GetConditionsCosts200CapacityTotalsPeerEgressPerDayParts;
+};
+
 export type GetConditionsCosts200CapacityTotals = {
   requestsPerDay: GetConditionsCosts200CapacityTotalsRequestsPerDay;
   downloadPerDay: GetConditionsCosts200CapacityTotalsDownloadPerDay;
   databaseWritesPerDay: GetConditionsCosts200CapacityTotalsDatabaseWritesPerDay;
   deviceWritesPerDay: GetConditionsCosts200CapacityTotalsDeviceWritesPerDay;
   storedBytes: GetConditionsCosts200CapacityTotalsStoredBytes;
+  cpuMsPerDay: GetConditionsCosts200CapacityTotalsCpuMsPerDay;
+  peakMemoryBytes: GetConditionsCosts200CapacityTotalsPeakMemoryBytes;
+  peerEgressPerDay: GetConditionsCosts200CapacityTotalsPeerEgressPerDay;
 };
 
 export type GetConditionsCosts200CapacityMemoryItemLane =
@@ -7301,6 +7612,16 @@ export type GetConditionsCosts200CapacityMemoryItem = {
   bytes: number;
 };
 
+export type GetConditionsCosts200CapacityHeadroom = {
+  reservedBytes: number;
+  stageBytes: number;
+  walBytes: number;
+  maintenanceBytes: number;
+  growthBytes: number;
+  requiredBytes: number;
+  rollupLagSec?: number;
+};
+
 export type GetConditionsCosts200CapacityLimits = {
   /**
    * @minItems 4
@@ -7312,6 +7633,26 @@ export type GetConditionsCosts200CapacityLimits = {
    * @exclusiveMinimum 0
    */
   databaseBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  peerEgressPerDay?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  maintenanceBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  peakMemoryBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  cpuMsPerDay?: number;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
@@ -7355,6 +7696,7 @@ export type GetConditionsCosts200Capacity = {
   totals: GetConditionsCosts200CapacityTotals;
   memory: GetConditionsCosts200CapacityMemoryItem[];
   databaseBytes: number;
+  headroom: GetConditionsCosts200CapacityHeadroom;
   limits: GetConditionsCosts200CapacityLimits;
   warnings: GetConditionsCosts200CapacityWarningsItem[];
   /** Costs that require explicit acceptance with uncertainCost before applying */
@@ -7749,6 +8091,10 @@ export type ListConditionsDecisions200ItemReviewChangeLocal = {
 export type ListConditionsDecisions200ItemReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -8101,8 +8447,8 @@ export type ListConditionsDecisions200ItemResultIntakeRelease = {
 
 export type ListConditionsDecisions200ItemResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -8214,9 +8560,15 @@ export type ListConditionsDecisions200Item = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: ListConditionsDecisions200ItemOutcome;
@@ -8600,6 +8952,10 @@ export type GetConditionsDecision200ReviewChangeLocal = {
 export type GetConditionsDecision200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -8952,8 +9308,8 @@ export type GetConditionsDecision200ResultIntakeRelease = {
 
 export type GetConditionsDecision200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -9065,9 +9421,15 @@ export type GetConditionsDecision200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: GetConditionsDecision200Outcome;
@@ -9406,8 +9768,8 @@ export type DenyConditionsFeedsBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -10660,8 +11022,8 @@ export type PauseConditionsFeedsBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -10742,6 +11104,10 @@ export type PauseConditionsFeeds200ReviewChangeLocal = {
 export type PauseConditionsFeeds200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -11094,8 +11460,8 @@ export type PauseConditionsFeeds200ResultIntakeRelease = {
 
 export type PauseConditionsFeeds200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -11207,9 +11573,15 @@ export type PauseConditionsFeeds200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: PauseConditionsFeeds200Outcome;
@@ -11613,6 +11985,26 @@ export type GetConditionsPreset200Capacity = {
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
    */
+  peerEgressPerDay?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  maintenanceBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  peakMemoryBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  cpuMsPerDay?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
   reserveBytes?: number;
   /**
    * @maximum 9007199254740991
@@ -11990,6 +12382,10 @@ export type PreviewConditionsChangeBody =
         capacity?: {
           area?: [number, number, number, number] | null;
           databaseBytes?: number | null;
+          peerEgressPerDay?: number | null;
+          maintenanceBytes?: number | null;
+          peakMemoryBytes?: number | null;
+          cpuMsPerDay?: number | null;
           reserveBytes?: number | null;
           databaseWritesPerDay?: number | null;
           deviceWritesPerDay?: number | null;
@@ -12062,6 +12458,26 @@ export type PreviewConditionsChangeBody =
            * @exclusiveMinimum 0
            */
           databaseBytes?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
+          peerEgressPerDay?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
+          maintenanceBytes?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
+          peakMemoryBytes?: number;
+          /**
+           * @maximum 9007199254740991
+           * @exclusiveMinimum 0
+           */
+          cpuMsPerDay?: number;
           /**
            * @maximum 9007199254740991
            * @exclusiveMinimum 0
@@ -12167,6 +12583,10 @@ export type PreviewConditionsChange200ChangeLocal = {
 export type PreviewConditionsChange200ChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -12595,6 +13015,88 @@ export type PreviewConditionsChange200CapacityFeedsItemAgeSec = {
   basis: PreviewConditionsChange200CapacityFeedsItemAgeSecBasis;
 };
 
+export type PreviewConditionsChange200CapacityFeedsItemQualification =
+  (typeof PreviewConditionsChange200CapacityFeedsItemQualification)[keyof typeof PreviewConditionsChange200CapacityFeedsItemQualification];
+
+export const PreviewConditionsChange200CapacityFeedsItemQualification = {
+  required: "required",
+  running: "running",
+  failed: "failed",
+  qualified: "qualified",
+} as const;
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type PreviewConditionsChange200CapacityFeedsItemCpuMsBasis =
+  (typeof PreviewConditionsChange200CapacityFeedsItemCpuMsBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemCpuMsBasis];
+
+export const PreviewConditionsChange200CapacityFeedsItemCpuMsBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type PreviewConditionsChange200CapacityFeedsItemCpuMs = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: PreviewConditionsChange200CapacityFeedsItemCpuMsBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis =
+  (typeof PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis];
+
+export const PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type PreviewConditionsChange200CapacityFeedsItemBytesPerOutput = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis =
+  (typeof PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis];
+
+export const PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type PreviewConditionsChange200CapacityFeedsItemRecoveryBytes = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis;
+};
+
 /**
  * declared by the catalogue, measured by this instance, or known to nobody here
  */
@@ -12739,6 +13241,78 @@ export type PreviewConditionsChange200CapacityFeedsItemStoredBytes = {
   basis: PreviewConditionsChange200CapacityFeedsItemStoredBytesBasis;
 };
 
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis =
+  (typeof PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis];
+
+export const PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type PreviewConditionsChange200CapacityFeedsItemCpuMsPerDay = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis =
+  (typeof PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis];
+
+export const PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytes = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis;
+};
+
+/**
+ * declared by the catalogue, measured by this instance, or known to nobody here
+ */
+export type PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis =
+  (typeof PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis];
+
+export const PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis = {
+  declared: "declared",
+  measured: "measured",
+  unknown: "unknown",
+} as const;
+
+/**
+ * A range
+ */
+export type PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDay = {
+  low: number;
+  expected?: number;
+  /** Absent where it is at least `low` and nobody can say more */
+  high?: number;
+  /** declared by the catalogue, measured by this instance, or known to nobody here */
+  basis: PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis;
+};
+
 export type PreviewConditionsChange200CapacityFeedsItem = {
   id: string;
   /**
@@ -12754,6 +13328,14 @@ export type PreviewConditionsChange200CapacityFeedsItem = {
   large: boolean;
   /** A range */
   ageSec: PreviewConditionsChange200CapacityFeedsItemAgeSec;
+  expands: boolean;
+  qualification?: PreviewConditionsChange200CapacityFeedsItemQualification;
+  /** A range */
+  cpuMs: PreviewConditionsChange200CapacityFeedsItemCpuMs;
+  /** A range */
+  bytesPerOutput: PreviewConditionsChange200CapacityFeedsItemBytesPerOutput;
+  /** A range */
+  recoveryBytes: PreviewConditionsChange200CapacityFeedsItemRecoveryBytes;
   /** A range */
   recoverySec: PreviewConditionsChange200CapacityFeedsItemRecoverySec;
   historyDays?: number;
@@ -12767,6 +13349,12 @@ export type PreviewConditionsChange200CapacityFeedsItem = {
   deviceWritesPerDay: PreviewConditionsChange200CapacityFeedsItemDeviceWritesPerDay;
   /** A range */
   storedBytes: PreviewConditionsChange200CapacityFeedsItemStoredBytes;
+  /** A range */
+  cpuMsPerDay: PreviewConditionsChange200CapacityFeedsItemCpuMsPerDay;
+  /** A range */
+  peakMemoryBytes: PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytes;
+  /** A range */
+  peerEgressPerDay: PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDay;
 };
 
 /**
@@ -12833,12 +13421,55 @@ export type PreviewConditionsChange200CapacityTotalsStoredBytes = {
   parts: PreviewConditionsChange200CapacityTotalsStoredBytesParts;
 };
 
+/**
+ * How many of the feeds each basis has
+ */
+export type PreviewConditionsChange200CapacityTotalsCpuMsPerDayParts = { [key: string]: number };
+
+export type PreviewConditionsChange200CapacityTotalsCpuMsPerDay = {
+  low: number;
+  high?: number;
+  /** How many of the feeds each basis has */
+  parts: PreviewConditionsChange200CapacityTotalsCpuMsPerDayParts;
+};
+
+/**
+ * How many of the feeds each basis has
+ */
+export type PreviewConditionsChange200CapacityTotalsPeakMemoryBytesParts = {
+  [key: string]: number;
+};
+
+export type PreviewConditionsChange200CapacityTotalsPeakMemoryBytes = {
+  low: number;
+  high?: number;
+  /** How many of the feeds each basis has */
+  parts: PreviewConditionsChange200CapacityTotalsPeakMemoryBytesParts;
+};
+
+/**
+ * How many of the feeds each basis has
+ */
+export type PreviewConditionsChange200CapacityTotalsPeerEgressPerDayParts = {
+  [key: string]: number;
+};
+
+export type PreviewConditionsChange200CapacityTotalsPeerEgressPerDay = {
+  low: number;
+  high?: number;
+  /** How many of the feeds each basis has */
+  parts: PreviewConditionsChange200CapacityTotalsPeerEgressPerDayParts;
+};
+
 export type PreviewConditionsChange200CapacityTotals = {
   requestsPerDay: PreviewConditionsChange200CapacityTotalsRequestsPerDay;
   downloadPerDay: PreviewConditionsChange200CapacityTotalsDownloadPerDay;
   databaseWritesPerDay: PreviewConditionsChange200CapacityTotalsDatabaseWritesPerDay;
   deviceWritesPerDay: PreviewConditionsChange200CapacityTotalsDeviceWritesPerDay;
   storedBytes: PreviewConditionsChange200CapacityTotalsStoredBytes;
+  cpuMsPerDay: PreviewConditionsChange200CapacityTotalsCpuMsPerDay;
+  peakMemoryBytes: PreviewConditionsChange200CapacityTotalsPeakMemoryBytes;
+  peerEgressPerDay: PreviewConditionsChange200CapacityTotalsPeerEgressPerDay;
 };
 
 export type PreviewConditionsChange200CapacityMemoryItemLane =
@@ -12860,6 +13491,16 @@ export type PreviewConditionsChange200CapacityMemoryItem = {
   bytes: number;
 };
 
+export type PreviewConditionsChange200CapacityHeadroom = {
+  reservedBytes: number;
+  stageBytes: number;
+  walBytes: number;
+  maintenanceBytes: number;
+  growthBytes: number;
+  requiredBytes: number;
+  rollupLagSec?: number;
+};
+
 export type PreviewConditionsChange200CapacityLimits = {
   /**
    * @minItems 4
@@ -12871,6 +13512,26 @@ export type PreviewConditionsChange200CapacityLimits = {
    * @exclusiveMinimum 0
    */
   databaseBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  peerEgressPerDay?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  maintenanceBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  peakMemoryBytes?: number;
+  /**
+   * @maximum 9007199254740991
+   * @exclusiveMinimum 0
+   */
+  cpuMsPerDay?: number;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
@@ -12911,6 +13572,7 @@ export type PreviewConditionsChange200Capacity = {
   totals: PreviewConditionsChange200CapacityTotals;
   memory: PreviewConditionsChange200CapacityMemoryItem[];
   databaseBytes: number;
+  headroom: PreviewConditionsChange200CapacityHeadroom;
   limits: PreviewConditionsChange200CapacityLimits;
   warnings: PreviewConditionsChange200CapacityWarningsItem[];
   /** Costs that require explicit acceptance with uncertainCost before applying */
@@ -13249,8 +13911,8 @@ export type CheckConditionsReleaseBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -13308,8 +13970,8 @@ export type CheckConditionsRelease200Release = {
 
 export type CheckConditionsRelease200 = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -13633,8 +14295,8 @@ export type ImportConditionsReleaseParams = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -13692,8 +14354,8 @@ export type ImportConditionsRelease200Release = {
 
 export type ImportConditionsRelease200 = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -14077,6 +14739,10 @@ export type GetConditionsRollback200ChangeLocal = {
 export type GetConditionsRollback200ChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -14401,8 +15067,8 @@ export type RepairConditionsBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -14483,6 +15149,10 @@ export type RepairConditions200ReviewChangeLocal = {
 export type RepairConditions200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -14835,8 +15505,8 @@ export type RepairConditions200ResultIntakeRelease = {
 
 export type RepairConditions200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -14948,9 +15618,15 @@ export type RepairConditions200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: RepairConditions200Outcome;
@@ -15282,8 +15958,8 @@ export type ResumeConditionsFeedsBody = {
    */
   reason: string;
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
 };
@@ -15364,6 +16040,10 @@ export type ResumeConditionsFeeds200ReviewChangeLocal = {
 export type ResumeConditionsFeeds200ReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -15716,8 +16396,8 @@ export type ResumeConditionsFeeds200ResultIntakeRelease = {
 
 export type ResumeConditionsFeeds200ResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -15829,9 +16509,15 @@ export type ResumeConditionsFeeds200 = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: ResumeConditionsFeeds200Outcome;
@@ -16583,6 +17269,10 @@ export type GetConditionsStatus200DecisionsItemReviewChangeLocal = {
 export type GetConditionsStatus200DecisionsItemReviewChangeCapacity = {
   area?: [number, number, number, number] | null;
   databaseBytes?: number | null;
+  peerEgressPerDay?: number | null;
+  maintenanceBytes?: number | null;
+  peakMemoryBytes?: number | null;
+  cpuMsPerDay?: number | null;
   reserveBytes?: number | null;
   databaseWritesPerDay?: number | null;
   deviceWritesPerDay?: number | null;
@@ -16935,8 +17625,8 @@ export type GetConditionsStatus200DecisionsItemResultIntakeRelease = {
 
 export type GetConditionsStatus200DecisionsItemResultIntake = {
   /**
-   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
-   * @pattern ^[\w-]{16,64}$
+   * A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.
+   * @pattern ^[\w-]{16,63}$
    */
   request?: string;
   /** Withdrawal in force, independently of staging */
@@ -17048,9 +17738,15 @@ export type GetConditionsStatus200DecisionsItem = {
    * @maximum 9007199254740991
    */
   revision?: number;
-  /** The digest of the preview it applied */
+  /**
+   * The digest of the preview it applied
+   * @pattern ^[0-9a-f]{64}$
+   */
   preview?: string;
-  /** The name its caller gave the attempt */
+  /**
+   * The name its caller gave the attempt
+   * @pattern ^[\w-]{16,63}$
+   */
   request?: string;
   /** committed: in force. restricted: only what it takes away is. refused: nothing changed; result.blockers says why */
   outcome: GetConditionsStatus200DecisionsItemOutcome;

@@ -37,6 +37,18 @@ export const previewChangeRequestOneChangeCapacityAreaOne3ItemMax = 90;
 export const previewChangeRequestOneChangeCapacityDatabaseBytesOneExclusiveMin = 0;
 export const previewChangeRequestOneChangeCapacityDatabaseBytesOneMax = 9007199254740991;
 
+export const previewChangeRequestOneChangeCapacityPeerEgressPerDayOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityPeerEgressPerDayOneMax = 9007199254740991;
+
+export const previewChangeRequestOneChangeCapacityMaintenanceBytesOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityMaintenanceBytesOneMax = 9007199254740991;
+
+export const previewChangeRequestOneChangeCapacityPeakMemoryBytesOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityPeakMemoryBytesOneMax = 9007199254740991;
+
+export const previewChangeRequestOneChangeCapacityCpuMsPerDayOneExclusiveMin = 0;
+export const previewChangeRequestOneChangeCapacityCpuMsPerDayOneMax = 9007199254740991;
+
 export const previewChangeRequestOneChangeCapacityReserveBytesOneExclusiveMin = 0;
 export const previewChangeRequestOneChangeCapacityReserveBytesOneMax = 9007199254740991;
 
@@ -92,6 +104,18 @@ export const previewChangeRequestTwoConfigurationCapacityArea3ItemMax = 90;
 
 export const previewChangeRequestTwoConfigurationCapacityDatabaseBytesExclusiveMin = 0;
 export const previewChangeRequestTwoConfigurationCapacityDatabaseBytesMax = 9007199254740991;
+
+export const previewChangeRequestTwoConfigurationCapacityPeerEgressPerDayExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityPeerEgressPerDayMax = 9007199254740991;
+
+export const previewChangeRequestTwoConfigurationCapacityMaintenanceBytesExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityMaintenanceBytesMax = 9007199254740991;
+
+export const previewChangeRequestTwoConfigurationCapacityPeakMemoryBytesExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityPeakMemoryBytesMax = 9007199254740991;
+
+export const previewChangeRequestTwoConfigurationCapacityCpuMsPerDayExclusiveMin = 0;
+export const previewChangeRequestTwoConfigurationCapacityCpuMsPerDayMax = 9007199254740991;
 
 export const previewChangeRequestTwoConfigurationCapacityReserveBytesExclusiveMin = 0;
 export const previewChangeRequestTwoConfigurationCapacityReserveBytesMax = 9007199254740991;
@@ -216,6 +240,42 @@ export const PreviewChangeRequest = zod.union([
                   .int()
                   .gt(previewChangeRequestOneChangeCapacityDatabaseBytesOneExclusiveMin)
                   .max(previewChangeRequestOneChangeCapacityDatabaseBytesOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            peerEgressPerDay: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityPeerEgressPerDayOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityPeerEgressPerDayOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            maintenanceBytes: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityMaintenanceBytesOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityMaintenanceBytesOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            peakMemoryBytes: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityPeakMemoryBytesOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityPeakMemoryBytesOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            cpuMsPerDay: zod
+              .union([
+                zod
+                  .int()
+                  .gt(previewChangeRequestOneChangeCapacityCpuMsPerDayOneExclusiveMin)
+                  .max(previewChangeRequestOneChangeCapacityCpuMsPerDayOneMax),
                 zod.null(),
               ])
               .optional(),
@@ -373,6 +433,26 @@ export const PreviewChangeRequest = zod.union([
               .int()
               .gt(previewChangeRequestTwoConfigurationCapacityDatabaseBytesExclusiveMin)
               .max(previewChangeRequestTwoConfigurationCapacityDatabaseBytesMax)
+              .optional(),
+            peerEgressPerDay: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityPeerEgressPerDayExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityPeerEgressPerDayMax)
+              .optional(),
+            maintenanceBytes: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityMaintenanceBytesExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityMaintenanceBytesMax)
+              .optional(),
+            peakMemoryBytes: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityPeakMemoryBytesExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityPeakMemoryBytesMax)
+              .optional(),
+            cpuMsPerDay: zod
+              .int()
+              .gt(previewChangeRequestTwoConfigurationCapacityCpuMsPerDayExclusiveMin)
+              .max(previewChangeRequestTwoConfigurationCapacityCpuMsPerDayMax)
               .optional(),
             reserveBytes: zod
               .int()

@@ -36,9 +36,12 @@ const SIZES = [
   "databaseWritesPerDay",
   "deviceWritesPerDay",
   "downloadPerDay",
+  "peakMemoryBytes",
+  "maintenanceBytes",
+  "peerEgressPerDay",
 ] as const;
 /** Every limit but the area; the factor alone is no size. */
-const AMOUNTS = [...SIZES, "deviceWriteFactor"] as const;
+const AMOUNTS = [...SIZES, "cpuMsPerDay", "deviceWriteFactor"] as const;
 const SIDES = ["west", "south", "east", "north"] as const;
 const PRESETS = ["regional", "national", "publisher"] as const;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -54,13 +57,18 @@ function LimitsForm({ capacity }: { capacity: Capacity }) {
     ...Object.fromEntries(
       SIZES.map((name) => [name, capacity[name] ? String(capacity[name] / GIGABYTE) : ""]),
     ),
+    cpuMsPerDay: String(capacity.cpuMsPerDay ?? ""),
     deviceWriteFactor: String(capacity.deviceWriteFactor ?? ""),
     ...Object.fromEntries(SIDES.map((side, index) => [side, String(capacity.area?.[index] ?? "")])),
   });
   const number = (name: string) => decimal(values[name] ?? "");
   const positive = (name: string) => {
     const value = number(name);
-    return value === null || (Number.isFinite(value) && value > 0);
+    if (value === null) return true;
+    if (!Number.isFinite(value) || value <= 0) return false;
+    if (name === "deviceWriteFactor") return true;
+    const stored = name === "cpuMsPerDay" ? value : Math.round(value * GIGABYTE);
+    return Number.isSafeInteger(stored) && stored > 0;
   };
   const box = SIDES.map(number);
   const [west, south, east, north] = box;
@@ -84,6 +92,7 @@ function LimitsForm({ capacity }: { capacity: Capacity }) {
           return [name, value === null ? null : Math.round(value * GIGABYTE)];
         }),
       ),
+      cpuMsPerDay: number("cpuMsPerDay"),
       deviceWriteFactor: number("deviceWriteFactor"),
       area: noBox ? null : (box as [number, number, number, number]),
     };

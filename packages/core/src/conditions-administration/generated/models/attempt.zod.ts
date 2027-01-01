@@ -8,7 +8,7 @@ export const Attempt = zod.object({
   state: zod
     .enum(["decided", "running", "none"])
     .describe(
-      "decided: it ended, in `decision`. running: it is being worked on; `decision` is what of it is in force so far. none: it is not under way here and left no record, so it did not arrive, ended without a decision, or the service stopped before it came to one",
+      "decided: the recorded decision. running: work is under way here and any decision shown is already in force. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive.",
     ),
   decision: Decision.optional(),
 });

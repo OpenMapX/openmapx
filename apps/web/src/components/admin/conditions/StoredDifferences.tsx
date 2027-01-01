@@ -18,6 +18,9 @@ const SIZES = new Set([
   "databaseWritesPerDay",
   "deviceWritesPerDay",
   "downloadPerDay",
+  "peakMemoryBytes",
+  "maintenanceBytes",
+  "peerEgressPerDay",
 ]);
 /** What holds where a setting is not set, as far as every feed starts with the same. */
 const STARTS_WITH: Readonly<Record<string, unknown>> = {

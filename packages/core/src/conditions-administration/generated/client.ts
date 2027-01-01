@@ -200,7 +200,7 @@ export const getApplyChangeUrl = () => {
 };
 
 /**
- * @summary Applies exactly what was previewed. Sent again with the same `expected` it waits for the attempt under way, or answers with the decision already made. Answers 409 when something else changed meanwhile. It can take a minute: every process at work tries new importers first.
+ * @summary Applies exactly what was previewed. An identical retry can recover the same decision. A reused name or preview with different inputs returns 409. Allow a minute for each active process to try new importers.
  */
 export const applyChange = async (
   applyChangeRequest: ApplyChangeRequest,
@@ -220,7 +220,7 @@ export const getGetAttemptUrl = (key: string) => {
 };
 
 /**
- * @summary What became of a request whose answer was lost: ask again while it is `running`, and send nothing anew before it is `none`.
+ * @summary Look up a lost reply. Ask again while running. Even if none is visible, retry only the same request under the same name.
  */
 export const getAttempt = async (
   key: string,

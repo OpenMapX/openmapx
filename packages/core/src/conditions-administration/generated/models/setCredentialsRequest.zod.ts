@@ -19,7 +19,7 @@ export const setCredentialsRequestReasonMin = 1;
 export const setCredentialsRequestReasonMax = 1000;
 
 export const setCredentialsRequestReasonRegExp = new RegExp("\\S");
-export const setCredentialsRequestRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+export const setCredentialsRequestRequestRegExp = new RegExp("^[\\w-]{16,63}$");
 
 export const SetCredentialsRequest = zod.strictObject({
   values: zod
@@ -58,7 +58,7 @@ export const SetCredentialsRequest = zod.strictObject({
     .regex(setCredentialsRequestRequestRegExp)
     .optional()
     .describe(
-      "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+      "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
     ),
 });
 

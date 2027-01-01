@@ -46,6 +46,18 @@ export const changePreviewChangeCapacityAreaOne3ItemMax = 90;
 export const changePreviewChangeCapacityDatabaseBytesOneExclusiveMin = 0;
 export const changePreviewChangeCapacityDatabaseBytesOneMax = 9007199254740991;
 
+export const changePreviewChangeCapacityPeerEgressPerDayOneExclusiveMin = 0;
+export const changePreviewChangeCapacityPeerEgressPerDayOneMax = 9007199254740991;
+
+export const changePreviewChangeCapacityMaintenanceBytesOneExclusiveMin = 0;
+export const changePreviewChangeCapacityMaintenanceBytesOneMax = 9007199254740991;
+
+export const changePreviewChangeCapacityPeakMemoryBytesOneExclusiveMin = 0;
+export const changePreviewChangeCapacityPeakMemoryBytesOneMax = 9007199254740991;
+
+export const changePreviewChangeCapacityCpuMsPerDayOneExclusiveMin = 0;
+export const changePreviewChangeCapacityCpuMsPerDayOneMax = 9007199254740991;
+
 export const changePreviewChangeCapacityReserveBytesOneExclusiveMin = 0;
 export const changePreviewChangeCapacityReserveBytesOneMax = 9007199254740991;
 
@@ -182,6 +194,42 @@ export const ChangePreview = zod.object({
               .int()
               .gt(changePreviewChangeCapacityDatabaseBytesOneExclusiveMin)
               .max(changePreviewChangeCapacityDatabaseBytesOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        peerEgressPerDay: zod
+          .union([
+            zod
+              .int()
+              .gt(changePreviewChangeCapacityPeerEgressPerDayOneExclusiveMin)
+              .max(changePreviewChangeCapacityPeerEgressPerDayOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        maintenanceBytes: zod
+          .union([
+            zod
+              .int()
+              .gt(changePreviewChangeCapacityMaintenanceBytesOneExclusiveMin)
+              .max(changePreviewChangeCapacityMaintenanceBytesOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        peakMemoryBytes: zod
+          .union([
+            zod
+              .int()
+              .gt(changePreviewChangeCapacityPeakMemoryBytesOneExclusiveMin)
+              .max(changePreviewChangeCapacityPeakMemoryBytesOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        cpuMsPerDay: zod
+          .union([
+            zod
+              .int()
+              .gt(changePreviewChangeCapacityCpuMsPerDayOneExclusiveMin)
+              .max(changePreviewChangeCapacityCpuMsPerDayOneMax),
             zod.null(),
           ])
           .optional(),

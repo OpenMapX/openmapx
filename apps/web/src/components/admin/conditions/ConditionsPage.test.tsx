@@ -1416,16 +1416,31 @@ describe("limits, costs and decisions", () => {
     const totals = within(await screen.findByRole("table", { name: "Totals" }));
     expect(totals.getByText("4,320")).toBeVisible();
     expect(totals.getAllByText(/^At least /).length).toBeGreaterThan(0);
-    expect(totals.getByText("Unknown")).toBeVisible();
+    expect(totals.getAllByText("Unknown").length).toBeGreaterThan(0);
+    expect(totals.getByText("CPU time per day (ms)")).toBeVisible();
+    expect(screen.getByText("Database space needed")).toBeVisible();
+    expect(screen.getByText("Trial required")).toBeVisible();
     expect(totals.getAllByText("1 measured, 1 unknown").length).toBeGreaterThan(0);
     expect(
       screen.getByText("fi-digitraffic-events is fetched whole, however small your area is."),
     ).toBeVisible();
     await user.type(screen.getByRole("textbox", { name: "Downloads a day (GB)" }), "50");
+    await user.type(screen.getByRole("textbox", { name: "CPU time per day (ms)" }), "300");
+    await user.type(screen.getByRole("textbox", { name: "Peak memory (GB)" }), "1.5");
+    await user.type(screen.getByRole("textbox", { name: "Maintenance space (GB)" }), "6");
+    await user.type(screen.getByRole("textbox", { name: "Data sent to peers per day (GB)" }), "2");
     await user.click(button("Review limits"));
     await waitFor(() => expect(requests("POST", "/preview")).toHaveLength(1));
     expect(requests("POST", "/preview")[0]?.body).toEqual({
-      change: { capacity: { downloadPerDay: 5e10 } },
+      change: {
+        capacity: {
+          downloadPerDay: 5e10,
+          cpuMsPerDay: 300,
+          peakMemoryBytes: 1.5e9,
+          maintenanceBytes: 6e9,
+          peerEgressPerDay: 2e9,
+        },
+      },
     });
   });
 

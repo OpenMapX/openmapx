@@ -3,7 +3,7 @@
 // Upstream contract: AGPL-3.0-or-later; see schema/NOTICE.md.
 import * as zod from "zod";
 
-export const AttemptKeyRegExp = new RegExp("^[\\w-]{16,64}$");
+export const AttemptKeyRegExp = new RegExp("^(?:[\\w-]{16,63}|[0-9a-f]{64})$");
 
 export const AttemptKey = zod.string().regex(AttemptKeyRegExp);
 

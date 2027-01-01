@@ -40719,9 +40719,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -40783,11 +40783,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -40989,6 +40991,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -41538,9 +41588,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -42995,9 +43045,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -43061,11 +43111,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -43267,6 +43319,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -43816,9 +43916,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -44691,9 +44791,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -44756,11 +44856,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -44962,6 +45064,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -45511,9 +45661,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -46354,9 +46504,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -46417,11 +46567,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -46623,6 +46775,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -47172,9 +47372,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -48207,6 +48407,54 @@
                                   }
                                 ]
                               },
+                              "peerEgressPerDay": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "maintenanceBytes": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "peakMemoryBytes": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "cpuMsPerDay": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "reserveBytes": {
                                 "anyOf": [
                                   {
@@ -48342,9 +48590,9 @@
                         "description": "Why, for the record"
                       },
                       "request": {
-                        "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                        "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                         "type": "string",
-                        "pattern": "^[\\w-]{16,64}$"
+                        "pattern": "^[\\w-]{16,63}$"
                       }
                     },
                     "required": [
@@ -48531,6 +48779,26 @@
                                 "exclusiveMinimum": 0,
                                 "maximum": 9007199254740991
                               },
+                              "peerEgressPerDay": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "maintenanceBytes": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "peakMemoryBytes": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cpuMsPerDay": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
                               "reserveBytes": {
                                 "type": "integer",
                                 "exclusiveMinimum": 0,
@@ -48635,9 +48903,9 @@
                         "description": "Why, for the record"
                       },
                       "request": {
-                        "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                        "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                         "type": "string",
-                        "pattern": "^[\\w-]{16,64}$"
+                        "pattern": "^[\\w-]{16,63}$"
                       }
                     },
                     "required": [
@@ -48702,11 +48970,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -48908,6 +49178,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -49457,9 +49775,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -50277,7 +50595,7 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[\\w-]{16,64}$"
+              "pattern": "^(?:[\\w-]{16,63}|[0-9a-f]{64})$"
             },
             "in": "path",
             "name": "key",
@@ -50299,7 +50617,7 @@
                         "running",
                         "none"
                       ],
-                      "description": "decided: it ended, in `decision`. running: it is being worked on; `decision` is what of it is in force so far. none: it is not under way here and left no record, so it did not arrive, ended without a decision, or the service stopped before it came to one"
+                      "description": "decided: the recorded decision. running: work is under way here and any decision shown is already in force. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive."
                     },
                     "decision": {
                       "type": "object",
@@ -50346,11 +50664,13 @@
                         },
                         "preview": {
                           "description": "The digest of the preview it applied",
-                          "type": "string"
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
                         },
                         "request": {
                           "description": "The name its caller gave the attempt",
-                          "type": "string"
+                          "type": "string",
+                          "pattern": "^[\\w-]{16,63}$"
                         },
                         "outcome": {
                           "type": "string",
@@ -50552,6 +50872,54 @@
                                       ]
                                     },
                                     "databaseBytes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "peerEgressPerDay": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "maintenanceBytes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "peakMemoryBytes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "cpuMsPerDay": {
                                       "anyOf": [
                                         {
                                           "type": "integer",
@@ -51101,9 +51469,9 @@
                               "type": "object",
                               "properties": {
                                 "request": {
-                                  "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                                  "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                                   "type": "string",
-                                  "pattern": "^[\\w-]{16,64}$"
+                                  "pattern": "^[\\w-]{16,63}$"
                                 },
                                 "decision": {
                                   "description": "Withdrawal in force, independently of staging",
@@ -52102,6 +52470,26 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "peerEgressPerDay": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maintenanceBytes": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "peakMemoryBytes": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "cpuMsPerDay": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "reserveBytes": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
@@ -52766,6 +53154,108 @@
                                     "additionalProperties": false,
                                     "description": "A range"
                                   },
+                                  "expands": {
+                                    "type": "boolean"
+                                  },
+                                  "qualification": {
+                                    "type": "string",
+                                    "enum": [
+                                      "required",
+                                      "running",
+                                      "failed",
+                                      "qualified"
+                                    ]
+                                  },
+                                  "cpuMs": {
+                                    "type": "object",
+                                    "properties": {
+                                      "low": {
+                                        "type": "number"
+                                      },
+                                      "expected": {
+                                        "type": "number"
+                                      },
+                                      "high": {
+                                        "description": "Absent where it is at least `low` and nobody can say more",
+                                        "type": "number"
+                                      },
+                                      "basis": {
+                                        "type": "string",
+                                        "enum": [
+                                          "declared",
+                                          "measured",
+                                          "unknown"
+                                        ],
+                                        "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "basis"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "A range"
+                                  },
+                                  "bytesPerOutput": {
+                                    "type": "object",
+                                    "properties": {
+                                      "low": {
+                                        "type": "number"
+                                      },
+                                      "expected": {
+                                        "type": "number"
+                                      },
+                                      "high": {
+                                        "description": "Absent where it is at least `low` and nobody can say more",
+                                        "type": "number"
+                                      },
+                                      "basis": {
+                                        "type": "string",
+                                        "enum": [
+                                          "declared",
+                                          "measured",
+                                          "unknown"
+                                        ],
+                                        "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "basis"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "A range"
+                                  },
+                                  "recoveryBytes": {
+                                    "type": "object",
+                                    "properties": {
+                                      "low": {
+                                        "type": "number"
+                                      },
+                                      "expected": {
+                                        "type": "number"
+                                      },
+                                      "high": {
+                                        "description": "Absent where it is at least `low` and nobody can say more",
+                                        "type": "number"
+                                      },
+                                      "basis": {
+                                        "type": "string",
+                                        "enum": [
+                                          "declared",
+                                          "measured",
+                                          "unknown"
+                                        ],
+                                        "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "basis"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "A range"
+                                  },
                                   "recoverySec": {
                                     "type": "object",
                                     "properties": {
@@ -52948,6 +53438,96 @@
                                     ],
                                     "additionalProperties": false,
                                     "description": "A range"
+                                  },
+                                  "cpuMsPerDay": {
+                                    "type": "object",
+                                    "properties": {
+                                      "low": {
+                                        "type": "number"
+                                      },
+                                      "expected": {
+                                        "type": "number"
+                                      },
+                                      "high": {
+                                        "description": "Absent where it is at least `low` and nobody can say more",
+                                        "type": "number"
+                                      },
+                                      "basis": {
+                                        "type": "string",
+                                        "enum": [
+                                          "declared",
+                                          "measured",
+                                          "unknown"
+                                        ],
+                                        "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "basis"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "A range"
+                                  },
+                                  "peakMemoryBytes": {
+                                    "type": "object",
+                                    "properties": {
+                                      "low": {
+                                        "type": "number"
+                                      },
+                                      "expected": {
+                                        "type": "number"
+                                      },
+                                      "high": {
+                                        "description": "Absent where it is at least `low` and nobody can say more",
+                                        "type": "number"
+                                      },
+                                      "basis": {
+                                        "type": "string",
+                                        "enum": [
+                                          "declared",
+                                          "measured",
+                                          "unknown"
+                                        ],
+                                        "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "basis"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "A range"
+                                  },
+                                  "peerEgressPerDay": {
+                                    "type": "object",
+                                    "properties": {
+                                      "low": {
+                                        "type": "number"
+                                      },
+                                      "expected": {
+                                        "type": "number"
+                                      },
+                                      "high": {
+                                        "description": "Absent where it is at least `low` and nobody can say more",
+                                        "type": "number"
+                                      },
+                                      "basis": {
+                                        "type": "string",
+                                        "enum": [
+                                          "declared",
+                                          "measured",
+                                          "unknown"
+                                        ],
+                                        "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "basis"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "A range"
                                   }
                                 },
                                 "required": [
@@ -52957,12 +53537,19 @@
                                   "lane",
                                   "large",
                                   "ageSec",
+                                  "expands",
+                                  "cpuMs",
+                                  "bytesPerOutput",
+                                  "recoveryBytes",
                                   "recoverySec",
                                   "requestsPerDay",
                                   "downloadPerDay",
                                   "databaseWritesPerDay",
                                   "deviceWritesPerDay",
-                                  "storedBytes"
+                                  "storedBytes",
+                                  "cpuMsPerDay",
+                                  "peakMemoryBytes",
+                                  "peerEgressPerDay"
                                 ],
                                 "additionalProperties": false
                               }
@@ -53094,6 +53681,81 @@
                                     "parts"
                                   ],
                                   "additionalProperties": false
+                                },
+                                "cpuMsPerDay": {
+                                  "type": "object",
+                                  "properties": {
+                                    "low": {
+                                      "type": "number"
+                                    },
+                                    "high": {
+                                      "type": "number"
+                                    },
+                                    "parts": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "description": "How many of the feeds each basis has"
+                                    }
+                                  },
+                                  "required": [
+                                    "low",
+                                    "parts"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "peakMemoryBytes": {
+                                  "type": "object",
+                                  "properties": {
+                                    "low": {
+                                      "type": "number"
+                                    },
+                                    "high": {
+                                      "type": "number"
+                                    },
+                                    "parts": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "description": "How many of the feeds each basis has"
+                                    }
+                                  },
+                                  "required": [
+                                    "low",
+                                    "parts"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "peerEgressPerDay": {
+                                  "type": "object",
+                                  "properties": {
+                                    "low": {
+                                      "type": "number"
+                                    },
+                                    "high": {
+                                      "type": "number"
+                                    },
+                                    "parts": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "description": "How many of the feeds each basis has"
+                                    }
+                                  },
+                                  "required": [
+                                    "low",
+                                    "parts"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "required": [
@@ -53101,7 +53763,10 @@
                                 "downloadPerDay",
                                 "databaseWritesPerDay",
                                 "deviceWritesPerDay",
-                                "storedBytes"
+                                "storedBytes",
+                                "cpuMsPerDay",
+                                "peakMemoryBytes",
+                                "peerEgressPerDay"
                               ],
                               "additionalProperties": false
                             },
@@ -53138,6 +53803,41 @@
                             "databaseBytes": {
                               "type": "number"
                             },
+                            "headroom": {
+                              "type": "object",
+                              "properties": {
+                                "reservedBytes": {
+                                  "type": "number"
+                                },
+                                "stageBytes": {
+                                  "type": "number"
+                                },
+                                "walBytes": {
+                                  "type": "number"
+                                },
+                                "maintenanceBytes": {
+                                  "type": "number"
+                                },
+                                "growthBytes": {
+                                  "type": "number"
+                                },
+                                "requiredBytes": {
+                                  "type": "number"
+                                },
+                                "rollupLagSec": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "reservedBytes",
+                                "stageBytes",
+                                "walBytes",
+                                "maintenanceBytes",
+                                "growthBytes",
+                                "requiredBytes"
+                              ],
+                              "additionalProperties": false
+                            },
                             "limits": {
                               "type": "object",
                               "properties": {
@@ -53170,6 +53870,26 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "peerEgressPerDay": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "maintenanceBytes": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "peakMemoryBytes": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "cpuMsPerDay": {
                                   "type": "integer",
                                   "exclusiveMinimum": 0,
                                   "maximum": 9007199254740991
@@ -53241,6 +53961,7 @@
                             "totals",
                             "memory",
                             "databaseBytes",
+                            "headroom",
                             "limits",
                             "warnings",
                             "uncertain"
@@ -53847,11 +54568,13 @@
                       },
                       "preview": {
                         "description": "The digest of the preview it applied",
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
                       },
                       "request": {
                         "description": "The name its caller gave the attempt",
-                        "type": "string"
+                        "type": "string",
+                        "pattern": "^[\\w-]{16,63}$"
                       },
                       "outcome": {
                         "type": "string",
@@ -54053,6 +54776,54 @@
                                     ]
                                   },
                                   "databaseBytes": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "peerEgressPerDay": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "maintenanceBytes": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "peakMemoryBytes": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "cpuMsPerDay": {
                                     "anyOf": [
                                       {
                                         "type": "integer",
@@ -54602,9 +55373,9 @@
                             "type": "object",
                             "properties": {
                               "request": {
-                                "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                                "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                                 "type": "string",
-                                "pattern": "^[\\w-]{16,64}$"
+                                "pattern": "^[\\w-]{16,63}$"
                               },
                               "decision": {
                                 "description": "Withdrawal in force, independently of staging",
@@ -55480,11 +56251,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -55686,6 +56459,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -56235,9 +57056,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -57090,9 +57911,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -59307,9 +60128,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -59371,11 +60192,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -59577,6 +60400,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -60126,9 +60997,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -61146,6 +62017,26 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "peerEgressPerDay": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maintenanceBytes": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "peakMemoryBytes": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "cpuMsPerDay": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "reserveBytes": {
                           "type": "integer",
                           "exclusiveMinimum": 0,
@@ -61923,6 +62814,54 @@
                                   }
                                 ]
                               },
+                              "peerEgressPerDay": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "maintenanceBytes": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "peakMemoryBytes": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "cpuMsPerDay": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "reserveBytes": {
                                 "anyOf": [
                                   {
@@ -62179,6 +63118,26 @@
                                 ]
                               },
                               "databaseBytes": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "peerEgressPerDay": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "maintenanceBytes": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "peakMemoryBytes": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "cpuMsPerDay": {
                                 "type": "integer",
                                 "exclusiveMinimum": 0,
                                 "maximum": 9007199254740991
@@ -62457,6 +63416,54 @@
                               ]
                             },
                             "databaseBytes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "peerEgressPerDay": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "maintenanceBytes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "peakMemoryBytes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "cpuMsPerDay": {
                               "anyOf": [
                                 {
                                   "type": "integer",
@@ -63313,6 +64320,108 @@
                                 "additionalProperties": false,
                                 "description": "A range"
                               },
+                              "expands": {
+                                "type": "boolean"
+                              },
+                              "qualification": {
+                                "type": "string",
+                                "enum": [
+                                  "required",
+                                  "running",
+                                  "failed",
+                                  "qualified"
+                                ]
+                              },
+                              "cpuMs": {
+                                "type": "object",
+                                "properties": {
+                                  "low": {
+                                    "type": "number"
+                                  },
+                                  "expected": {
+                                    "type": "number"
+                                  },
+                                  "high": {
+                                    "description": "Absent where it is at least `low` and nobody can say more",
+                                    "type": "number"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "declared",
+                                      "measured",
+                                      "unknown"
+                                    ],
+                                    "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                  }
+                                },
+                                "required": [
+                                  "low",
+                                  "basis"
+                                ],
+                                "additionalProperties": false,
+                                "description": "A range"
+                              },
+                              "bytesPerOutput": {
+                                "type": "object",
+                                "properties": {
+                                  "low": {
+                                    "type": "number"
+                                  },
+                                  "expected": {
+                                    "type": "number"
+                                  },
+                                  "high": {
+                                    "description": "Absent where it is at least `low` and nobody can say more",
+                                    "type": "number"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "declared",
+                                      "measured",
+                                      "unknown"
+                                    ],
+                                    "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                  }
+                                },
+                                "required": [
+                                  "low",
+                                  "basis"
+                                ],
+                                "additionalProperties": false,
+                                "description": "A range"
+                              },
+                              "recoveryBytes": {
+                                "type": "object",
+                                "properties": {
+                                  "low": {
+                                    "type": "number"
+                                  },
+                                  "expected": {
+                                    "type": "number"
+                                  },
+                                  "high": {
+                                    "description": "Absent where it is at least `low` and nobody can say more",
+                                    "type": "number"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "declared",
+                                      "measured",
+                                      "unknown"
+                                    ],
+                                    "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                  }
+                                },
+                                "required": [
+                                  "low",
+                                  "basis"
+                                ],
+                                "additionalProperties": false,
+                                "description": "A range"
+                              },
                               "recoverySec": {
                                 "type": "object",
                                 "properties": {
@@ -63495,6 +64604,96 @@
                                 ],
                                 "additionalProperties": false,
                                 "description": "A range"
+                              },
+                              "cpuMsPerDay": {
+                                "type": "object",
+                                "properties": {
+                                  "low": {
+                                    "type": "number"
+                                  },
+                                  "expected": {
+                                    "type": "number"
+                                  },
+                                  "high": {
+                                    "description": "Absent where it is at least `low` and nobody can say more",
+                                    "type": "number"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "declared",
+                                      "measured",
+                                      "unknown"
+                                    ],
+                                    "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                  }
+                                },
+                                "required": [
+                                  "low",
+                                  "basis"
+                                ],
+                                "additionalProperties": false,
+                                "description": "A range"
+                              },
+                              "peakMemoryBytes": {
+                                "type": "object",
+                                "properties": {
+                                  "low": {
+                                    "type": "number"
+                                  },
+                                  "expected": {
+                                    "type": "number"
+                                  },
+                                  "high": {
+                                    "description": "Absent where it is at least `low` and nobody can say more",
+                                    "type": "number"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "declared",
+                                      "measured",
+                                      "unknown"
+                                    ],
+                                    "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                  }
+                                },
+                                "required": [
+                                  "low",
+                                  "basis"
+                                ],
+                                "additionalProperties": false,
+                                "description": "A range"
+                              },
+                              "peerEgressPerDay": {
+                                "type": "object",
+                                "properties": {
+                                  "low": {
+                                    "type": "number"
+                                  },
+                                  "expected": {
+                                    "type": "number"
+                                  },
+                                  "high": {
+                                    "description": "Absent where it is at least `low` and nobody can say more",
+                                    "type": "number"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "declared",
+                                      "measured",
+                                      "unknown"
+                                    ],
+                                    "description": "declared by the catalogue, measured by this instance, or known to nobody here"
+                                  }
+                                },
+                                "required": [
+                                  "low",
+                                  "basis"
+                                ],
+                                "additionalProperties": false,
+                                "description": "A range"
                               }
                             },
                             "required": [
@@ -63504,12 +64703,19 @@
                               "lane",
                               "large",
                               "ageSec",
+                              "expands",
+                              "cpuMs",
+                              "bytesPerOutput",
+                              "recoveryBytes",
                               "recoverySec",
                               "requestsPerDay",
                               "downloadPerDay",
                               "databaseWritesPerDay",
                               "deviceWritesPerDay",
-                              "storedBytes"
+                              "storedBytes",
+                              "cpuMsPerDay",
+                              "peakMemoryBytes",
+                              "peerEgressPerDay"
                             ],
                             "additionalProperties": false
                           }
@@ -63641,6 +64847,81 @@
                                 "parts"
                               ],
                               "additionalProperties": false
+                            },
+                            "cpuMsPerDay": {
+                              "type": "object",
+                              "properties": {
+                                "low": {
+                                  "type": "number"
+                                },
+                                "high": {
+                                  "type": "number"
+                                },
+                                "parts": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "description": "How many of the feeds each basis has"
+                                }
+                              },
+                              "required": [
+                                "low",
+                                "parts"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "peakMemoryBytes": {
+                              "type": "object",
+                              "properties": {
+                                "low": {
+                                  "type": "number"
+                                },
+                                "high": {
+                                  "type": "number"
+                                },
+                                "parts": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "description": "How many of the feeds each basis has"
+                                }
+                              },
+                              "required": [
+                                "low",
+                                "parts"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "peerEgressPerDay": {
+                              "type": "object",
+                              "properties": {
+                                "low": {
+                                  "type": "number"
+                                },
+                                "high": {
+                                  "type": "number"
+                                },
+                                "parts": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "description": "How many of the feeds each basis has"
+                                }
+                              },
+                              "required": [
+                                "low",
+                                "parts"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -63648,7 +64929,10 @@
                             "downloadPerDay",
                             "databaseWritesPerDay",
                             "deviceWritesPerDay",
-                            "storedBytes"
+                            "storedBytes",
+                            "cpuMsPerDay",
+                            "peakMemoryBytes",
+                            "peerEgressPerDay"
                           ],
                           "additionalProperties": false
                         },
@@ -63685,6 +64969,41 @@
                         "databaseBytes": {
                           "type": "number"
                         },
+                        "headroom": {
+                          "type": "object",
+                          "properties": {
+                            "reservedBytes": {
+                              "type": "number"
+                            },
+                            "stageBytes": {
+                              "type": "number"
+                            },
+                            "walBytes": {
+                              "type": "number"
+                            },
+                            "maintenanceBytes": {
+                              "type": "number"
+                            },
+                            "growthBytes": {
+                              "type": "number"
+                            },
+                            "requiredBytes": {
+                              "type": "number"
+                            },
+                            "rollupLagSec": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "reservedBytes",
+                            "stageBytes",
+                            "walBytes",
+                            "maintenanceBytes",
+                            "growthBytes",
+                            "requiredBytes"
+                          ],
+                          "additionalProperties": false
+                        },
                         "limits": {
                           "type": "object",
                           "properties": {
@@ -63717,6 +65036,26 @@
                               ]
                             },
                             "databaseBytes": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "peerEgressPerDay": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "maintenanceBytes": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "peakMemoryBytes": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "cpuMsPerDay": {
                               "type": "integer",
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
@@ -63788,6 +65127,7 @@
                         "totals",
                         "memory",
                         "databaseBytes",
+                        "headroom",
                         "limits",
                         "warnings",
                         "uncertain"
@@ -64346,9 +65686,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -64368,9 +65708,9 @@
                   "type": "object",
                   "properties": {
                     "request": {
-                      "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                      "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                       "type": "string",
-                      "pattern": "^[\\w-]{16,64}$"
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "decision": {
                       "description": "Withdrawal in force, independently of staging",
@@ -65025,12 +66365,12 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[\\w-]{16,64}$"
+              "pattern": "^[\\w-]{16,63}$"
             },
             "in": "query",
             "name": "request",
             "required": false,
-            "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again"
+            "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes."
           }
         ],
         "requestBody": {
@@ -65053,9 +66393,9 @@
                   "type": "object",
                   "properties": {
                     "request": {
-                      "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                      "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                       "type": "string",
-                      "pattern": "^[\\w-]{16,64}$"
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "decision": {
                       "description": "Withdrawal in force, independently of staging",
@@ -65912,6 +67252,54 @@
                                 }
                               ]
                             },
+                            "peerEgressPerDay": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "maintenanceBytes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "peakMemoryBytes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "cpuMsPerDay": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "reserveBytes": {
                               "anyOf": [
                                 {
@@ -66522,9 +67910,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -66585,11 +67973,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -66791,6 +68181,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -67340,9 +68778,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -68195,9 +69633,9 @@
                     "description": "Why, for the record"
                   },
                   "request": {
-                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                     "type": "string",
-                    "pattern": "^[\\w-]{16,64}$"
+                    "pattern": "^[\\w-]{16,63}$"
                   }
                 },
                 "required": [
@@ -68259,11 +69697,13 @@
                     },
                     "preview": {
                       "description": "The digest of the preview it applied",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     },
                     "request": {
                       "description": "The name its caller gave the attempt",
-                      "type": "string"
+                      "type": "string",
+                      "pattern": "^[\\w-]{16,63}$"
                     },
                     "outcome": {
                       "type": "string",
@@ -68465,6 +69905,54 @@
                                   ]
                                 },
                                 "databaseBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peerEgressPerDay": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "maintenanceBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "peakMemoryBytes": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "cpuMsPerDay": {
                                   "anyOf": [
                                     {
                                       "type": "integer",
@@ -69014,9 +70502,9 @@
                           "type": "object",
                           "properties": {
                             "request": {
-                              "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                              "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                               "type": "string",
-                              "pattern": "^[\\w-]{16,64}$"
+                              "pattern": "^[\\w-]{16,63}$"
                             },
                             "decision": {
                               "description": "Withdrawal in force, independently of staging",
@@ -70607,11 +72095,13 @@
                           },
                           "preview": {
                             "description": "The digest of the preview it applied",
-                            "type": "string"
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
                           },
                           "request": {
                             "description": "The name its caller gave the attempt",
-                            "type": "string"
+                            "type": "string",
+                            "pattern": "^[\\w-]{16,63}$"
                           },
                           "outcome": {
                             "type": "string",
@@ -70813,6 +72303,54 @@
                                         ]
                                       },
                                       "databaseBytes": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "peerEgressPerDay": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "maintenanceBytes": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "peakMemoryBytes": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "cpuMsPerDay": {
                                         "anyOf": [
                                           {
                                             "type": "integer",
@@ -71362,9 +72900,9 @@
                                 "type": "object",
                                 "properties": {
                                   "request": {
-                                    "description": "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+                                    "description": "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
                                     "type": "string",
-                                    "pattern": "^[\\w-]{16,64}$"
+                                    "pattern": "^[\\w-]{16,63}$"
                                   },
                                   "decision": {
                                     "description": "Withdrawal in force, independently of staging",

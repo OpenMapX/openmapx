@@ -20,6 +20,9 @@ const MEASURES = [
   "databaseWritesPerDay",
   "deviceWritesPerDay",
   "storedBytes",
+  "cpuMsPerDay",
+  "peakMemoryBytes",
+  "peerEgressPerDay",
 ] as const;
 /** The instance names no area to compare with. */
 const NO_AREA = "none";
@@ -41,7 +44,8 @@ function useRange() {
     return low === high ? show(low) : t("costs.range", { low: show(low), high: show(high) });
   };
 }
-const unitOf = (measure: Measure) => (measure === "requestsPerDay" ? "count" : "bytes");
+const unitOf = (measure: Measure) =>
+  measure === "requestsPerDay" || measure === "cpuMsPerDay" ? "count" : "bytes";
 
 /** The service supplies the reasons in English, including feed IDs and estimates. */
 export function CostReasons({ reasons }: { reasons: readonly string[] }) {
@@ -59,7 +63,7 @@ export function CostReasons({ reasons }: { reasons: readonly string[] }) {
 /** What a selection takes, all together and feed by feed, with what each figure rests on. */
 export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) {
   const t = useTranslations("adminConditions");
-  const { bytes } = useAmounts();
+  const { bytes, interval } = useAmounts();
   const range = useRange();
   const [measure, setMeasure] = useState<Measure>("databaseWritesPerDay");
   const ranked = useMemo(
@@ -70,6 +74,7 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
     [capacity.feeds, measure],
   );
   const { paged, paginationProps } = useClientPagination<Feed>(ranked);
+  const space = capacity.headroom;
   const basis = (amount: Amount) => t("costs.basis", { basis: amount.basis });
   return (
     <Stack sx={{ gap: 1.5 }}>
@@ -110,6 +115,25 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
           </TableCell>
         </TableRow>
       </InventoryTable>
+      <Stack sx={{ gap: 0.5 }}>
+        <Typography variant="subtitle2">{t("costs.space")}</Typography>
+        <Typography variant="body2">
+          {t("costs.spaceDetail", {
+            total: bytes(space.requiredBytes),
+            database: bytes(capacity.databaseBytes),
+            reserved: bytes(space.reservedBytes),
+            stage: bytes(space.stageBytes),
+            wal: bytes(space.walBytes),
+            maintenance: bytes(space.maintenanceBytes),
+            growth: bytes(space.growthBytes),
+          })}
+        </Typography>
+        {space.rollupLagSec !== undefined && (
+          <Typography variant="body2">
+            {t("costs.lag", { lag: interval(space.rollupLagSec) })}
+          </Typography>
+        )}
+      </Stack>
       {capacity.feeds.length > 0 && (
         <>
           <TextField
@@ -140,6 +164,11 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
               <TableRow key={feed.id} role="row">
                 <TableCell role="cell">
                   {feed.id}
+                  {feed.qualification && (
+                    <Typography component="div" variant="caption">
+                      {t("costs.trial", { status: feed.qualification })}
+                    </Typography>
+                  )}
                   {feed.large && (
                     <Typography component="div" variant="caption" sx={{ color: "text.secondary" }}>
                       {t("costs.large")}

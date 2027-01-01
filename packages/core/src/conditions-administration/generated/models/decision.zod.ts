@@ -19,6 +19,8 @@ export const decisionBaseRevisionMax = 9007199254740991;
 export const decisionRevisionMin = 0;
 export const decisionRevisionMax = 9007199254740991;
 
+export const decisionPreviewRegExp = new RegExp("^[0-9a-f]{64}$");
+export const decisionRequestRegExp = new RegExp("^[\\w-]{16,63}$");
 export const decisionReviewChangeReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const decisionReviewChangeFeedsOneCadenceOneExclusiveMin = 0;
 export const decisionReviewChangeFeedsOneCadenceOneMax = 2678400;
@@ -48,6 +50,18 @@ export const decisionReviewChangeCapacityAreaOne3ItemMax = 90;
 
 export const decisionReviewChangeCapacityDatabaseBytesOneExclusiveMin = 0;
 export const decisionReviewChangeCapacityDatabaseBytesOneMax = 9007199254740991;
+
+export const decisionReviewChangeCapacityPeerEgressPerDayOneExclusiveMin = 0;
+export const decisionReviewChangeCapacityPeerEgressPerDayOneMax = 9007199254740991;
+
+export const decisionReviewChangeCapacityMaintenanceBytesOneExclusiveMin = 0;
+export const decisionReviewChangeCapacityMaintenanceBytesOneMax = 9007199254740991;
+
+export const decisionReviewChangeCapacityPeakMemoryBytesOneExclusiveMin = 0;
+export const decisionReviewChangeCapacityPeakMemoryBytesOneMax = 9007199254740991;
+
+export const decisionReviewChangeCapacityCpuMsPerDayOneExclusiveMin = 0;
+export const decisionReviewChangeCapacityCpuMsPerDayOneMax = 9007199254740991;
 
 export const decisionReviewChangeCapacityReserveBytesOneExclusiveMin = 0;
 export const decisionReviewChangeCapacityReserveBytesOneMax = 9007199254740991;
@@ -104,8 +118,16 @@ export const Decision = zod.object({
     .max(decisionRevisionMax)
     .optional()
     .describe("The revision it is in force from"),
-  preview: zod.string().optional().describe("The digest of the preview it applied"),
-  request: zod.string().optional().describe("The name its caller gave the attempt"),
+  preview: zod
+    .string()
+    .regex(decisionPreviewRegExp)
+    .optional()
+    .describe("The digest of the preview it applied"),
+  request: zod
+    .string()
+    .regex(decisionRequestRegExp)
+    .optional()
+    .describe("The name its caller gave the attempt"),
   outcome: zod
     .enum(["committed", "restricted", "refused"])
     .describe(
@@ -210,6 +232,42 @@ export const Decision = zod.object({
                     .int()
                     .gt(decisionReviewChangeCapacityDatabaseBytesOneExclusiveMin)
                     .max(decisionReviewChangeCapacityDatabaseBytesOneMax),
+                  zod.null(),
+                ])
+                .optional(),
+              peerEgressPerDay: zod
+                .union([
+                  zod
+                    .int()
+                    .gt(decisionReviewChangeCapacityPeerEgressPerDayOneExclusiveMin)
+                    .max(decisionReviewChangeCapacityPeerEgressPerDayOneMax),
+                  zod.null(),
+                ])
+                .optional(),
+              maintenanceBytes: zod
+                .union([
+                  zod
+                    .int()
+                    .gt(decisionReviewChangeCapacityMaintenanceBytesOneExclusiveMin)
+                    .max(decisionReviewChangeCapacityMaintenanceBytesOneMax),
+                  zod.null(),
+                ])
+                .optional(),
+              peakMemoryBytes: zod
+                .union([
+                  zod
+                    .int()
+                    .gt(decisionReviewChangeCapacityPeakMemoryBytesOneExclusiveMin)
+                    .max(decisionReviewChangeCapacityPeakMemoryBytesOneMax),
+                  zod.null(),
+                ])
+                .optional(),
+              cpuMsPerDay: zod
+                .union([
+                  zod
+                    .int()
+                    .gt(decisionReviewChangeCapacityCpuMsPerDayOneExclusiveMin)
+                    .max(decisionReviewChangeCapacityCpuMsPerDayOneMax),
                   zod.null(),
                 ])
                 .optional(),

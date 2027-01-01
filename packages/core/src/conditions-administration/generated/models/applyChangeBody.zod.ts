@@ -37,6 +37,18 @@ export const applyChangeBodyOneChangeCapacityAreaOne3ItemMax = 90;
 export const applyChangeBodyOneChangeCapacityDatabaseBytesOneExclusiveMin = 0;
 export const applyChangeBodyOneChangeCapacityDatabaseBytesOneMax = 9007199254740991;
 
+export const applyChangeBodyOneChangeCapacityPeerEgressPerDayOneExclusiveMin = 0;
+export const applyChangeBodyOneChangeCapacityPeerEgressPerDayOneMax = 9007199254740991;
+
+export const applyChangeBodyOneChangeCapacityMaintenanceBytesOneExclusiveMin = 0;
+export const applyChangeBodyOneChangeCapacityMaintenanceBytesOneMax = 9007199254740991;
+
+export const applyChangeBodyOneChangeCapacityPeakMemoryBytesOneExclusiveMin = 0;
+export const applyChangeBodyOneChangeCapacityPeakMemoryBytesOneMax = 9007199254740991;
+
+export const applyChangeBodyOneChangeCapacityCpuMsPerDayOneExclusiveMin = 0;
+export const applyChangeBodyOneChangeCapacityCpuMsPerDayOneMax = 9007199254740991;
+
 export const applyChangeBodyOneChangeCapacityReserveBytesOneExclusiveMin = 0;
 export const applyChangeBodyOneChangeCapacityReserveBytesOneMax = 9007199254740991;
 
@@ -69,7 +81,7 @@ export const applyChangeBodyOneReasonMin = 1;
 export const applyChangeBodyOneReasonMax = 1000;
 
 export const applyChangeBodyOneReasonRegExp = new RegExp("\\S");
-export const applyChangeBodyOneRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+export const applyChangeBodyOneRequestRegExp = new RegExp("^[\\w-]{16,63}$");
 export const applyChangeBodyTwoConfigurationReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const applyChangeBodyTwoConfigurationReleaseSequenceExclusiveMin = 0;
 export const applyChangeBodyTwoConfigurationReleaseSequenceMax = 9007199254740991;
@@ -107,6 +119,18 @@ export const applyChangeBodyTwoConfigurationCapacityArea3ItemMax = 90;
 export const applyChangeBodyTwoConfigurationCapacityDatabaseBytesExclusiveMin = 0;
 export const applyChangeBodyTwoConfigurationCapacityDatabaseBytesMax = 9007199254740991;
 
+export const applyChangeBodyTwoConfigurationCapacityPeerEgressPerDayExclusiveMin = 0;
+export const applyChangeBodyTwoConfigurationCapacityPeerEgressPerDayMax = 9007199254740991;
+
+export const applyChangeBodyTwoConfigurationCapacityMaintenanceBytesExclusiveMin = 0;
+export const applyChangeBodyTwoConfigurationCapacityMaintenanceBytesMax = 9007199254740991;
+
+export const applyChangeBodyTwoConfigurationCapacityPeakMemoryBytesExclusiveMin = 0;
+export const applyChangeBodyTwoConfigurationCapacityPeakMemoryBytesMax = 9007199254740991;
+
+export const applyChangeBodyTwoConfigurationCapacityCpuMsPerDayExclusiveMin = 0;
+export const applyChangeBodyTwoConfigurationCapacityCpuMsPerDayMax = 9007199254740991;
+
 export const applyChangeBodyTwoConfigurationCapacityReserveBytesExclusiveMin = 0;
 export const applyChangeBodyTwoConfigurationCapacityReserveBytesMax = 9007199254740991;
 
@@ -139,7 +163,7 @@ export const applyChangeBodyTwoReasonMin = 1;
 export const applyChangeBodyTwoReasonMax = 1000;
 
 export const applyChangeBodyTwoReasonRegExp = new RegExp("\\S");
-export const applyChangeBodyTwoRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+export const applyChangeBodyTwoRequestRegExp = new RegExp("^[\\w-]{16,63}$");
 
 export const ApplyChangeBody = zod.union([
   zod.strictObject({
@@ -246,6 +270,42 @@ export const ApplyChangeBody = zod.union([
                 zod.null(),
               ])
               .optional(),
+            peerEgressPerDay: zod
+              .union([
+                zod
+                  .int()
+                  .gt(applyChangeBodyOneChangeCapacityPeerEgressPerDayOneExclusiveMin)
+                  .max(applyChangeBodyOneChangeCapacityPeerEgressPerDayOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            maintenanceBytes: zod
+              .union([
+                zod
+                  .int()
+                  .gt(applyChangeBodyOneChangeCapacityMaintenanceBytesOneExclusiveMin)
+                  .max(applyChangeBodyOneChangeCapacityMaintenanceBytesOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            peakMemoryBytes: zod
+              .union([
+                zod
+                  .int()
+                  .gt(applyChangeBodyOneChangeCapacityPeakMemoryBytesOneExclusiveMin)
+                  .max(applyChangeBodyOneChangeCapacityPeakMemoryBytesOneMax),
+                zod.null(),
+              ])
+              .optional(),
+            cpuMsPerDay: zod
+              .union([
+                zod
+                  .int()
+                  .gt(applyChangeBodyOneChangeCapacityCpuMsPerDayOneExclusiveMin)
+                  .max(applyChangeBodyOneChangeCapacityCpuMsPerDayOneMax),
+                zod.null(),
+              ])
+              .optional(),
             reserveBytes: zod
               .union([
                 zod
@@ -336,7 +396,7 @@ export const ApplyChangeBody = zod.union([
       .regex(applyChangeBodyOneRequestRegExp)
       .optional()
       .describe(
-        "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+        "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
       ),
   }),
   zod.strictObject({
@@ -434,6 +494,26 @@ export const ApplyChangeBody = zod.union([
               .gt(applyChangeBodyTwoConfigurationCapacityDatabaseBytesExclusiveMin)
               .max(applyChangeBodyTwoConfigurationCapacityDatabaseBytesMax)
               .optional(),
+            peerEgressPerDay: zod
+              .int()
+              .gt(applyChangeBodyTwoConfigurationCapacityPeerEgressPerDayExclusiveMin)
+              .max(applyChangeBodyTwoConfigurationCapacityPeerEgressPerDayMax)
+              .optional(),
+            maintenanceBytes: zod
+              .int()
+              .gt(applyChangeBodyTwoConfigurationCapacityMaintenanceBytesExclusiveMin)
+              .max(applyChangeBodyTwoConfigurationCapacityMaintenanceBytesMax)
+              .optional(),
+            peakMemoryBytes: zod
+              .int()
+              .gt(applyChangeBodyTwoConfigurationCapacityPeakMemoryBytesExclusiveMin)
+              .max(applyChangeBodyTwoConfigurationCapacityPeakMemoryBytesMax)
+              .optional(),
+            cpuMsPerDay: zod
+              .int()
+              .gt(applyChangeBodyTwoConfigurationCapacityCpuMsPerDayExclusiveMin)
+              .max(applyChangeBodyTwoConfigurationCapacityCpuMsPerDayMax)
+              .optional(),
             reserveBytes: zod
               .int()
               .gt(applyChangeBodyTwoConfigurationCapacityReserveBytesExclusiveMin)
@@ -506,7 +586,7 @@ export const ApplyChangeBody = zod.union([
       .regex(applyChangeBodyTwoRequestRegExp)
       .optional()
       .describe(
-        "A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again",
+        "A unique name for one attempt. After losing a reply, look up GET /attempts/{key}. Retry only with the same name, actor, operation and inputs, including any uploaded bytes.",
       ),
   }),
 ]);

@@ -5754,7 +5754,7 @@
       "measure": "Load",
       "amount": "Range",
       "restsOn": "Based on",
-      "name": "{measure, select, requestsPerDay {Requests a day} downloadPerDay {Downloads a day} databaseWritesPerDay {Database writes a day} deviceWritesPerDay {Disk writes a day} storedBytes {Storage} databaseBytes {Database size} other {{measure}}}",
+      "name": "{measure, select, requestsPerDay {Requests a day} downloadPerDay {Downloads a day} databaseWritesPerDay {Database writes a day} deviceWritesPerDay {Disk writes a day} storedBytes {Storage} databaseBytes {Database size} cpuMsPerDay {CPU time per day (ms)} peakMemoryBytes {Peak memory} peerEgressPerDay {Data sent to peers per day} maintenanceBytes {Maintenance space} other {{measure}}}",
       "basis": "{basis, select, declared {The feed’s definition} measured {Measured here} unknown {Unknown} other {{basis}}}",
       "part": "{count, number} {basis, select, declared {from definitions} measured {measured} unknown {unknown} other {{basis}}}",
       "unknown": "Unknown",
@@ -5767,7 +5767,11 @@
       "age": "Age of the data",
       "area": "Area fetched",
       "acquires": "{coverage}{area, select, inside {, inside your area} beyond {, more than your area} unknown {, extent unknown} other {}}",
-      "warning": "{code, select, may_exceed {{limit}: this may pass the limit.} unknown {{limit}: nobody can say whether this stays within the limit, because part of it is unknown.} over_budget {{feed} may need more requests a day than its publisher allows.} beyond_area {{feed} is fetched whole, however small your area is.} no_limit {{limit}: no limit is declared, so nothing stops the service before the disk is full.} other {}}"
+      "warning": "{code, select, may_exceed {{limit}: this may pass the limit.} unknown {{limit}: nobody can say whether this stays within the limit, because part of it is unknown.} over_budget {{feed} may need more requests a day than its publisher allows.} beyond_area {{feed} is fetched whole, however small your area is.} no_limit {{limit}: no limit is declared, so nothing stops the service before the disk is full.} other {}}",
+      "space": "Database space needed",
+      "spaceDetail": "{total} including reserve. The database uses {database}. Outstanding reservations need {reserved}, staging {stage}, the write-ahead log {wal}, maintenance {maintenance} and growth {growth}.",
+      "lag": "Time since the last hourly summary: {lag}",
+      "trial": "{status, select, required {Trial required} running {Trial in progress} failed {Trial failed} qualified {Trial passed} other {Trial status unknown}}"
     },
     "blocker": "{code, select, no_release {No importer release is installed.} withdrawn {The publisher withdrew this release.} not_offered {The publisher no longer offers this release.} older_release {This release is older than the installed one.} trust_expired {The publisher’s information has expired.} no_importer {No importer of the release reads this feed.} slot_mismatch {The importer does not fit this service.} state_unreadable {The release cannot read what the feed has stored.} no_way_back {There would be no way back from this release.} unknown_feed {The release has no such feed.} setting {A setting does not fit this feed.} requalify {This setting needs a fresh check first.} code_approval {New importers need your approval.} over_capacity {It passes a limit you declared.} uncertain_cost {The uncertain costs were not accepted.} catalogue {The release conflicts with a feed this instance defines itself.} preflight {The trial of the change failed.} undecided {The rest of the change is not decided yet.} other {{code}}}",
     "release": {
@@ -5879,8 +5883,8 @@
       "title": "Limits",
       "about": "OpenConditions checks estimates before adding load. Polling continues if downloads or writes exceed a daily limit. Set a database size and reserve to pause collection before the disk fills up.",
       "review": "Review limits",
-      "name": "{limit, select, databaseBytes {Database size (GB)} reserveBytes {Reserve (GB)} databaseWritesPerDay {Database writes a day (GB)} deviceWritesPerDay {Disk writes a day (GB)} downloadPerDay {Downloads a day (GB)} deviceWriteFactor {Disk write factor} west {West} south {South} east {East} north {North} other {{limit}}}",
-      "help": "{limit, select, databaseBytes {Leave room on the disk for logs and temporary files.} reserveBytes {Kept free for control and repair. Empty keeps a tenth.} databaseWritesPerDay {Empty for no limit} deviceWritesPerDay {Needs the disk write factor} downloadPerDay {Empty for no limit} deviceWriteFactor {Bytes the disk writes for each byte of database log, as you measured it} other {}}",
+      "name": "{limit, select, databaseBytes {Database size (GB)} reserveBytes {Reserve (GB)} databaseWritesPerDay {Database writes a day (GB)} deviceWritesPerDay {Disk writes a day (GB)} downloadPerDay {Downloads a day (GB)} deviceWriteFactor {Disk write factor} west {West} south {South} east {East} north {North} cpuMsPerDay {CPU time per day (ms)} peakMemoryBytes {Peak memory (GB)} peerEgressPerDay {Data sent to peers per day (GB)} maintenanceBytes {Maintenance space (GB)} other {{limit}}}",
+      "help": "{limit, select, databaseBytes {Leave room on the disk for logs and temporary files.} reserveBytes {Kept free for control and repair. Empty keeps a tenth.} databaseWritesPerDay {Empty for no limit} deviceWritesPerDay {Needs the disk write factor} downloadPerDay {Empty for no limit} deviceWriteFactor {Bytes the disk writes for each byte of database log, as you measured it} cpuMsPerDay {Whole milliseconds across ingest processes} peakMemoryBytes {Combined peak across ingest processes} maintenanceBytes {Defaults to 5% of the database limit} peerEgressPerDay {Unknown while a peer holds a grant} other {}}",
       "area": "Area you need",
       "areaHelp": "In degrees. It names the feeds that fetch more than this area and filters nothing."
     },
@@ -5944,7 +5948,7 @@
       "was": "Before",
       "now": "Afterwards",
       "part": "{part, select, release {Importer release} limit {Limits} other {{part}}}",
-      "setting": "{setting, select, selected {Selected} role {Polled by} paused {Paused} cadence {Time between requests ({endpoint})} outputs {Keep} uses {Collect for} keepRaw {Keep raw files} perMinute {Requests per minute at most} area {Area you need} databaseBytes {Database size} reserveBytes {Reserve} databaseWritesPerDay {Database writes a day} deviceWritesPerDay {Disk writes a day} deviceWriteFactor {Disk write factor} downloadPerDay {Downloads a day} digest {Installed} previous {To go back to} pinned {Kept when images change} definition {Definition} other {{setting}}}",
+      "setting": "{setting, select, selected {Selected} role {Polled by} paused {Paused} cadence {Time between requests ({endpoint})} outputs {Keep} uses {Collect for} keepRaw {Keep raw files} perMinute {Requests per minute at most} area {Area you need} databaseBytes {Database size} reserveBytes {Reserve} databaseWritesPerDay {Database writes a day} deviceWritesPerDay {Disk writes a day} deviceWriteFactor {Disk write factor} downloadPerDay {Downloads a day} digest {Installed} previous {To go back to} pinned {Kept when images change} definition {Definition} cpuMsPerDay {CPU time per day (ms)} peakMemoryBytes {Peak memory} peerEgressPerDay {Data sent to peers per day} maintenanceBytes {Maintenance space} other {{setting}}}",
       "nothing": "{setting, select, outputs {Everything} uses {Everything} cadence {The feed’s own} perMinute {The publisher’s limit} databaseBytes {No limit} databaseWritesPerDay {No limit} deviceWritesPerDay {No limit} downloadPerDay {No limit} reserveBytes {A tenth of the database size} area {No area} digest {None} previous {None} definition {None} other {Not set}}"
     },
     "lost": {

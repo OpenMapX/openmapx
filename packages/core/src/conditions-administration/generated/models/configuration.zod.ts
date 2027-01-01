@@ -40,6 +40,18 @@ export const configurationCapacityArea3ItemMax = 90;
 export const configurationCapacityDatabaseBytesExclusiveMin = 0;
 export const configurationCapacityDatabaseBytesMax = 9007199254740991;
 
+export const configurationCapacityPeerEgressPerDayExclusiveMin = 0;
+export const configurationCapacityPeerEgressPerDayMax = 9007199254740991;
+
+export const configurationCapacityMaintenanceBytesExclusiveMin = 0;
+export const configurationCapacityMaintenanceBytesMax = 9007199254740991;
+
+export const configurationCapacityPeakMemoryBytesExclusiveMin = 0;
+export const configurationCapacityPeakMemoryBytesMax = 9007199254740991;
+
+export const configurationCapacityCpuMsPerDayExclusiveMin = 0;
+export const configurationCapacityCpuMsPerDayMax = 9007199254740991;
+
 export const configurationCapacityReserveBytesExclusiveMin = 0;
 export const configurationCapacityReserveBytesMax = 9007199254740991;
 
@@ -142,6 +154,26 @@ export const Configuration = zod.object({
         .int()
         .gt(configurationCapacityDatabaseBytesExclusiveMin)
         .max(configurationCapacityDatabaseBytesMax)
+        .optional(),
+      peerEgressPerDay: zod
+        .int()
+        .gt(configurationCapacityPeerEgressPerDayExclusiveMin)
+        .max(configurationCapacityPeerEgressPerDayMax)
+        .optional(),
+      maintenanceBytes: zod
+        .int()
+        .gt(configurationCapacityMaintenanceBytesExclusiveMin)
+        .max(configurationCapacityMaintenanceBytesMax)
+        .optional(),
+      peakMemoryBytes: zod
+        .int()
+        .gt(configurationCapacityPeakMemoryBytesExclusiveMin)
+        .max(configurationCapacityPeakMemoryBytesMax)
+        .optional(),
+      cpuMsPerDay: zod
+        .int()
+        .gt(configurationCapacityCpuMsPerDayExclusiveMin)
+        .max(configurationCapacityCpuMsPerDayMax)
         .optional(),
       reserveBytes: zod
         .int()

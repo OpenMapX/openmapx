@@ -37,6 +37,18 @@ export const rollbackChangeCapacityAreaOne3ItemMax = 90;
 export const rollbackChangeCapacityDatabaseBytesOneExclusiveMin = 0;
 export const rollbackChangeCapacityDatabaseBytesOneMax = 9007199254740991;
 
+export const rollbackChangeCapacityPeerEgressPerDayOneExclusiveMin = 0;
+export const rollbackChangeCapacityPeerEgressPerDayOneMax = 9007199254740991;
+
+export const rollbackChangeCapacityMaintenanceBytesOneExclusiveMin = 0;
+export const rollbackChangeCapacityMaintenanceBytesOneMax = 9007199254740991;
+
+export const rollbackChangeCapacityPeakMemoryBytesOneExclusiveMin = 0;
+export const rollbackChangeCapacityPeakMemoryBytesOneMax = 9007199254740991;
+
+export const rollbackChangeCapacityCpuMsPerDayOneExclusiveMin = 0;
+export const rollbackChangeCapacityCpuMsPerDayOneMax = 9007199254740991;
+
 export const rollbackChangeCapacityReserveBytesOneExclusiveMin = 0;
 export const rollbackChangeCapacityReserveBytesOneMax = 9007199254740991;
 
@@ -150,6 +162,42 @@ export const Rollback = zod.object({
               .int()
               .gt(rollbackChangeCapacityDatabaseBytesOneExclusiveMin)
               .max(rollbackChangeCapacityDatabaseBytesOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        peerEgressPerDay: zod
+          .union([
+            zod
+              .int()
+              .gt(rollbackChangeCapacityPeerEgressPerDayOneExclusiveMin)
+              .max(rollbackChangeCapacityPeerEgressPerDayOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        maintenanceBytes: zod
+          .union([
+            zod
+              .int()
+              .gt(rollbackChangeCapacityMaintenanceBytesOneExclusiveMin)
+              .max(rollbackChangeCapacityMaintenanceBytesOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        peakMemoryBytes: zod
+          .union([
+            zod
+              .int()
+              .gt(rollbackChangeCapacityPeakMemoryBytesOneExclusiveMin)
+              .max(rollbackChangeCapacityPeakMemoryBytesOneMax),
+            zod.null(),
+          ])
+          .optional(),
+        cpuMsPerDay: zod
+          .union([
+            zod
+              .int()
+              .gt(rollbackChangeCapacityCpuMsPerDayOneExclusiveMin)
+              .max(rollbackChangeCapacityCpuMsPerDayOneMax),
             zod.null(),
           ])
           .optional(),

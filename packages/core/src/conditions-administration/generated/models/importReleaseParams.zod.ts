@@ -11,7 +11,7 @@ export const importReleaseParamsReasonMin = 1;
 export const importReleaseParamsReasonMax = 1000;
 
 export const importReleaseParamsReasonRegExp = new RegExp("\\S");
-export const importReleaseParamsRequestRegExp = new RegExp("^[\\w-]{16,64}$");
+export const importReleaseParamsRequestRegExp = new RegExp("^[\\w-]{16,63}$");
 
 export const ImportReleaseParams = zod.object({
   actor: zod
