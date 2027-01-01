@@ -1,6 +1,6 @@
 -- OpenConditions' traffic-flow tile function, everything it calls and the
 -- function that grants its consumers' roles, copied from OpenConditions'
--- migrations (packages/core/drizzle at 2e0c0a0d). The tables it reads
+-- migrations (packages/core/drizzle at 28ea5f52f). The tables it reads
 -- and their indexes come from 0000_baseline.sql; the functions
 -- come from 0001_database_objects.sql, with the REVOKE that follows it there, without
 -- their comments, and with their schema renamed from conditions to
@@ -8,6 +8,17 @@
 -- name. The ingest service calls grant_consumer_roles() after every migrate.
 CREATE TABLE "flow_provider"."public_license_policy" (
 	"license" text PRIMARY KEY NOT NULL
+);
+CREATE TABLE "flow_provider"."road_graph_state" (
+	"singleton" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"generation" text NOT NULL,
+	"status" text DEFAULT 'ready' NOT NULL,
+	"regions" jsonb NOT NULL,
+	"highway_classes" jsonb NOT NULL,
+	"pbf_provenance" jsonb NOT NULL,
+	"imported_at" timestamp with time zone NOT NULL,
+	"activated_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "road_graph_state_singleton_check" CHECK ("flow_provider"."road_graph_state"."singleton" IS TRUE)
 );
 CREATE TABLE "flow_provider"."road_segment" (
 	"segment_id" text PRIMARY KEY NOT NULL,
@@ -41,6 +52,7 @@ CREATE TABLE "flow_provider"."segment_speed" (
 	"field_lineage_complete" jsonb,
 	"permission_licenses" text[],
 	"observed_at" timestamp with time zone,
+	"expires_at" timestamp with time zone,
 	CONSTRAINT "segment_speed_pkey" PRIMARY KEY("segment_id","from_fraction","to_fraction"),
 	CONSTRAINT "segment_speed_extent_check" CHECK (0 <= "flow_provider"."segment_speed"."from_fraction" AND "flow_provider"."segment_speed"."from_fraction" <= "flow_provider"."segment_speed"."to_fraction" AND "flow_provider"."segment_speed"."to_fraction" <= 1),
 	CONSTRAINT "segment_speed_los_check" CHECK ("los" IN ('free_flow', 'heavy', 'queuing', 'stationary', 'blocked', 'unknown')),
@@ -72,9 +84,11 @@ CREATE TABLE "flow_provider"."source" (
 	"rights" jsonb,
 	"effective_policy" jsonb DEFAULT '{"permissions":{"display":"unknown","redistribute":"unknown","derive":"unknown","retain":"unknown","commercial":"unknown"},"duties":{"attributionRequired":null,"changeNotice":null,"shareAlike":false,"notices":[]},"denied":[],"hold":null}'::jsonb NOT NULL,
 	"effective_reason" text DEFAULT 'declared' NOT NULL,
+	"policy_generation" bigint DEFAULT 0 NOT NULL,
 	"effective_since" timestamp with time zone DEFAULT now() NOT NULL,
 	"withheld" text[] GENERATED ALWAYS AS (array_remove(ARRAY[CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' THEN 'read' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,redistribute}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{duties,shareAlike}' = 'true' THEN 'share' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,retain}' = 'no' OR "effective_policy" #>> '{permissions,redistribute}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{duties,shareAlike}' = 'true' THEN 'copy' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,derive}' = 'no' THEN 'derive' END, CASE WHEN "effective_policy" #>> '{permissions,display}' = 'no' OR "effective_policy" #>> '{permissions,redistribute}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{permissions,derive}' IS DISTINCT FROM 'yes' OR "effective_policy" #>> '{duties,shareAlike}' = 'true' THEN 'share_derived' END, CASE WHEN "effective_policy" #>> '{permissions,retain}' = 'no' THEN 'keep' END]::text[], NULL)) STORED NOT NULL,
 	"copy_withheld_since" timestamp with time zone,
+	"pending_removal" jsonb,
 	"fusion_withheld" text[],
 	"fusion_tier" text,
 	"fusion_licenses" text,
@@ -148,8 +162,12 @@ RETURNS boolean LANGUAGE sql STABLE PARALLEL SAFE AS $$
 $$;
 CREATE FUNCTION flow_provider.segment_speeds_current()
 RETURNS boolean LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT EXISTS (SELECT 1 FROM flow_provider.segment_speed_publication
-                  WHERE published_at > now() - interval '15 minutes')
+  SELECT EXISTS (
+    SELECT 1 FROM flow_provider.segment_speed_publication p
+      JOIN flow_provider.road_graph_state g ON g.singleton AND g.status = 'ready'
+        AND g.generation = p.graph_generation
+     WHERE p.published_at <= statement_timestamp()
+       AND p.published_at > statement_timestamp() - interval '15 minutes')
      AND NOT flow_provider.instance_is_held();
 $$;
 CREATE FUNCTION flow_provider.segment_flow(z integer, x integer, y integer, query_params json)
@@ -167,9 +185,11 @@ BEGIN
       ST_AsMVTGeom(ST_Transform(CASE WHEN sp.segment_id IS NULL THEN s.geom ELSE ST_LineSubstring(s.geom, sp.from_fraction, sp.to_fraction) END, 3857), bounds, 4096, 64, true) AS geom
     FROM flow_provider.road_segment s
     LEFT JOIN flow_provider.segment_speed sp ON speeds_current AND sp.segment_id = s.segment_id
+      AND sp.expires_at > statement_timestamp()
       AND flow_provider.flow_public_licenses(sp.permission_licenses)
       AND NOT EXISTS (SELECT 1 FROM flow_provider.source scope_source
-        WHERE scope_source.id = ANY(sp.contributing) AND scope_source.withheld @> '{share_derived}')
+        WHERE scope_source.id = ANY(sp.contributing)
+          AND (scope_source.pending_removal IS NOT NULL OR scope_source.withheld @> '{share_derived}'))
     WHERE s.min_zoom <= z AND s.geom && ST_Transform(bounds, 4326)
   ) t WHERE t.geom IS NOT NULL;
   RETURN COALESCE(mvt, ''::bytea);
@@ -180,6 +200,7 @@ SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openmapx_tiles_owner') THEN
     GRANT USAGE ON SCHEMA "flow_provider" TO openmapx_tiles_owner;
+    GRANT SELECT (singleton, status, generation) ON "flow_provider"."road_graph_state" TO openmapx_tiles_owner;
     GRANT SELECT ON "flow_provider"."road_segment", "flow_provider"."segment_speed",
       "flow_provider"."segment_speed_publication", "flow_provider"."source",
       "flow_provider"."public_license_policy", "flow_provider"."instance_identity",
@@ -195,10 +216,11 @@ BEGIN
     GRANT SELECT ON "flow_provider"."__drizzle_migrations", "flow_provider"."source",
       "flow_provider"."feature", "flow_provider"."feature_component", "flow_provider"."offer",
       "flow_provider"."feature_canonical", "flow_provider"."observation",
-      "flow_provider"."observation_rollup_progress", "flow_provider"."source_status",
+      "flow_provider"."observation_descriptor", "flow_provider"."observation_rollup_progress", "flow_provider"."source_status",
       "flow_provider"."source_poll_attempt", "flow_provider"."event_publication",
       "flow_provider"."secrets_key_check", "flow_provider"."instance_identity",
-      "flow_provider"."instance_recovery" TO openconditions_contributions;
+      "flow_provider"."instance_recovery", "flow_provider"."federation_tombstone", "flow_provider"."source_authority",
+      "flow_provider"."source_evidence" TO openconditions_contributions;
     GRANT INSERT ON "flow_provider"."situation_revision" TO openconditions_contributions;
     GRANT SELECT, INSERT ON "flow_provider"."issuer_key", "flow_provider"."spent_token",
       "flow_provider"."report_evidence", "flow_provider"."sub_claim", "flow_provider"."contributor_receipt",
@@ -213,22 +235,28 @@ BEGIN
       "flow_provider"."observation_latest" TO openconditions_contributions;
   END IF;
   IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openconditions_federation') THEN
-    GRANT USAGE ON SCHEMA flow_provider TO openconditions_federation;
+    GRANT USAGE ON SCHEMA conditions TO openconditions_federation;
     GRANT SELECT ON flow_provider.__drizzle_migrations, flow_provider.instance_identity,
       flow_provider.secrets_key_check, flow_provider.archive_file, flow_provider.source,
       flow_provider.source_status, flow_provider.source_poll_attempt, flow_provider.observation_rollup_progress,
-      flow_provider.event_publication, flow_provider.instance_recovery
+      flow_provider.event_publication, flow_provider.instance_recovery, flow_provider.source_evidence
       TO openconditions_federation;
-    GRANT SELECT, INSERT, DELETE, TRUNCATE ON flow_provider.federation_outbox TO openconditions_federation;
+    GRANT SELECT, INSERT, DELETE, TRUNCATE ON flow_provider.federation_outbox,
+      flow_provider.federation_erasure TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_journal,
       flow_provider.federation_subscription, flow_provider.federation_blocklist TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE ON flow_provider.federation_instance_key,
       flow_provider.federation_peer_capabilities, flow_provider.federation_peer_health,
       flow_provider.federation_tombstone, flow_provider.source_authority, flow_provider.peer_history,
       flow_provider.federation_settings TO openconditions_federation;
-    GRANT SELECT, INSERT, DELETE ON flow_provider.federation_peer_key TO openconditions_federation;
+    GRANT SELECT, INSERT, DELETE ON flow_provider.federation_peer_key, flow_provider.federation_nonce
+      TO openconditions_federation;
+    GRANT SELECT (source_id, review, blocked, generation), UPDATE (blocked, generation, updated_at) ON flow_provider.source_approval
+      TO openconditions_federation;
+    GRANT UPDATE (outcome, finished_at, error) ON flow_provider.source_poll_attempt
+      TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_grant, flow_provider.peer_grant,
-      flow_provider.peer_member, flow_provider.peer_record, flow_provider.peer_series,
+      flow_provider.peer_member, flow_provider.peer_mark, flow_provider.peer_record, flow_provider.peer_series,
       flow_provider.peer_reading, flow_provider.peer_event, flow_provider.peer_event_gap
       TO openconditions_federation;
     GRANT SELECT ON flow_provider.situation_position_seq, flow_provider.feature_position_seq,
@@ -238,6 +266,8 @@ BEGIN
       TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE ON flow_provider.source_publication, flow_provider.binding_queue
       TO openconditions_federation;
+    GRANT UPDATE (snapshot) ON flow_provider.situation_revision, flow_provider.feature_revision,
+      flow_provider.offer_revision, flow_provider.federation_outbox TO openconditions_federation;
     GRANT SELECT, INSERT, DELETE ON flow_provider.situation_revision, flow_provider.feature_revision,
       flow_provider.offer_revision, flow_provider.record_relation, flow_provider.situation_effect,
       flow_provider.feature_canonical TO openconditions_federation;
@@ -249,6 +279,18 @@ BEGIN
       TO openconditions_federation;
     GRANT SELECT (key_id, reputation_alpha, reputation_beta, corroborated_count),
       UPDATE (reputation_alpha, reputation_beta, corroborated_count) ON flow_provider.reporter
+      TO openconditions_federation;
+    GRANT SELECT, UPDATE, DELETE ON flow_provider.derivation_gate TO openconditions_federation;
+    GRANT SELECT, DELETE ON flow_provider.observation_descriptor, flow_provider.observation_rollup_hourly,
+      flow_provider.observation_rollup_daily, flow_provider.observation_revision,
+      flow_provider.record_binding, flow_provider.record_segment, flow_provider.sensor_segment,
+      flow_provider.sensor_match_failure, flow_provider.sensor_baseline, flow_provider.segment_observation,
+      flow_provider.segment_speed, flow_provider.segment_profile, flow_provider.travel_time_binding,
+      flow_provider.travel_time_speed TO openconditions_federation;
+    GRANT DELETE ON flow_provider.archive_file, flow_provider.federation_tombstone,
+      flow_provider.binding_queue TO openconditions_federation;
+    GRANT SELECT, INSERT (id, revision, restricted_revision),
+      UPDATE (revision, restricted_revision, updated_at) ON flow_provider.instance_state
       TO openconditions_federation;
   END IF;
 END;
