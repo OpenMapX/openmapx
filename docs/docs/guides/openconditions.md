@@ -33,7 +33,7 @@ openmapx ext install openconditions \
   --set instanceId=maps.example.org
 ```
 
-Check that `openconditions-ingest` and `openconditions-contributions-api` start and the `openconditions` and `crowd-reports` integrations load. The host refreshes a running Data Manager when a road conditions endpoint or credential changes. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](../administration/community-extensions.md#preview-admission-and-failures).
+On a fresh installation, let the primary ingest service initialize the database before enabling the second ingest process. Check that `openconditions-ingest` and `openconditions-contributions-api` start and the `openconditions` and `crowd-reports` integrations load. The host refreshes a running Data Manager when a road conditions endpoint or credential changes. Wait for the command to finish before starting a data job. If it stops early, [recover the extension](../administration/community-extensions.md#preview-admission-and-failures).
 
 ### Choose feeds {/* #check-the-feeds */}
 
@@ -52,6 +52,14 @@ Sign in as an administrator and open **Admin → Data → OpenConditions**. The 
 If something else changed since the preview, nothing is applied and you get the current one to read. The same goes for credentials and paused feeds that somebody else changed while you looked at them. Restrictions take effect before the rest of a change is tried.
 
 If the answer to any of these actions is lost, the page says that the outcome is unknown and sends nothing more until you choose **Look up the result**. You can look again as often as you like. If you close the dialog first, the question stays at the top of the page.
+
+A pending decision can already restrict what leaves the instance. Check again after the trial. If the original process has stopped and the decision is still pending, use the preview token shown on the page to close the attempt on the host. Replace `PREVIEW_TOKEN` with that value.
+
+```bash
+docker exec openmapx-openconditions-ingest node dist/instance.js interrupt PREVIEW_TOKEN --reason "original process stopped"
+```
+
+Look up the decision again. The restrictions stay in force. Preview the remaining changes before you apply them.
 
 You can also set an account's credentials as variables of the service in the [private environment file](../install/managing-services.md#configuring-a-service). Use one of the two ways for an account. If both supply values, the service uses neither.
 
@@ -94,7 +102,9 @@ The [`instance` command](https://github.com/OpenConditions/openconditions/blob/m
 | Release a restored instance                 | You confirm what only the host can show, such as that the earlier installation no longer runs.                          |
 | Import a release bundle larger than 128 MiB | The page doesn't accept more.                                                                                           |
 
-**Status** says when the export is missing or older than your last decision. Make the recovery key once and keep it in your password manager, away from this host and from the export:
+**Status** compares the recorded export revision with the current revision. Check the copy away from the host separately. Keep an independent log of restrictions, revoked credentials, erasures and blocks even when the revisions match.
+
+Make the recovery key once and keep it in your password manager, away from this host and from the export.
 
 ```bash
 umask 077
@@ -104,12 +114,23 @@ openssl rand -hex 32 > recovery-key
 Then save the setup from a private directory. The commands copy the key into the container for this one export and remove both files from it again.
 
 ```bash
-ingest=openmapx-openconditions-ingest
-docker exec -i "$ingest" sh -c 'umask 077; cat > /tmp/recovery-key' < recovery-key
-docker exec "$ingest" node dist/instance.js setup export --out /tmp/setup --recovery-key /tmp/recovery-key --reason "weekly copy"
-docker exec "$ingest" cat /tmp/setup > "setup-$(date +%F)"
-docker exec "$ingest" rm /tmp/setup /tmp/recovery-key
+(
+  set -eu
+  umask 077
+  ingest=openmapx-openconditions-ingest
+  copy=$(mktemp -d ./setup.XXXXXXXX)
+  work=$(docker exec "$ingest" mktemp -d /tmp/setup.XXXXXXXX)
+  trap 'docker exec "$ingest" rm -f "$work/key" "$work/export" && docker exec "$ingest" rmdir "$work"' EXIT
+  docker exec -i "$ingest" sh -c 'umask 077; cat > "$1"' sh "$work/key" < recovery-key
+  docker exec "$ingest" node dist/instance.js setup export --out "$work/export" --recovery-key "$work/key" --reason "weekly copy"
+  docker exec "$ingest" node dist/instance.js setup verify "$work/export" --recovery-key "$work/key"
+  docker exec "$ingest" cat "$work/export" > "$copy/setup"
+  docker exec "$ingest" cat "$work/export" | cmp - "$copy/setup"
+  printf 'Verified %s/setup\n' "$copy"
+)
 ```
+
+Check for `Verified` and the file path. Store that copy away from the host, separate from the key. If the command stops early, check for files left in the temporary directory and repeat with a fresh export. A matching revision alone cannot confirm that your copy arrived.
 
 An OpenMapX [instance backup](../administration/backup-and-restore.md) holds the whole database with these decisions. The setup export is for the case that no backup can be restored. The [OpenConditions guide](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#restore-the-setup) explains how to restore one.
 
@@ -117,7 +138,7 @@ An OpenMapX [instance backup](../administration/backup-and-restore.md) holds the
 
 A restored database doesn't know what you denied, revoked or erased after the backup was made. OpenConditions therefore holds itself after every restore: it contacts no publisher and shows no data. **Status** says what it was restored from and what it waits for.
 
-1. Repeat later denials under **Feeds** and revoked credentials under **Credentials**. Repeat erasures and blocked peers [on the host](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#have-the-instance-go-on).
+1. Check your independent log starting before the replay time shown in **Status**. Include requests already in progress at that time. Repeat later denials under **Feeds** and revoked credentials under **Credentials**. Repeat erasures and blocked peers [on the host](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#have-the-instance-go-on).
 2. Make sure that no other copy of this installation runs.
 3. Confirm both and release the instance:
 
@@ -305,9 +326,10 @@ Releases after 0.12.0 need an empty database. They can't read one of 0.12.0 or e
 
 Keep your database and instance ID. Read the [release notes](https://github.com/OpenConditions/openconditions/releases) for every version you pass and [back up the host](../administration/backup-and-restore.md).
 
-1. Schedule downtime. Stop the second ingest process, federation, contributions and other clients of the OpenConditions database, including clients outside the stack. Stop primary ingest last. Keep readers and writers stopped during migration.
-2. Start the new primary ingest service on its own. It runs migrations at startup. Check its logs for a completed migration and confirm it has accepted the installed release. A running process can still be waiting for recovery or have its importers halted. Resolve that condition before reconnecting clients.
-3. Start the other services from the matching release and check **Status** for each process. If a service refuses the release, leave affected clients stopped and check its logs. After restoring a backup, follow [After a restore](#after-a-restore).
+1. Schedule downtime. Stop automatic restarts, the second ingest process, federation and contributions. [Save the setup](#on-the-host) and check the copy. Stop primary ingest last. Close all database clients, including idle connections and clients outside the stack. Leave PostgreSQL running.
+2. If the release notes specify a supported schema change, follow the [stopped migration procedure](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#upgrading) with the new ingest image, setup file and recovery key. Wait for `Schema and setup verified`. Startup checks an existing database and refuses an unexpected schema.
+3. Start the new primary ingest service on its own. Confirm it has accepted the installed release. Resolve any recovery hold or halted importers before reconnecting clients. After restoring a backup, follow [After a restore](#after-a-restore).
+4. Start the other services from the matching release and check **Status** for each process. If a service refuses the release, leave affected clients stopped and check its logs.
 
 Approvals, feed settings and entered credentials stay. Afterwards open **Admin → Data → OpenConditions → Status**. A feed whose terms or requests changed waits for your review. A new image brings its own importers unless you chose **Keep this release** under **Importers**.
 
