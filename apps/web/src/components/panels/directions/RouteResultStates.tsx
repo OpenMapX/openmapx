@@ -7,6 +7,7 @@ import Typography from "@mui/material/Typography";
 import { isApiClientError } from "@openmapx/core";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { ResultNotice } from "@/components/ui/ResultNotice";
 import { BRAND } from "@/integration-api/runtime/theme";
 
 export const GROUND_FALLBACK_MODES = ["walking", "cycling", "driving", "motorcycle"] as const;
@@ -19,6 +20,9 @@ export interface PlanState<T> {
   status: PlanStatus;
   data: T | undefined;
   error: unknown;
+  /** The latest request failed and `data` is an earlier answer to the same one. */
+  outdated: boolean;
+  retrying: boolean;
   retry: () => void;
 }
 
@@ -33,22 +37,25 @@ interface PlanQuery<T> {
 
 /**
  * A planner query's state: loading until it has an answer (and again while a
- * failed plan retries), then its error, an empty answer, or ready.
+ * failed plan retries), then its error, an empty answer, or ready. An answer
+ * stays when a later request for the same trip fails.
  */
 export function planState<T>(query: PlanQuery<T>, isEmpty: (data: T) => boolean): PlanState<T> {
   const { data, isLoading, isError, isFetching } = query;
   const status: PlanStatus =
-    isLoading || (isError && isFetching) || (!data && !isError)
+    isLoading || (!data && (!isError || isFetching))
       ? "loading"
-      : isError
+      : !data
         ? "error"
-        : data && isEmpty(data)
+        : isEmpty(data)
           ? "empty"
           : "ready";
   return {
     status,
     data,
     error: query.error,
+    outdated: isError && data !== undefined,
+    retrying: isError && Boolean(isFetching),
     retry: () => void query.refetch?.(),
   };
 }
@@ -163,10 +170,11 @@ export function RouteResultStates({
   recovery,
   children,
 }: {
-  state: Pick<PlanState<unknown>, "status" | "error" | "retry">;
+  state: Omit<PlanState<unknown>, "data">;
   recovery: RouteRecoveryActions;
   children?: ReactNode;
 }) {
+  const tc = useTranslations("common");
   switch (state.status) {
     case "loading":
       return (
@@ -182,6 +190,21 @@ export function RouteResultStates({
     case "empty":
       return <NoRoutesFound actions={recovery} />;
     case "ready":
-      return <>{children}</>;
+      return (
+        <>
+          {state.outdated && (
+            <Box sx={{ px: 2, py: 1 }}>
+              <ResultNotice
+                tone="info"
+                action={{ label: tc("retry"), kind: "retry", onClick: state.retry }}
+                pending={state.retrying}
+              >
+                {tc("refreshFailed")}
+              </ResultNotice>
+            </Box>
+          )}
+          {children}
+        </>
+      );
   }
 }

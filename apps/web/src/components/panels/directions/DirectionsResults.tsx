@@ -56,7 +56,7 @@ export function DirectionsResults({
 
   if (mode === "ride") {
     // Ride mode plans the road route like driving; only its results area differs.
-    const route = ground.directionsQuery.isError ? undefined : ground.directions.data?.routes[0];
+    const route = ground.directions.data?.routes[0];
     return (
       <>
         {missingStopNote}
@@ -117,8 +117,14 @@ export function DirectionsResults({
               replanOptions={transit.replanOptions}
               plan={chain.data}
               onSegmentDetails={(index) => {
-                const itinerary = chain.data?.segments[index]?.itinerary;
-                if (itinerary) details.openTransit({ identity: transit.queryIdentity, itinerary });
+                const opened = chain.data?.segments[index];
+                if (!opened) return;
+                const { itinerary, fromIndex, toIndex } = opened;
+                details.openTransit({
+                  identity: transit.queryIdentity,
+                  itinerary,
+                  segment: { fromIndex, toIndex },
+                });
               }}
               waypointLabels={waypoints.map((wp) => wp.label)}
             />

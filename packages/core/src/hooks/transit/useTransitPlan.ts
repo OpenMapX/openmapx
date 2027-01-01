@@ -1,3 +1,4 @@
+import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
 import type { TripPlan } from "@openmapx/mobility-core/transit";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -48,11 +49,41 @@ interface UseTransitPlanParams {
   rentalInstance?: string;
 }
 
-/** Floor a Date to the nearest minute so queries within the same minute share a cache key. */
-function floorToMinute(iso: string): string {
-  return `${iso.slice(0, 16)}:00Z`;
+/** The time of a search that leaves now, which reads the clock when it runs. */
+const NOW = "now";
+
+/** How long an answer is good for. */
+const PLAN_STALE_MS = 120_000;
+
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** A plan with the minute it was searched for, when that was the current one. */
+type SearchedPlan = MobilityEnvelope<TripPlan> & { searchedFor?: string };
+
+function currentMinute(): string {
+  return `${new Date().toISOString().slice(0, 16)}:00Z`;
 }
 
+/** Search again once the first connection has left, and no sooner than the answer is old. */
+function nextSearchDelay(state: {
+  data?: SearchedPlan;
+  dataUpdatedAt: number;
+  errorUpdatedAt: number;
+}): number | false {
+  const departures = (state.data?.data.itineraries ?? [])
+    .map((itinerary) => Date.parse(itinerary.startTime))
+    .filter(Number.isFinite);
+  if (!departures.length) return false;
+  const old = Math.max(state.dataUpdatedAt, state.errorUpdatedAt) + PLAN_STALE_MS;
+  const wait = Math.max(old, Math.min(...departures)) - Date.now();
+  return Math.min(Math.max(wait, 1_000), MAX_TIMER_MS);
+}
+
+/**
+ * Transit connections between two points. Without a time they leave now: that
+ * is one search, which keeps its answer until a newer one arrives and runs
+ * again when its connections start to leave.
+ */
 export function useTransitPlan({
   origin,
   destination,
@@ -78,24 +109,19 @@ export function useTransitPlan({
   rentalSource,
   rentalInstance,
 }: UseTransitPlanParams): MobilityEnvelopeQueryResult<TripPlan> {
-  // When no explicit time is set, floor "now" to the current minute so that
-  // React Query can serve cached results for up to staleTime (2 min) instead
-  // of treating every refetch as a new query due to a fresh timestamp.
-  const explicitTime = arriveBy ?? departAt;
-  const unpagedTime = explicitTime ?? floorToMinute(new Date().toISOString());
   // A page token is signed against the request that issued it, time included.
-  // Earlier/later requests therefore reuse the minute the unpaged search ran at
-  // instead of drifting to the current one; a fresh unpaged search re-anchors.
-  const [retainedTime, setRetainedTime] = useState(unpagedTime);
-  if (!pageToken && retainedTime !== unpagedTime) setRetainedTime(unpagedTime);
-  const effectiveTime = pageToken && !explicitTime ? retainedTime : unpagedTime;
+  // Earlier and later connections are therefore asked for with the minute the
+  // list they continue was searched for.
+  const [listedFor, setListedFor] = useState<string>();
+  const time = arriveBy ?? departAt ?? (pageToken ? listedFor : undefined) ?? NOW;
+  const leavesNow = !reference && time === NOW;
 
   const search: TransitPlanParams | undefined =
     origin && destination
       ? {
           origin,
           destination,
-          time: effectiveTime,
+          time,
           arriveBy: Boolean(arriveBy),
           numItineraries,
           lang,
@@ -116,20 +142,27 @@ export function useTransitPlan({
           rentalInstance,
         }
       : undefined;
-  const query = useQuery({
+  const query = useQuery<SearchedPlan>({
     queryKey: reference
       ? transitPlanQueryKey({ kind: "reference", params: reference })
       : search
         ? transitPlanQueryKey({ kind: "search", params: search })
-        : ["transit-plan", "incomplete", origin, destination, effectiveTime],
-    queryFn: ({ signal }) => {
+        : ["transit-plan", "incomplete", origin, destination, time],
+    queryFn: async ({ signal }) => {
       if (reference) return fetchReferencedTransitPlan(reference, undefined, { signal });
       if (!search) throw new Error("Origin and destination required");
-      return fetchTransitPlan(search, undefined, { signal });
+      if (!leavesNow) return fetchTransitPlan(search, undefined, { signal });
+      const searchedFor = currentMinute();
+      const plan = await fetchTransitPlan({ ...search, time: searchedFor }, undefined, { signal });
+      return { ...plan, searchedFor };
     },
     enabled: enabled && origin !== null && destination !== null,
-    staleTime: 120_000,
-    gcTime: 600_000,
+    staleTime: PLAN_STALE_MS,
+    // An old answer to "now" is no start for a search somebody comes back to.
+    gcTime: leavesNow ? PLAN_STALE_MS : 600_000,
+    refetchInterval: (plan) => leavesNow && nextSearchDelay(plan.state),
   });
+  const searchedFor = query.data?.searchedFor;
+  if (!pageToken && listedFor !== searchedFor) setListedFor(searchedFor);
   return wrapMobilityEnvelope(query);
 }
