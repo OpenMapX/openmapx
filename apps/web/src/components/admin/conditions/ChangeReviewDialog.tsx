@@ -275,8 +275,8 @@ function withRestored(
 }
 
 const MANY_FEEDS = 3;
-/** The blocker that stands for a trial of the change in the service's processes. */
-const TRIAL = "preflight";
+/** The blocker of a change whose rest was being tried when the service was asked. */
+const UNDECIDED = "undecided";
 
 /**
  * The one way a change reaches the service: what it comes to, then the reason,
@@ -397,10 +397,10 @@ export function ChangeReviewDialog({
   };
 
   const refused = outcome ? decisionBlockers(outcome) : [];
-  // The service keeps what is taken away on record before it tries the rest, and
-  // calls a trial that failed and one that still runs the same.
+  // The service keeps what is taken away on record before it tries the rest. It stays
+  // undecided if the service stopped meanwhile, so the page cannot promise an end.
   const maybeTrying =
-    outcome?.outcome === "restricted" && refused.some(({ code: why }) => why === TRIAL);
+    outcome?.outcome === "restricted" && refused.some(({ code: why }) => why === UNDECIDED);
   return (
     <Dialog open onClose={onClose} busy={pending} maxWidth="md" fullWidth scroll="paper">
       <DialogHeader title={title} onClose={onClose} closeDisabled={pending} />

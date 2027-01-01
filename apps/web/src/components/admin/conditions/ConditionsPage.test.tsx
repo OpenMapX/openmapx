@@ -536,7 +536,7 @@ describe("the review of a change", () => {
       result: {
         blockers: [
           {
-            code: "preflight",
+            code: "undecided",
             message: "the rest of it was not decided",
             remedy: "look again in a minute",
           },
@@ -550,7 +550,7 @@ describe("the review of a change", () => {
     expect(
       await within(dialog).findByText(/The service may still be trying the rest/),
     ).toBeVisible();
-    expect(within(dialog).getByText(/failed or has not finished/)).toBeVisible();
+    expect(within(dialog).getByText(/The rest of the change is not decided yet/)).toBeVisible();
     await user.click(button("Look again", within(dialog)));
     expect(await within(dialog).findByText(/^Nothing new at /)).toBeVisible();
     replies[look] = () => Response.json(sample.decisions[0]);
