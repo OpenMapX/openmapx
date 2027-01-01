@@ -5780,7 +5780,7 @@ export type ApplyConditionsChange503 = {
 };
 
 /**
- * decided: the recorded decision. running: work is under way here and any decision shown is already in force. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive.
+ * decided: the recorded decision. running: local work or an unsettled activation. Any restriction shown is in force. If the owner stopped, settle the activation on the host. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive.
  */
 export type GetConditionsAttempt200State =
   (typeof GetConditionsAttempt200State)[keyof typeof GetConditionsAttempt200State];
@@ -6358,7 +6358,7 @@ export type GetConditionsAttempt200Decision = {
 };
 
 export type GetConditionsAttempt200 = {
-  /** decided: the recorded decision. running: work is under way here and any decision shown is already in force. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive. */
+  /** decided: the recorded decision. running: local work or an unsettled activation. Any restriction shown is in force. If the owner stopped, settle the activation on the host. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive. */
   state: GetConditionsAttempt200State;
   decision?: GetConditionsAttempt200Decision;
 };
@@ -17079,7 +17079,7 @@ export type GetConditionsStatus200FeedsItem = {
 };
 
 /**
- * The last setup export: not current once anything was decided since
+ * Last verified local setup file. exportedAt starts the replay window. current compares instance revisions only. Reconcile trust, blocks and erasures separately.
  */
 export type GetConditionsStatus200Setup = {
   exportedAt: string;
@@ -17774,12 +17774,12 @@ export type GetConditionsStatus200 = {
   unreadable?: string;
   previous?: GetConditionsStatus200Previous;
   staged?: GetConditionsStatus200Staged;
-  image: GetConditionsStatus200Image;
+  image?: GetConditionsStatus200Image;
   trust?: GetConditionsStatus200Trust;
   withdrawn: GetConditionsStatus200WithdrawnItem[];
   roles: GetConditionsStatus200RolesItem[];
   feeds: GetConditionsStatus200FeedsItem[];
-  /** The last setup export: not current once anything was decided since */
+  /** Last verified local setup file. exportedAt starts the replay window. current compares instance revisions only. Reconcile trust, blocks and erasures separately. */
   setup?: GetConditionsStatus200Setup;
   /** How far a restored installation is; absent for any other */
   recovery?: GetConditionsStatus200Recovery;

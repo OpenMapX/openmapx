@@ -119,12 +119,14 @@ export const InstanceStatus = zod.object({
       publisher: zod.string().optional(),
     })
     .optional(),
-  image: zod.object({
-    digest: zod.string().regex(instanceStatusImageDigestRegExp),
-    sequence: zod.int().min(instanceStatusImageSequenceMin).max(instanceStatusImageSequenceMax),
-    origin: zod.enum(["image", "publisher"]).optional(),
-    publisher: zod.string().optional(),
-  }),
+  image: zod
+    .object({
+      digest: zod.string().regex(instanceStatusImageDigestRegExp),
+      sequence: zod.int().min(instanceStatusImageSequenceMin).max(instanceStatusImageSequenceMax),
+      origin: zod.enum(["image", "publisher"]).optional(),
+      publisher: zod.string().optional(),
+    })
+    .optional(),
   trust: zod
     .object({
       current: zod.boolean(),
@@ -245,7 +247,9 @@ export const InstanceStatus = zod.object({
       current: zod.boolean(),
     })
     .optional()
-    .describe("The last setup export: not current once anything was decided since"),
+    .describe(
+      "Last verified local setup file. exportedAt starts the replay window. current compares instance revisions only. Reconcile trust, blocks and erasures separately.",
+    ),
   recovery: zod
     .object({
       state: zod.enum(["held", "rebuilding", "complete"]),

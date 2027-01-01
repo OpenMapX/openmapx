@@ -50617,7 +50617,7 @@
                         "running",
                         "none"
                       ],
-                      "description": "decided: the recorded decision. running: work is under way here and any decision shown is already in force. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive."
+                      "description": "decided: the recorded decision. running: local work or an unsettled activation. Any restriction shown is in force. If the owner stopped, settle the activation on the host. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive."
                     },
                     "decision": {
                       "type": "object",
@@ -71784,7 +71784,7 @@
                       }
                     },
                     "setup": {
-                      "description": "The last setup export: not current once anything was decided since",
+                      "description": "Last verified local setup file. exportedAt starts the replay window. current compares instance revisions only. Reconcile trust, blocks and erasures separately.",
                       "type": "object",
                       "properties": {
                         "exportedAt": {
@@ -73199,7 +73199,6 @@
                     "instance",
                     "revision",
                     "restricted",
-                    "image",
                     "withdrawn",
                     "roles",
                     "feeds",
