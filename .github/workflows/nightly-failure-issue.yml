@@ -1,0 +1,43 @@
+name: Nightly failure issue
+
+# GitHub mails a failed scheduled run only to whoever last edited its cron
+# line, so a nightly test can stay red for weeks without anybody noticing. This
+# keeps one open issue per failing nightly workflow instead. It runs beside the
+# tests rather than inside them: they keep read-only tokens, and a run that
+# timed out or never started is reported as well.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] scheduled runs of main only; never checks out the finished run's commit
+    workflows:
+      - Browser journeys
+      - Crash points (nightly)
+      - Install smoke
+      - Restore rehearsal
+      - Update smoke
+    types: [completed]
+
+concurrency:
+  group: nightly-failure-issue-${{ github.event.workflow_run.workflow_id }}-${{ github.event.workflow_run.event }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: open, refresh or close the issue
+    if: github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # to list the failed jobs and earlier nightly runs
+      contents: read
+      issues: write # to open, refresh and close the issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { reportNightlyRun } = await import(process.env.GITHUB_WORKSPACE + '/scripts/nightly-failure-issue.mjs');
+            await reportNightlyRun({ github, context });
