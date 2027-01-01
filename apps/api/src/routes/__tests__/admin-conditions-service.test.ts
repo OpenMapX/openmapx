@@ -32,6 +32,9 @@ vi.mock("../../auth", () => ({
   auth: { api: { getSession: async () => mockAdminSession() } },
 }));
 vi.mock("../../account/admin-session-policy", () => ({ adminSignInRefusal: async () => {} }));
+vi.mock("../../services/conditions-administration/withdrawals", () => ({
+  clearWithdrawn: async () => {},
+}));
 vi.mock("../../services/conditions-administration/target", () => ({
   readConditionsAdministration: mocks.administration,
 }));
@@ -58,13 +61,15 @@ const call = async (
   expect(response.body).not.toContain(SECRET);
   return { status: response.statusCode, body: response.json() };
 };
-const review = async (change: object) => {
+const review = async <C extends object>(change: C) => {
   const { status, body } = await call("POST", "/preview", { change });
   expect(status).toBe(200);
   return { change, expected: { revision: body.revision, digest: body.digest }, preview: body };
 };
-const apply = ({ change, expected }: Awaited<ReturnType<typeof review>>, reason = "test") =>
-  call("POST", "/apply", { change, expected, reason });
+const apply = (
+  { change, expected }: { change: object; expected: { revision: number; digest: string } },
+  reason = "test",
+) => call("POST", "/apply", { change, expected, reason });
 /** Another limit each time, so that a repeated run has something to change. */
 const limit = () => ({ capacity: { databaseBytes: 2e11 + Math.floor(Math.random() * 1e9) } });
 
@@ -94,6 +99,7 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
     const status = await call("GET", "/status");
     expect(status.body).toMatchObject({ instance: "maps.example.org", feeds: [] });
     // Without the optional second process there is the primary alone.
+    expect(status.body.restricted).toBeLessThanOrEqual(status.body.revision);
     expect(status.body.roles.map(({ role }: { role: string }) => role)).toEqual(["primary"]);
     const feeds = await call("GET", "/feeds");
     expect(feeds.body.length).toBeGreaterThan(250);
@@ -141,6 +147,14 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
     const first = await review(limit());
     // It holds the database, and says so by leaving out the warning that nothing does.
     expect(first.preview.capacity.warnings).toEqual([]);
+    // What is stored is what the review says, value by value.
+    expect(first.preview.differences).toEqual([
+      expect.objectContaining({
+        part: "limit",
+        setting: "databaseBytes",
+        now: first.change.capacity.databaseBytes,
+      }),
+    ]);
     const applied = await apply(first, "declare the disk");
     expect(applied).toMatchObject({
       status: 200,
@@ -153,9 +167,34 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
     });
     // A lost answer is asked for again, and found by its preview.
     expect((await apply(first)).body.id).toBe(applied.body.id);
-    expect((await call("GET", `/decisions/${first.expected.digest}`)).body.id).toBe(
-      applied.body.id,
-    );
+    expect((await call("GET", `/attempts/${first.expected.digest}`)).body).toMatchObject({
+      state: "decided",
+      decision: { id: applied.body.id, actorName: "Test Admin" },
+    });
+    // The same once more changes nothing, and the service says so itself.
+    expect((await review(first.change)).preview).toMatchObject({
+      unchanged: true,
+      differences: [],
+    });
+  });
+
+  it("finds any attempt by its name, and says so when there is none", async () => {
+    const request = randomUUID();
+    expect((await call("GET", `/attempts/${request}`)).body).toEqual({ state: "none" });
+    const repaired = await call("POST", "/repair", { reason: "test", request });
+    expect((await call("GET", `/attempts/${request}`)).body).toMatchObject({
+      state: "decided",
+      decision: { id: repaired.body.id, action: "repair" },
+    });
+  });
+
+  it("keeps a file as it was given beside what its review covers", async () => {
+    const { body: configuration } = await call("GET", "/configuration");
+    const { body } = await call("POST", "/preview", { configuration });
+    expect(body).toMatchObject({ unchanged: true });
+    expect(
+      await call("POST", "/preview", { configuration, retained: ["nl-ndw-events"] }),
+    ).toMatchObject({ status: 422, body: { code: "CONDITIONS_REFUSED" } });
   });
 
   it("refuses a stale preview and one that is blocked", async () => {
@@ -177,18 +216,29 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
       (await call("GET", "/accounts")).body.find(
         (entry: { account: string }) => entry.account === "sg-lta",
       );
-    const known = (await account()).version !== undefined;
-    const entered = await call("PUT", "/accounts/sg-lta/credentials", {
+    const seen = async () => {
+      const { version, identity } = await account();
+      return { version, identity };
+    };
+    const before = await seen();
+    const enter = {
       values: { api_key: SECRET },
-      ...(known ? { access: "same" } : {}),
+      ...(before.version > 0 ? { access: "same" } : {}),
+      seen: before,
       reason: "own key",
-    });
+    };
+    const entered = await call("PUT", "/accounts/sg-lta/credentials", enter);
     expect(entered).toMatchObject({ status: 200, body: { outcome: "committed" } });
+    // The dialog of somebody else still shows the account as it was before.
+    expect(
+      await call("PUT", "/accounts/sg-lta/credentials", { ...enter, access: "same" }),
+    ).toMatchObject({ status: 409, body: { code: "CONDITIONS_STALE" } });
     expect(await account()).toMatchObject({ authority: "entered", fields: [{ held: true }] });
     expect(
       await call("PUT", "/accounts/sg-lta/credentials", {
         values: { other: SECRET },
         access: "same",
+        seen: await seen(),
         reason: "wrong field",
       }),
     ).toMatchObject({ status: 422, body: { code: "CONDITIONS_REFUSED" } });
@@ -207,6 +257,10 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
       status: 422,
       body: { error: expect.stringContaining("not selected") },
     });
+    expect(
+      (await call("POST", "/resume", { feeds: [{ id: "nl-ndw-events", version: "0.0" }], reason }))
+        .status,
+    ).toBe(422);
     const bundle = await call("POST", "/release/import?reason=test", Buffer.from("no bundle"), {
       "content-type": "application/octet-stream",
     });
