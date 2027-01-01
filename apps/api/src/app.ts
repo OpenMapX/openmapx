@@ -102,6 +102,7 @@ import { handleBackupCopyJob } from "./services/backup-targets/copy";
 import { registerBackupsTargetRetention } from "./services/backup-targets/retention";
 import { registerBackupsTick } from "./services/backups-tick";
 import { cacheInvalidation } from "./services/cache-invalidation";
+import { watchWithdrawals } from "./services/conditions-administration/withdrawals";
 import {
   startMigrationStagePruning,
   stopMigrationStagePruning,
@@ -743,6 +744,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   });
 
   const intervals: ReturnType<typeof setInterval>[] = [];
+  let stopWatchingWithdrawals: (() => void) | undefined;
 
   /** Cleanup, privacy and mail loops; only the process that runs the background work starts them. */
   async function startBackgroundLoops(): Promise<void> {
@@ -774,6 +776,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // The handoff retention window is two hours, even when nobody signs in.
     intervals.push(setInterval(runPrivacyRetention, 60 * 60_000).unref());
     stopAccountMailWorker = startAccountMailWorker();
+    stopWatchingWithdrawals = watchWithdrawals((err) =>
+      server.log.warn(err, "Could not read whether conditions data was withdrawn"),
+    );
   }
 
   async function start(): Promise<void> {
@@ -863,6 +868,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       privacyOperationsMonitor.stop();
       privacyNotificationWorker.stop();
       for (const interval of intervals) clearInterval(interval);
+      stopWatchingWithdrawals?.();
       stopExtensionReconciliation();
       stopMigrationStagePruning();
       stopIntegrationHealthRefresh();

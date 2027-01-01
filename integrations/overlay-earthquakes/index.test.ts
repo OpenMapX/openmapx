@@ -314,7 +314,7 @@ describe("GET /earthquakes", () => {
       lang: "en",
     });
     expect(sent.status).toBe(200);
-    expect(sent.headers["Cache-Control"]).toBe("public, max-age=120");
+    expect(sent.headers["Cache-Control"]).toBe("private, no-cache");
     expect((sent.body as EnrichedBody).features).toHaveLength(0);
   });
 
@@ -333,7 +333,7 @@ describe("GET /earthquakes", () => {
     expect(body.features).toHaveLength(1);
     expect(nth(body.features, 0).geometry.coordinates[2]).toBe(-1.5);
     expect(nth(body.features, 0).properties.depth).toBe(-1.5);
-    expect(sent.headers["Cache-Control"]).toBe("public, max-age=300");
+    expect(sent.headers["Cache-Control"]).toBe("private, no-cache");
   });
 
   it("rejects an unknown range and a malformed or out-of-range magnitude", async () => {

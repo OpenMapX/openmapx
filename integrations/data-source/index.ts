@@ -24,6 +24,12 @@ export function parseDataSourceBBox(query: Record<string, string>) {
   return { south, west, north, east };
 }
 
+/**
+ * A provider can be denied a source at any moment. The server forgets its kept
+ * answers then. A browser or proxy would not hear of it, so it asks each time.
+ */
+const ASK_EACH_TIME = "private, no-cache";
+
 export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createDataSourceOrchestrator(ctx);
 
@@ -70,10 +76,7 @@ export function setup(ctx: HostIntegrationContext): void {
         (result) => result.partial === undefined,
       );
       const partial = envelope.partial;
-      reply.header(
-        "Cache-Control",
-        partial ? "no-store" : `public, max-age=${Math.min(searchTtl, 300)}`,
-      );
+      reply.header("Cache-Control", partial ? "no-store" : ASK_EACH_TIME);
       reply.send({
         data: envelope.data,
         attributions: envelope.attributions,
@@ -122,10 +125,7 @@ export function setup(ctx: HostIntegrationContext): void {
         lon,
         countryCode: detail.address?.country,
       });
-      reply.header(
-        "Cache-Control",
-        openingHoursInfo ? "no-store" : `public, max-age=${Math.min(detailTtl, 300)}`,
-      );
+      reply.header("Cache-Control", openingHoursInfo ? "no-store" : ASK_EACH_TIME);
       // Stamp the producing provider id so the client resolves this detail's
       // I18nTokens against the right integration catalog. Done on the way out
       // (not inside the cached producer) so cached entries are stamped too.
@@ -203,7 +203,7 @@ export function setup(ctx: HostIntegrationContext): void {
       const envelope = await ctx.cache.withCache(cacheKey, ttl, () =>
         getMapContext(bbox, filters, options),
       );
-      reply.header("Cache-Control", `public, max-age=${Math.min(ttl, 300)}`);
+      reply.header("Cache-Control", ASK_EACH_TIME);
       reply.send({
         data: envelope.data ?? null,
         attributions: envelope.attributions,

@@ -210,7 +210,7 @@ describe("data-source search route", () => {
           attributions: [{ sourceId: "gbfs" }],
         });
         const recovered = await search(ctx, p.id);
-        expect(recovered.header).toHaveBeenCalledWith("Cache-Control", "public, max-age=120");
+        expect(recovered.header).toHaveBeenCalledWith("Cache-Control", "private, no-cache");
         expect(recovered.send.mock.calls[0]?.[0]).not.toHaveProperty("partial");
         await search(ctx, p.id);
         expect(adapter).toHaveBeenCalledTimes(2);
@@ -488,10 +488,7 @@ describe("data-source detail route", () => {
     const res = await detail(ctx);
 
     expect(sent(res).openingHoursInfo).toBeUndefined();
-    expect(res.header).toHaveBeenCalledWith(
-      "Cache-Control",
-      expect.stringMatching(/^public, max-age=\d+$/),
-    );
+    expect(res.header).toHaveBeenCalledWith("Cache-Control", "private, no-cache");
   });
 });
 

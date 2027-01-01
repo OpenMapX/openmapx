@@ -202,7 +202,9 @@ export function setup(ctx: HostIntegrationContext): void {
         }
         return hazardsToFeatureCollection(found, 0);
       });
-      reply.header("Cache-Control", `public, max-age=${ttl}`);
+      // A provider can be denied a source at any moment. The server forgets its
+      // kept answers then. A browser or proxy would not hear of it.
+      reply.header("Cache-Control", "private, no-cache");
       return reply.send(enrichFeatures(filterByMagnitude(fc, minMagnitude)));
     } catch (err) {
       ctx.log.error("Failed to read earthquakes", err);

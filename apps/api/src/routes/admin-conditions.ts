@@ -12,6 +12,7 @@ import {
 import * as conditions from "@openmapx/core/conditions-administration";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { readConditionsAdministration } from "../services/conditions-administration/target";
+import { clearWithdrawn } from "../services/conditions-administration/withdrawals";
 import { writeAuditLog } from "../utils/audit-log";
 import { RateLimiter } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -212,6 +213,8 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
           },
         );
         await record(outcome(answer), target?.(answer));
+        // What was just taken back leaves the caches now, not at the next look.
+        void clearWithdrawn().catch((error) => request.log.warn(error, "Caches were not cleared"));
         return shown ? shown(answer) : answer;
       },
       true,

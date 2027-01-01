@@ -22,11 +22,15 @@ const TOKEN = "management-token-that-must-stay-in-this-process-01";
 const SECRET = "provider-key-that-must-never-come-back";
 const ORIGIN = "https://maps.example.org";
 const mocks = vi.hoisted(() => ({
+  clearWithdrawn: vi.fn(async () => undefined),
   session: vi.fn(),
   refusal: vi.fn(),
   administration: vi.fn(),
   audit: vi.fn(),
   actors: vi.fn(),
+}));
+vi.mock("../../services/conditions-administration/withdrawals", () => ({
+  clearWithdrawn: mocks.clearWithdrawn,
 }));
 vi.mock("../../auth", () => ({ auth: { api: { getSession: mocks.session } } }));
 vi.mock("../../account/admin-session-policy", () => ({ adminSignInRefusal: mocks.refusal }));
@@ -335,6 +339,15 @@ describe("changes", () => {
       undefined,
     ]);
     expect(decisions[1].actor).toBe("cli:operator");
+  });
+
+  it("has what was taken back leave the caches at once", async () => {
+    mocks.clearWithdrawn.mockClear();
+    await send(at("getConditionsStatus"));
+    expect(mocks.clearWithdrawn).not.toHaveBeenCalled();
+    answer = json(200, sample.decisions[1]);
+    await send(at("pauseConditionsFeeds"));
+    expect(mocks.clearWithdrawn).toHaveBeenCalledOnce();
   });
 
   it("passes on a stale preview as a conflict and audits nothing", async () => {
