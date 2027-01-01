@@ -15,6 +15,7 @@ export const instanceStatusReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const instanceStatusReleaseSequenceMin = -9007199254740991;
 export const instanceStatusReleaseSequenceMax = 9007199254740991;
 
+export const instanceStatusReleasePackagesRegExpOne = new RegExp("^[0-9a-f]{64}$");
 export const instanceStatusPreviousDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const instanceStatusPreviousSequenceMin = -9007199254740991;
 export const instanceStatusPreviousSequenceMax = 9007199254740991;
@@ -93,6 +94,9 @@ export const InstanceStatus = zod.object({
       origin: zod.enum(["image", "publisher"]).optional(),
       publisher: zod.string().optional(),
       pinned: zod.boolean(),
+      packages: zod
+        .record(zod.string(), zod.string().regex(instanceStatusReleasePackagesRegExpOne))
+        .optional(),
     })
     .optional(),
   unreadable: zod.string().optional(),
