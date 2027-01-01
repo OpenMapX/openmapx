@@ -443,6 +443,8 @@ export type ListConditionsAccounts200Item = {
   account: string;
   fields: ListConditionsAccounts200ItemFieldsItem[];
   authority: ListConditionsAccounts200ItemAuthority;
+  /** Replacing credentials requires a decision on whether the account and permissions remain the same */
+  accessRequired: boolean;
   /**
    * Advances with every replacement and revocation of what was entered here; 0 before the first
    * @minimum 0
@@ -1000,11 +1002,128 @@ export const SetConditionsCredentials200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type SetConditionsCredentials200ReviewFeedsItemHeldUsesItem =
+  (typeof SetConditionsCredentials200ReviewFeedsItemHeldUsesItem)[keyof typeof SetConditionsCredentials200ReviewFeedsItemHeldUsesItem];
+
+export const SetConditionsCredentials200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type SetConditionsCredentials200ReviewFeedsItemHeldReason =
+  (typeof SetConditionsCredentials200ReviewFeedsItemHeldReason)[keyof typeof SetConditionsCredentials200ReviewFeedsItemHeldReason];
+
+export const SetConditionsCredentials200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type SetConditionsCredentials200ReviewFeedsItemHeld = {
+  uses: SetConditionsCredentials200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: SetConditionsCredentials200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type SetConditionsCredentials200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type SetConditionsCredentials200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type SetConditionsCredentials200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type SetConditionsCredentials200ReviewFeedsItemRetained = {
+  kept: SetConditionsCredentials200ReviewFeedsItemRetainedKept;
+  before: SetConditionsCredentials200ReviewFeedsItemRetainedBefore;
+  after: SetConditionsCredentials200ReviewFeedsItemRetainedAfter;
+};
+
 export type SetConditionsCredentials200ReviewFeedsItem = {
   id: string;
   actions: SetConditionsCredentials200ReviewFeedsItemActionsItem[];
   role: SetConditionsCredentials200ReviewFeedsItemRole;
   review?: string;
+  held?: SetConditionsCredentials200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: SetConditionsCredentials200ReviewFeedsItemRetained;
 };
 
 export type SetConditionsCredentials200ReviewAccess =
@@ -1066,6 +1185,78 @@ export type SetConditionsCredentials200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type SetConditionsCredentials200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type SetConditionsCredentials200ResultIntakeStagingFailure =
+  (typeof SetConditionsCredentials200ResultIntakeStagingFailure)[keyof typeof SetConditionsCredentials200ResultIntakeStagingFailure];
+
+export const SetConditionsCredentials200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type SetConditionsCredentials200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type SetConditionsCredentials200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type SetConditionsCredentials200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: SetConditionsCredentials200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: SetConditionsCredentials200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: SetConditionsCredentials200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: SetConditionsCredentials200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type SetConditionsCredentials200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -1099,6 +1290,7 @@ export type SetConditionsCredentials200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type SetConditionsCredentials200Result = {
+  intake?: SetConditionsCredentials200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: SetConditionsCredentials200ResultBlockersItem[];
   restricted?: SetConditionsCredentials200ResultRestrictedItem[];
@@ -2016,11 +2208,128 @@ export const CompleteConditionsLogin200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem =
+  (typeof CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem)[keyof typeof CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem];
+
+export const CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type CompleteConditionsLogin200ReviewFeedsItemHeldReason =
+  (typeof CompleteConditionsLogin200ReviewFeedsItemHeldReason)[keyof typeof CompleteConditionsLogin200ReviewFeedsItemHeldReason];
+
+export const CompleteConditionsLogin200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type CompleteConditionsLogin200ReviewFeedsItemHeld = {
+  uses: CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: CompleteConditionsLogin200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type CompleteConditionsLogin200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type CompleteConditionsLogin200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type CompleteConditionsLogin200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type CompleteConditionsLogin200ReviewFeedsItemRetained = {
+  kept: CompleteConditionsLogin200ReviewFeedsItemRetainedKept;
+  before: CompleteConditionsLogin200ReviewFeedsItemRetainedBefore;
+  after: CompleteConditionsLogin200ReviewFeedsItemRetainedAfter;
+};
+
 export type CompleteConditionsLogin200ReviewFeedsItem = {
   id: string;
   actions: CompleteConditionsLogin200ReviewFeedsItemActionsItem[];
   role: CompleteConditionsLogin200ReviewFeedsItemRole;
   review?: string;
+  held?: CompleteConditionsLogin200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: CompleteConditionsLogin200ReviewFeedsItemRetained;
 };
 
 export type CompleteConditionsLogin200ReviewAccess =
@@ -2082,6 +2391,78 @@ export type CompleteConditionsLogin200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type CompleteConditionsLogin200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type CompleteConditionsLogin200ResultIntakeStagingFailure =
+  (typeof CompleteConditionsLogin200ResultIntakeStagingFailure)[keyof typeof CompleteConditionsLogin200ResultIntakeStagingFailure];
+
+export const CompleteConditionsLogin200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type CompleteConditionsLogin200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type CompleteConditionsLogin200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type CompleteConditionsLogin200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: CompleteConditionsLogin200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: CompleteConditionsLogin200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: CompleteConditionsLogin200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: CompleteConditionsLogin200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type CompleteConditionsLogin200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -2115,6 +2496,7 @@ export type CompleteConditionsLogin200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type CompleteConditionsLogin200Result = {
+  intake?: CompleteConditionsLogin200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: CompleteConditionsLogin200ResultBlockersItem[];
   restricted?: CompleteConditionsLogin200ResultRestrictedItem[];
@@ -2721,11 +3103,128 @@ export const ImportConditionsLogin200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type ImportConditionsLogin200ReviewFeedsItemHeldUsesItem =
+  (typeof ImportConditionsLogin200ReviewFeedsItemHeldUsesItem)[keyof typeof ImportConditionsLogin200ReviewFeedsItemHeldUsesItem];
+
+export const ImportConditionsLogin200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type ImportConditionsLogin200ReviewFeedsItemHeldReason =
+  (typeof ImportConditionsLogin200ReviewFeedsItemHeldReason)[keyof typeof ImportConditionsLogin200ReviewFeedsItemHeldReason];
+
+export const ImportConditionsLogin200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type ImportConditionsLogin200ReviewFeedsItemHeld = {
+  uses: ImportConditionsLogin200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: ImportConditionsLogin200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type ImportConditionsLogin200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type ImportConditionsLogin200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type ImportConditionsLogin200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type ImportConditionsLogin200ReviewFeedsItemRetained = {
+  kept: ImportConditionsLogin200ReviewFeedsItemRetainedKept;
+  before: ImportConditionsLogin200ReviewFeedsItemRetainedBefore;
+  after: ImportConditionsLogin200ReviewFeedsItemRetainedAfter;
+};
+
 export type ImportConditionsLogin200ReviewFeedsItem = {
   id: string;
   actions: ImportConditionsLogin200ReviewFeedsItemActionsItem[];
   role: ImportConditionsLogin200ReviewFeedsItemRole;
   review?: string;
+  held?: ImportConditionsLogin200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: ImportConditionsLogin200ReviewFeedsItemRetained;
 };
 
 export type ImportConditionsLogin200ReviewAccess =
@@ -2787,6 +3286,78 @@ export type ImportConditionsLogin200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type ImportConditionsLogin200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type ImportConditionsLogin200ResultIntakeStagingFailure =
+  (typeof ImportConditionsLogin200ResultIntakeStagingFailure)[keyof typeof ImportConditionsLogin200ResultIntakeStagingFailure];
+
+export const ImportConditionsLogin200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type ImportConditionsLogin200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type ImportConditionsLogin200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type ImportConditionsLogin200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: ImportConditionsLogin200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: ImportConditionsLogin200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: ImportConditionsLogin200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: ImportConditionsLogin200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type ImportConditionsLogin200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -2820,6 +3391,7 @@ export type ImportConditionsLogin200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type ImportConditionsLogin200Result = {
+  intake?: ImportConditionsLogin200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: ImportConditionsLogin200ResultBlockersItem[];
   restricted?: ImportConditionsLogin200ResultRestrictedItem[];
@@ -3399,11 +3971,128 @@ export const RevokeConditionsCredentials200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem =
+  (typeof RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem)[keyof typeof RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem];
+
+export const RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type RevokeConditionsCredentials200ReviewFeedsItemHeldReason =
+  (typeof RevokeConditionsCredentials200ReviewFeedsItemHeldReason)[keyof typeof RevokeConditionsCredentials200ReviewFeedsItemHeldReason];
+
+export const RevokeConditionsCredentials200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type RevokeConditionsCredentials200ReviewFeedsItemHeld = {
+  uses: RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: RevokeConditionsCredentials200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type RevokeConditionsCredentials200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type RevokeConditionsCredentials200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type RevokeConditionsCredentials200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type RevokeConditionsCredentials200ReviewFeedsItemRetained = {
+  kept: RevokeConditionsCredentials200ReviewFeedsItemRetainedKept;
+  before: RevokeConditionsCredentials200ReviewFeedsItemRetainedBefore;
+  after: RevokeConditionsCredentials200ReviewFeedsItemRetainedAfter;
+};
+
 export type RevokeConditionsCredentials200ReviewFeedsItem = {
   id: string;
   actions: RevokeConditionsCredentials200ReviewFeedsItemActionsItem[];
   role: RevokeConditionsCredentials200ReviewFeedsItemRole;
   review?: string;
+  held?: RevokeConditionsCredentials200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: RevokeConditionsCredentials200ReviewFeedsItemRetained;
 };
 
 export type RevokeConditionsCredentials200ReviewAccess =
@@ -3465,6 +4154,78 @@ export type RevokeConditionsCredentials200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type RevokeConditionsCredentials200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type RevokeConditionsCredentials200ResultIntakeStagingFailure =
+  (typeof RevokeConditionsCredentials200ResultIntakeStagingFailure)[keyof typeof RevokeConditionsCredentials200ResultIntakeStagingFailure];
+
+export const RevokeConditionsCredentials200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type RevokeConditionsCredentials200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type RevokeConditionsCredentials200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type RevokeConditionsCredentials200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: RevokeConditionsCredentials200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: RevokeConditionsCredentials200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: RevokeConditionsCredentials200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: RevokeConditionsCredentials200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type RevokeConditionsCredentials200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -3498,6 +4259,7 @@ export type RevokeConditionsCredentials200ResultCounts = { [key: string]: number
  * What came of it
  */
 export type RevokeConditionsCredentials200Result = {
+  intake?: RevokeConditionsCredentials200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: RevokeConditionsCredentials200ResultBlockersItem[];
   restricted?: RevokeConditionsCredentials200ResultRestrictedItem[];
@@ -3924,8 +4686,9 @@ export type ApplyConditionsChangeBody =
         };
       };
       /**
-       * The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves
-       * @maxItems 1000
+       * One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.
+       * @minItems 1
+       * @maxItems 1
        * @items.pattern ^[a-z0-9]+(?:-[a-z0-9]+)*$
        */
       retained?: string[];
@@ -4049,8 +4812,9 @@ export type ApplyConditionsChangeBody =
         };
       };
       /**
-       * The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves
-       * @maxItems 1000
+       * One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.
+       * @minItems 1
+       * @maxItems 1
        * @items.pattern ^[a-z0-9]+(?:-[a-z0-9]+)*$
        */
       retained?: string[];
@@ -4282,11 +5046,128 @@ export const ApplyConditionsChange200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type ApplyConditionsChange200ReviewFeedsItemHeldUsesItem =
+  (typeof ApplyConditionsChange200ReviewFeedsItemHeldUsesItem)[keyof typeof ApplyConditionsChange200ReviewFeedsItemHeldUsesItem];
+
+export const ApplyConditionsChange200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type ApplyConditionsChange200ReviewFeedsItemHeldReason =
+  (typeof ApplyConditionsChange200ReviewFeedsItemHeldReason)[keyof typeof ApplyConditionsChange200ReviewFeedsItemHeldReason];
+
+export const ApplyConditionsChange200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type ApplyConditionsChange200ReviewFeedsItemHeld = {
+  uses: ApplyConditionsChange200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: ApplyConditionsChange200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type ApplyConditionsChange200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type ApplyConditionsChange200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type ApplyConditionsChange200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type ApplyConditionsChange200ReviewFeedsItemRetained = {
+  kept: ApplyConditionsChange200ReviewFeedsItemRetainedKept;
+  before: ApplyConditionsChange200ReviewFeedsItemRetainedBefore;
+  after: ApplyConditionsChange200ReviewFeedsItemRetainedAfter;
+};
+
 export type ApplyConditionsChange200ReviewFeedsItem = {
   id: string;
   actions: ApplyConditionsChange200ReviewFeedsItemActionsItem[];
   role: ApplyConditionsChange200ReviewFeedsItemRole;
   review?: string;
+  held?: ApplyConditionsChange200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: ApplyConditionsChange200ReviewFeedsItemRetained;
 };
 
 export type ApplyConditionsChange200ReviewAccess =
@@ -4348,6 +5229,78 @@ export type ApplyConditionsChange200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type ApplyConditionsChange200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type ApplyConditionsChange200ResultIntakeStagingFailure =
+  (typeof ApplyConditionsChange200ResultIntakeStagingFailure)[keyof typeof ApplyConditionsChange200ResultIntakeStagingFailure];
+
+export const ApplyConditionsChange200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type ApplyConditionsChange200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type ApplyConditionsChange200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type ApplyConditionsChange200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: ApplyConditionsChange200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: ApplyConditionsChange200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: ApplyConditionsChange200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: ApplyConditionsChange200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type ApplyConditionsChange200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -4381,6 +5334,7 @@ export type ApplyConditionsChange200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type ApplyConditionsChange200Result = {
+  intake?: ApplyConditionsChange200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: ApplyConditionsChange200ResultBlockersItem[];
   restricted?: ApplyConditionsChange200ResultRestrictedItem[];
@@ -4957,11 +5911,128 @@ export const GetConditionsAttempt200DecisionReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem =
+  (typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem)[keyof typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem];
+
+export const GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type GetConditionsAttempt200DecisionReviewFeedsItemHeldReason =
+  (typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldReason)[keyof typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldReason];
+
+export const GetConditionsAttempt200DecisionReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type GetConditionsAttempt200DecisionReviewFeedsItemHeld = {
+  uses: GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: GetConditionsAttempt200DecisionReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type GetConditionsAttempt200DecisionReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type GetConditionsAttempt200DecisionReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type GetConditionsAttempt200DecisionReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type GetConditionsAttempt200DecisionReviewFeedsItemRetained = {
+  kept: GetConditionsAttempt200DecisionReviewFeedsItemRetainedKept;
+  before: GetConditionsAttempt200DecisionReviewFeedsItemRetainedBefore;
+  after: GetConditionsAttempt200DecisionReviewFeedsItemRetainedAfter;
+};
+
 export type GetConditionsAttempt200DecisionReviewFeedsItem = {
   id: string;
   actions: GetConditionsAttempt200DecisionReviewFeedsItemActionsItem[];
   role: GetConditionsAttempt200DecisionReviewFeedsItemRole;
   review?: string;
+  held?: GetConditionsAttempt200DecisionReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: GetConditionsAttempt200DecisionReviewFeedsItemRetained;
 };
 
 export type GetConditionsAttempt200DecisionReviewAccess =
@@ -5023,6 +6094,78 @@ export type GetConditionsAttempt200DecisionReview = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type GetConditionsAttempt200DecisionResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type GetConditionsAttempt200DecisionResultIntakeStagingFailure =
+  (typeof GetConditionsAttempt200DecisionResultIntakeStagingFailure)[keyof typeof GetConditionsAttempt200DecisionResultIntakeStagingFailure];
+
+export const GetConditionsAttempt200DecisionResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type GetConditionsAttempt200DecisionResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type GetConditionsAttempt200DecisionResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type GetConditionsAttempt200DecisionResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: GetConditionsAttempt200DecisionResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: GetConditionsAttempt200DecisionResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: GetConditionsAttempt200DecisionResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: GetConditionsAttempt200DecisionResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type GetConditionsAttempt200DecisionResultBlockersItem = {
   code: string;
   feed?: string;
@@ -5056,6 +6199,7 @@ export type GetConditionsAttempt200DecisionResultCounts = { [key: string]: numbe
  * What came of it
  */
 export type GetConditionsAttempt200DecisionResult = {
+  intake?: GetConditionsAttempt200DecisionResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: GetConditionsAttempt200DecisionResultBlockersItem[];
   restricted?: GetConditionsAttempt200DecisionResultRestrictedItem[];
@@ -6721,11 +7865,128 @@ export const ListConditionsDecisions200ItemReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem =
+  (typeof ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem)[keyof typeof ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem];
+
+export const ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type ListConditionsDecisions200ItemReviewFeedsItemHeldReason =
+  (typeof ListConditionsDecisions200ItemReviewFeedsItemHeldReason)[keyof typeof ListConditionsDecisions200ItemReviewFeedsItemHeldReason];
+
+export const ListConditionsDecisions200ItemReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type ListConditionsDecisions200ItemReviewFeedsItemHeld = {
+  uses: ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: ListConditionsDecisions200ItemReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type ListConditionsDecisions200ItemReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type ListConditionsDecisions200ItemReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type ListConditionsDecisions200ItemReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type ListConditionsDecisions200ItemReviewFeedsItemRetained = {
+  kept: ListConditionsDecisions200ItemReviewFeedsItemRetainedKept;
+  before: ListConditionsDecisions200ItemReviewFeedsItemRetainedBefore;
+  after: ListConditionsDecisions200ItemReviewFeedsItemRetainedAfter;
+};
+
 export type ListConditionsDecisions200ItemReviewFeedsItem = {
   id: string;
   actions: ListConditionsDecisions200ItemReviewFeedsItemActionsItem[];
   role: ListConditionsDecisions200ItemReviewFeedsItemRole;
   review?: string;
+  held?: ListConditionsDecisions200ItemReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: ListConditionsDecisions200ItemReviewFeedsItemRetained;
 };
 
 export type ListConditionsDecisions200ItemReviewAccess =
@@ -6787,6 +8048,78 @@ export type ListConditionsDecisions200ItemReview = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type ListConditionsDecisions200ItemResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type ListConditionsDecisions200ItemResultIntakeStagingFailure =
+  (typeof ListConditionsDecisions200ItemResultIntakeStagingFailure)[keyof typeof ListConditionsDecisions200ItemResultIntakeStagingFailure];
+
+export const ListConditionsDecisions200ItemResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type ListConditionsDecisions200ItemResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type ListConditionsDecisions200ItemResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type ListConditionsDecisions200ItemResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: ListConditionsDecisions200ItemResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: ListConditionsDecisions200ItemResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: ListConditionsDecisions200ItemResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: ListConditionsDecisions200ItemResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type ListConditionsDecisions200ItemResultBlockersItem = {
   code: string;
   feed?: string;
@@ -6820,6 +8153,7 @@ export type ListConditionsDecisions200ItemResultCounts = { [key: string]: number
  * What came of it
  */
 export type ListConditionsDecisions200ItemResult = {
+  intake?: ListConditionsDecisions200ItemResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: ListConditionsDecisions200ItemResultBlockersItem[];
   restricted?: ListConditionsDecisions200ItemResultRestrictedItem[];
@@ -7382,11 +8716,128 @@ export const GetConditionsDecision200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type GetConditionsDecision200ReviewFeedsItemHeldUsesItem =
+  (typeof GetConditionsDecision200ReviewFeedsItemHeldUsesItem)[keyof typeof GetConditionsDecision200ReviewFeedsItemHeldUsesItem];
+
+export const GetConditionsDecision200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type GetConditionsDecision200ReviewFeedsItemHeldReason =
+  (typeof GetConditionsDecision200ReviewFeedsItemHeldReason)[keyof typeof GetConditionsDecision200ReviewFeedsItemHeldReason];
+
+export const GetConditionsDecision200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type GetConditionsDecision200ReviewFeedsItemHeld = {
+  uses: GetConditionsDecision200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: GetConditionsDecision200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type GetConditionsDecision200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type GetConditionsDecision200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type GetConditionsDecision200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type GetConditionsDecision200ReviewFeedsItemRetained = {
+  kept: GetConditionsDecision200ReviewFeedsItemRetainedKept;
+  before: GetConditionsDecision200ReviewFeedsItemRetainedBefore;
+  after: GetConditionsDecision200ReviewFeedsItemRetainedAfter;
+};
+
 export type GetConditionsDecision200ReviewFeedsItem = {
   id: string;
   actions: GetConditionsDecision200ReviewFeedsItemActionsItem[];
   role: GetConditionsDecision200ReviewFeedsItemRole;
   review?: string;
+  held?: GetConditionsDecision200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: GetConditionsDecision200ReviewFeedsItemRetained;
 };
 
 export type GetConditionsDecision200ReviewAccess =
@@ -7448,6 +8899,78 @@ export type GetConditionsDecision200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type GetConditionsDecision200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type GetConditionsDecision200ResultIntakeStagingFailure =
+  (typeof GetConditionsDecision200ResultIntakeStagingFailure)[keyof typeof GetConditionsDecision200ResultIntakeStagingFailure];
+
+export const GetConditionsDecision200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type GetConditionsDecision200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type GetConditionsDecision200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type GetConditionsDecision200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: GetConditionsDecision200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: GetConditionsDecision200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: GetConditionsDecision200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: GetConditionsDecision200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type GetConditionsDecision200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -7481,6 +9004,7 @@ export type GetConditionsDecision200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type GetConditionsDecision200Result = {
+  intake?: GetConditionsDecision200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: GetConditionsDecision200ResultBlockersItem[];
   restricted?: GetConditionsDecision200ResultRestrictedItem[];
@@ -8274,6 +9798,8 @@ export type ListConditionsFeeds200ItemHeld = {
   uses: ListConditionsFeeds200ItemHeldUsesItem[];
   shareAlike: boolean;
   reason: ListConditionsFeeds200ItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
 };
 
 export type ListConditionsFeeds200Item = {
@@ -8676,6 +10202,8 @@ export type GetConditionsFeed200Held = {
   uses: GetConditionsFeed200HeldUsesItem[];
   shareAlike: boolean;
   reason: GetConditionsFeed200HeldReason;
+  /** When the current restriction took effect */
+  since?: string;
 };
 
 /**
@@ -8786,11 +10314,6 @@ export type GetConditionsFeed200Kept = {
    * @maximum 9007199254740991
    */
   fused: number;
-  /**
-   * @minimum 0
-   * @maximum 9007199254740991
-   */
-  subscriptions: number;
 };
 
 export type GetConditionsFeed200 = {
@@ -9335,11 +10858,128 @@ export const PauseConditionsFeeds200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem =
+  (typeof PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem)[keyof typeof PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem];
+
+export const PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type PauseConditionsFeeds200ReviewFeedsItemHeldReason =
+  (typeof PauseConditionsFeeds200ReviewFeedsItemHeldReason)[keyof typeof PauseConditionsFeeds200ReviewFeedsItemHeldReason];
+
+export const PauseConditionsFeeds200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type PauseConditionsFeeds200ReviewFeedsItemHeld = {
+  uses: PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: PauseConditionsFeeds200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type PauseConditionsFeeds200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type PauseConditionsFeeds200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type PauseConditionsFeeds200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type PauseConditionsFeeds200ReviewFeedsItemRetained = {
+  kept: PauseConditionsFeeds200ReviewFeedsItemRetainedKept;
+  before: PauseConditionsFeeds200ReviewFeedsItemRetainedBefore;
+  after: PauseConditionsFeeds200ReviewFeedsItemRetainedAfter;
+};
+
 export type PauseConditionsFeeds200ReviewFeedsItem = {
   id: string;
   actions: PauseConditionsFeeds200ReviewFeedsItemActionsItem[];
   role: PauseConditionsFeeds200ReviewFeedsItemRole;
   review?: string;
+  held?: PauseConditionsFeeds200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: PauseConditionsFeeds200ReviewFeedsItemRetained;
 };
 
 export type PauseConditionsFeeds200ReviewAccess =
@@ -9401,6 +11041,78 @@ export type PauseConditionsFeeds200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type PauseConditionsFeeds200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type PauseConditionsFeeds200ResultIntakeStagingFailure =
+  (typeof PauseConditionsFeeds200ResultIntakeStagingFailure)[keyof typeof PauseConditionsFeeds200ResultIntakeStagingFailure];
+
+export const PauseConditionsFeeds200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type PauseConditionsFeeds200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type PauseConditionsFeeds200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type PauseConditionsFeeds200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: PauseConditionsFeeds200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: PauseConditionsFeeds200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: PauseConditionsFeeds200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: PauseConditionsFeeds200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type PauseConditionsFeeds200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -9434,6 +11146,7 @@ export type PauseConditionsFeeds200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type PauseConditionsFeeds200Result = {
+  intake?: PauseConditionsFeeds200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: PauseConditionsFeeds200ResultBlockersItem[];
   restricted?: PauseConditionsFeeds200ResultRestrictedItem[];
@@ -10285,8 +11998,9 @@ export type PreviewConditionsChangeBody =
         };
       };
       /**
-       * The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves
-       * @maxItems 1000
+       * One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.
+       * @minItems 1
+       * @maxItems 1
        * @items.pattern ^[a-z0-9]+(?:-[a-z0-9]+)*$
        */
       retained?: string[];
@@ -10376,8 +12090,9 @@ export type PreviewConditionsChangeBody =
         };
       };
       /**
-       * The feeds whose evidence was found to cover the material kept of them as well, which gives back what is held of it. Each has to be one the request approves
-       * @maxItems 1000
+       * One exact feed ID whose approval also covers stored material. Omit when the change already marks a feed for retained use.
+       * @minItems 1
+       * @maxItems 1
        * @items.pattern ^[a-z0-9]+(?:-[a-z0-9]+)*$
        */
       retained?: string[];
@@ -10647,6 +12362,92 @@ export type PreviewConditionsChange200FeedsItemHeld = {
   uses: PreviewConditionsChange200FeedsItemHeldUsesItem[];
   shareAlike: boolean;
   reason: PreviewConditionsChange200FeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type PreviewConditionsChange200FeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type PreviewConditionsChange200FeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type PreviewConditionsChange200FeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type PreviewConditionsChange200FeedsItemRetained = {
+  kept: PreviewConditionsChange200FeedsItemRetainedKept;
+  before: PreviewConditionsChange200FeedsItemRetainedBefore;
+  after: PreviewConditionsChange200FeedsItemRetainedAfter;
 };
 
 export type PreviewConditionsChange200FeedsItemCredentials = {
@@ -10720,6 +12521,8 @@ export type PreviewConditionsChange200FeedsItem = {
   description?: PreviewConditionsChange200FeedsItemDescription;
   changes?: PreviewConditionsChange200FeedsItemChangesItem[];
   held?: PreviewConditionsChange200FeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: PreviewConditionsChange200FeedsItemRetained;
   credentials?: PreviewConditionsChange200FeedsItemCredentials;
   interval?: PreviewConditionsChange200FeedsItemInterval;
   /** What is kept of the feed: removals leave the API, history, exports and peers */
@@ -11452,6 +13255,34 @@ export type CheckConditionsReleaseBody = {
   request?: string;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type CheckConditionsRelease200Decision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type CheckConditionsRelease200StagingFailure =
+  (typeof CheckConditionsRelease200StagingFailure)[keyof typeof CheckConditionsRelease200StagingFailure];
+
+export const CheckConditionsRelease200StagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
 export type CheckConditionsRelease200OfferedItem = {
   /**
    * @minimum -9007199254740991
@@ -11476,6 +13307,15 @@ export type CheckConditionsRelease200Release = {
 };
 
 export type CheckConditionsRelease200 = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: CheckConditionsRelease200Decision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: CheckConditionsRelease200StagingFailure;
   publisher: string;
   currentUntil: string;
   offered: CheckConditionsRelease200OfferedItem[];
@@ -11799,6 +13639,34 @@ export type ImportConditionsReleaseParams = {
   request?: string;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type ImportConditionsRelease200Decision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type ImportConditionsRelease200StagingFailure =
+  (typeof ImportConditionsRelease200StagingFailure)[keyof typeof ImportConditionsRelease200StagingFailure];
+
+export const ImportConditionsRelease200StagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
 export type ImportConditionsRelease200OfferedItem = {
   /**
    * @minimum -9007199254740991
@@ -11823,6 +13691,15 @@ export type ImportConditionsRelease200Release = {
 };
 
 export type ImportConditionsRelease200 = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: ImportConditionsRelease200Decision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: ImportConditionsRelease200StagingFailure;
   publisher: string;
   currentUntil: string;
   offered: ImportConditionsRelease200OfferedItem[];
@@ -12722,11 +14599,128 @@ export const RepairConditions200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type RepairConditions200ReviewFeedsItemHeldUsesItem =
+  (typeof RepairConditions200ReviewFeedsItemHeldUsesItem)[keyof typeof RepairConditions200ReviewFeedsItemHeldUsesItem];
+
+export const RepairConditions200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type RepairConditions200ReviewFeedsItemHeldReason =
+  (typeof RepairConditions200ReviewFeedsItemHeldReason)[keyof typeof RepairConditions200ReviewFeedsItemHeldReason];
+
+export const RepairConditions200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type RepairConditions200ReviewFeedsItemHeld = {
+  uses: RepairConditions200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: RepairConditions200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type RepairConditions200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type RepairConditions200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type RepairConditions200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type RepairConditions200ReviewFeedsItemRetained = {
+  kept: RepairConditions200ReviewFeedsItemRetainedKept;
+  before: RepairConditions200ReviewFeedsItemRetainedBefore;
+  after: RepairConditions200ReviewFeedsItemRetainedAfter;
+};
+
 export type RepairConditions200ReviewFeedsItem = {
   id: string;
   actions: RepairConditions200ReviewFeedsItemActionsItem[];
   role: RepairConditions200ReviewFeedsItemRole;
   review?: string;
+  held?: RepairConditions200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: RepairConditions200ReviewFeedsItemRetained;
 };
 
 export type RepairConditions200ReviewAccess =
@@ -12788,6 +14782,78 @@ export type RepairConditions200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type RepairConditions200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type RepairConditions200ResultIntakeStagingFailure =
+  (typeof RepairConditions200ResultIntakeStagingFailure)[keyof typeof RepairConditions200ResultIntakeStagingFailure];
+
+export const RepairConditions200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type RepairConditions200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type RepairConditions200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type RepairConditions200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: RepairConditions200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: RepairConditions200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: RepairConditions200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: RepairConditions200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type RepairConditions200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -12821,6 +14887,7 @@ export type RepairConditions200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type RepairConditions200Result = {
+  intake?: RepairConditions200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: RepairConditions200ResultBlockersItem[];
   restricted?: RepairConditions200ResultRestrictedItem[];
@@ -13413,11 +15480,128 @@ export const ResumeConditionsFeeds200ReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem =
+  (typeof ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem)[keyof typeof ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem];
+
+export const ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type ResumeConditionsFeeds200ReviewFeedsItemHeldReason =
+  (typeof ResumeConditionsFeeds200ReviewFeedsItemHeldReason)[keyof typeof ResumeConditionsFeeds200ReviewFeedsItemHeldReason];
+
+export const ResumeConditionsFeeds200ReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type ResumeConditionsFeeds200ReviewFeedsItemHeld = {
+  uses: ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: ResumeConditionsFeeds200ReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type ResumeConditionsFeeds200ReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type ResumeConditionsFeeds200ReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type ResumeConditionsFeeds200ReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type ResumeConditionsFeeds200ReviewFeedsItemRetained = {
+  kept: ResumeConditionsFeeds200ReviewFeedsItemRetainedKept;
+  before: ResumeConditionsFeeds200ReviewFeedsItemRetainedBefore;
+  after: ResumeConditionsFeeds200ReviewFeedsItemRetainedAfter;
+};
+
 export type ResumeConditionsFeeds200ReviewFeedsItem = {
   id: string;
   actions: ResumeConditionsFeeds200ReviewFeedsItemActionsItem[];
   role: ResumeConditionsFeeds200ReviewFeedsItemRole;
   review?: string;
+  held?: ResumeConditionsFeeds200ReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: ResumeConditionsFeeds200ReviewFeedsItemRetained;
 };
 
 export type ResumeConditionsFeeds200ReviewAccess =
@@ -13479,6 +15663,78 @@ export type ResumeConditionsFeeds200Review = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type ResumeConditionsFeeds200ResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type ResumeConditionsFeeds200ResultIntakeStagingFailure =
+  (typeof ResumeConditionsFeeds200ResultIntakeStagingFailure)[keyof typeof ResumeConditionsFeeds200ResultIntakeStagingFailure];
+
+export const ResumeConditionsFeeds200ResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type ResumeConditionsFeeds200ResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type ResumeConditionsFeeds200ResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type ResumeConditionsFeeds200ResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: ResumeConditionsFeeds200ResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: ResumeConditionsFeeds200ResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: ResumeConditionsFeeds200ResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: ResumeConditionsFeeds200ResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type ResumeConditionsFeeds200ResultBlockersItem = {
   code: string;
   feed?: string;
@@ -13512,6 +15768,7 @@ export type ResumeConditionsFeeds200ResultCounts = { [key: string]: number };
  * What came of it
  */
 export type ResumeConditionsFeeds200Result = {
+  intake?: ResumeConditionsFeeds200ResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: ResumeConditionsFeeds200ResultBlockersItem[];
   restricted?: ResumeConditionsFeeds200ResultRestrictedItem[];
@@ -13890,6 +16147,8 @@ export const GetConditionsStatus200ReleaseOrigin = {
   publisher: "publisher",
 } as const;
 
+export type GetConditionsStatus200ReleasePackages = { [key: string]: string };
+
 export type GetConditionsStatus200Release = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -13901,6 +16160,7 @@ export type GetConditionsStatus200Release = {
   origin?: GetConditionsStatus200ReleaseOrigin;
   publisher?: string;
   pinned: boolean;
+  packages?: GetConditionsStatus200ReleasePackages;
 };
 
 export type GetConditionsStatus200PreviousOrigin =
@@ -14439,11 +16699,128 @@ export const GetConditionsStatus200DecisionsItemReviewFeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+export type GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem =
+  (typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem)[keyof typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem];
+
+export const GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem = {
+  display: "display",
+  redistribute: "redistribute",
+  derive: "derive",
+  retain: "retain",
+  commercial: "commercial",
+} as const;
+
+export type GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason =
+  (typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason)[keyof typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason];
+
+export const GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason = {
+  declared: "declared",
+  terms: "terms",
+  evidence: "evidence",
+  operator: "operator",
+  restored: "restored",
+} as const;
+
+export type GetConditionsStatus200DecisionsItemReviewFeedsItemHeld = {
+  uses: GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem[];
+  shareAlike: boolean;
+  reason: GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason;
+  /** When the current restriction took effect */
+  since?: string;
+};
+
+export type GetConditionsStatus200DecisionsItemReviewFeedsItemRetainedKept = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  features: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  situations: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  offers: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  readings: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  rawFiles: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  fused: number;
+};
+
+export type GetConditionsStatus200DecisionsItemReviewFeedsItemRetainedBefore = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+export type GetConditionsStatus200DecisionsItemReviewFeedsItemRetainedAfter = {
+  /**
+   * Operator reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  read: number;
+  /**
+   * Public reads
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  share: number;
+  /**
+   * Copies for archives and federation, excluding on-demand answers
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  copy: number;
+};
+
+/**
+ * Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown.
+ */
+export type GetConditionsStatus200DecisionsItemReviewFeedsItemRetained = {
+  kept: GetConditionsStatus200DecisionsItemReviewFeedsItemRetainedKept;
+  before: GetConditionsStatus200DecisionsItemReviewFeedsItemRetainedBefore;
+  after: GetConditionsStatus200DecisionsItemReviewFeedsItemRetainedAfter;
+};
+
 export type GetConditionsStatus200DecisionsItemReviewFeedsItem = {
   id: string;
   actions: GetConditionsStatus200DecisionsItemReviewFeedsItemActionsItem[];
   role: GetConditionsStatus200DecisionsItemReviewFeedsItemRole;
   review?: string;
+  held?: GetConditionsStatus200DecisionsItemReviewFeedsItemHeld;
+  /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
+  retained?: GetConditionsStatus200DecisionsItemReviewFeedsItemRetained;
 };
 
 export type GetConditionsStatus200DecisionsItemReviewAccess =
@@ -14505,6 +16882,78 @@ export type GetConditionsStatus200DecisionsItemReview = {
   sealed?: boolean;
 };
 
+/**
+ * Withdrawal in force, independently of staging
+ */
+export type GetConditionsStatus200DecisionsItemResultIntakeDecision = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  id: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  revision: number;
+};
+
+/**
+ * Staging failed or its outcome is unknown. The withdrawal stands.
+ */
+export type GetConditionsStatus200DecisionsItemResultIntakeStagingFailure =
+  (typeof GetConditionsStatus200DecisionsItemResultIntakeStagingFailure)[keyof typeof GetConditionsStatus200DecisionsItemResultIntakeStagingFailure];
+
+export const GetConditionsStatus200DecisionsItemResultIntakeStagingFailure = {
+  invalid_content: "invalid_content",
+  storage: "storage",
+  unknown: "unknown",
+} as const;
+
+export type GetConditionsStatus200DecisionsItemResultIntakeOfferedItem = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+/**
+ * Held here now and not installed: preview it by its digest
+ */
+export type GetConditionsStatus200DecisionsItemResultIntakeRelease = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  sequence: number;
+  /** @pattern ^[0-9a-f]{64}$ */
+  digest: string;
+};
+
+export type GetConditionsStatus200DecisionsItemResultIntake = {
+  /**
+   * A name the caller makes up for this attempt and uses for no other. Where the answer is lost, `GET /attempts/{key}` tells by it what became of the attempt. An attempt that ended in a decision is answered with it when it is sent again
+   * @pattern ^[\w-]{16,64}$
+   */
+  request?: string;
+  /** Withdrawal in force, independently of staging */
+  decision?: GetConditionsStatus200DecisionsItemResultIntakeDecision;
+  /** Staging failed or its outcome is unknown. The withdrawal stands. */
+  stagingFailure?: GetConditionsStatus200DecisionsItemResultIntakeStagingFailure;
+  publisher: string;
+  currentUntil: string;
+  offered: GetConditionsStatus200DecisionsItemResultIntakeOfferedItem[];
+  /** Held here now and not installed: preview it by its digest */
+  release?: GetConditionsStatus200DecisionsItemResultIntakeRelease;
+  unsupported?: string;
+  /** @items.pattern ^[0-9a-f]{64}$ */
+  withdrawn: string[];
+  blocked: string[];
+};
+
 export type GetConditionsStatus200DecisionsItemResultBlockersItem = {
   code: string;
   feed?: string;
@@ -14538,6 +16987,7 @@ export type GetConditionsStatus200DecisionsItemResultCounts = { [key: string]: n
  * What came of it
  */
 export type GetConditionsStatus200DecisionsItemResult = {
+  intake?: GetConditionsStatus200DecisionsItemResultIntake;
   /** Why the rest of it, or all, is not in force */
   blockers?: GetConditionsStatus200DecisionsItemResultBlockersItem[];
   restricted?: GetConditionsStatus200DecisionsItemResultRestrictedItem[];

@@ -821,29 +821,35 @@ describe("the review of a change", () => {
     const [approved] = sample.preview.feeds;
     // The same digest can come with different cost estimates on a fresh preview.
     let estimate = "storage is unknown";
-    replies["POST /preview"] = () =>
+    replies["POST /preview"] = ({ retained }: { retained?: string[] }) =>
       Response.json({
         ...sample.preview,
         capacity: { ...sample.capacity, uncertain: [estimate] },
         feeds: [
-          { ...approved, held },
+          {
+            ...approved,
+            held,
+            ...(retained
+              ? {
+                  actions: ["approve"],
+                  review: "terms+retained",
+                  retained: {
+                    kept: {
+                      features: 1,
+                      situations: 1204,
+                      offers: 0,
+                      readings: 0,
+                      rawFiles: 31,
+                      fused: 7,
+                    },
+                    before: { read: 12, share: 0, copy: 0 },
+                    after: { read: 1205, share: 24, copy: 6 },
+                  },
+                }
+              : { actions: ["wait"], review: undefined, changes: [] }),
+          },
           { ...approved, id: "fi-fintraffic-flow", actions: ["pause"], held },
         ],
-      });
-    const detail = sample.feedDetail("nl-ndw-events");
-    replies["GET /feeds/nl-ndw-events"] = () =>
-      Response.json({
-        ...detail,
-        held,
-        kept: {
-          features: 1,
-          situations: 1_204,
-          offers: 0,
-          readings: 0,
-          rawFiles: 31,
-          fused: 7,
-          subscriptions: 2,
-        },
       });
     open("?tab=limits");
     const file = { ...configuration, feeds: { "nl-ndw-events": {}, "fi-fintraffic-flow": {} } };
@@ -860,12 +866,10 @@ describe("the review of a change", () => {
     expect(
       within(dialog).getAllByText(/display, storage, use without share-alike/)[0],
     ).toBeVisible();
-    expect(await within(dialog).findByText(/^Stored: 1 places, 1,204 events/)).toBeVisible();
-    expect(
-      within(dialog).getByText(/7 fused readings again and send a copy to 2 subscribed peers/),
-    ).toBeVisible();
+    expect(requests("GET", "/feeds/nl-ndw-events")).toHaveLength(0);
+    expect(requests("GET", "/feeds/fi-fintraffic-flow")).toHaveLength(0);
     const consent = () => within(dialog).getByRole("checkbox", { name: /I accept the risk/ });
-    await accept(user, dialog);
+    await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "policy");
     await user.click(consent());
     expect(button("Apply", within(dialog))).toBeEnabled();
     estimate = "downloads may exceed the limit";
@@ -886,6 +890,11 @@ describe("the review of a change", () => {
       expected,
     ]);
     expect(await within(dialog).findByText(estimate)).toBeVisible();
+    expect(await within(dialog).findByText(/^Stored: 1 places, 1,204 events/)).toBeVisible();
+    expect(within(dialog).getByText(/Operator reads: 12 to 1,205/)).toBeVisible();
+    expect(within(dialog).getByText(/Public reads: 0 to 24/)).toBeVisible();
+    expect(within(dialog).getByText(/Archive and federation copies: 0 to 6/)).toBeVisible();
+    expect(within(dialog).getByText(/Peer delivery is unknown/)).toBeVisible();
     expect(consent()).not.toBeChecked();
     await accept(user, dialog);
     expect(button("Apply", within(dialog))).toBeDisabled();

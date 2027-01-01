@@ -5735,7 +5735,11 @@
       "heldRecords": "Gespeichert: {features, number} Orte, {situations, number} Ereignisse, {offers, number} Tarife, {readings, number} Messwerte, {rawFiles, number} Rohdateien",
       "heldUncounted": "Wie viel gespeichert ist, ist unbekannt.",
       "withoutShareAlike": "Nutzung ohne Weitergabe unter gleichen Bedingungen",
-      "wouldShow": "Dadurch erscheinen auch {fused, number} zusammengeführte Messwerte wieder{subscriptions, plural, =0 {} one { und # Partner mit Abonnement erhält eine Kopie} other { und # Partner mit Abonnement erhalten eine Kopie}}.",
+      "heldSince": "Eingeschränkt seit {date}",
+      "storedReview": "Gespeicherte Daten prüfen",
+      "dropStored": "Ohne gespeicherte Daten fortfahren",
+      "eligible": "{use, select, read {Zugriff für Betreiber} share {Öffentlicher Zugriff} other {Kopien für Archive und Partner}}: von {before, number} auf {after, number}",
+      "deliveryUnknown": "Die Zahlen richten sich nach den Regeln der Quelle. Einzelne Rechte, Fristen und Freigaben gelten weiterhin. Ob Partner Daten erhalten, ist unbekannt. Rohdateien und {fused, number} zusammengeführte Messwerte sind nicht mitgezählt.",
       "removesUncounted": "Löscht {outputs} und entfernt sie aus der API, späteren Exporten und bei Partnern. Wie viele Datensätze das betrifft, ist unbekannt. Das lässt sich nicht rückgängig machen.",
       "state": "Gespeicherter Stand",
       "preflight": "{role, select, heavy {Der zweite Prozess} other {Der Hauptprozess}} probiert zuerst aus: {importers}. Schlägt das fehl, werden nur die Einschränkungen wirksam."

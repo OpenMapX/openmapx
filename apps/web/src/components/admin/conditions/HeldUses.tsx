@@ -1,28 +1,22 @@
 import Alert from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
-import type { ConditionsFeed } from "@openmapx/core/api-contracts";
-import { useQuery } from "@tanstack/react-query";
+import type { ConditionsFeed, ConditionsPreview } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useConditionsAdmin } from "@/lib/admin/conditionsAdmin";
+import { useAdminFormat } from "@/lib/admin/adminFormat";
 
-/**
- * What the stored records of a feed are held back from, and what would be
- * shown again: as many records, and the copies peers took of them.
- */
+/** Show only the inventory bound to the review. Feed details are fetched separately on demand. */
 export function HeldUses({
-  feed,
   held,
+  impact,
   children,
 }: {
-  feed: string;
   held: NonNullable<ConditionsFeed["held"]>;
+  impact?: ConditionsPreview["feeds"][number]["retained"];
   children?: ReactNode;
 }) {
   const t = useTranslations("adminConditions");
-  const { queries } = useConditionsAdmin();
-  const { data, isPending } = useQuery(queries.feed(feed));
-  const kept = data?.kept;
+  const format = useAdminFormat();
   return (
     <Alert severity="warning">
       <AlertTitle>
@@ -34,22 +28,22 @@ export function HeldUses({
           reason: held.reason,
         })}
       </AlertTitle>
-      {!isPending && (
-        <div>
-          {kept
-            ? t("review.heldRecords", {
-                features: kept.features,
-                situations: kept.situations,
-                offers: kept.offers,
-                readings: kept.readings,
-                rawFiles: kept.rawFiles,
-              })
-            : t("review.heldUncounted")}
-        </div>
-      )}
+      {held.since && <div>{t("review.heldSince", { date: format.dateTime(held.since) })}</div>}
       {children}
-      {children && kept && (kept.fused > 0 || kept.subscriptions > 0) && (
-        <div>{t("review.wouldShow", { fused: kept.fused, subscriptions: kept.subscriptions })}</div>
+      {impact && (
+        <>
+          <div>{t("review.heldRecords", { ...impact.kept })}</div>
+          {(["read", "share", "copy"] as const).map((use) => (
+            <div key={use}>
+              {t("review.eligible", {
+                use,
+                before: impact.before[use],
+                after: impact.after[use],
+              })}
+            </div>
+          ))}
+          <div>{t("review.deliveryUnknown", { fused: impact.kept.fused })}</div>
+        </>
       )}
     </Alert>
   );

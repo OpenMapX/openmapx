@@ -244,8 +244,8 @@ function FeedPart({
             />
           )}
           {held && (
-            <HeldUses feed={feed.id} held={held}>
-              {feed.actions.includes("approve") && (
+            <HeldUses held={held} impact={feed.retained}>
+              {(feed.actions.includes("wait") || feed.actions.includes("approve")) && (
                 <FormControlLabel
                   control={
                     <Checkbox
@@ -270,12 +270,11 @@ function FeedPart({
  * or not. Whatever else it asks for, a file or a preset too, stays as it is.
  */
 function withRetained(
-  { retained = [], ...body }: ConditionsPreviewBody,
+  { retained: _retained, ...body }: ConditionsPreviewBody,
   id: string,
   covered: boolean,
 ): ConditionsPreviewBody {
-  const ids = [...retained.filter((other) => other !== id), ...(covered ? [id] : [])].sort();
-  return ids.length > 0 ? { ...body, retained: ids } : body;
+  return covered ? { ...body, retained: [id] } : body;
 }
 
 const MANY_FEEDS = 3;
@@ -335,9 +334,17 @@ export function ChangeReviewDialog({
   const code = preview?.release?.code ?? [];
   const publisher = preview?.release?.to.publisher;
   const nothing = preview?.unchanged === true;
+  const retained = body.retained?.[0];
+  const impactReady =
+    !retained ||
+    approved.some(
+      (feed) =>
+        feed.id === retained && feed.held && feed.retained && feed.review?.endsWith("+retained"),
+    );
   const canDecide = preview && !nothing && preview.blockers.length === 0 && !outcome && !open;
   const ready =
     canDecide &&
+    impactReady &&
     settled &&
     (uncertain.length === 0 || given.uncertainCost) &&
     reason.trim().length > 0 &&
@@ -379,6 +386,8 @@ export function ChangeReviewDialog({
         if (conditionsErrorCode(thrown) !== "CONDITIONS_STALE") throw thrown;
         // Show what it comes to now. Nothing of the old preview was applied.
         setStale(true);
+        if (retained) setBody(withRetained(body, retained, false));
+        setAccepted(null);
         setAttempt((value) => value + 1);
         return undefined;
       }
@@ -394,6 +403,18 @@ export function ChangeReviewDialog({
       <DialogContent dividers>
         <Stack sx={{ gap: 2.5 }}>
           <Box role="status" sx={{ "&:empty": { mb: -2.5 } }}>
+            {!impactReady && settled && retained && (
+              <Alert
+                severity="warning"
+                action={
+                  <Button onClick={() => setBody(withRetained(body, retained, false))}>
+                    {t("review.dropStored")}
+                  </Button>
+                }
+              >
+                {t("review.heldUncounted")}
+              </Alert>
+            )}
             {stale && preview && settled && <Alert severity="warning">{t("review.stale")}</Alert>}
           </Box>
           {outcome && (
@@ -453,7 +474,10 @@ export function ChangeReviewDialog({
                         feed={feed}
                         open={preview.feeds.length <= MANY_FEEDS}
                         restored={body.retained?.includes(feed.id) === true}
-                        onRestore={(covered) => setBody(withRetained(body, feed.id, covered))}
+                        onRestore={(covered) => {
+                          setAccepted(null);
+                          setBody(withRetained(body, feed.id, covered));
+                        }}
                       />
                     ))}
                   </Box>

@@ -5735,7 +5735,11 @@
       "heldRecords": "Stored: {features, number} places, {situations, number} events, {offers, number} tariffs, {readings, number} readings, {rawFiles, number} raw files",
       "heldUncounted": "How much is stored is unknown.",
       "withoutShareAlike": "use without share-alike",
-      "wouldShow": "It would also show {fused, number} fused readings again{subscriptions, plural, =0 {} one { and send a copy to # subscribed peer} other { and send a copy to # subscribed peers}}.",
+      "heldSince": "Restricted since {date}",
+      "storedReview": "Review stored records",
+      "dropStored": "Continue without stored records",
+      "eligible": "{use, select, read {Operator reads} share {Public reads} other {Archive and federation copies}}: {before, number} to {after, number}",
+      "deliveryUnknown": "These counts reflect source policy. Individual rights, expiry and grants still apply. Peer delivery is unknown. The totals exclude raw files and {fused, number} fused readings.",
       "removesUncounted": "Deletes {outputs} and removes them from the API, later exports and peers. How many records that takes is unknown. This cannot be undone.",
       "state": "Stored state",
       "preflight": "{role, select, heavy {The second process} other {The primary process}} first tries: {importers}. If that fails, nothing of it is applied except what is taken away."

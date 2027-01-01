@@ -299,6 +299,7 @@ export function FeedDialog({
   const errorText = useConditionsError();
   const { queries } = useConditionsAdmin();
   const query = useQuery(queries.feed(id));
+  const { review } = useConditionsActions();
   const status = useQuery(queries.status()).data;
   const standing = status?.feeds.find((entry) => entry.id === id);
   const feed = query.data;
@@ -361,7 +362,21 @@ export function FeedDialog({
                 })}
               </Alert>
             )}
-            {feed.held && <HeldUses feed={feed.id} held={feed.held} />}
+            {feed.held && (
+              <HeldUses held={feed.held}>
+                {settable && feed.state !== "received" && (
+                  <Button
+                    onClick={() =>
+                      review(t("settings.review", { feed: feed.name }), {
+                        change: { feeds: { [feed.id]: {} } },
+                      })
+                    }
+                  >
+                    {t("review.storedReview")}
+                  </Button>
+                )}
+              </HeldUses>
+            )}
             {feed.changes && <ConditionsTermChanges changes={feed.changes} />}
             {feed.description && (
               <Stack component="section" sx={{ gap: 1 }}>
