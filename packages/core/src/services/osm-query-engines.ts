@@ -3,6 +3,7 @@ import {
   osmQueryEnginesFromPorts,
   parseOsmQueryEngineSeed,
 } from "../utils/osm-query-state";
+import { configurationFieldKeys } from "./configuration-schema";
 import { getProvidedCapabilityNames, type LoadedService } from "./types";
 
 interface OsmQuerySettings {
@@ -66,7 +67,9 @@ export function extensionOsmQueryGrant(
     engines,
     environment: {
       OPENMAPX_OSM_QUERY_ENGINE: engines[0]?.serviceId ?? "none",
-      OVERPASS_URL: first,
+      ...(configurationFieldKeys(service.manifest.configSchema).includes("OVERPASS_URL")
+        ? { OVERPASS_URL: first }
+        : {}),
       OVERPASS_URLS: urls.join(",") || first,
     },
   };
