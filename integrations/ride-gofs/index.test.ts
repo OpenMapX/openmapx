@@ -3,7 +3,7 @@ import type { CacheClient } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { createRideOrchestrator } from "../ride-hailing/orchestrator.js";
-import { FEED_DOCUMENTS } from "./__fixtures__/feed.js";
+import { FEED_DOCUMENTS, SERVICE_TIME } from "./__fixtures__/feed.js";
 import { FEED_PROBE_TIMEOUT_MS } from "./catalog.js";
 import type { GofsFetchOptions } from "./feed.js";
 import { setup } from "./index.js";
@@ -226,7 +226,13 @@ describe("GOFS non-blocking boot and resilience", () => {
     for (const fn of shutdowns) await fn();
   });
 
-  it("awaits in-flight cold-start hydration on ride requests so callers get live feeds instead of empty", async () => {
+  it("awaits in-flight cold-start hydration on ride requests so callers get live feeds instead of empty", async ({
+    onTestFinished,
+  }) => {
+    vi.setSystemTime(new Date(SERVICE_TIME));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const shutdowns: Array<() => Promise<void>> = [];
     const gofsCtx = ctxWith({
       feeds: [{ id: "example", name: "Example Taxi", url: "https://feed.example/gofs.json" }],
@@ -275,7 +281,13 @@ describe("GOFS non-blocking boot and resilience", () => {
     for (const fn of shutdowns) await fn();
   });
 
-  it("offers feeds as they answer and defaults to the first configured one", async () => {
+  it("offers feeds as they answer and defaults to the first configured one", async ({
+    onTestFinished,
+  }) => {
+    vi.setSystemTime(new Date(SERVICE_TIME));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const gofsCtx = ctxWith({
       feeds: [
         { id: "first", name: "First", url: "https://first.example/gofs.json" },

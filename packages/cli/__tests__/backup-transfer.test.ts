@@ -509,7 +509,11 @@ describe("backup import", () => {
     },
   );
 
-  it("reports a verified pair on import", async () => {
+  it("reports a verified pair on import", async ({ onTestFinished }) => {
+    vi.setSystemTime(FIXTURE_NOW);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const file = fixture("fixture-backup.omxbackup.age");
     const sidecar = fixtureSidecar();
     writeSidecarBeside(file, sidecar);
@@ -520,7 +524,7 @@ describe("backup import", () => {
       "--identity",
       fixture("fixture-identity.txt"),
     ]);
-    expect(result.code).toBe(0);
+    expect(result.code, result.stderr).toBe(0);
     expect(result.stdout).toContain("Sidecar verified");
   });
 
@@ -766,7 +770,11 @@ describe("backup import", () => {
     expect(storeLock.calls).toBe(0);
   });
 
-  it("prints the backup's name, time and release", async () => {
+  it("prints the backup's name, time and release", async ({ onTestFinished }) => {
+    vi.setSystemTime(FIXTURE_NOW);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const result = await runCli([
       "backup",
       "import",
@@ -774,7 +782,7 @@ describe("backup import", () => {
       "--identity",
       fixture("fixture-identity.txt"),
     ]);
-    expect(result.code).toBe(0);
+    expect(result.code, result.stderr).toBe(0);
     expect(result.stdout).toContain(NAME);
     expect(result.stdout).toContain("2026-12-01T04:23:00.000Z");
     expect(result.stdout).toContain("v1.0.0");
