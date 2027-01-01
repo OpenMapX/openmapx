@@ -61,8 +61,8 @@ overrides:
   "shell-quote@1": "^1.11.0" # CVE-2026-102422
   "source-map-js@1": "^1.2.2" # CVE-2026-93749
   "cross-spawn@7": "^7.1.0" # GHSA-ghv9-86vm-4v8m
-  "ws@7": "^7.5.14" # GHSA-37g9-w4hg-h9qr
-  "ws@8": "^8.23.0" # GHSA-37g9-w4hg-h9qr
+  "ws@7": "^7.5.16" # GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525
+  "ws@8": "^8.23.4" # GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525
   # One zod 4 copy with the fix for every consumer that accepts zod 4.
   "zod": "^4.6.7" # GHSA-mrhx-c7xc-m3w5
   "@xmldom/xmldom@0.9": "^0.9.12"
@@ -102,7 +102,7 @@ overrides:
   # Orval pins this maintained v4 release, including the merge/omap DoS fixes.
   # Keep this exception scoped to dev-only code generation, not runtime parsers.
   # It names no Orval version, so an Orval update keeps the v4 it imports.
-  "orval>js-yaml": "4.3.2"
+  "orval>js-yaml": "4.3.3"
   # Expo's Jest environment still brings in jsdom 26 and its types. Both
   # request parse5 7, which has no release with the fix for GHSA-wp8c-jm64-5g84.
   "parse5@7": "^8.1.1"

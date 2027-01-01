@@ -191,8 +191,8 @@ overrides:
   shell-quote@1: ^1.11.0
   source-map-js@1: ^1.2.2
   cross-spawn@7: ^7.1.0
-  ws@7: ^7.5.14
-  ws@8: ^8.23.0
+  ws@7: ^7.5.16
+  ws@8: ^8.23.4
   zod: ^4.6.7
   '@xmldom/xmldom@0.9': ^0.9.12
   esbuild: '>=0.28.1'
@@ -208,7 +208,7 @@ overrides:
   '@graphql-tools/utils@11': ^12.1.0
   fast-uri: '>=4.1.2'
   js-yaml: ^5.2.1
-  orval>js-yaml: 4.3.2
+  orval>js-yaml: 4.3.3
   parse5@7: ^8.1.1
   '@react-native/jest-preset>jest-environment-node': ^30.4.1
   react-native: 0.88.2
@@ -3845,7 +3845,7 @@ importers:
     dependencies:
       '@graphql-codegen/cli':
         specifier: 8.0.0
-        version: 8.0.0(@parcel/watcher@2.6.0)(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql-sock@1.0.1(graphql@17.1.0))(graphql@17.1.0)(ws@8.23.3)
+        version: 8.0.0(@parcel/watcher@2.6.0)(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql-sock@1.0.1(graphql@17.1.0))(graphql@17.1.0)(ws@8.23.4)
       '@openmapx/core':
         specifier: workspace:*
         version: link:../packages/core
@@ -5449,7 +5449,7 @@ packages:
   '@expo/ws-tunnel@2.1.2':
     resolution: {integrity: sha512-rL1m6Foo2nsgjT2FTXGJv29ctNopCfNxiP1TRntI4ZJt2+CVAi4S91+9eRHyoBdp/0sAM9XGFEt5poVaiHPziQ==}
     peerDependencies:
-      ws: ^8.23.0
+      ws: ^8.23.4
 
   '@expo/xcpretty@4.4.7':
     resolution: {integrity: sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg==}
@@ -10306,7 +10306,7 @@ packages:
       '@fastify/websocket': ^10 || ^11
       crossws: ~0.3 || ~0.4
       graphql: ^15.10.1 || ^16 || ^17
-      ws: ^8.23.0
+      ws: ^8.23.4
     peerDependenciesMeta:
       '@fastify/websocket':
         optional: true
@@ -10872,8 +10872,8 @@ packages:
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
-  js-yaml@4.3.2:
-    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   js-yaml@5.6.1:
@@ -13327,8 +13327,8 @@ packages:
     resolution: {integrity: sha512-+QU2zd6OTD8XWIJCbffaiQeH9U73qIqafo1x6V1snCWYGJf6cVE0cDR4D8xRzcEnfI21IFrUPzPGtcPf8AC+Rw==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
-  ws@7.5.15:
-    resolution: {integrity: sha512-BJnqpJuX9+Jc4vWQXoqKT7rjr5k5kc6PfFjtc8MeMgZGRaEBVcMwOpXqh5JIfSnm27PDlllxHggyUvB8CSMM1g==}
+  ws@7.5.16:
+    resolution: {integrity: sha512-8CbXTtQSYrAg8TnuSFQ6ZDRN/hNd5hgzFIaB5M+qintUkMQdDJZ0tfKFUP7J4ZMpv4QKhSohzr+DJvxOJx75PQ==}
     engines: {node: '>=8.3.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -13339,8 +13339,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.3:
-    resolution: {integrity: sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -14860,7 +14860,7 @@ snapshots:
       '@expo/router-server': 58.0.28(714b47db4cf46de348626f58c68d9224)
       '@expo/schema-utils': 58.0.3
       '@expo/spawn-async': 1.8.0
-      '@expo/ws-tunnel': 2.1.2(@typescript/typescript6@6.0.2)(ws@8.23.3)
+      '@expo/ws-tunnel': 2.1.2(@typescript/typescript6@6.0.2)(ws@8.23.4)
       '@expo/xcpretty': 4.4.7
       '@react-native/asset-utils': 0.88.2
       '@react-native/dev-middleware': 0.88.2(supports-color@8.1.1)
@@ -14898,7 +14898,7 @@ snapshots:
       tinyglobby: 0.2.17
       toqr: 0.1.1
       wrap-ansi: 7.0.0
-      ws: 8.23.3
+      ws: 8.23.4
     optionalDependencies:
       react-native: 0.88.2(@babel/core@7.29.20(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
     transitivePeerDependencies:
@@ -15230,11 +15230,11 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
-  '@expo/ws-tunnel@2.1.2(@typescript/typescript6@6.0.2)(ws@8.23.3)':
+  '@expo/ws-tunnel@2.1.2(@typescript/typescript6@6.0.2)(ws@8.23.4)':
     dependencies:
       2g: 1.0.1(@typescript/typescript6@6.0.2)
       fetch-nodeshim: 0.4.12
-      ws: 8.23.3
+      ws: 8.23.4
     transitivePeerDependencies:
       - typescript
 
@@ -15330,7 +15330,7 @@ snapshots:
       graphql: 17.1.0
       tslib: 2.9.1
 
-  '@graphql-codegen/cli@8.0.0(@parcel/watcher@2.6.0)(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql-sock@1.0.1(graphql@17.1.0))(graphql@17.1.0)(ws@8.23.3)':
+  '@graphql-codegen/cli@8.0.0(@parcel/watcher@2.6.0)(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql-sock@1.0.1(graphql@17.1.0))(graphql@17.1.0)(ws@8.23.4)':
     dependencies:
       '@babel/generator': 7.29.20
       '@babel/template': 7.29.17
@@ -15346,7 +15346,7 @@ snapshots:
       '@graphql-tools/json-file-loader': 9.0.10(graphql@17.1.0)
       '@graphql-tools/load': 9.1.4(graphql@17.1.0)
       '@graphql-tools/merge': 10.0.10(graphql@17.1.0)
-      '@graphql-tools/url-loader': 10.1.0(@types/node@26.6.12)(graphql@17.1.0)(ws@8.23.3)
+      '@graphql-tools/url-loader': 10.1.0(@types/node@26.6.12)(graphql@17.1.0)(ws@8.23.4)
       '@graphql-tools/utils': 13.2.3(graphql@17.1.0)
       '@inquirer/prompts': 8.8.2(@types/node@26.6.12)
       '@whatwg-node/fetch': 0.10.13
@@ -15355,7 +15355,7 @@ snapshots:
       debounce: 3.0.0
       detect-indent: 7.0.2
       graphql: 17.1.0
-      graphql-config: 6.0.0(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql@17.1.0)(ws@8.23.3)
+      graphql-config: 6.0.0(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql@17.1.0)(ws@8.23.4)
       is-glob: 4.0.3
       jiti: 2.7.0
       json-to-pretty-yaml: 1.2.2
@@ -15626,13 +15626,13 @@ snapshots:
       '@whatwg-node/fetch': 0.12.1
       graphql: 17.1.0
 
-  '@graphql-tools/executor-graphql-ws@4.0.4(graphql@17.1.0)(ws@8.23.3)':
+  '@graphql-tools/executor-graphql-ws@4.0.4(graphql@17.1.0)(ws@8.23.4)':
     dependencies:
       '@graphql-tools/executor-common': 2.1.1(graphql@17.1.0)
       '@graphql-tools/utils': 13.2.3(graphql@17.1.0)
       '@whatwg-node/disposablestack': 0.1.0
       graphql: 17.1.0
-      graphql-ws: 6.5.0(graphql@17.1.0)(ws@8.23.3)
+      graphql-ws: 6.5.0(graphql@17.1.0)(ws@8.23.4)
       tslib: 2.9.1
     transitivePeerDependencies:
       - '@fastify/websocket'
@@ -15807,9 +15807,9 @@ snapshots:
       graphql: 17.1.0
       tslib: 2.9.1
 
-  '@graphql-tools/url-loader@10.1.0(@types/node@26.6.12)(graphql@17.1.0)(ws@8.23.3)':
+  '@graphql-tools/url-loader@10.1.0(@types/node@26.6.12)(graphql@17.1.0)(ws@8.23.4)':
     dependencies:
-      '@graphql-tools/executor-graphql-ws': 4.0.4(graphql@17.1.0)(ws@8.23.3)
+      '@graphql-tools/executor-graphql-ws': 4.0.4(graphql@17.1.0)(ws@8.23.4)
       '@graphql-tools/executor-http': 4.1.2(@types/node@26.6.12)(graphql@17.1.0)
       '@graphql-tools/executor-legacy-ws': 2.1.0(graphql@17.1.0)
       '@graphql-tools/utils': 13.2.3(graphql@17.1.0)
@@ -17338,7 +17338,7 @@ snapshots:
       nullthrows: 1.1.1
       open: 8.4.2
       serve-static: 1.16.3(supports-color@8.1.1)
-      ws: 7.5.15
+      ws: 7.5.16
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -20030,13 +20030,13 @@ snapshots:
       graphql: 16.15.0
       zod: 4.6.7
 
-  graphql-config@6.0.0(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql@17.1.0)(ws@8.23.3):
+  graphql-config@6.0.0(@types/node@26.6.12)(@typescript/typescript6@6.0.2)(graphql@17.1.0)(ws@8.23.4):
     dependencies:
       '@graphql-tools/graphql-file-loader': 9.1.3(graphql@17.1.0)
       '@graphql-tools/json-file-loader': 9.0.10(graphql@17.1.0)
       '@graphql-tools/load': 9.1.4(graphql@17.1.0)
       '@graphql-tools/merge': 10.0.10(graphql@17.1.0)
-      '@graphql-tools/url-loader': 10.1.0(@types/node@26.6.12)(graphql@17.1.0)(ws@8.23.3)
+      '@graphql-tools/url-loader': 10.1.0(@types/node@26.6.12)(graphql@17.1.0)(ws@8.23.4)
       '@graphql-tools/utils': 13.2.3(graphql@17.1.0)
       cosmiconfig: 8.3.6(@typescript/typescript6@6.0.2)
       graphql: 17.1.0
@@ -20070,11 +20070,11 @@ snapshots:
       graphql: 17.1.0
       tslib: 2.9.1
 
-  graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.3):
+  graphql-ws@6.5.0(graphql@17.1.0)(ws@8.23.4):
     dependencies:
       graphql: 17.1.0
     optionalDependencies:
-      ws: 8.23.3
+      ws: 8.23.4
 
   graphql@16.15.0: {}
 
@@ -20838,7 +20838,7 @@ snapshots:
 
   js-tokens@4.0.0: {}
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 
@@ -20905,7 +20905,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.23.3
+      ws: 8.23.4
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -21495,7 +21495,7 @@ snapshots:
       serialize-error: 2.1.0
       source-map: 0.5.7
       throat: 5.0.0
-      ws: 7.5.15
+      ws: 7.5.16
       yargs: 17.7.3
     transitivePeerDependencies:
       - bufferutil
@@ -21542,7 +21542,7 @@ snapshots:
       serialize-error: 2.1.0
       source-map: 0.5.7
       throat: 5.0.0
-      ws: 7.5.15
+      ws: 7.5.16
       yargs: 17.7.3
     transitivePeerDependencies:
       - bufferutil
@@ -21864,7 +21864,7 @@ snapshots:
       execa: 9.6.1
       get-tsconfig: 4.14.7
       jiti: 2.7.0
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       json5: 2.2.3
       string-argv: 0.3.2
       vscode-jsonrpc: 10.0.2
@@ -22295,7 +22295,7 @@ snapshots:
   react-devtools-core@6.1.5:
     dependencies:
       shell-quote: 1.12.0
-      ws: 7.5.15
+      ws: 7.5.16
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -22354,7 +22354,7 @@ snapshots:
       stacktrace-parser: 0.1.11
       tinyglobby: 0.2.17
       whatwg-fetch: 3.6.20
-      ws: 7.5.15
+      ws: 7.5.16
       yargs: 17.7.3
     optionalDependencies:
       '@types/react': 19.3.4
@@ -23688,9 +23688,9 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
 
-  ws@7.5.15: {}
+  ws@7.5.16: {}
 
-  ws@8.23.3: {}
+  ws@8.23.4: {}
 
   wsl-utils@0.3.1:
     dependencies:
