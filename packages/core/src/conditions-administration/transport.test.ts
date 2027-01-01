@@ -23,7 +23,12 @@ async function serve(
   server = createServer((request, response) => {
     seen.push(request);
     request.resume();
-    request.on("end", () => answer(request, response));
+    request.on("end", () =>
+      // The service answers no browser, and takes any of these headers for one.
+      Object.keys(request.headers).some((name) => /^(cookie|origin|sec-fetch-.*)$/.test(name))
+        ? json(response, 403, { error: "browser", message: "servers only" })
+        : answer(request, response),
+    );
   });
   await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
@@ -55,9 +60,6 @@ describe("conditions administration transport", () => {
       authorization: `Bearer ${token}`,
       "openconditions-instance": "maps.example.org",
     });
-    // The service refuses a caller that looks like a browser.
-    expect(Object.keys(seen[0]?.headers ?? {})).not.toContain("cookie");
-    expect(Object.keys(seen[0]?.headers ?? {})).not.toContain("origin");
   });
 
   it("passes a refusal on without the token or what was submitted", async () => {

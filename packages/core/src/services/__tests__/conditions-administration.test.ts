@@ -39,7 +39,7 @@ function installed(
 
 describe("administered conditions service", () => {
   it("has one fixed address inside the stack", () => {
-    expect(CONDITIONS_ADMINISTRATION_URL).toBe("http://openmapx-openconditions-ingest:4190");
+    expect(CONDITIONS_ADMINISTRATION_URL).toBe("http://openmapx-openconditions-ingest:4101");
   });
 
   it("is ready when the installed service is enabled, reachable and has the listener", () => {

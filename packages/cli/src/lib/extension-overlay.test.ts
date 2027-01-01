@@ -86,7 +86,7 @@ it("opens the listener of the installed service alone, with a token that stays a
   expect(rendered.composeYaml).not.toContain(token);
   const compose = parse(rendered.composeYaml).services;
   expect(compose[serviceId].environment).toMatchObject({
-    [settings.port]: "4190",
+    [settings.port]: "4101",
     [settings.host]: "0.0.0.0",
     [`${settings.token}_FILE`]: `/run/secrets/${settings.token}`,
   });
