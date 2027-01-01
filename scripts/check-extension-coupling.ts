@@ -44,6 +44,8 @@ const EXCLUDED_PREFIXES = [
   "scripts/ci/extension-acceptance.json",
   "scripts/self-hosting-replay",
   "scripts/check-extension-coupling",
+  // The host administers one known publisher's service; this file names it.
+  "packages/core/src/services/conditions-administration.ts",
 ];
 
 function normalizePath(file: string): string {

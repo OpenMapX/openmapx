@@ -35,6 +35,7 @@ const UPDATE_STATUS_STATE = `${HOST_STATE}/web`;
 const SECRET_HOLDERS: Readonly<Record<string, readonly string[]>> = {
   "infra/docker/secrets/data-manager-api-token": ["data-manager", API_SERVICE],
   "infra/docker/secrets/data-manager-host-cli-token": ["data-manager"],
+  "infra/docker/secrets/conditions-administration-token": [API_SERVICE],
   "infra/docker/secrets/postgres-api-password": ["postgis", API_SERVICE],
   "infra/docker/secrets/postgres-data-manager-password": ["postgis", "data-manager"],
 };

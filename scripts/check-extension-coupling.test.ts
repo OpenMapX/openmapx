@@ -86,4 +86,12 @@ describe("extension coupling policy check", () => {
       forbiddenReferences("scripts/self-hosting-replay.ts", '"openconditions-ingest"'),
     ).toEqual([]);
   });
+
+  it("names the administered service in one module and nowhere around it", () => {
+    const named = '"openconditions-ingest"';
+    const services = "packages/core/src/services";
+    expect(forbiddenReferences(`${services}/conditions-administration.ts`, named)).toEqual([]);
+    expect(forbiddenReferences(`${services}/compose-renderer.ts`, named)).not.toEqual([]);
+    expect(forbiddenReferences("apps/api/src/routes/admin-conditions.ts", named)).not.toEqual([]);
+  });
 });

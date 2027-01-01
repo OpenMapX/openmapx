@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
+import { ensurePlatformSecretFile } from "./platform-secret-files";
 
 type Decision = services.ExtensionDecision;
 type Values = ReturnType<typeof services.readExtensionValues>;
@@ -84,4 +85,42 @@ export function overlayHostValues(
       record.next.state === "enabled" ? services.readExtensionValues(infra, record.next) : [],
     );
   }
+  switchOnConditionsAdministration(infra, input, loaded, env);
+}
+
+/**
+ * Opens the administration listener of the one service this host administers,
+ * with a token only the API holds beside it. Everywhere else the three
+ * settings stay empty, so a service that is not ready for it has no listener.
+ * The host decides them: a saved value is replaced and a host variable refused.
+ */
+function switchOnConditionsAdministration(
+  infra: string,
+  input: services.ConfigurationInput,
+  loaded: readonly services.LoadedService[],
+  env: Record<string, string | undefined>,
+) {
+  const { port, secretFile, serviceId, settings } = services.CONDITIONS_ADMINISTRATION;
+  // The API mounts the file whether or not anything is installed.
+  const token = ensurePlatformSecretFile(join(infra, "secrets", secretFile));
+  const keys = [settings.port, settings.host, settings.token];
+  const config = input.serviceConfigs.find((row) => row.serviceId === serviceId);
+  const secret = input.serviceSecrets.find((row) => row.serviceId === serviceId);
+  for (const key of keys) {
+    delete config?.values[key];
+    delete secret?.values[key];
+  }
+  if (services.conditionsAdministrationGap(loaded) !== null) return;
+  for (const key of keys) {
+    const name = services.serviceConfigEnvName(serviceId, key);
+    if (env[name] !== undefined)
+      throw Error(
+        `Remove ${name} from the host environment: OpenMapX sets the administration port`,
+      );
+  }
+  const values = { [settings.port]: String(port), [settings.host]: "0.0.0.0" };
+  if (config) Object.assign(config.values, values);
+  else input.serviceConfigs.push({ serviceId, values });
+  if (secret) secret.values[settings.token] = token;
+  else input.serviceSecrets.push({ serviceId, values: { [settings.token]: token } });
 }

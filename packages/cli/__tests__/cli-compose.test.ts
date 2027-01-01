@@ -652,6 +652,39 @@ describe("renderComposeForRepo", () => {
     expect(statSync(secretPath).mode & 0o777).toBe(0o444);
   });
 
+  it("generates the conditions administration token once and mounts it into the API only", async () => {
+    for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
+      const manifest = JSON.parse(
+        readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
+      ) as Record<string, unknown>;
+      writeManifest(id, manifest);
+    }
+    const render = () =>
+      renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["api,data-manager"] });
+    await render();
+    const secretPath = join(
+      tmp,
+      "infra/docker/secrets",
+      coreServices.CONDITIONS_ADMINISTRATION.secretFile,
+    );
+    const token = readFileSync(secretPath, "utf8");
+    const yaml = readFileSync(generatedCompose(), "utf8");
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(permissions(secretPath)).toBe(0o444);
+    expect(yaml).not.toContain(token);
+    const mount =
+      "/conditions-administration-token:/run/secrets/conditions-administration-token:ro";
+    const holders = Object.entries(
+      parseYaml(yaml).services as Record<string, { volumes?: string[] }>,
+    ).filter(([, service]) => service.volumes?.some((volume) => String(volume).endsWith(mount)));
+    expect(holders.map(([id]) => id)).toEqual(["api"]);
+    expect(renderedService(yaml, "api").environment?.CONDITIONS_ADMINISTRATION_TOKEN_FILE).toBe(
+      "/run/secrets/conditions-administration-token",
+    );
+    await render();
+    expect(readFileSync(secretPath, "utf8")).toBe(token);
+  });
+
   it("creates the stores and selection view before mounting them read-only into the API", async () => {
     for (const id of ["api", "data-manager", "motis", "postgis", "redis", "redis-control"]) {
       const manifest = JSON.parse(

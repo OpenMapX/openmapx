@@ -180,6 +180,12 @@ export {
   resolveProxyHost,
 } from "./compose-renderer";
 export {
+  CONDITIONS_ADMINISTRATION,
+  CONDITIONS_ADMINISTRATION_URL,
+  type ConditionsAdministrationGap,
+  conditionsAdministrationGap,
+} from "./conditions-administration";
+export {
   integrationConfigEnvName,
   serviceConfigEnvName,
   serviceConfigEnvPrefix,
