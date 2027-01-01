@@ -124,6 +124,8 @@ Select a provider in the Reviews or Photos order and approve its source separate
 
 Opening a booking link takes the visitor to the booking site. An approved Wikidata lookup can use the hotel's entity ID to find an exact booking link. An empty result never sends the name to Trip.com.
 
+Approve **The place's own website** (`venue-website`) to show menu, ordering and booking links that a restaurant or hotel offers on its website. When someone opens such a place, the server reads one page of the website named in the map data, after checking the site's `robots.txt`. The website's operator sees your server's address and domain, and nothing about the visitor. The server reads public HTTPS sites only. One approval covers the Restaurants and Hotels integrations.
+
 </details>
 
 ### AI-assisted search disclosure

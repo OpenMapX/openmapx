@@ -18,6 +18,7 @@ import exactTrip from "../../../../../integrations/transit-motis/__tests__/fixtu
 import { setupCloud } from "../../../../../integrations/transit-motis/cloud";
 import { createTransitousInstance } from "../../../../../integrations/transit-motis/instances";
 import { isAllowedHost } from "../../routes/image-hosts";
+import type { RequestFacts } from "../../utils/integration-http-transport";
 import {
   acceptRemoteCatalogue,
   admitRemote,
@@ -316,6 +317,47 @@ describe("provider access at dispatch", () => {
       dispose();
     }
   });
+  it.each(["hotels", "restaurants"])(
+    "admits %s to a place's own website only through the reader for it",
+    (owner) => {
+      const { snapshot, dispose } = fixture();
+      const sources = [{ sourceId: "venue-website" }, { sourceId: "openstreetmap" }];
+      const allowed = (
+        url: string,
+        request: Partial<RequestFacts> = { purpose: "venue-website" },
+        id = owner,
+      ) => allowProviderRequest(id, new URL(url), sources, false, { method: "GET", ...request });
+      const website = "https://www.trattoria.example/menu?lang=de";
+      try {
+        snapshot.enabled.add(owner).add("photos-flickr");
+        expect(allowed(website)).toBe(false);
+        snapshot.approved.add("venue-website");
+        expect(allowed(website)).toBe(true);
+        // Without the reader, the approval opens nothing.
+        expect(allowed(website, {})).toBe(false);
+        expect(allowed(website, { purpose: "venue-website", method: "POST" })).toBe(false);
+        expect(allowed(website, { purpose: "venue-website", hasBody: true })).toBe(false);
+        expect(allowed(website, undefined, "photos-flickr")).toBe(false);
+        for (const url of [
+          "http://www.trattoria.example/",
+          "https://www.trattoria.example:8443/",
+          "https://user@www.trattoria.example/",
+          "https://www.trattoria.example./",
+          "https://api.transitous.org/api/v6/plan",
+          "https://api.overpass.ch/v1/interpreter",
+          "https://api.openweathermap.org/data/2.5/weather",
+        ])
+          expect(allowed(url), url).toBe(false);
+        snapshot.localOnly = true;
+        expect(allowed(website)).toBe(false);
+        snapshot.localOnly = false;
+        snapshot.denied.add("venue-website");
+        expect(allowed(website)).toBe(false);
+      } finally {
+        dispose();
+      }
+    },
+  );
   it("checks fixed-host helpers before access and at later destinations", async () => {
     const dispose = installScopedRequestGuard(() => false);
     vi.stubGlobal("fetch", vi.fn());

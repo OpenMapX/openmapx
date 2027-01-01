@@ -31,6 +31,11 @@
       "purpose": "Direkte Buchungslinks ermitteln",
       "dataSent": "Wikidata-Objektkennung",
       "dataReceived": "Hotel-IDs"
+    },
+    "venue-website": {
+      "purpose": "Findet die Buchungsseite, die ein Hotel auf seiner eigenen Website anbietet",
+      "dataSent": "Wenn du Preise für ein Hotel mit eingetragener Website vergleichst, liest der OpenMapX-Server diese Seite und ihre robots.txt. Die Website sieht die Adresse des Servers und dass es ein OpenMapX-Server ist. Über dich und deine Reisedaten erfährt sie nichts. Seiten, die robots.txt ausschließt, werden nicht gelesen.",
+      "dataReceived": "Ein Link zur Buchungsseite des Hotels. Die Seite selbst wird nicht gespeichert"
     }
   }
 }

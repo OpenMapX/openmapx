@@ -1,4 +1,5 @@
 import { fetchWithRedirects } from "@openmapx/core";
+import type { ScopedRequestPurpose } from "@openmapx/core/http/fetchJson";
 import {
   createPinnedFetchTransport,
   resolveFetchConnectionAddresses,
@@ -14,6 +15,8 @@ export interface RequestFacts {
   headers?: Headers;
   hasBody?: boolean;
   scoped?: boolean;
+  /** Set only by the shared reader of that operation, never by a caller's URL. */
+  purpose?: ScopedRequestPurpose;
 }
 
 export type RemoteFailure = "rejected" | "connection" | "destination" | "response";

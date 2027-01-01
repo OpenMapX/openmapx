@@ -4,7 +4,12 @@
   "dataSources": {
     "openstreetmap": {
       "purpose": "Provides the venue's official website tag used to find menu, first-party order, and explicitly linked provider-order pages",
-      "dataSent": "No request is made to OpenStreetMap. The OpenMapX server makes one robots-aware, byte-capped request to the contributed venue website (plus its robots.txt) and sends only normal HTTP request metadata. It does not submit forms or crawl provider sites."
+      "dataSent": "No request is made to OpenStreetMap. The website comes from the place's map data."
+    },
+    "venue-website": {
+      "purpose": "Finds the menu and ordering links a restaurant offers on its own website",
+      "dataSent": "When you open a place to eat that names a website, the OpenMapX server reads that page and its robots.txt. The website sees the server's address and that it is an OpenMapX server. It receives nothing about you. Pages that robots.txt excludes are not read, and delivery platforms are never read.",
+      "dataReceived": "Links to the menu and to ordering. The page itself is not stored"
     }
   }
 }
