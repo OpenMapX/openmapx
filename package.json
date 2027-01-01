@@ -86,6 +86,8 @@
     "check-entur-geocoder": "node scripts/entur-geocoder/codegen.mjs --check",
     "mbta:generate": "node scripts/mbta/codegen.mjs",
     "check-mbta": "node scripts/mbta/codegen.mjs --check",
+    "conditions-administration:generate": "node scripts/conditions-administration/codegen.mjs",
+    "check-conditions-administration": "node scripts/conditions-administration/codegen.mjs --check",
     "otp:generate": "node packages/otp-codegen/generate.mjs",
     "check-otp": "node packages/otp-codegen/generate.mjs --check",
     "api-report:generate": "node scripts/api-report.mjs --write",

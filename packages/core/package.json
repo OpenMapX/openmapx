@@ -116,6 +116,10 @@
       "types": "./src/service-secret-files.ts",
       "default": "./src/service-secret-files.ts"
     },
+    "./conditions-administration": {
+      "types": "./src/conditions-administration/index.ts",
+      "default": "./src/conditions-administration/index.ts"
+    },
     "./undici-fetch": {
       "types": "./src/undici-fetch.ts",
       "default": "./src/undici-fetch.ts"

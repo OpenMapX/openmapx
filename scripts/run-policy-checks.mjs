@@ -26,6 +26,7 @@ export const POLICY_CHECKS = [
   "check-extension-coupling",
   "check-entur-graphql",
   "check-entur-geocoder",
+  "check-conditions-administration",
   "check-mbta",
   "check-otp",
   "check-api-sdk",
