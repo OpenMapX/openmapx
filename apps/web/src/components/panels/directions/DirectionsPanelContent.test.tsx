@@ -2855,6 +2855,76 @@ describe("directions input behaviour", () => {
         expect(screen.queryByRole("option", { selected: true })).toBeNull();
       });
 
+      it("says that a search failed, and searches again from the notice or with Enter", async () => {
+        const refetch = vi.fn();
+        useAutocompleteMock.mockReturnValue({ isError: true, refetch });
+        seedOriginDestination();
+        const { rerender } = renderPanel();
+        const input = await typeDestination("Leip");
+
+        expect(screen.getByRole("alert")).toHaveTextContent("search.suggestionsFailed");
+        const retry = screen.getByRole("button", { name: "common.retry" });
+        // Pressing it leaves the focus in the field, whose list would close otherwise.
+        expect(fireEvent.mouseDown(retry)).toBe(false);
+        fireEvent.click(retry);
+        fireEvent.keyDown(input, { key: "Enter" });
+        expect(refetch).toHaveBeenCalledTimes(2);
+        expect(destination()).toBe("");
+
+        useAutocompleteMock.mockReturnValue({ isFetching: true, refetch });
+        rerender(<DirectionsPanelContent />);
+        expect(screen.getByText("search.suggestionsFailed")).toBeInTheDocument();
+        useAutocompleteMock.mockReturnValue({ data: rows, refetch });
+        rerender(<DirectionsPanelContent />);
+        expect(screen.queryByText("search.suggestionsFailed")).toBeNull();
+        expect(screen.getAllByRole("option")).toHaveLength(2);
+      });
+
+      it("says that the search waits for the connection", async () => {
+        useAutocompleteMock.mockReturnValue({ isPaused: true });
+        seedOriginDestination();
+        renderPanel();
+        await typeDestination("Leip");
+        expect(screen.getByText("search.suggestionsFailed")).toBeInTheDocument();
+      });
+
+      it("says that nothing matches, but only once the search has answered", async () => {
+        useAutocompleteMock.mockReturnValue({ isFetching: true });
+        seedOriginDestination();
+        const { rerender } = renderPanel();
+        const input = await typeDestination("Xqzv");
+        fireEvent.keyDown(input, { key: "Enter" });
+        expect(screen.queryByText("search.suggestionsNone")).toBeNull();
+
+        useAutocompleteMock.mockReturnValue({ data: [] });
+        rerender(<DirectionsPanelContent />);
+        expect(screen.getByText("search.suggestionsNone")).toHaveAttribute("role", "status");
+        expect(input).toHaveAttribute("aria-expanded", "false");
+
+        expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
+        expect(screen.queryByText("search.suggestionsNone")).toBeNull();
+      });
+
+      it("says nothing of a search for a stop that is chosen already", async () => {
+        useAutocompleteMock.mockReturnValue({ data: [] });
+        seedOriginDestination();
+        renderPanel();
+        act(() => screen.getByPlaceholderText("directions.chooseDestination").focus());
+        await searchDelay();
+        expect(screen.queryByText("search.suggestionsNone")).toBeNull();
+      });
+
+      it("takes the first suggestion on Enter after Escape closed the list", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows });
+        seedOriginDestination();
+        renderPanel();
+        const input = await typeDestination("Leip");
+        fireEvent.keyDown(input, { key: "Escape" });
+        fireEvent.keyDown(input, { key: "Enter" });
+        await searchDelay();
+        expect(destination()).toBe("Leipzig");
+      });
+
       it("offers nothing once the text is emptied", async () => {
         useAutocompleteMock.mockReturnValue({ data: rows });
         seedOriginDestination();

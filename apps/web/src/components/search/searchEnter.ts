@@ -5,6 +5,7 @@ import type { RefObject } from "react";
 import { launchExploreTextSearch, launchTextSearch } from "@/lib/launchExplore";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { resolveGeocodeAction, type SearchAction } from "./searchAction";
+import type { SearchShortfallState } from "./searchShortfall";
 import {
   decideOfflineEnter,
   decideSearchSubmission,
@@ -31,6 +32,8 @@ export interface SearchEnterContext {
    * `complete` tells whether every downloaded area was searched for exactly the typed text.
    */
   offline: { complete: boolean } | undefined;
+  /** Set while the search has no place to offer. */
+  shortfall: SearchShortfallState | null;
   mapCenter: LngLat | null;
   mapZoom: number | undefined;
   geocodeQuery: string;
@@ -130,7 +133,11 @@ export function submitStop(rows: readonly AutocompleteResult[], ctx: SearchEnter
     ctx.offline && !ctx.syntheticResult
       ? decideOfflineEnter(rows, context, ctx.offline.complete)
       : { kind: "open-row", row: rows[0] };
-  if (!row) return;
+  if (!row) {
+    // Nothing to choose. What can be tried again is, and the list says the rest.
+    if (ctx.shortfall && ctx.shortfall.kind !== "none") ctx.shortfall.retry();
+    return;
+  }
   if (kind === "open-row") ctx.select(row);
   else ctx.chooseRow(row);
 }

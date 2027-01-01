@@ -139,6 +139,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     rows,
     fetching: suggestions.fetching,
     offline: suggestions.offline !== undefined,
+    shortfall: suggestions.shortfall !== null,
     syntheticResult: suggestions.syntheticResult,
     nlpShowCard: nlp.showCard,
     nlpPending: nlp.pending,
@@ -261,6 +262,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     namesPoint: suggestions.namesPoint,
     settled: submitReady,
     offline: suggestions.offline,
+    shortfall: suggestions.shortfall,
     mapCenter,
     mapZoom,
     geocodeQuery: suggestions.geocodeQuery,
@@ -358,6 +360,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     list: {
       showCoverage: !nearbyMode && !stopSearch && !suggestions.syntheticResult && q.length >= 3,
       offline: nearbyMode || suggestions.syntheticResult ? undefined : suggestions.offline,
+      shortfall: suggestions.shortfall,
       rows,
       highlightedIndex,
       onHighlight: keyboard.highlightAt,
@@ -388,7 +391,9 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     : anchor
       ? t("searchNearbyName", { name: anchor.name })
       : t("placeholder");
-  const activeOption = showDropdown && highlightedIndex >= 0;
+  // The list can also hold only a note, such as that nothing matches.
+  const listShown = showDropdown && rows.length > 0;
+  const activeOption = listShown && highlightedIndex >= 0;
 
   return (
     <>
@@ -454,8 +459,8 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
               "aria-label": t("ariaLabel"),
               role: "combobox",
               "aria-autocomplete": "list",
-              "aria-expanded": showDropdown,
-              "aria-controls": showDropdown ? suggestionListboxId(listIdPrefix) : undefined,
+              "aria-expanded": listShown,
+              "aria-controls": listShown ? suggestionListboxId(listIdPrefix) : undefined,
               "aria-activedescendant": activeOption
                 ? suggestionOptionId(listIdPrefix, highlightedIndex)
                 : undefined,

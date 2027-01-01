@@ -27,6 +27,7 @@ const mocks = (
   };
   return {
     place: vi.fn(),
+    regionSearch: vi.fn(),
     api,
     storage,
     downloadOfflinePackage: vi.fn(),
@@ -43,7 +44,7 @@ const mocks = (
 
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
-  useAutocomplete: () => ({ data: [], isFetching: false }),
+  useAutocomplete: () => mocks.regionSearch(),
   useDebounce: (value: string) => value,
   usePlaceDetails: () => ({ data: mocks.place() }),
   useSession: () => mocks.session,
@@ -129,6 +130,7 @@ describe("OfflineSettingsClient download dialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.place.mockReset();
+    mocks.regionSearch.mockReset().mockReturnValue({ data: [], isFetching: false });
     mocks.session.data = { user: { id: "user-a" } };
     mocks.session.isPending = false;
     mocks.storage.list.mockResolvedValue([]);
@@ -149,6 +151,29 @@ describe("OfflineSettingsClient download dialog", () => {
           );
         }),
     );
+  });
+
+  it("tells a failed search for a region from one without a match", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    mocks.regionSearch.mockReturnValue({ isError: true, refetch });
+    renderSettings();
+    const open = await screen.findByRole("button", { name: "Download a new area" });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    const field = screen.getByRole("combobox", { name: "Search for a place" });
+    await user.click(field);
+    expect(screen.getByText("Type at least 2 characters")).toBeInTheDocument();
+
+    await user.type(field, "Leip");
+    expect(screen.getByRole("alert")).toHaveTextContent("Suggestions couldn't be loaded.");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+
+    mocks.regionSearch.mockReturnValue({ data: [], isFetching: false });
+    await user.type(field, "x");
+    expect(screen.getByText("No matching areas")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("frames the main group of islands in the offline area picker", async () => {
