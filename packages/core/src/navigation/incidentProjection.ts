@@ -2,6 +2,10 @@ import {
   type ContributingRecord,
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
+import {
+  roadConditionDeadline,
+  roadConditionExpired,
+} from "../road-conditions/roadConditionDeadline";
 import { closesRoadForCars, effectInForceAt } from "../road-conditions/roadConditionEffects";
 import type { LngLat } from "../types/geometry";
 import type {
@@ -45,6 +49,11 @@ export interface IncidentAlert extends RoadAlert, ContributingRecord {
   delaySeconds?: number;
   /** An effect in force at the evaluation instant closes the road to cars. */
   closesRoad: boolean;
+  /**
+   * From this instant on nobody may be warned of it, whether or not a newer
+   * answer came. Absent when its source states none.
+   */
+  expiresAtMs?: number;
   /** Original affected-road geometry, retained for navigation-map rendering. */
   geometry: RoadConditionEvent["geometry"];
   approach: { leadSec: number; minM: number; maxM: number };
@@ -101,7 +110,8 @@ export interface ProjectEventsOptions {
   /**
    * The wall clock a planned start is weighed against: an effect announced
    * for later counts at an evaluation instant inside its window while its
-   * start is still ahead of this. Default the present.
+   * start is still ahead of this. A situation whose deadline it has passed is
+   * left out. Default the present.
    */
   clock?: Date;
 }
@@ -670,6 +680,7 @@ export function projectEventsToRoute(
 
   const out: IncidentAlert[] = [];
   for (const event of events) {
+    if (roadConditionExpired(event, clock.getTime())) continue;
     const lines = lineStrings(event.geometry);
     const candidate =
       lines.length > 0
@@ -695,6 +706,7 @@ export function projectEventsToRoute(
           );
     if (!candidate) continue;
     const delay = delaySecondsOf(event, now, clock);
+    const expiresAtMs = roadConditionDeadline(event);
     out.push({
       id: event.id,
       ...(event.contributors === undefined
@@ -711,6 +723,7 @@ export function projectEventsToRoute(
       ...(event.groupId ? { groupId: event.groupId } : {}),
       ...(delay !== undefined ? { delaySeconds: delay } : {}),
       closesRoad: closesRoadAt(event, now, clock),
+      ...(expiresAtMs !== undefined ? { expiresAtMs } : {}),
       geometry: event.geometry,
       approach: SEVERITY_APPROACH[event.severity.label],
     });

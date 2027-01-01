@@ -5,7 +5,7 @@ import {
 } from "@openmapx/core/navigation";
 import { describe, expect, it } from "vitest";
 import { applySettingsPatch } from "../sessionSettings";
-import { groundProgressSnapshot } from "../snapshots/groundSnapshot";
+import { groundFullSnapshot, groundProgressSnapshot } from "../snapshots/groundSnapshot";
 import type { HazardOutcome } from "./GroundHazardService";
 import {
   activeAlertOf,
@@ -193,7 +193,7 @@ describe("applyGroundHazards", () => {
 
 describe("followHazards", () => {
   const follow = (session: GroundMobileSession) => followHazards(session, NOW);
-  const shown = activeAlertOf;
+  const shown = (session: GroundMobileSession) => activeAlertOf(session, NOW);
 
   it("warns of a camera once, after a turn prompt of the same moment", () => {
     const { session, effects } = follow(near(1_800, { alerts: [camera(2_000)] }));
@@ -389,11 +389,11 @@ describe("withoutIncidents", () => {
 
   it("neither warns of an incident nor leaves the route for one until the next answer", () => {
     const session = near(1_800, { incidents: [closure] });
-    expect(activeAlertOf(session)?.type).toBe("traffic_incident");
+    expect(activeAlertOf(session, NOW)?.type).toBe("traffic_incident");
     expect(closureAhead(session, NOW)).toBe(true);
 
     const reconnected = { ...session, payload: withoutIncidents(session.payload) };
-    expect(activeAlertOf(reconnected)).toBeNull();
+    expect(activeAlertOf(reconnected, NOW)).toBeNull();
     expect(closureAhead(reconnected, NOW)).toBe(false);
   });
 
@@ -451,10 +451,10 @@ describe("closureAhead", () => {
 
   it("is none aboard a ferry, where there is no road to turn into", () => {
     const session = near(8_900, { incidents: [closure] });
-    expect(activeAlertOf(session)).not.toBeNull();
+    expect(activeAlertOf(session, NOW)).not.toBeNull();
     session.payload.progress = { ...session.payload.progress, onFerry: true };
     expect(closed(session)).toBe(false);
-    expect(activeAlertOf(session)).toBeNull();
+    expect(activeAlertOf(session, NOW)).toBeNull();
   });
 
   it("waits for a measured position while the drive is estimated", () => {
@@ -472,5 +472,54 @@ describe("closureAhead", () => {
     expect(closed(session)).toBe(false);
     session.payload.tickState.lastRerouteAtMs = NOW - 61_000;
     expect(closed(session)).toBe(true);
+  });
+});
+
+describe("an incident past its serving deadline", () => {
+  const END = NOW + 10_000;
+  const closure = incident(1_900, { closesRoad: true, expiresAtMs: END });
+  const later = (session: GroundMobileSession, nowMs: number) => seenAt(session, nowMs);
+
+  it("is neither spoken, shown nor a reason to leave the route, with a fresh position and no new answer", () => {
+    const session = near(1_800, { incidents: [closure] });
+    expect(followHazards(later(session, END - 1), END - 1).effects).toHaveLength(1);
+    expect(activeAlertOf(session, END - 1)?.id).toBe(closure.id);
+    expect(closureAhead(session, END - 1)).toBe(true);
+
+    const due = later(session, END);
+    expect(followHazards(due, END)).toEqual({ session: due, effects: [] });
+    expect(activeAlertOf(due, END)).toBeNull();
+    expect(closureAhead(due, END)).toBe(false);
+  });
+
+  it("gives way to the next one that still holds", () => {
+    const next = incident(2_100, { expiresAtMs: END + 60_000 });
+    const session = near(1_800, { incidents: [closure, next], alerts: [camera(2_000)] });
+    expect(activeAlertOf(session, NOW)?.id).toBe(closure.id);
+    expect(activeAlertOf(session, END)?.id).toBe(next.id);
+    expect(activeAlertOf(session, END + 60_000)?.id).toBe("camera-2000");
+  });
+
+  it("is not kept by an answer that something is missing from", () => {
+    const session = near(1_800, { incidents: [closure, incident(5_000)] });
+    const failed = { items: [], complete: false, noSource: false };
+    const keptAt = (nowMs: number) => {
+      const mutation = applyGroundHazards(
+        session,
+        { routeId: routeIdOf(session), alerts: { items: [], complete: false }, incidents: failed },
+        nowMs,
+      );
+      if (mutation?.session.kind !== "ground") throw new Error("no answer kept");
+      return mutation.session.payload.startPackage.hazards?.incidents.map(({ id }) => id);
+    };
+    expect(keptAt(END - 1)).toEqual([closure.id, "incident-5000"]);
+    expect(keptAt(END)).toEqual(["incident-5000"]);
+  });
+
+  it("is left out of what the page is told", () => {
+    const session = near(1_800, { incidents: [closure] });
+    expect(groundProgressSnapshot(session, END - 1).activeAlert?.id).toBe(closure.id);
+    expect(groundProgressSnapshot(session, END).activeAlert).toBeNull();
+    expect(groundFullSnapshot(session, false, END).hazards).toEqual({ incidents: [] });
   });
 });

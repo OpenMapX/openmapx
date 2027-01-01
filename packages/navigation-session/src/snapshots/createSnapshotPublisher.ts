@@ -31,9 +31,13 @@ export interface SnapshotPublisherDeps {
 }
 
 /** Everything a page needs to show the trip. */
-export function fullSnapshot(session: MobileNavigationSession, inPage?: boolean): NativeSnapshot {
+export function fullSnapshot(
+  session: MobileNavigationSession,
+  nowMs: number,
+  inPage?: boolean,
+): NativeSnapshot {
   return session.kind === "ground"
-    ? groundFullSnapshot(session, inPage)
+    ? groundFullSnapshot(session, inPage, nowMs)
     : transitFullSnapshot(session);
 }
 
@@ -62,9 +66,9 @@ export function createSnapshotPublisher(deps: SnapshotPublisherDeps) {
     // A full snapshot for anything that changed what the page is rendering
     // against; a delta for ordinary movement along something it already has.
     const snapshot = immediate
-      ? fullSnapshot(session, page.inPage)
+      ? fullSnapshot(session, now(), page.inPage)
       : session.kind === "ground"
-        ? groundProgressSnapshot(session)
+        ? groundProgressSnapshot(session, now())
         : transitProgressSnapshot(session);
     // Not queued when there is no page: one that opens asks for a full snapshot.
     if (page.show(snapshot)) shownAtMs = now();

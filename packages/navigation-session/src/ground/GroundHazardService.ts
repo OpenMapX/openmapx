@@ -17,6 +17,7 @@ import {
   fetchCountry,
   fetchRoadAlerts,
   fetchRoadConditionsWithStatus,
+  serverNow,
 } from "@openmapx/core/navigation/api";
 import { RemoteRequests } from "../remoteRequests";
 import {
@@ -112,12 +113,25 @@ export class GroundHazardService {
         }),
       ),
     );
+    // A deadline is on the server's clock. The trip, which keeps it without asking
+    // again, only has this device's.
+    const clockMs = serverNow();
+    const aheadMs = clockMs - Date.now();
+    const items = projectEventsToRoute(
+      answers.flatMap(({ ok, events }) => (ok ? events : [])),
+      route.geometry,
+      0,
+      {
+        routeSteps: route.steps,
+        lookaheadMeters: Number.POSITIVE_INFINITY,
+        clock: new Date(clockMs),
+      },
+    );
     return {
-      items: projectEventsToRoute(
-        answers.flatMap(({ ok, events }) => (ok ? events : [])),
-        route.geometry,
-        0,
-        { routeSteps: route.steps, lookaheadMeters: Number.POSITIVE_INFINITY },
+      items: items.map((item) =>
+        item.expiresAtMs === undefined
+          ? item
+          : { ...item, expiresAtMs: item.expiresAtMs - aheadMs },
       ),
       complete: answers.every(({ ok, partial, truncated }) => ok && !partial && !truncated),
       noSource: answers.length > 0 && answers.every(({ noSource }) => noSource),

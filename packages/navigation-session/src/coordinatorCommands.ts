@@ -484,7 +484,7 @@ async function commitPatch(
 async function requestSnapshot(deps: CoordinatorDeps, now: number): Promise<TripReply> {
   const current = await deps.repository.loadActive(now);
   const snapshot =
-    !current || current.status === "preparing" ? {} : fullSnapshot(current, deps.page.inPage);
+    !current || current.status === "preparing" ? {} : fullSnapshot(current, now, deps.page.inPage);
   return { type: "snapshot.update", payload: { snapshot } };
 }
 
