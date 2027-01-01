@@ -803,6 +803,29 @@ describe("restoreBackup core", () => {
     expect(composeStops()).toEqual(["demo-ingest", "demo-worker", "demo-shell"]);
   });
 
+  it("keeps idle overlay jobs that could reconnect by service name or alias stopped", async () => {
+    stack = {
+      services: {
+        postgis: { networks: { openmapx: { aliases: ["geo"] }, "openmapx-ext-postgis": null } },
+        poller: { networks: { openmapx: null }, environment: { PGHOST: "postgis" } },
+        retry: { networks: { openmapx: null }, command: ["psql", "postgresql://geo/openmapx"] },
+        viewer: { networks: { openmapx: null }, environment: { PGHOST: "other-postgis" } },
+      },
+    };
+    running(["postgis", "poller", "retry", "viewer"]);
+    await expect(
+      restoreBackup(infraDir, {
+        backupId: "pre-update-1",
+        stopRunning: true,
+        leaveStopped: true,
+        onSwapped: () => {
+          expect(composeStops()).toEqual(["poller", "retry"]);
+        },
+      }),
+    ).resolves.toEqual({ stopped: ["poller", "retry"] });
+    expect(composeStarts()).toEqual([]);
+  });
+
   it("refuses without a change when it cannot read what the stack consists of", async () => {
     running(["postgis", "api"]);
     stack = "no stack";

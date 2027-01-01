@@ -28,9 +28,60 @@ describe("the clients of a database service", () => {
     expect(databaseClients(model, "dawarich-postgis")).toEqual(["other"]);
   });
 
+  it("recognizes Compose DNS names and literal aliases on the database network", () => {
+    const model = stack({
+      postgis: {
+        container_name: "custom-db",
+        networks: {
+          openmapx: { aliases: ["pg.internal", "geo-db"], ipv4_address: "10.1.2.3" },
+          "openmapx-ext-postgis": null,
+        },
+      },
+      job: { networks: { openmapx: null }, environment: { PGHOST: "postgis" } },
+      cron: {
+        networks: { openmapx: null },
+        command: ["psql", "postgresql://user@PG.INTERNAL:5432/openmapx"],
+      },
+      ingest: { networks: { openmapx: null }, environment: { PGHOST: "geo-db" } },
+      shell: { network_mode: "container:custom-db" },
+      worker: { networks: { openmapx: null }, command: ["--host=custom-db"] },
+      sidecar: { network_mode: "service:worker", environment: { PGHOST: "geo-db" } },
+      direct: { networks: { openmapx: null }, environment: { PGHOSTADDR: "10.1.2.3" } },
+      other: { networks: { isolated: null }, environment: { PGHOST: "geo-db" } },
+      unrelated: { networks: { isolated: null }, image: "postgis/postgis:17" },
+      similar: { networks: { openmapx: null }, command: ["pgXinternal", "geo-db-replica"] },
+    });
+    expect(databaseClients(model, "postgis")).toEqual([
+      "job",
+      "cron",
+      "ingest",
+      "shell",
+      "worker",
+      "sidecar",
+      "direct",
+    ]);
+  });
+
   it("takes output it cannot read for no stack at all", () => {
     for (const output of ["", "{}", '{"services":[]}', '{"services":{"api":"text"}}'])
       expect(() => parseStackModel(output)).toThrow(/could not be read/);
+    expect(() => stack({ postgis: { networks: { openmapx: { aliases: "pg" } } } })).toThrow(
+      /could not be read/,
+    );
+  });
+
+  it("uses the implicit default network and refuses a circular namespace", () => {
+    const model = stack({
+      postgis: { networks: { default: { aliases: ["pg"] } } },
+      poller: { environment: { PGHOST: "pg" } },
+    });
+    expect(databaseClients(model, "postgis")).toEqual(["poller"]);
+    const cycle = stack({
+      postgis: {},
+      worker: { network_mode: "service:sidecar" },
+      sidecar: { network_mode: "service:worker" },
+    });
+    expect(() => databaseClients(cycle, "postgis")).toThrow(/Circular network namespace/);
   });
 
   it("finds every service of this repository that connects to a database", () => {
