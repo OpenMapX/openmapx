@@ -2336,15 +2336,18 @@ describe("SearchBar", () => {
     }
   });
 
-  it("silently swallows an autocomplete error (no dropdown, no crash)", async () => {
-    geocoder.mockReturnValue({ data: undefined, isFetching: false, isError: true });
+  it("reports an autocomplete error and still offers the search of the area", async () => {
+    useSearchSuggestionsMock.mockReturnValue({
+      data: undefined,
+      isFetching: false,
+      isError: true,
+    });
     renderBar();
     const input = screen.getByLabelText("search.ariaLabel");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "berlin" } });
 
-    await waitFor(() => expect(geocoder.mock.calls.at(-1)?.[0]).toBe("berlin"));
-
+    expect(await screen.findByRole("alert")).toHaveTextContent("search.suggestionsFailed");
     expect(screen.queryByText("search.searchCategory")).toBeNull();
     // No place rows: only the plain search of the visible area is offered.
     expect(screen.queryAllByRole("option").map((o) => o.textContent)).toEqual([

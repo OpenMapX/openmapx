@@ -15,6 +15,7 @@ import { waypointPlaceholder } from "@/components/panels/directions/WaypointList
 import { STOP_SUGGESTIONS_ID } from "@/components/panels/directions/WaypointSuggestions";
 import { suggestionListboxId, suggestionOptionId } from "@/components/search/AutocompleteDropdown";
 import { useSuggestionKeyboard } from "@/components/search/searchBarHooks";
+import { requestOutcome, useSearchShortfall } from "@/components/search/searchShortfall";
 import { searchTextOf, useTypedPoint } from "@/components/search/useTypedPoint";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
@@ -128,6 +129,28 @@ export function useWaypointFields() {
   const settled = typedPoint.isPoint
     ? typedPoint.ready
     : debouncedActiveQuery === activeQuery && !search.isFetching && !search.isPlaceholderData;
+  // A chosen stop is not being searched for, so it needs no match.
+  const focusedStop = focusedField === null ? undefined : waypoints[focusedField];
+  const typed = focusedStop && !focusedStop.coords && !focusedStop.label ? activeQuery.trim() : "";
+  const shortfallKind = useSearchShortfall(
+    typed,
+    typedPoint.isPoint
+      ? typedPoint.outcome
+      : settled
+        ? requestOutcome(search, suggestions.length > 0)
+        : undefined,
+  );
+  const shortfall = shortfallKind && {
+    kind: shortfallKind,
+    pending: !settled,
+    retry: () => {
+      if (typedPoint.isPoint) typedPoint.retry();
+      else void search.refetch();
+    },
+  };
+  /** Whether the first suggestions for the typed text are on their way. */
+  const loading = typed.length >= 2 && !settled && !showSuggestions && !shortfall;
+  const listOpen = showSuggestions || shortfall !== null || loading;
 
   const fillMyLocation = useCallback(() => {
     if (!userLocation) return;
@@ -211,7 +234,7 @@ export function useWaypointFields() {
 
   const keyboard = useSuggestionKeyboard({
     rows: suggestions,
-    open: showSuggestions,
+    open: listOpen,
     canReopen: focusedField !== null && Boolean(inputValues[focusedField]?.trim()),
     isComposing: () => false,
     onEscape: () => {
@@ -220,7 +243,13 @@ export function useWaypointFields() {
     },
     onReopen: () => setListClosed(false),
     onChoose: selectSuggestion,
-    onEnter: () => setEntered(true),
+    onEnter: () => {
+      if (!focusedStop || !hasTypedStop(focusedStop.id)) return;
+      // Escape may have closed the list whose first row Enter takes.
+      setListClosed(false);
+      if (settled && shortfall && shortfall.kind !== "none") shortfall.retry();
+      else setEntered(true);
+    },
   });
 
   // Enter alone takes the first suggestion, as the phone's stop search does,
@@ -300,7 +329,9 @@ export function useWaypointFields() {
     openStopSearch,
     suggestions,
     suggestionQuery: activeQuery,
-    showSuggestions,
+    shortfall,
+    loading,
+    listOpen,
     highlightedIndex: keyboard.highlightedIndex,
     highlightAt: keyboard.highlightAt,
     inputProps,

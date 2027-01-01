@@ -275,9 +275,11 @@ export function DirectionsPanelContent() {
             onNotify={setSnackbar}
           />
         </AttributionDetailsGroup>
-        {fields.showSuggestions && !inSheet && (
+        {fields.listOpen && !inSheet && (
           <WaypointSuggestions
             suggestions={fields.suggestions}
+            shortfall={fields.shortfall}
+            loading={fields.loading}
             query={fields.suggestionQuery}
             userLocation={fields.userLocation}
             highlightedIndex={fields.highlightedIndex}

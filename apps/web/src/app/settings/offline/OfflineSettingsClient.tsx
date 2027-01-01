@@ -38,7 +38,9 @@ import {
 } from "@openmapx/core";
 import type { OfflinePackagePreparation } from "@openmapx/core/data-manager-contracts";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SearchShortfallNote } from "@/components/search/SearchShortfallNote";
+import { requestOutcome, useSearchShortfall } from "@/components/search/searchShortfall";
 import { SwitchRow } from "@/components/settings/settingsPrimitives";
 import Dialog from "@/components/ui/Dialog";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -584,14 +586,26 @@ function DownloadAreaDialog({ api, capability, initialRecord, onClose }: Downloa
   const [searchInput, setSearchInput] = useState("");
   const [selectedRegion, setSelectedRegion] = useState<AutocompleteResult | null>(null);
   const debouncedSearch = useDebounce(searchInput, 250);
-  const { data: autocompleteData, isFetching: searching } = useAutocomplete(
-    debouncedSearch,
-    locale,
-  );
+  const regionSearch = useAutocomplete(debouncedSearch, locale);
   const regionOptions = useMemo(
-    () => (autocompleteData ?? []).filter((result) => result.type === "region"),
-    [autocompleteData],
+    () => (regionSearch.data ?? []).filter((result) => result.type === "region"),
+    [regionSearch.data],
   );
+  const regionSearchSettled =
+    debouncedSearch === searchInput && !regionSearch.isFetching && !regionSearch.isPlaceholderData;
+  const regionShortfall = useSearchShortfall(
+    searchInput,
+    regionSearchSettled ? requestOutcome(regionSearch, regionOptions.length > 0) : undefined,
+  );
+  let noRegion: ReactNode = t(searchInput.trim().length < 2 ? "searchAreaHint" : "noResults");
+  if (regionShortfall === "failed")
+    noRegion = (
+      <SearchShortfallNote
+        kind={regionShortfall}
+        pending={!regionSearchSettled}
+        retry={() => void regionSearch.refetch()}
+      />
+    );
   const regionPlace = useMemo(
     () =>
       selectedRegion?.coordinates
@@ -863,7 +877,8 @@ function DownloadAreaDialog({ api, capability, initialRecord, onClose }: Downloa
               />
               <Autocomplete
                 options={regionOptions}
-                loading={searching}
+                loading={!regionSearchSettled && !regionShortfall}
+                noOptionsText={noRegion}
                 value={selectedRegion}
                 onChange={(_event, option) => {
                   setSelectedRegion(option);

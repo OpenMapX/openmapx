@@ -11,6 +11,8 @@ Matching [saved places](./saved-places.md) already on this device, labels, recen
 
 As you type, the map asks providers for suggestions and cancels outdated requests when you edit the text. If suggestions do not give a clear match, pressing Enter can request a full address lookup. Without a connection, the search bar looks in your [downloaded areas](./offline-maps.md#search-downloaded-areas).
 
+**No matches found** means that the search answered and has no such place. Check the spelling or add the town. If suggestions could not be loaded, or some sources did not answer, choose **Retry**. The place can still exist.
+
 ## What you can search for
 
 | Try                                  | What to expect                                                                                 |

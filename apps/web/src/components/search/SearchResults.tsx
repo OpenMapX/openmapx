@@ -3,7 +3,6 @@
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
-import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
 import type { AutocompleteResult, DistanceReference, LabeledPlace } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
@@ -18,12 +17,17 @@ import { NlpSearchCard, type NlpSearchCardProps } from "./NlpSearchCard";
 import { OfflineSearchNote, type OfflineSearchNoteProps } from "./OfflineSearchNote";
 import { SearchCoverage } from "./SearchCoverage";
 import { SearchEmptyState } from "./SearchEmptyState";
+import { SearchShortfallNote } from "./SearchShortfallNote";
+import { SuggestionSkeleton } from "./SuggestionSkeleton";
+import type { SearchShortfallState } from "./searchShortfall";
 
 export interface SuggestionListProps {
   rows: AutocompleteResult[];
   showCoverage?: boolean;
   /** Set while the rows come from this device instead of the server. */
   offline?: OfflineSearchNoteProps;
+  /** Set while the search has no place to offer. */
+  shortfall: SearchShortfallState | null;
   highlightedIndex: number;
   onHighlight: (index: number) => void;
   onSelect: (row: AutocompleteResult) => void;
@@ -52,6 +56,8 @@ interface SearchVisibilityInput {
   fetching: boolean;
   /** Whether the rows come from this device, which the list then explains even without any. */
   offline: boolean;
+  /** Whether the list says why the search has no place to offer. */
+  shortfall: boolean;
   syntheticResult: AutocompleteResult | null;
   nlpShowCard: boolean;
   nlpPending: boolean;
@@ -66,6 +72,7 @@ export function searchVisibility({
   rows,
   fetching,
   offline,
+  shortfall,
   syntheticResult,
   nlpShowCard,
   nlpPending,
@@ -78,6 +85,7 @@ export function searchVisibility({
     focused &&
     ((rows.length > 0 && !awaitingFirstRows) ||
       (offline && query.length >= 2) ||
+      shortfall ||
       showNlpCard ||
       nlpPending);
   return {
@@ -108,6 +116,7 @@ function SuggestionList({
   fullScreen = false,
   showCoverage,
   offline,
+  shortfall,
 }: SuggestionListProps & { fullScreen?: boolean }) {
   const t = useTranslations("search");
   const registry = useIntegrationRegistry();
@@ -131,6 +140,7 @@ function SuggestionList({
       ) : (
         showCoverage && <SearchCoverage query={query} onSelect={onSelect} />
       )}
+      {shortfall && <SearchShortfallNote {...shortfall} coverageShown={showCoverage} />}
       <AutocompleteDropdown
         suggestions={rows}
         onSelect={onSelect}
@@ -150,19 +160,6 @@ function SuggestionList({
       )}
     </>
   );
-}
-
-/** Skeleton rows shown while the first results are loading. */
-function SuggestionSkeleton() {
-  return [0, 1, 2].map((i) => (
-    <Box key={i} sx={{ display: "flex", alignItems: "center", gap: 1.5, px: 2, py: 1.25 }}>
-      <Skeleton variant="circular" width={20} height={20} />
-      <Box sx={{ flex: 1 }}>
-        <Skeleton variant="text" width="55%" height={16} />
-        <Skeleton variant="text" width="35%" height={13} />
-      </Box>
-    </Box>
-  ));
 }
 
 interface InlineSearchResultsProps {
