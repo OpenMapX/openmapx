@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   remoteBindingsSchema,
@@ -32,6 +33,40 @@ const base = "https://reports.example.org:8443/public";
 const resolve = (url = base, owner = installed) =>
   resolveRemoteBinding(owner, declaration, { base: url });
 describe("verified remote service", () => {
+  it("admits only stored reads for the acquisition parameter in the documented OpenConditions binding", () => {
+    const guide = readFileSync(
+      new URL("../../../../../docs/docs/guides/openconditions.md", import.meta.url),
+      "utf8",
+    );
+    const example = [...guide.matchAll(/^```json\n([\s\S]*?)\n```/gm)].find(
+      (m) => m[1]?.includes('"remoteEndpoint"') && m[1].includes('"extensionId"'),
+    );
+    const [spec] = JSON.parse(example?.[1] ?? "[]");
+    const binding = resolveRemoteBinding(
+      {
+        ...installed,
+        extensionId: "openconditions",
+        integrationId: "openconditions",
+        version: spec.version,
+        urlKeys: ["remoteEndpoint"],
+      },
+      spec,
+      { remoteEndpoint: base },
+    );
+    if (!binding) throw Error("missing documented OpenConditions binding");
+    for (const path of ["/features", "/features/oc%3Afeature%3Axx%3A1", "/observations/latest"]) {
+      const match = (query: string) =>
+        remoteOperation(binding, new URL(base + path + query), {
+          method: "GET",
+          headers: new Headers(),
+        });
+      expect(match("?acquisition=stored"), path).toBe("query");
+      expect(match("?acquisition=interactive")).toBeNull();
+      expect(match("?acquisition=stored&acquireSource=xx")).toBeNull();
+      expect(match("?acquisition=stored&acquisition=interactive")).toBeNull();
+    }
+  });
+
   it("only binds a static source to its own installed version and reviewed GET operations", () => {
     const owner = { ...installed, staticSources: ["forecast"] };
     const spec = {

@@ -7,7 +7,7 @@ import { reservedProviderDestination } from "./provider-operations";
 
 const component = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const field = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/);
-const parameter = z.enum(["integer", "number", "bbox", "list", "cursor", "time"]);
+const parameter = z.enum(["integer", "number", "bbox", "list", "cursor", "time", "stored"]);
 const operation = z
   .strictObject({
     purpose: z.enum(["discover", "health", "query"]),
@@ -229,6 +229,8 @@ function accepts(type: z.infer<typeof parameter>, value: string): boolean {
       );
     case "list":
       return /^[\w.,:-]{1,2048}$/.test(value);
+    case "stored":
+      return value === "stored";
     case "cursor":
       return /^[\w.+/=-]{1,2048}$/.test(value);
     case "time":

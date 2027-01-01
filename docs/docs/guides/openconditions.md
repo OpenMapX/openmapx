@@ -152,6 +152,8 @@ Turn off `crowd-reports` in **Admin → Integrations** whenever you skip the con
 
 In **Admin → Settings → Data use**, add the entry below to **Remote extension operations**. Preserve existing entries for other integrations. The example uses version `0.12.0`. Check the installed version and permitted operations before saving. Keep tokens out of the declaration.
 
+The extension in the importer platform checkout requests stored data. For an existing declaration, add `"acquisition": "stored"` to the query rules for `/features`, `/features/:id` and `/observations/latest` as shown below. This rule allows only the value `stored`. Save the change and approve the revised operations again. The remote server still receives the area or record ID.
+
 For a public endpoint without authentication, save the entry and [approve the requests](#approve-and-verify-requests). For a proxy, [change the authentication and network fields](#authenticate-a-remote-endpoint) before saving.
 
 <details>
@@ -174,6 +176,7 @@ For a public endpoint without authentication, save the entry and [approve the re
         "purpose": "query",
         "path": "/features",
         "query": {
+          "acquisition": "stored",
           "bbox": "bbox",
           "kind": "list",
           "canonical": "integer",
@@ -182,7 +185,11 @@ For a public endpoint without authentication, save the entry and [approve the re
           "cursor": "cursor"
         }
       },
-      { "purpose": "query", "path": "/features/:id", "query": { "expand": "list" } },
+      {
+        "purpose": "query",
+        "path": "/features/:id",
+        "query": { "acquisition": "stored", "expand": "list" }
+      },
       {
         "purpose": "query",
         "path": "/situations",
@@ -207,6 +214,7 @@ For a public endpoint without authentication, save the entry and [approve the re
         "purpose": "query",
         "path": "/observations/latest",
         "query": {
+          "acquisition": "stored",
           "bbox": "bbox",
           "property": "list",
           "since": "time",
