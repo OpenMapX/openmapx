@@ -10,9 +10,9 @@ OpenMapX creates a token for the service's administration API in `infra/docker/s
 
 OpenConditions releases after 0.12.0 poll no feed until you approve it. Keys no longer have to be set as service variables. Traffic tiles and coverage follow the database objects and poll results of those releases.
 
-`openmapx backup restore` stops every service that uses a restored database, including those of extensions and your own overrides, and `--leave-stopped` keeps all of them stopped. OpenConditions holds itself after a restore until you confirm that later denials, revocations and erasures have been repeated.
+`openmapx backup restore` stops database clients identified in the Compose configuration, including those of extensions and your own overrides, and `--leave-stopped` keeps all of them stopped. OpenConditions holds itself after a restore until you confirm that later denials, revocations and erasures have been repeated.
 
-Traffic tiles are no longer kept by Martin, a proxy or the browser, and the API drops its kept answers when OpenConditions withdraws a use of its data. A source you deny leaves open maps within two minutes.
+Martin disables caching for traffic tiles. New OpenConditions lookups bypass the shared answer cache. Already displayed maps, images and directions can persist after a withdrawal. Refresh the map and request a new route before checking the result.
 
 The audit log has new actions for these changes. They are part of the two baseline migrations, which were generated again.
 
@@ -24,9 +24,10 @@ Operators who run OpenConditions locally, operators who restore backups, and eve
 
 1. Install with an empty database, as for the other changes to the baseline. Render the configuration and start the API and the ingest service, so that both receive the token.
 2. [Move OpenConditions on](https://docs.openmapx.org/guides/openconditions/#first-release) to a release after 0.12.0. It needs an empty database as well. Approve the feeds you want. Nothing is polled until you do.
-3. Remove these five settings from `infra/docker/.env`, each with the prefix `SERVICE_OPENCONDITIONS_INGEST_` and, if you use the second process, `SERVICE_OPENCONDITIONS_INGEST_HEAVY_`. They no longer exist and have no effect.
+3. Remove these six settings from `infra/docker/.env`, each with the prefix `SERVICE_OPENCONDITIONS_INGEST_` and, if you use the second process, `SERVICE_OPENCONDITIONS_INGEST_HEAVY_`. They no longer exist and have no effect.
    - `OPENCONDITIONS_INGEST_FEEDS` and `OPENCONDITIONS_INGEST_FEEDS_EXCLUDE`. Choose feeds on the page.
    - `OPENCONDITIONS_FEEDS_REMOTE_URL` and `OPENCONDITIONS_FEEDS_REMOTE_ENABLED`. Feeds come with the importer release.
+   - `OVERPASS_URL`. Use `OVERPASS_URLS` to set the endpoints.
    - `OPENCONDITIONS_PARSE_HEAP_MB`. Set `OPENCONDITIONS_IMPORTER_MEMORY_MB` if the default of 35% of the container's memory doesn't fit.
 4. Keep each provider account's credentials either on the page or in `infra/docker/.env`. If both supply values, the service uses neither.
 5. If a script calls `openmapx backup restore`, check that it may stop the additional services.

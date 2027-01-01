@@ -19,7 +19,7 @@ Both options install [third-party code](../administration/community-extensions.m
 
 Leave `remoteEndpoint` empty. A fresh install starts ingest and contributions by default.
 
-A new installation contacts no publisher. You choose each feed on the administration page after reading its terms. This needs an OpenConditions release after 0.12.0. Version 0.12.0 polls every feed it can from the start and the page says that it can't be administered.
+Check the version in the preview before installing. The administration page needs the importer platform in both OpenMapX and OpenConditions. Version 0.12.0 of OpenConditions starts polling every feed it can and cannot use this page. If the preview still offers 0.12.0, stop here and wait for a compatible release. With the importer platform, a new installation contacts no feed publisher until you approve a feed.
 
 ```bash
 openmapx ext preview openconditions
@@ -66,11 +66,17 @@ You can also set an account's credentials as variables of the service in the [pr
 | Update or go back to other importers       | **Importers**                     | Importers are code, so a publisher or importer you haven't accepted yet needs its own confirmation. Nothing is installed until then. |
 | See who decided what                       | **Decisions**                     | Lists decisions made here and on the host with their reasons.                                                                        |
 
-A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Status** lists the last poll of every selected feed and until when its data counts as current. An on-demand feed is asked when someone reads its area, so its data is as old as the last read. **Data → Coverage & freshness** compares sources by region.
+A feed waits for review when its terms, rights, servers or credentials change. If the review shows **Some uses held back**, review that feed on its own. Check which stored records would become available and what other servers could copy before restoring a use. A bulk approval leaves those restrictions in place.
 
-When you deny, pause or revoke something, or a publisher takes it back, OpenMapX drops its kept answers within seconds and open maps follow within two minutes. Live speeds leave the routing graph with the next update, about a minute later, and predicted speeds with the next nightly run. Data read from another server, and a single record you erase, can stay in kept answers for up to ten minutes.
+**Status** shows the last poll and how long its data counts as current. OpenMapX asks for stored records only. Opening an area or place does not start a publisher lookup. An on-demand feed can therefore be empty even while the service is healthy.
 
-Only signed-in administrators can use this page. OpenMapX creates the service's administration token itself and keeps it on the server. Never expose port 4101 of the ingest container outside the Docker network.
+Camera stills need separate permission. The OpenMapX image proxy checks the source, camera and view before contacting the publisher. An open card checks permission every 30 seconds. Hiding the tab or losing permission removes the picture. OpenMapX does not embed a live player. A link to the publisher opens its own site.
+
+After a denial or withdrawal, make a new lookup and check **Status**. A pause keeps the approval. Previously displayed answers, images and directions may still be visible. Refresh the map and request a new route. Live traffic updates on a separate cycle. Check the last successful update before relying on it.
+
+Self-hosted routing ignores speeds baked into Valhalla tiles because it cannot check which feeds still authorize them. Live speeds and closures remain available. If another application reads Valhalla directly, activate a clean street graph before reconnecting it. See [Graph maintenance pauses](../administration/monitoring.md#graph-maintenance-pauses).
+
+Only signed-in administrators can use this page. OpenMapX creates the administration token and keeps it out of the browser. Extension backends run in the API process and can read that token. Install only backends you trust to administer this instance. Keep port 4101 inside the Docker network.
 
 Heavy ingestion and federation are optional. For traffic-flow tiles also configure [Martin](./map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
@@ -297,7 +303,11 @@ Releases after 0.12.0 need an empty database. They can't read one of 0.12.0 or e
 
 ### Later updates
 
-Keep your database and instance ID. Read the [release notes](https://github.com/OpenConditions/openconditions/releases) for each version you pass and [back up the host](../administration/backup-and-restore.md) first. Ingest runs the migrations at startup.
+Keep your database and instance ID. Read the [release notes](https://github.com/OpenConditions/openconditions/releases) for every version you pass and [back up the host](../administration/backup-and-restore.md).
+
+1. Schedule downtime. Stop the second ingest process, federation, contributions and other clients of the OpenConditions database, including clients outside the stack. Stop primary ingest last. Keep readers and writers stopped during migration.
+2. Start the new primary ingest service on its own. It runs migrations at startup. Check its logs for a completed migration and confirm it has accepted the installed release. A running process can still be waiting for recovery or have its importers halted. Resolve that condition before reconnecting clients.
+3. Start the other services from the matching release and check **Status** for each process. If a service refuses the release, leave affected clients stopped and check its logs. After restoring a backup, follow [After a restore](#after-a-restore).
 
 Approvals, feed settings and entered credentials stay. Afterwards open **Admin → Data → OpenConditions → Status**. A feed whose terms or requests changed waits for your review. A new image brings its own importers unless you chose **Keep this release** under **Importers**.
 

@@ -319,7 +319,7 @@ Replace `weekly` with the verified name. Confirm at the prompt only when ready t
 openmapx backup restore weekly --stop-running
 ```
 
-`--stop-running` stops active volume targets. When restoring a database it also stops every service that uses it, including those of extensions and your own overrides. If something outside the stack is still connected, the restore stops and changes nothing. OpenMapX loads a scratch database before swapping databases and unpacks a service's archives before replacing any of its volumes.
+Use `--stop-running` to stop active volume targets. For a database restore, OpenMapX also stops clients it can identify in the resolved Compose configuration, including extensions and overrides. Use `--leave-stopped` to keep those services down while you check the restore. Stop external clients and any services whose connections are configured in mounted files yourself. Prevent reconnections until you finish. An open connection can block the swap. OpenMapX loads a scratch database before swapping databases and unpacks a service's archives before replacing any of its volumes.
 
 Before restarting clients, OpenMapX replays later erasures and closes unfinished jobs from the snapshot. Check **Restored from backup** for extension differences. Verify sign-in, a known saved place and affected services.
 
