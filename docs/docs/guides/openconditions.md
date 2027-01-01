@@ -95,7 +95,7 @@ Then save the setup from a private directory. The commands copy the key into the
 ingest=openmapx-openconditions-ingest
 docker exec -i "$ingest" sh -c 'umask 077; cat > /tmp/recovery-key' < recovery-key
 docker exec "$ingest" node dist/instance.js setup export --out /tmp/setup --recovery-key /tmp/recovery-key --reason "weekly copy"
-docker cp "$ingest:/tmp/setup" "./setup-$(date +%F)"
+docker exec "$ingest" cat /tmp/setup > "setup-$(date +%F)"
 docker exec "$ingest" rm /tmp/setup /tmp/recovery-key
 ```
 
