@@ -7,6 +7,7 @@ import {
   httpStatus,
   routeRequest,
 } from "@openmapx/integration-framework/testing";
+import type { UpstreamRuntime } from "@openmapx/integration-framework/upstream-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildRainViewerTileUrl, canonicalizeRainViewerHost, setup } from "./index.js";
 
@@ -276,9 +277,23 @@ describe("radar tiles after the metadata expires", () => {
 });
 
 describe("OpenWeatherMap tile route", () => {
-  function owmRoute(responder: Parameters<typeof fakeHttpClient>[0]) {
+  type Admission = Awaited<ReturnType<NonNullable<UpstreamRuntime["admitSharedRequest"]>>>;
+
+  function owmRoute(
+    responder: Parameters<typeof fakeHttpClient>[0],
+    admitSharedRequest = vi.fn(
+      async (): Promise<Admission> => ({ allowed: true, remaining: null }),
+    ),
+  ) {
     const http = fakeHttpClient(responder);
-    const ctx = createMockIntegrationContext({ http, config: { owmApiKey: "owm-secret" } });
+    const ctx = {
+      ...createMockIntegrationContext({
+        cache: createFencedMemoryCache(),
+        http,
+        config: { owmApiKey: "owm-secret" },
+      }),
+      upstreamRuntime: { admitSharedRequest } as unknown as UpstreamRuntime,
+    };
     setup(ctx);
     const route = ctx.registered.routes.find((r) => r.path === "/tiles/:layer/:z/:x/:y.png");
     if (!route) throw new Error("no OWM tile route");
@@ -317,11 +332,48 @@ describe("OpenWeatherMap tile route", () => {
     ["a fractional coordinate", { z: "3", x: "4.5", y: "2" }],
     ["x outside the zoom grid", { z: "3", x: "8", y: "2" }],
   ])("refuses %s before spending the key", async (_label, coordinates) => {
-    const { http, call } = owmRoute(png);
+    const admit = vi.fn(async (): Promise<Admission> => ({ allowed: true, remaining: null }));
+    const { http, call } = owmRoute(png, admit);
 
     const result = await call({ layer: "temp_new", ...coordinates });
 
     expect(result.status).toBe(400);
+    expect(http.calls).toHaveLength(0);
+    expect(admit).not.toHaveBeenCalled();
+  });
+
+  it("fetches a tile once for all viewers, and each layer on its own", async () => {
+    const admit = vi.fn(async (): Promise<Admission> => ({ allowed: true, remaining: null }));
+    const { http, call } = owmRoute(png, admit);
+    const tile = { z: "3", x: "4", y: "2" };
+
+    const first = await call({ layer: "temp_new", ...tile });
+    const second = await call({ layer: "temp_new", ...tile });
+    expect(second.body).toEqual(first.body);
+    expect(http.calls).toHaveLength(1);
+    await call({ layer: "wind_new", ...tile });
+    expect(http.calls).toHaveLength(2);
+    expect(admit).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks OpenWeatherMap for nothing once the key's daily budget is spent", async () => {
+    const { http, call } = owmRoute(
+      png,
+      vi.fn(
+        async (): Promise<Admission> => ({
+          allowed: false,
+          reason: "quota",
+          retryAfterMs: 90_000,
+        }),
+      ),
+    );
+
+    const result = await call({ layer: "temp_new", z: "3", x: "4", y: "2" });
+
+    expect(result).toMatchObject({
+      status: 429,
+      headers: { "retry-after": "90", "cache-control": "no-store" },
+    });
     expect(http.calls).toHaveLength(0);
   });
 

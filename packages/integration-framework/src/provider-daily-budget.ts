@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { Logger } from "./context";
 import { createLocalQuotaMeter } from "./local-quota-meter";
 import type {
   SharedRequestDecision,
@@ -101,6 +103,38 @@ export function createProviderDailyBudget(options: {
   };
 }
 
+/** A provider's daily budget is spent, or its store cannot be reached. */
+export class ProviderBudgetRefusedError extends Error {
+  readonly code: "quota_exhausted" | "upstream_error";
+  constructor(
+    provider: string,
+    readonly status: 429 | 503,
+    readonly retryAfterSeconds: number,
+  ) {
+    super(
+      status === 429
+        ? `${provider} has used its daily request budget`
+        : `${provider} is temporarily unavailable`,
+    );
+    this.name = "ProviderBudgetRefusedError";
+    this.code = status === 429 ? "quota_exhausted" : "upstream_error";
+  }
+}
+
+/** Spend one request of a budget, or throw. A spent budget is logged once per window. */
+export async function spendDailyBudget(
+  budget: ProviderDailyBudget,
+  provider: string,
+  log: Pick<Logger, "warn">,
+  signal?: AbortSignal,
+): Promise<void> {
+  const decision = await budget.admit(signal);
+  if (decision.allowed) return;
+  if (decision.firstRefusalInWindow)
+    log.warn(`${provider} daily request budget is spent; requests are refused until it resets`);
+  throw new ProviderBudgetRefusedError(provider, decision.status, decision.retryAfterSeconds);
+}
+
 /** A positive integer from the environment, or undefined when unset, zero or invalid. */
 export function dailyRequestLimit(
   name: string,
@@ -133,6 +167,26 @@ export function maptilerDailyBudget(
   return createProviderDailyBudget({
     provider: "maptiler",
     limit,
+    admission,
+    whenStoreUnavailable: "meter-locally",
+  });
+}
+
+/**
+ * The daily budget of one OpenWeatherMap key. Map tiles and forecasts on the
+ * same key spend it together. The free plan allows 1,000,000 requests a month.
+ * It keeps counting in process while the store is unreachable, so an outage
+ * of the store does not take the weather with it.
+ */
+export function openWeatherMapDailyBudget(
+  admission: SharedAdmission | null,
+  apiKey: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ProviderDailyBudget {
+  const key = createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+  return createProviderDailyBudget({
+    provider: `openweathermap:${key}`,
+    limit: dailyRequestLimit("OPENWEATHERMAP_DAILY_REQUEST_LIMIT", env) ?? 32_000,
     admission,
     whenStoreUnavailable: "meter-locally",
   });

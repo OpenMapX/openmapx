@@ -5,7 +5,15 @@ import {
   type RouteHandler,
   scalarQueries,
 } from "@openmapx/integration-framework";
-import { createTileProxyHandler } from "@openmapx/integration-framework/tile-proxy";
+import {
+  openWeatherMapDailyBudget,
+  sharedAdmissionOf,
+  spendDailyBudget,
+} from "@openmapx/integration-framework/provider-daily-budget";
+import {
+  createMeteredTileProxyHandler,
+  createTileProxyHandler,
+} from "@openmapx/integration-framework/tile-proxy";
 
 const FETCH_TIMEOUT_MS = 10_000;
 
@@ -79,6 +87,8 @@ const RADAR_FRAME_RETENTION_S = 2 * 60 * 60;
 /** Two hours of ten-minute frames plus nowcasts, with room to spare. */
 const MAX_RECENT_RADAR_FRAMES = 64;
 
+/** OpenWeatherMap updates its data at most every ten minutes and recommends asking no more often. */
+const OWM_TILE_TTL_S = 600;
 const ALLOWED_OWM_LAYERS = [
   "temp_new",
   "clouds_new",
@@ -221,34 +231,49 @@ export function setup(ctx: HostIntegrationContext): void {
     { rateLimitTier: "tile" },
   );
 
-  const owmTile = createTileProxyHandler(ctx, {
-    kind: "raster",
-    label: "OpenWeatherMap tile",
-    url: ({ z, x, y }, req) => {
-      const layer = req.params.layer;
-      if (!owmApiKey || !layer || !ALLOWED_OWM_LAYERS.includes(layer)) return null;
-      const url = new URL(`https://tile.openweathermap.org/map/${layer}/${z}/${x}/${y}.png`);
-      url.searchParams.set("appid", owmApiKey);
-      return url.toString();
-    },
-    timeoutMs: FETCH_TIMEOUT_MS,
-    fallbackContentType: "image/png",
-    cacheControl: "public, max-age=600, s-maxage=600",
-  });
+  // Every viewer spends the same key, so a tile is fetched once per refresh for
+  // all of them, and the key has one daily budget.
+  const owmBudget = owmApiKey
+    ? openWeatherMapDailyBudget(sharedAdmissionOf(ctx.upstreamRuntime), owmApiKey)
+    : null;
+  const owmTile = (layer: string, apiKey: string) =>
+    createMeteredTileProxyHandler(
+      ctx,
+      {
+        kind: "raster",
+        label: "OpenWeatherMap tile",
+        url: ({ z, x, y }) => {
+          const url = new URL(`https://tile.openweathermap.org/map/${layer}/${z}/${x}/${y}.png`);
+          url.searchParams.set("appid", apiKey);
+          return url.toString();
+        },
+        timeoutMs: FETCH_TIMEOUT_MS,
+        fallbackContentType: "image/png",
+        cacheControl: `public, max-age=${OWM_TILE_TTL_S}, s-maxage=${OWM_TILE_TTL_S}`,
+        cache: {
+          key: ({ z, x, y }) => `weather:owm:${layer}:${z}/${x}/${y}`,
+          ttlSeconds: OWM_TILE_TTL_S,
+        },
+      },
+      async (signal) => {
+        if (owmBudget) await spendDailyBudget(owmBudget, "OpenWeatherMap", ctx.log, signal);
+      },
+    );
 
   ctx.registerRoute(
     "GET",
     "/tiles/:layer/:z/:x/:y.png",
     async (req, reply) => {
-      if (!(await owmEnabled())) {
+      if (!owmApiKey || !(await owmEnabled())) {
         reply.status(503).send({ error: "OWM not configured" });
         return;
       }
-      if (!ALLOWED_OWM_LAYERS.includes(req.params.layer ?? "")) {
+      const layer = req.params.layer ?? "";
+      if (!ALLOWED_OWM_LAYERS.includes(layer)) {
         reply.status(400).send({ error: "Invalid layer" });
         return;
       }
-      await owmTile(req, reply);
+      await owmTile(layer, owmApiKey)(req, reply);
     },
     { rateLimitTier: "tile" },
   );

@@ -429,3 +429,28 @@ describe("OpenWeatherMap weather provider", () => {
     expect(day?.precipitationSum).toBeCloseTo(3, 5);
   });
 });
+
+it("spends the key's daily budget and sends nothing once it is used up", async () => {
+  let allowed = true;
+  const admitSharedRequest = vi.fn(async () =>
+    allowed ? { allowed } : { allowed, reason: "quota", retryAfterMs: 60_000 },
+  );
+  const get = vi.fn(async () => currentResponse());
+  const ctx = {
+    ...createMockIntegrationContext({
+      config: { apiKey: "test-owm-key" },
+      http: { ...fakeHttpClient({}), get: get as never },
+    }),
+    upstreamRuntime: { admitSharedRequest } as never,
+  };
+  setup(ctx);
+  const provider = ctx.registered.weather[0];
+
+  await expect(provider?.getCurrentWeather(COORDS)).resolves.toMatchObject({
+    source: "openweathermap",
+  });
+  allowed = false;
+  await expect(provider?.getCurrentWeather(COORDS)).rejects.toMatchObject({ status: 429 });
+  expect(admitSharedRequest).toHaveBeenCalledTimes(2);
+  expect(get).toHaveBeenCalledOnce();
+});
