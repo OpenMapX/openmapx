@@ -114,8 +114,8 @@ export function spanKey(observationId: string, span: BoundSpan): string {
     .digest("hex")
     .slice(0, 16);
   const range = `${span.startFraction.toFixed(6)}-${span.endFraction.toFixed(6)}`;
-  // Version the trace acceptance policy so an older partial-match verdict is never reused.
-  return `trace-v2|${observationId}|${span.wayId}:${span.dir}|${range}|${geometryHash}`;
+  // Earlier traces could depend on baked traffic or accept partial matches.
+  return `trace-v3|${observationId}|${span.wayId}:${span.dir}|${range}|${geometryHash}`;
 }
 
 function str(value: unknown): string | null {

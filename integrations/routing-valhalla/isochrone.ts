@@ -7,6 +7,7 @@ import type {
 
 /** POSTs JSON to the generation's Valhalla instance, as the routing provider does. */
 export interface ValhallaPoster {
+  readonly hostedByStadia?: boolean;
   post<T>(
     path: string,
     body: Record<string, unknown>,
@@ -66,6 +67,9 @@ export async function requestValhallaIsochrone(
     {
       locations: [{ lon: origin[0], lat: origin[1] }],
       costing,
+      ...(!client.hostedByStadia && {
+        costing_options: { [costing]: { speed_types: ["current"] } },
+      }),
       contours: sorted.map((time) => ({ time })),
       polygons: true,
       denoise: 1,

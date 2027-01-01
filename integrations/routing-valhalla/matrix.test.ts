@@ -38,6 +38,7 @@ describe("valhalla.service.getMatrix", () => {
       { lat: 51.0, lon: 7.0 },
     ]);
     expect(capturedBody.costing).toBe("auto");
+    expect(capturedBody.costing_options).toEqual({ auto: { speed_types: ["current"] } });
   });
 
   it("maps a null time/distance cell to null", async () => {
@@ -58,7 +59,9 @@ describe("Valhalla generations", () => {
     const first = valhallaHarness();
     const second = valhallaHarness();
     const urls: string[] = [];
-    const answer = async (url: string) => {
+    const answer = async (url: string, init?: RequestInit) => {
+      if (url.startsWith("https://api.stadiamaps.com"))
+        expect(JSON.parse(String(init?.body))).not.toHaveProperty("costing_options");
       urls.push(url);
       return Response.json({ sources_to_targets: [[]], units: "kilometers" });
     };

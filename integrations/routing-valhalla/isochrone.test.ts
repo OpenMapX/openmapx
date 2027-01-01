@@ -103,6 +103,7 @@ describe("Valhalla isochrones", () => {
       expect(request.body).toMatchObject({
         locations: [{ lon: 13.388, lat: 52.517 }],
         costing,
+        costing_options: { [costing]: { speed_types: ["current"] } },
         contours: [{ time: minutes }],
         polygons: true,
         denoise: 1,
@@ -167,6 +168,7 @@ describe("Valhalla isochrones", () => {
       apiKey: "test-stadia-key",
     };
     await isochrone(origin, "driving", [10]);
+    expect(requestOf(0).body).not.toHaveProperty("costing_options");
     expect(requestOf(0).url).toBe("https://api.stadiamaps.com/isochrone?api_key=test-stadia-key");
   });
 });

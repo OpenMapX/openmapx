@@ -227,6 +227,7 @@ async function walkingEdges(
         encoded_polyline: shape,
         shape_match: "walk_or_snap",
         costing: "pedestrian",
+        ...(!client.hostedByStadia && { costing_options: { pedestrian: { speed_types: [] } } }),
         filters: {
           attributes: ["edge.use", "edge.begin_shape_index", "edge.end_shape_index"],
           action: "include",
@@ -251,6 +252,7 @@ async function streetNamesNear(
       {
         locations: lookups.map(({ point: [lon, lat], radius }) => ({ lon, lat, radius })),
         costing: "pedestrian",
+        ...(!client.hostedByStadia && { costing_options: { pedestrian: { speed_types: [] } } }),
         verbose: true,
       },
       WALKING_LOOKUP_TIMEOUT_MS,
@@ -424,9 +426,8 @@ type ValhallaDateTime = { type: 0 } | { type: 1; value: string } | { type: 2; va
  *
  * Valhalla treats requests without `date_time` as time-agnostic, which means it
  * ignores time-conditional OSM access tags (school zones, restricted hours,
- * ferry schedules) and skips predicted-speed lookups even when historical
- * traffic tiles exist. Sending `{ type: 0 }` (current departure) by default
- * costs nothing and unlocks both behaviours.
+ * ferry schedules). Send `{ type: 0 }` (current departure) by default so
+ * these restrictions still apply even without traffic data.
  *
  * Per Valhalla API: type 0 = current depart, 1 = depart at, 2 = arrive by.
  * `value` is `YYYY-MM-DDTHH:mm` in the local time zone of the origin, or of the
@@ -873,19 +874,17 @@ export function buildCostingOptions(
   if (costing === "auto" || costing === "motorcycle") {
     costingOptions.maneuver_penalty = MANEUVER_PENALTY_SECONDS;
   }
-  // Valhalla enables all four speed sources (incl. "current"/live) by default
-  // when speed_types is omitted, so the false branch here is what actually
-  // matters: it deliberately excludes live speeds. Callers decide the default
-  // per costing (motorised on, bike/pedestrian off). This fn just honours it.
-  costingOptions.speed_types = options.useLiveTraffic
-    ? ["freeflow", "constrained", "predicted", "current"]
-    : ["freeflow", "constrained", "predicted"];
+  // OpenConditions bakes freeflow and constrained speeds alongside predictions.
+  // None has a serving-time permission check. Omitting speed_types enables
+  // all three, even after a feed disappears or the next bake fails.
+  costingOptions.speed_types = options.useLiveTraffic ? ["current"] : [];
   return costingOptions;
 }
 
 function buildClosureSafeCostingOptions(
   options: RoutingOptions,
   mode: TravelMode,
+  hosted: boolean,
 ): { costingOptions: Record<string, unknown>; usesCurrentClosures: boolean } {
   const usesCurrentClosures =
     options.useLiveTraffic === true &&
@@ -896,6 +895,12 @@ function buildClosureSafeCostingOptions(
     { ...options, useLiveTraffic: usesCurrentClosures },
     costingFor(mode),
   );
+  // These providers do not read the operator's OpenConditions graph.
+  if (hosted) {
+    const speeds = ["freeflow", "constrained", "predicted"];
+    if (usesCurrentClosures) speeds.push("current");
+    costingOptions.speed_types = speeds;
+  }
 
   // A current live tile contains closure bits as well as speeds. Valhalla
   // otherwise applies those bits to explicit future requests, while bike and
@@ -906,9 +911,6 @@ function buildClosureSafeCostingOptions(
   if (!usesCurrentClosures) costingOptions.ignore_closures = true;
   return { costingOptions, usesCurrentClosures };
 }
-
-/** Speed sources for the comparison recosting: everything except live traffic. */
-const BASELINE_SPEED_TYPES = ["freeflow", "constrained", "predicted"];
 
 /**
  * Extra request fields that make live traffic actually influence route choice.
@@ -942,10 +944,11 @@ export function buildTrafficRequestExtras(
 
   // A recosting carries its costing options flat; nested under
   // `costing_options` Valhalla ignores them and recosts with live speeds.
+  const baseline = Array.isArray(costingOptions.speed_types)
+    ? costingOptions.speed_types.filter((type) => type !== "current")
+    : [];
   const extras: Record<string, unknown> = {
-    recostings: [
-      { costing, name: "baseline", ...costingOptions, speed_types: BASELINE_SPEED_TYPES },
-    ],
+    recostings: [{ costing, name: "baseline", ...costingOptions, speed_types: baseline }],
   };
 
   const departNow = !options.departAt && !options.arriveBy;
@@ -1175,6 +1178,7 @@ export function createValhallaService(
       const { costingOptions, usesCurrentClosures } = buildClosureSafeCostingOptions(
         hosted ? { ...options, useLiveTraffic: false } : options,
         mode,
+        !!hosted || client.hostedByStadia,
       );
       const effectiveTrafficOptions = { ...options, useLiveTraffic: usesCurrentClosures };
 
@@ -1285,7 +1289,11 @@ export function createValhallaService(
       const current = settings();
       const client = valhallaClient(http, current);
       const sourceIds = valhallaSourceIds(current.url);
-      const { costingOptions, usesCurrentClosures } = buildClosureSafeCostingOptions(options, mode);
+      const { costingOptions, usesCurrentClosures } = buildClosureSafeCostingOptions(
+        options,
+        mode,
+        client.hostedByStadia,
+      );
 
       const locations = waypoints.map((wp) => ({
         lon: wp[0],
@@ -1379,14 +1387,19 @@ export function createValhallaService(
         return point;
       });
 
+      const costing = costingFor(mode);
+      const client = valhallaClient(http, settings());
       const body = {
         shape,
         shape_match: options.shapeMatch ?? "walk_or_snap",
-        costing: costingFor(mode),
+        costing,
+        ...(!client.hostedByStadia && {
+          costing_options: { [costing]: { speed_types: ["current"] } },
+        }),
         filters: { attributes: TRACE_ATTRIBUTE_FILTER, action: "include" },
       };
 
-      const data = await valhallaClient(http, settings()).post<ValhallaTraceAttributesResponse>(
+      const data = await client.post<ValhallaTraceAttributesResponse>(
         "/trace_attributes",
         body,
         15_000,
@@ -1416,14 +1429,18 @@ export function createValhallaService(
     ): Promise<({ seconds: number; km: number } | null)[][]> {
       const costing = COSTING_MAP[opts.mode ?? "driving"] ?? "auto";
 
+      const client = valhallaClient(http, settings());
       const body = {
         sources: sources.map(([lon, lat]) => ({ lat, lon })),
         targets: targets.map(([lon, lat]) => ({ lat, lon })),
         costing,
+        ...(!client.hostedByStadia && {
+          costing_options: { [costing]: { speed_types: ["current"] } },
+        }),
         units: "kilometers",
       };
 
-      const data = await valhallaClient(http, settings()).post<ValhallaMatrixResponse>(
+      const data = await client.post<ValhallaMatrixResponse>(
         "/sources_to_targets",
         body,
         15_000,

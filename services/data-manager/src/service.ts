@@ -35,7 +35,6 @@ import {
 import { createNotablePlacesRuntimeState } from "./jobs/notable-places/state.js";
 import { createNotablePlacesOperationLock } from "./jobs/search-index/operation-lock.js";
 import { outdatedSearchIndexRegion } from "./jobs/search-index/state.js";
-import { bakePredicted } from "./jobs/traffic/bake-predicted.js";
 import { fetchCoveredWayIds } from "./jobs/traffic/covered-ways.js";
 import { createCatalogReviewService } from "./jobs/transitous/catalog-review.js";
 import { catalogPinsDir } from "./jobs/transitous/internal.js";
@@ -86,7 +85,7 @@ const offlinePackages = new OfflinePackageGenerator({
 const singleFlight = getSingleFlightController();
 
 // Read here rather than inside the post-listen startup block: registerApi must
-// run before app.listen(), and the bake route needs to know whether a
+// run before app.listen(), and the live routes need to know whether a
 // road-conditions feed is installed at registration time. The platform renders
 // the endpoint of whichever service provides it; its token, when the
 // provider's extension has one for data-manager, is sent as a bearer token
@@ -166,20 +165,8 @@ registerApi(app, {
   notablePlaces,
   readiness: () => readiness.snapshot(),
   ...(roadConditionsFeedUrl && {
-    bakePredicted: () =>
-      bakePredicted({
-        roadConditionsFeedUrl,
-        roadConditionsFeedToken,
-        // bakePredicted's logger takes (msg, extra); app.log is Pino and takes
-        // (obj, msg). Same adapter shape as asCronLogger in cron.ts.
-        logger: {
-          info: (msg, extra) => (extra ? app.log.info(extra, msg) : app.log.info(msg)),
-          warn: (msg, extra) => (extra ? app.log.warn(extra, msg) : app.log.warn(msg)),
-        },
-      }),
-    // Routes are registered before the cron handles exist, so read them
-    // lazily. Until the first successful live cycle the handles are absent
-    // and the empty set is the truthful answer: nothing is baked in yet.
+    // Leave the manual bake unconfigured. Only live updates have a serving
+    // lease. Read their handles lazily because routes register before cron.
     getPlannedClosures: (bbox, travelAt, travelThrough) =>
       cronHandles?.trafficLive.plannedClosures(bbox, travelAt, travelThrough) ?? null,
     getTrafficConditionsApplied: () =>
@@ -306,8 +293,11 @@ async function start(): Promise<void> {
         },
         getCoveredWayIds: roadConditionsFeedUrl
           ? () =>
-              fetchCoveredWayIds(roadConditionsFeedUrl, roadConditionsFeedToken, (message) =>
-                app.log.warn(message),
+              fetchCoveredWayIds(
+                roadConditionsFeedUrl,
+                roadConditionsFeedToken,
+                (message) => app.log.warn(message),
+                { skipProfiles: true },
               )
           : undefined,
       }),

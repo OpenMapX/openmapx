@@ -1584,14 +1584,30 @@ class TrafficWatchdogTest(unittest.TestCase):
             watchdog.atomic_json(receipt, {"digest": generation})
             marker.unlink()
             refused()
-            marker.touch()
+            # A fully prepared, still timely offer from an older Data Manager
+            # cannot establish that its contributors are still allowed.
+            marker.unlink()
+            (csv / "196.csv").write_text("0/196/1,70,30,profile")
+            unverified = graph / watchdog.UNVERIFIED_GENERATIONS
+            unverified.touch()
+            self.assertIsNone(offer())
+            self.assertTrue(csv.exists())
+            unverified.unlink()
+            refused()
             self.assertEqual(offer(), request)
             # Recheck after the stop in case the graph changed since admission.
+            marker.unlink()
+            (csv / "196.csv").write_text("0/196/1,70,30,profile")
+            with self.assertRaisesRegex(ValueError, "permission"):
+                watchdog.rebuild(graph, request, graph / "state")
+            self.assertFalse((graph / watchdog.MAINTENANCE_FENCE).exists())
+            (csv / "196.csv").unlink()
+            marker.touch()
             receipt.unlink()
             with self.assertRaisesRegex(ValueError, "clean"):
                 watchdog.rebuild(graph, request, graph / "state")
 
-    def test_predicted_replacement_retry_and_withdrawal(self):
+    def test_interrupted_legacy_prediction_recovery_and_withdrawal(self):
         with tempfile.TemporaryDirectory() as root:
             graph = pathlib.Path(root)
             tiles = graph_tiles(graph)
@@ -1645,6 +1661,9 @@ class TrafficWatchdogTest(unittest.TestCase):
                     bake()
                 self.assertFalse(fence.exists())
                 watchdog.retain_clean_tiles(graph, graph)
+                # Only a legacy operation admitted before the upgrade may
+                # finish a nonempty replacement under its existing fence.
+                watchdog.atomic_json(fence, request)
                 with patch.object(watchdog, "hand_back", wraps=watchdog.hand_back) as handed:
                     bake()
                 self.assertIn(watchdog.STREET_COVERAGE, [c.args[1].name for c in handed.call_args_list])
@@ -1656,6 +1675,7 @@ class TrafficWatchdogTest(unittest.TestCase):
                     bake()
                 watchdog.atomic_json(receipt, {"digest": generation})
                 data.write_text("B")
+                watchdog.atomic_json(fence, request)
                 with patch.object(watchdog, "clear_offline", side_effect=ValueError):
                     with self.assertRaises(ValueError):
                         bake()

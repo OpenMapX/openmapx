@@ -1210,6 +1210,21 @@ describe("setupCron", () => {
       handles.stop();
     });
 
+    it("keeps live updates available without scheduling bakes after a feed is configured", async () => {
+      vi.stubEnv("OPENMAPX_CAPABILITY_ENDPOINTS", roadConditionsFeed);
+      vi.stubEnv("TRAFFIC_PREDICTED_CRON", "0 0 1 1 *");
+      const handles = setupCron(baseOptions({ trafficLiveCronExpression: "0 0 1 1 *" }));
+      try {
+        expect(handles.trafficLiveCron).not.toBeNull();
+        expect(handles.trafficPredictedCron).toBeNull();
+        vi.mocked(startLocalDataExecution).mockClear();
+        await handles.runTrafficPredictedNow();
+        expect(startLocalDataExecution).not.toHaveBeenCalled();
+      } finally {
+        handles.stop();
+      }
+    });
+
     it("fetches the CSV, loads waysToEdges, writes live traffic, and logs the match rate", async () => {
       const fetchLiveTrafficCsv = vi
         .fn()
