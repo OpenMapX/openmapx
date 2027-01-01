@@ -49,12 +49,12 @@ export function useConditionsError() {
       if (error instanceof AdminDisplayError) return error.message;
       const code = conditionsErrorCode(error);
       if (code === null) return t("error", { code: UNKNOWN });
-      const reason =
+      const detail =
         WORDED.has(code) && error instanceof ApiClientError
           ? conditionsErrorSchema.safeParse(error.payload).data?.error
           : undefined;
-      return reason
-        ? t("errorWithReason", { text: t("error", { code }), reason })
+      return detail
+        ? t("errorWithReason", { text: t("error", { code }), detail })
         : t("error", { code });
     },
     [t],

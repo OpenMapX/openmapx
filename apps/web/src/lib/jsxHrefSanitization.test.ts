@@ -33,6 +33,12 @@ const ALLOWED: Record<string, string[]> = {
     'openMapXStyleUrl("dark")',
     "mapLibreWorkerUrl(maplibrePackage.version)",
   ],
+  // `External` links only what its own safeHref call returns; its callers hand it the raw value.
+  "components/admin/conditions/ConditionsTerms.tsx": ["safe", "text(terms.licenceUrl)", "termsUrl"],
+  // A constant address of this project's documentation.
+  "components/admin/conditions/ConditionsUnavailable.tsx": ["GUIDE"],
+  // A `safeHref(...)` result held in a const; an address it refuses is reported instead of linked.
+  "components/admin/conditions/LoginDialog.tsx": ["address"],
   "components/menu/MenuRow.tsx": ["href"],
   "components/admin/shared/AdminPageHeader.tsx": ["backHref"],
   // Summary links come from the deployment-filtered registry and fixed internal paths.

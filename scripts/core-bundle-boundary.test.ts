@@ -71,6 +71,7 @@ const SERVER = [
   "./catalog-pins",
   "./catalog-pins/types",
   "./component-id",
+  "./conditions-administration",
   "./coordinates",
   "./data-manager-sdk",
   "./database-session",
@@ -144,7 +145,7 @@ const SERVER = [
 ] as const;
 
 /** Test helpers. */
-const TEST = ["./test/query"] as const;
+const TEST = ["./conditions-administration/testing", "./test/query"] as const;
 
 const FORBIDDEN_IN_BROWSER =
   /(?:safe-download|undici-fetch|gbfs-|motis-|ris-client|\/server(?:\.ts|\/))/;

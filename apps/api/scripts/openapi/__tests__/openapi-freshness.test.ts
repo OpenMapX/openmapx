@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   accountAdminOperations,
   activityAdminOperations,
+  conditionsAdminOperations,
   dataManagerAdminOperations,
   extensionAdminOperations,
   integrationAdminOperations,
@@ -118,6 +119,7 @@ it("matches every admin method and path to a current operation or the status end
   const expected = [
     accountAdminOperations,
     activityAdminOperations,
+    conditionsAdminOperations,
     dataManagerAdminOperations,
     extensionAdminOperations,
     integrationAdminOperations,
