@@ -105,7 +105,7 @@ export const CALENDARS = {
   ttl: 3600,
   version: "1.0",
   data: {
-    calendars: [{ calendar_id: "all", start_date: "2026-01-01", end_date: "2026-12-31" }],
+    calendars: [{ calendar_id: "all", start_date: "2026-01-01", end_date: "2099-12-31" }],
   },
 };
 
