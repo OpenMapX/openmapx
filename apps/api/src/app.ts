@@ -421,7 +421,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
           return false;
         },
   );
-  const unbindGuard = installScopedRequestGuard((url, method) => {
+  const unbindGuard = installScopedRequestGuard((url, method, purpose) => {
     const scope = currentIntegrationScope();
     if (!scope) return undefined;
     const hostname = providerHostname(url);
@@ -431,7 +431,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       !["transitous.org", "overpass.ch", "maptiler.com"].some(
         (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
       ) &&
-      scope.allowRequest?.(url, method) === true
+      scope.allowRequest?.(url, method, purpose) === true
     );
   }, refreshDataUsePolicy);
   server.addHook("onClose", async () => unbindGuard());

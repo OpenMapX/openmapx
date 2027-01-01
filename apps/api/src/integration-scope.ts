@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { ScopedRequestPurpose } from "@openmapx/core/http/fetchJson";
 import {
   type Logger,
   PROVIDER_SHAPES,
@@ -13,7 +14,7 @@ import {
  */
 export interface IntegrationScope {
   readonly integrationId: string;
-  allowRequest?: (url: URL, method: string) => boolean;
+  allowRequest?: (url: URL, method: string, purpose?: ScopedRequestPurpose) => boolean;
   readonly isBuiltIn: boolean;
   /** Set once the integration was left out or its generation retired. */
   revoked: boolean;

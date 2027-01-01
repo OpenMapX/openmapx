@@ -194,39 +194,44 @@ export function setup(ctx: IntegrationContext): void {
     { rateLimitTier: "expensive" },
   );
 
-  ctx.registerRoute("GET", "/official", async (req, reply) => {
-    const website = (scalarQueries(req.query).website ?? "").trim();
-    if (!website) {
-      reply.status(204).send({});
-      return;
-    }
-    const parsed = parseHotelQuery(scalarQueries(req.query)); // requires name; client always has it
-    if (!parsed.ok) {
-      reply.status(400).send({ error: parsed.error });
-      return;
-    }
-    const q = parsed.query;
-    const key = `hotels:official:${website}:${q.checkIn ?? ""}:${q.checkOut ?? ""}:${q.adults ?? 2}:${q.rooms ?? 1}`;
-    try {
-      const url = await ctx.cache.withCache(key, OFFICIAL_TTL, () =>
-        fetchOfficialBookingUrl(
-          website,
-          { checkIn: q.checkIn, checkOut: q.checkOut, adults: q.adults, rooms: q.rooms },
-          ctx.log,
-        ),
-      );
-      if (!url) {
+  ctx.registerRoute(
+    "GET",
+    "/official",
+    async (req, reply) => {
+      const website = (scalarQueries(req.query).website ?? "").trim();
+      if (!website) {
         reply.status(204).send({});
         return;
       }
-      reply.header("Cache-Control", "public, max-age=86400");
-      reply.send({ url });
-    } catch {
-      // The hotel's website could not be read; ask again next time.
-      reply.header("Cache-Control", "no-cache");
-      reply.status(204).send({});
-    }
-  });
+      const parsed = parseHotelQuery(scalarQueries(req.query)); // requires name; client always has it
+      if (!parsed.ok) {
+        reply.status(400).send({ error: parsed.error });
+        return;
+      }
+      const q = parsed.query;
+      const key = `hotels:official:${website}:${q.checkIn ?? ""}:${q.checkOut ?? ""}:${q.adults ?? 2}:${q.rooms ?? 1}`;
+      try {
+        const url = await ctx.cache.withCache(key, OFFICIAL_TTL, () =>
+          fetchOfficialBookingUrl(
+            website,
+            { checkIn: q.checkIn, checkOut: q.checkOut, adults: q.adults, rooms: q.rooms },
+            ctx.log,
+          ),
+        );
+        if (!url) {
+          reply.status(204).send({});
+          return;
+        }
+        reply.header("Cache-Control", "public, max-age=86400");
+        reply.send({ url });
+      } catch {
+        // The hotel's website could not be read; ask again next time.
+        reply.header("Cache-Control", "no-cache");
+        reply.status(204).send({});
+      }
+    },
+    { rateLimitTier: "expensive" },
+  );
 
   ctx.registerRoute("GET", "/:provider/open", async (req, reply) => {
     const provider = getHotelProvider(req.params.provider ?? "");

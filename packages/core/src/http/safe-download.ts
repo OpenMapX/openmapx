@@ -6,7 +6,7 @@ import { BlockList, isIP, SocketAddress } from "node:net";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { admitScopedRequest, checkScopedRequest } from "./fetchJson";
+import { admitScopedRequest, checkScopedRequest, type ScopedRequestPurpose } from "./fetchJson";
 import {
   type FetchConnectionAddress,
   type FetchImplementation,
@@ -789,6 +789,7 @@ async function consumeSafeFetchResponse<T>(
   opts: SafeFetchJsonOptions & { returnRedirects?: boolean },
   consume: (context: SafeFetchResponseContext) => Promise<T>,
   engineOrigins?: readonly string[],
+  purpose?: ScopedRequestPurpose,
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -879,7 +880,7 @@ async function consumeSafeFetchResponse<T>(
       allowedRedirectHosts: opts.allowedRedirectHosts,
       allowedRedirectOrigin: opts.allowedRedirectOrigin,
       pinnedFetchImplementation: async (input, addresses, init) => {
-        await admitScopedRequest(new URL(input), init.method);
+        await admitScopedRequest(new URL(input), init.method, purpose);
         return fetchImplementation
           ? fetchImplementation(input, init)
           : pinnedTransport.fetch(input, addresses, init);
@@ -890,7 +891,7 @@ async function consumeSafeFetchResponse<T>(
           cleanupDeadlineAt: operationDeadlineAt,
         }),
       validateRedirectUrl: (nextUrl) => {
-        if (checkScopedRequest(nextUrl, opts.method)) return false;
+        if (checkScopedRequest(nextUrl, opts.method, purpose)) return false;
         const next = nextUrl.hostname;
         if (
           !engineOrigins?.includes(nextUrl.origin) &&
@@ -903,7 +904,7 @@ async function consumeSafeFetchResponse<T>(
         return true;
       },
       resolveConnectionAddresses: (nextUrl) => {
-        checkScopedRequest(nextUrl, opts.method);
+        checkScopedRequest(nextUrl, opts.method, purpose);
         return resolveFetchConnectionAddresses(
           nextUrl.toString(),
           allowPrivateHosts,
@@ -1073,14 +1074,53 @@ export async function safeFetchJsonResponse<T = unknown>(
   url: string,
   opts: SafeFetchJsonOptions = {},
 ): Promise<SafeJsonResponse<T>> {
-  const maxBytes = opts.maxBytes ?? 5 * 1024 * 1024;
   if (opts.truncate && opts.parseJson !== false) {
     throw new Error("safeFetchJsonResponse truncation requires parseJson: false");
   }
+  return readSafeFetchResponse<T>(url, opts);
+}
+
+/**
+ * Read one answer for an operation the host authorizes by its purpose, because
+ * its destination cannot be listed in advance. A redirect is returned with its
+ * `Location` header and an empty text, so the caller decides on every hop.
+ */
+export async function safeFetchHopForPurpose(
+  purpose: ScopedRequestPurpose,
+  url: string,
+  opts: Omit<SafeFetchJsonOptions, "parseJson">,
+): Promise<SafeTextResponse> {
+  const { data: _data, ...response } = await readSafeFetchResponse<unknown>(
+    url,
+    { ...opts, parseJson: false },
+    purpose,
+  );
+  return response;
+}
+
+async function readSafeFetchResponse<T>(
+  url: string,
+  opts: SafeFetchJsonOptions,
+  purpose?: ScopedRequestPurpose,
+): Promise<SafeJsonResponse<T>> {
+  const maxBytes = opts.maxBytes ?? 5 * 1024 * 1024;
   return consumeSafeFetchResponse(
     url,
-    opts,
+    { ...opts, returnRedirects: purpose !== undefined },
     async ({ response, finalUrl, signal, cancelBody, openBodyReader, markBodyConsumed }) => {
+      if (
+        purpose &&
+        [301, 302, 303, 307, 308].includes(response.status) &&
+        response.headers.has("location")
+      ) {
+        return {
+          data: undefined as T,
+          text: "",
+          status: response.status,
+          headers: response.headers,
+          finalUrl,
+        };
+      }
       if (!response.ok) {
         const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get("retry-after"));
         throw new SafeFetchHttpError(response.status, finalUrl, retryAfterSeconds);
@@ -1157,6 +1197,8 @@ export async function safeFetchJsonResponse<T = unknown>(
         throw new Error(`Invalid JSON response from ${new URL(finalUrl).hostname}`);
       }
     },
+    undefined,
+    purpose,
   );
 }
 

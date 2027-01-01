@@ -282,6 +282,38 @@
           }
         ]
       }
+    },
+    {
+      "sourceId": "venue-website",
+      "name": "The place's own website",
+      "url": "https://wiki.openstreetmap.org/wiki/Key:website",
+      "commercialUse": "conditional",
+      "notes": "Reads one public HTTPS page of the website named by the place, and its robots.txt, to find links. The recipient is the operator of that website. Page content is not stored or shown.",
+      "providerCountry": "XX",
+      "providerPrivacyUrl": "https://wiki.openstreetmap.org/wiki/Key:website",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "service",
+            "subject": "Each place's website terms",
+            "license": {
+              "kind": "per-item",
+              "raw": "Determined by the operator of each website"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "Terms of each website",
+            "url": "https://wiki.openstreetmap.org/wiki/Key:website"
+          }
+        ]
+      }
     }
   ]
 }

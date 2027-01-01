@@ -1,17 +1,12 @@
 import type { Logger } from "@openmapx/integration-framework";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const serverMocks = vi.hoisted(() => ({
-  safeFetchText: vi.fn(),
+const serverMocks = vi.hoisted(() => ({ readVenueWebsite: vi.fn() }));
+
+vi.mock("@openmapx/core/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core/server")>()),
+  readVenueWebsite: serverMocks.readVenueWebsite,
 }));
-
-vi.mock("@openmapx/core/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@openmapx/core/server")>();
-  return {
-    ...actual,
-    safeFetchText: serverMocks.safeFetchText,
-  };
-});
 
 import {
   extractOrderLinks,
@@ -20,25 +15,13 @@ import {
   resolveRestaurantLinks,
 } from "./menu.js";
 
-const HOME_HTML = '<a href="/menu">View menu</a>';
+const PAGE = "https://restaurant.example/";
 const log = { debug: vi.fn() } as unknown as Logger;
+const pageIs = (html: string, url = PAGE) =>
+  serverMocks.readVenueWebsite.mockResolvedValue({ html, url });
 
 beforeEach(() => {
-  serverMocks.safeFetchText
-    .mockReset()
-    .mockImplementation(async (url: string) => (url.endsWith("/robots.txt") ? "" : HOME_HTML));
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-    Promise.resolve(
-      new Response(String(input).endsWith("/robots.txt") ? "" : HOME_HTML, {
-        status: 200,
-        headers: { "content-type": "text/html" },
-      }),
-    ),
-  );
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
+  serverMocks.readVenueWebsite.mockReset();
 });
 
 describe("restaurant order-link discovery", () => {
@@ -93,95 +76,46 @@ describe("restaurant order-link discovery", () => {
 });
 
 describe("restaurant website acquisition", () => {
-  it("reports the website unreachable, with no links, when the homepage request fails", async () => {
-    serverMocks.safeFetchText.mockImplementation(async (url: string) => {
-      if (url.endsWith("/robots.txt")) return "";
-      throw new Error('URL host "restaurant.example" is not allowed');
-    });
-
-    await expect(resolveRestaurantLinks("https://restaurant.example", log)).resolves.toEqual({
+  it("reports the website unreachable, with no links, when it could not be read", async () => {
+    serverMocks.readVenueWebsite.mockRejectedValue(new Error("timeout"));
+    await expect(resolveRestaurantLinks(PAGE, log)).resolves.toEqual({
       menu: null,
       orderUrl: null,
       providerOrderUrls: [],
       unreachable: true,
     });
-    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it("preserves deliberate 800,000-byte truncation", async () => {
-    const oversizedHtml = `${HOME_HTML}${"x".repeat(900_000)}`;
-    serverMocks.safeFetchText.mockImplementation(async (url: string) =>
-      url.endsWith("/robots.txt") ? "" : oversizedHtml.slice(0, 800_000),
-    );
-    vi.mocked(globalThis.fetch).mockImplementation(async (input) =>
-      Promise.resolve(
-        new Response(String(input).endsWith("/robots.txt") ? "" : oversizedHtml, {
-          status: 200,
-          headers: { "content-type": "text/html" },
-        }),
-      ),
-    );
-
-    const result = await resolveRestaurantLinks("https://restaurant.example", log);
-
-    expect(result.menu).toMatchObject({
-      menuUrl: "https://restaurant.example/menu",
-      source: "heuristic",
+  it("finds nothing on a page that robots.txt excludes", async () => {
+    serverMocks.readVenueWebsite.mockResolvedValue(null);
+    await expect(resolveRestaurantLinks(PAGE, log)).resolves.toEqual({
+      menu: null,
+      orderUrl: null,
+      providerOrderUrls: [],
     });
-    expect(serverMocks.safeFetchText).toHaveBeenNthCalledWith(
-      2,
-      "https://restaurant.example/",
-      expect.objectContaining({
-        acceptedContentTypeSubstrings: ["html", "text"],
-        maxBytes: 800_000,
-        truncate: true,
-      }),
-    );
   });
 
-  it("propagates caller cancellation into each pinned request", async () => {
-    const controller = new AbortController();
-    controller.abort(new Error("fixture canceled"));
-    serverMocks.safeFetchText.mockImplementation(
-      async (_url: string, options: { signal?: AbortSignal }) => {
-        options.signal?.throwIfAborted();
-        return HOME_HTML;
-      },
-    );
-
-    await expect(
-      resolveRestaurantLinks("https://restaurant.example", log, controller.signal),
-    ).resolves.toEqual({ menu: null, orderUrl: null, providerOrderUrls: [], unreachable: true });
-    expect(globalThis.fetch).not.toHaveBeenCalled();
+  it("resolves links against the page a redirect led to", async () => {
+    pageIs('<a href="karte">Speisekarte</a>', "https://www.restaurant.example/de/");
+    const { menu } = await resolveRestaurantLinks(PAGE, log);
+    expect(menu?.menuUrl).toBe("https://www.restaurant.example/de/karte");
   });
-});
 
-it.each(["\r", "\u2028"])("reads a full-size robots.txt without stalling (%j)", async (lineEnd) => {
-  const robots = `User-agent: *\n${"#".repeat(799_000)}${lineEnd}Disallow: /private\n`;
-  serverMocks.safeFetchText.mockImplementation(async (url: string) =>
-    url.endsWith("/robots.txt") ? robots : '<a href="/menu">Menu</a>',
-  );
-  const started = performance.now();
-  const { menu } = await resolveRestaurantLinks("https://restaurant.example/", log);
-  expect(performance.now() - started).toBeLessThan(3_000);
-  expect(menu?.menuUrl).toBe("https://restaurant.example/menu");
-});
-
-it("reads robots.txt with comments and any line ending", async () => {
-  serverMocks.safeFetchText.mockImplementation(async (url: string) =>
-    url.endsWith("/robots.txt")
-      ? "# all\rUser-agent: * # everyone\rDisallow: / # nothing\r"
-      : '<a href="/menu">Menu</a>',
-  );
-  expect((await resolveRestaurantLinks("https://restaurant.example/", log)).menu).toBeNull();
+  it("passes on cancellation and never reads a delivery platform", async () => {
+    pageIs("");
+    const { signal } = new AbortController();
+    await resolveRestaurantLinks(PAGE, log, signal);
+    const [website, options] = serverMocks.readVenueWebsite.mock.calls[0] ?? [];
+    expect(website).toBe(PAGE);
+    expect(options.signal).toBe(signal);
+    expect(options.exclude(new URL("https://wolt.com/en/deu/aachen/restaurant/x"))).toBe(true);
+    expect(options.exclude(new URL(PAGE))).toBe(false);
+  });
 });
 
 describe("homepage parsing", () => {
-  const PAGE = "https://restaurant.example/";
   const linksOf = (html: string) => {
-    serverMocks.safeFetchText.mockImplementation(async (url: string) =>
-      url.endsWith("/robots.txt") ? "" : html,
-    );
+    pageIs(html);
     return resolveRestaurantLinks(PAGE, log);
   };
 
@@ -258,10 +192,7 @@ describe("menu route caching", () => {
   }
 
   it("keeps an unreadable website for minutes, not as a day of no menu", async () => {
-    serverMocks.safeFetchText.mockImplementation(async (url: string) => {
-      if (url.endsWith("/robots.txt")) return "";
-      throw new Error("timeout");
-    });
+    serverMocks.readVenueWebsite.mockRejectedValue(new Error("timeout"));
     const { cache, call } = await menuRoute();
     const result = await call();
     expect(result.status).toBe(204);
@@ -270,9 +201,7 @@ describe("menu route caching", () => {
   });
 
   it("keeps a read website without a menu for a day", async () => {
-    serverMocks.safeFetchText.mockImplementation(async (url: string) =>
-      url.endsWith("/robots.txt") ? "" : "<p>No links here</p>",
-    );
+    pageIs("<p>No links here</p>");
     const { cache, call } = await menuRoute();
     expect((await call()).status).toBe(204);
     expect(cache.ttls.get("menu:https://restaurant.example/")).toBe(24 * 60 * 60);
