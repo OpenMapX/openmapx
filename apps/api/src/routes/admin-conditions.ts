@@ -42,6 +42,8 @@ const register = createAdminRouteRegistrar(conditionsAdminOperations, {
 });
 
 const REFUSALS: Readonly<Record<string, readonly [number, ConditionsErrorCode]>> = {
+  // The original write may have succeeded. Offer lookup before another write.
+  conflict: [409, "CONDITIONS_UNCERTAIN"],
   stale: [409, "CONDITIONS_STALE"],
   busy: [409, "CONDITIONS_BUSY"],
   not_found: [404, "CONDITIONS_NOT_FOUND"],

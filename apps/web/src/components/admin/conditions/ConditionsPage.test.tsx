@@ -1052,6 +1052,7 @@ describe("an answer that is lost", () => {
   const LOSSES: readonly (readonly [string, () => Reply])[] = [
     ["the connection breaks", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["nobody waits any longer", () => Promise.reject(new DOMException("", "TimeoutError"))],
+    ["the service cannot match a retry", () => failure(409, "CONDITIONS_UNCERTAIN")],
     ["the host gives up", () => failure(502, "CONDITIONS_UNCERTAIN")],
     ["something in between fails", () => new Response("Bad gateway", { status: 504 })],
     ["it cannot be read", () => Response.json({ unexpected: true })],

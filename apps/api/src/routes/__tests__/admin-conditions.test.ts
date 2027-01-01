@@ -378,6 +378,14 @@ describe("changes", () => {
     expect(mocks.clearWithdrawn).toHaveBeenCalledOnce();
   });
 
+  it("tells the caller to look up an earlier decision on an unverifiable retry", async () => {
+    answer = json(409, { error: "conflict", message: "look up the original attempt" });
+    const response = await send(at("applyConditionsChange"));
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "CONDITIONS_UNCERTAIN" });
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
   it("passes on a stale preview as a conflict and audits nothing", async () => {
     answer = json(409, { error: "stale", message: "the instance is at revision 13" });
     const response = await send(at("applyConditionsChange"));

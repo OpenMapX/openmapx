@@ -69,7 +69,8 @@ const review = async <C extends object>(change: C) => {
 const apply = (
   { change, expected }: { change: object; expected: { revision: number; digest: string } },
   reason = "test",
-) => call("POST", "/apply", { change, expected, reason });
+  request?: string,
+) => call("POST", "/apply", { change, expected, reason, request });
 /** Another limit each time, so that a repeated run has something to change. */
 const limit = () => ({ capacity: { databaseBytes: 2e11 + Math.floor(Math.random() * 1e9) } });
 
@@ -155,7 +156,8 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
         now: first.change.capacity.databaseBytes,
       }),
     ]);
-    const applied = await apply(first, "declare the disk");
+    const request = randomUUID();
+    const applied = await apply(first, "declare the disk", request);
     expect(applied).toMatchObject({
       status: 200,
       body: {
@@ -165,9 +167,16 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
         reason: "declare the disk",
       },
     });
-    // A lost answer is asked for again, and found by its preview.
-    expect((await apply(first)).body.id).toBe(applied.body.id);
-    expect((await call("GET", `/attempts/${first.expected.digest}`)).body).toMatchObject({
+    // A retry must reproduce the whole request, including the recorded reason.
+    expect(await apply(first, "declare the disk", request)).toMatchObject({
+      status: 200,
+      body: { id: applied.body.id },
+    });
+    expect(await apply(first, "different reason", request)).toMatchObject({
+      status: 409,
+      body: { code: "CONDITIONS_UNCERTAIN" },
+    });
+    expect((await call("GET", `/attempts/${request}`)).body).toMatchObject({
       state: "decided",
       decision: { id: applied.body.id, actorName: "Test Admin" },
     });
