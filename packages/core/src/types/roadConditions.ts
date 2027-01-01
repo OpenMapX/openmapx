@@ -270,6 +270,14 @@ export interface RoadConditionEvent extends ContributingRecord {
   routingEvidence?: Record<string, RoadConditionRoutingEvidence>;
 }
 
+/**
+ * What a reader does with road conditions: shows them, warns a traveller of
+ * them (spoken, on screen or by asking for a way around them) or plans routes
+ * by them. A source can permit one and not another, so none follows from another.
+ */
+export const ROAD_CONDITION_USES = ["display", "alerts", "routing"] as const;
+export type RoadConditionUse = (typeof ROAD_CONDITION_USES)[number];
+
 export interface RoadConditionsQuery {
   /** Original sources excluded before provider-side representative selection. */
   excludedSourceIds?: string[];

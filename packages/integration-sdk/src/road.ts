@@ -5,6 +5,7 @@ export type {
   RoadConditionRoadRef,
   RoadConditionRoutingEvidence,
   RoadConditionsQuery,
+  RoadConditionUse,
   RoadConditionValidity,
   RoadFlowQuery,
   RoadFlowSegment,

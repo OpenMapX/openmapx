@@ -224,6 +224,7 @@ export type {
   RoadConditionSchedule,
   RoadConditionSeverityLabel,
   RoadConditionsQuery,
+  RoadConditionUse,
   RoadConditionValidity,
   RoadFlowQuery,
   RoadFlowSegment,
@@ -235,6 +236,7 @@ export type {
 export {
   ROAD_CONDITION_BINDING_REASONS,
   ROAD_CONDITION_SEVERITY_LABELS,
+  ROAD_CONDITION_USES,
 } from "./roadConditions";
 export type {
   DirectedExclusion,

@@ -11,6 +11,7 @@ import {
   collectOrderedProviders,
   type HostIntegrationContext,
   type RoadConditionsProvider,
+  roadConditionsFor,
 } from "@openmapx/integration-framework";
 import { assessRoadConditionForRoute } from "./road-condition-routing.js";
 import { rightsPolicyOf } from "./traffic-application.js";
@@ -130,7 +131,12 @@ export async function activeClosuresForBbox(
   );
   const settled = await Promise.allSettled(
     providers.map((p) =>
-      p.getEvents(bbox, disallowed.size ? { excludedSourceIds: [...disallowed] } : {}),
+      roadConditionsFor(
+        p,
+        "routing",
+        bbox,
+        disallowed.size ? { excludedSourceIds: [...disallowed] } : {},
+      ),
     ),
   );
   // Only an authoritative policy may admit unclear or non-commercial rights.
@@ -153,7 +159,8 @@ export async function activeClosuresForBbox(
       );
       continue;
     }
-    for (const event of result.value) {
+    if (result.value.partial) providerFailed = true;
+    for (const event of result.value.events) {
       if (disallowed.has(event.source)) continue;
       if (event.routingEvidence) sawRoutingEvidence = true;
       for (const effect of event.effects ?? []) {

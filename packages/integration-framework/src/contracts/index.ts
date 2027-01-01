@@ -189,6 +189,7 @@ export type {
   RoadConditionSeverityLabel,
   RoadConditionsProvider,
   RoadConditionsQuery,
+  RoadConditionUse,
   RoadConditionValidity,
   RoadFlowQuery,
   RoadFlowSegment,

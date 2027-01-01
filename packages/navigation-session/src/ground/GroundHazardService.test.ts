@@ -100,6 +100,15 @@ describe("GroundHazardService", () => {
     expect(Math.max(...boxes.map(([, , , e = 0]) => e))).toBeGreaterThan(pointAt(15_500)[0]);
   });
 
+  it("asks for what the driver may be warned of, not for what the map may show", async () => {
+    const shownOnly = (params: { use?: string }) => ({
+      features: params.use === "alerts" ? [closure(9_000)] : [closure(6_000), closure(9_000)],
+    });
+    const { outcome, to } = await ask({ [EVENTS]: shownOnly, [ALERTS]: {} });
+    expect(to(EVENTS).map(({ params }) => params.use)).toEqual(["alerts"]);
+    expect(answered(outcome).incidents?.items.map(({ id }) => id)).toEqual(["closure-9000"]);
+  });
+
   it("asks for no incidents that the driver does not want", async () => {
     const { outcome, to } = await ask(
       { [ALERTS]: {} },

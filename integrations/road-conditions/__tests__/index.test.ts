@@ -370,6 +370,72 @@ describe("GET /events failure semantics", () => {
   });
 });
 
+describe("GET /events for a use", () => {
+  const BBOX = "13.39,52.49,13.41,52.51";
+  const shown = event({ id: "shown" });
+  const warned = event({ id: "warned" });
+
+  /** A provider whose sources permit one situation to be shown and another to be warned of. */
+  function byUse(
+    answer: NonNullable<RoadConditionsProvider["getEventsFor"]>,
+    getEvents: RoadConditionsProvider["getEvents"] = async () => {
+      throw new Error("asked without a use");
+    },
+  ): RoadConditionsProvider {
+    return { ...eventsProvider("by-use", getEvents), getEventsFor: answer };
+  }
+  const ids = (body: unknown) =>
+    (body as { features: { id: string }[] }).features.map((feature) => feature.id);
+
+  it("asks the provider for that use and never caches one use's answer for another", async () => {
+    const h = eventsHarness({
+      providers: [
+        byUse(async (use) => ({
+          events: use === "display" ? [shown] : use === "alerts" ? [warned] : [],
+        })),
+      ],
+    });
+    expect(ids((await h.get({ bbox: BBOX })).body)).toEqual(["shown"]);
+    expect(ids((await h.get({ bbox: BBOX, use: "display" })).body)).toEqual(["shown"]);
+    expect(ids((await h.get({ bbox: BBOX, use: "alerts" })).body)).toEqual(["warned"]);
+    const [unnamed, display, alerts] = h.cacheKeys;
+    expect(display).toBe(unnamed);
+    expect(alerts).not.toBe(display);
+  });
+
+  it("refuses a use it does not know rather than answer for display", async () => {
+    const h = eventsHarness({ providers: [byUse(async () => ({ events: [shown] }))] });
+    for (const use of ["navigation", "", "ALERTS"]) {
+      expect((await h.get({ bbox: BBOX, use })).status, use).toBe(400);
+    }
+    expect(h.cacheKeys).toEqual([]);
+  });
+
+  it("takes every situation of a provider that tells no uses apart", async () => {
+    const h = eventsHarness({ providers: [eventsProvider("direct", async () => [shown])] });
+    expect(ids((await h.get({ bbox: BBOX, use: "alerts" })).body)).toEqual(["shown"]);
+  });
+
+  it("says that an answer is partial, and is unavailable when nothing but the gap is known", async () => {
+    const some = eventsHarness({
+      providers: [byUse(async () => ({ events: [shown], partial: "unavailable" }))],
+    });
+    expect(await some.get({ bbox: BBOX })).toMatchObject({
+      status: 200,
+      body: { partial: true, features: [{ id: "shown" }] },
+    });
+    const none = eventsHarness({
+      providers: [byUse(async () => ({ events: [], partial: "unavailable" }))],
+    });
+    expect((await none.get({ bbox: BBOX })).status).toBe(503);
+    const empty = eventsHarness({ providers: [byUse(async () => ({ events: [] }))] });
+    expect(await empty.get({ bbox: BBOX })).toMatchObject({
+      status: 200,
+      body: { type: "FeatureCollection", features: [] },
+    });
+  });
+});
+
 describe("GET /events when every provider fails", () => {
   it("answers 503 uncached, not an empty 200 that reads as a clear road", async () => {
     const h = eventsHarness({

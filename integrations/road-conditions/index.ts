@@ -1,4 +1,9 @@
-import type { BBox, RoadConditionBindingDetail } from "@openmapx/core";
+import {
+  type BBox,
+  ROAD_CONDITION_USES,
+  type RoadConditionBindingDetail,
+  type RoadConditionUse,
+} from "@openmapx/core";
 import {
   type HostIntegrationContext,
   parseWgs84Point,
@@ -108,6 +113,15 @@ function parseHorizonDays(raw: string | undefined): number | undefined {
   return Number.isSafeInteger(n) ? n : undefined;
 }
 
+/**
+ * What the reader does with the conditions, display unless it says otherwise.
+ * Undefined for a use this host does not know: an answer for display would then
+ * pass for a permission that nobody gave.
+ */
+function parseUse(raw: string | undefined): RoadConditionUse | undefined {
+  return raw === undefined ? "display" : ROAD_CONDITION_USES.find((use) => use === raw);
+}
+
 export function setup(ctx: HostIntegrationContext): void {
   // The layer shows incidents and, beside them, the road's own data sources.
   ctx.registerHealthCheck(async () =>
@@ -121,18 +135,24 @@ export function setup(ctx: HostIntegrationContext): void {
     ),
   );
 
-  // GET /events?bbox=west,south,east,north[&kinds=&excludeKinds=&types=&minSeverity=&horizonDays=]
+  // GET /events?bbox=west,south,east,north[&use=&kinds=&excludeKinds=&types=&minSeverity=&horizonDays=]
   // Aggregates every enabled road-conditions provider into one GeoJSON
   // FeatureCollection: consumed by both the map overlay and navigation.
   // `kinds` are registry kinds to keep, `excludeKinds` registry kinds to leave
   // out and `types` bare registry type codes, AND-ed as the provider
   // filters them; `minSeverity` is a severity label, and an unknown label
-  // reads as no threshold.
+  // reads as no threshold. `use` is what the situations are read for: a source
+  // can let them be shown (`display`) and not be warned of (`alerts`).
   ctx.registerRoute("GET", "/events", async (req, reply) => {
     const query = scalarQueries(req.query);
     const bbox = parseBbox(query.bbox);
     if (!bbox) {
       reply.status(400).send({ error: "bbox required: west,south,east,north" });
+      return;
+    }
+    const use = parseUse(query.use);
+    if (!use) {
+      reply.status(400).send({ error: `use must be one of ${ROAD_CONDITION_USES.join(", ")}` });
       return;
     }
 
@@ -155,7 +175,7 @@ export function setup(ctx: HostIntegrationContext): void {
 
     try {
       const policy = await roadConditionsPolicy(ctx);
-      const key = `conditions:query:roads:situations-contributors-v4:${policy.revision}:${bboxKey(bbox)}:${kinds.join("+")}:${excludeKinds.join("+")}:${types.join("+")}:${minSeverity ?? ""}:${horizonDays ?? ""}`;
+      const key = `conditions:query:roads:situations-contributors-v4:${policy.revision}:${use}:${bboxKey(bbox)}:${kinds.join("+")}:${excludeKinds.join("+")}:${types.join("+")}:${minSeverity ?? ""}:${horizonDays ?? ""}`;
       const fc = await ctx.cache.withCache(key, ROAD_EVENT_CACHE_MAX_AGE_S, async () => {
         const result = await roadConditionResult(
           ctx,
@@ -168,6 +188,7 @@ export function setup(ctx: HostIntegrationContext): void {
             ...(horizonDays !== undefined ? { horizonDays } : {}),
           },
           policy.excluded,
+          use,
         );
         requireAnswer(result.outcome);
         const events = result.items;

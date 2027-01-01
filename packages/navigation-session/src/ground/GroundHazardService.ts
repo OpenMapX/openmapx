@@ -105,6 +105,8 @@ export class GroundHazardService {
     const answers = await Promise.all(
       boxes.map(({ west, south, east, north }) =>
         fetchRoadConditionsWithStatus([west, south, east, north], {
+          // Every one of them may be spoken, shown as an alert or routed around.
+          use: "alerts",
           client: this.deps.client,
           signal,
         }),

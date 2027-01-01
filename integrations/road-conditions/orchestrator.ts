@@ -5,6 +5,7 @@ import {
   type HostIntegrationContext,
   parseContributors,
   resolveCapturedContributors,
+  roadConditionsFor,
   snapshotContributors,
 } from "@openmapx/integration-framework";
 import { recordedRoadConditionAttributions } from "./attributions.js";
@@ -14,6 +15,7 @@ import type {
   RoadConditionEvent,
   RoadConditionsProvider,
   RoadConditionsQuery,
+  RoadConditionUse,
   RoadFlowQuery,
   RoadFlowSegment,
 } from "./types.js";
@@ -135,6 +137,7 @@ export async function roadConditionResult(
   bbox: BBox,
   opts?: RoadConditionsQuery,
   excluded?: ReadonlySet<string>,
+  use: RoadConditionUse = "display",
 ) {
   const acquisitions = collectOrderedProviders<RoadConditionsProvider>(
     ctx,
@@ -149,8 +152,8 @@ export async function roadConditionResult(
   const settled = await Promise.allSettled(
     acquisitions.map(async ({ provider: p, integrationId }) => {
       const catalogue = captureIntegrationContributorCatalogue(ctx, "road-conditions");
-      const events = await p.getEvents(bbox, providerOptions);
-      return events.map((event) => {
+      const { events, partial } = await roadConditionsFor(p, use, bbox, providerOptions);
+      const credited = events.map((event) => {
         const native = parseContributors(event.contributors);
         if (native !== undefined) return { ...event, contributors: native };
         const sourceId = event.attribution.sourceId ?? event.source;
@@ -165,6 +168,7 @@ export async function roadConditionResult(
           : recordedRoadConditionAttributions(event);
         return { ...event, contributors };
       });
+      return { events: credited, partial };
     }),
   );
 
@@ -172,7 +176,7 @@ export async function roadConditionResult(
   for (const [i, { id: providerId }] of providers.entries()) {
     const res = settled[i];
     if (res?.status === "fulfilled") {
-      for (const e of res.value) merged.push({ ...e, provider: e.provider || providerId });
+      for (const e of res.value.events) merged.push({ ...e, provider: e.provider || providerId });
     } else {
       ctx.log.warn(`[road-conditions] provider ${providerId} failed`, res?.reason);
     }
@@ -198,7 +202,7 @@ export async function roadConditionResult(
   return result(
     items,
     providers.length,
-    settled.some((r) => r.status === "rejected"),
+    settled.some((r) => r.status === "rejected" || r.value.partial !== undefined),
     allowed.length < merged.length,
     items.flatMap((e) => e.contributors ?? []),
   );

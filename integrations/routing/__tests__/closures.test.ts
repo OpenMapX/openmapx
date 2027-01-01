@@ -104,6 +104,26 @@ describe("activeClosuresForBbox", () => {
     expect(getEvents).toHaveBeenCalledWith(TEST_BBOX, {});
   });
 
+  it("asks for what may route, where a provider tells the uses apart", async () => {
+    const shown = vi.fn().mockRejectedValue(new Error("asked without a use"));
+    const getEventsFor = vi.fn().mockResolvedValue({ events: [boundEvent()] });
+    const provider = { id: "road-conditions-test", getEvents: shown, getEventsFor };
+    const ctx = makeRoadConditionsCtx([provider], "road-conditions", new Set(["left-out"]));
+    const { roadConditionImpact } = await activeClosuresForBbox(ctx, TEST_BBOX);
+    expect(getEventsFor.mock.calls).toEqual([
+      ["routing", TEST_BBOX, { excludedSourceIds: ["left-out"] }],
+    ]);
+    expect(roadConditionImpact.availability).toBe("unsupported");
+
+    // A gap in what may route is a provider that could not say, not a clear road.
+    getEventsFor.mockResolvedValue({ events: [], partial: "unavailable" });
+    const gap = await activeClosuresForBbox(ctx, TEST_BBOX);
+    expect(gap.roadConditionImpact).toMatchObject({
+      availability: "unavailable",
+      reasons: ["road_condition_provider_unavailable"],
+    });
+  });
+
   describe("situations without routing evidence", () => {
     it("never turn raw geometry into an exclusion, whatever its shape", async () => {
       const geometries: RoadConditionEvent["geometry"][] = [

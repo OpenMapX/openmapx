@@ -1,9 +1,11 @@
 import type {
   BBox,
+  DataSourcePartialReason,
   RoadConditionAttribution,
   RoadConditionBindingDetail,
   RoadConditionEvent,
   RoadConditionsQuery,
+  RoadConditionUse,
   RoadFlowQuery,
   RoadFlowSegment,
 } from "@openmapx/core";
@@ -20,6 +22,7 @@ export type {
   RoadConditionSchedule,
   RoadConditionSeverityLabel,
   RoadConditionsQuery,
+  RoadConditionUse,
   RoadConditionValidity,
   RoadFlowQuery,
   RoadFlowSegment,
@@ -49,6 +52,20 @@ export interface RoadConditionsProvider {
    * the road is clear, and navigation and caches take it as such.
    */
   getEvents(bbox: BBox, opts?: RoadConditionsQuery): Promise<RoadConditionEvent[]>;
+  /**
+   * The situations in the box that may be put to `use`. The host asks this
+   * instead of `getEvents` where a provider has it, and a provider whose sources
+   * permit some uses and not others must have it: whatever `getEvents` returns
+   * is shown, warned of and routed by alike. Each situation's `expiresAt` is the
+   * end of that permission where it comes first. `partial` is set when
+   * situations may be missing, such as those of a source without a credit, so
+   * that an empty list asserts a clear road only without it.
+   */
+  getEventsFor?(
+    use: RoadConditionUse,
+    bbox: BBox,
+    opts?: RoadConditionsQuery,
+  ): Promise<{ events: RoadConditionEvent[]; partial?: DataSourcePartialReason }>;
   /** Every situation in the box with each effect's routing evidence; reject anything
    * incomplete. Display-only lists cannot establish routing coverage. */
   getRoutingEvents?(bbox: BBox): Promise<{ complete: true; events: RoadConditionEvent[] }>;

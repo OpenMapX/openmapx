@@ -5449,6 +5449,10 @@
         },
         "signature": ""
       },
+      "RoadConditionUse": {
+        "kind": "type",
+        "signature": "\"alerts\" | \"display\" | \"routing\""
+      },
       "RoadConditionValidity": {
         "kind": "interface",
         "members": {
@@ -5496,6 +5500,9 @@
           },
           "getEvents": {
             "signature": "(bbox: BBox, opts?: RoadConditionsQuery | undefined) => Promise<RoadConditionEvent[]>"
+          },
+          "getEventsFor?": {
+            "signature": "((use: \"alerts\" | \"display\" | \"routing\", bbox: BBox, opts?: RoadConditionsQuery | undefined) => Promise<{ events: RoadConditionEvent[]; partial?: DataSourcePartialReason | undefined; }>) | undefined"
           },
           "getFlow?": {
             "signature": "((bbox: BBox, opts?: RoadFlowQuery | undefined) => Promise<RoadFlowSegment[]>) | undefined"
@@ -11762,6 +11769,10 @@
         }
       },
       "signature": ""
+    },
+    "ROAD_CONDITION_USES": {
+      "kind": "const",
+      "signature": "readonly [\"display\", \"alerts\", \"routing\"]"
     },
     "RadiusLimits": {
       "kind": "interface",
