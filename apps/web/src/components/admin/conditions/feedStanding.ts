@@ -20,11 +20,20 @@ export const standsStill = (feed: Feed) =>
 
 /** One that stands still without the administrator having decided so. */
 export const needsAttention = (feed: Feed) =>
-  standsStill(feed) && feed.blocked !== "paused" && feed.blocked !== "unused";
+  standsStill(feed) &&
+  feed.blocked !== "paused" &&
+  feed.blocked !== "unused" &&
+  feed.blocked !== "received";
 
 /** How current what is stored of a feed is, as far as anybody can say. */
 export type Currency = "current" | "expired" | "never" | "on_demand" | "unknown";
-export function currencyOf({ data, accessMode }: Pick<Feed, "data" | "accessMode">): Currency {
+export function currencyOf({
+  data,
+  accessMode,
+  blocked,
+}: Pick<Feed, "data" | "accessMode" | "blocked">): Currency {
+  // A past local poll tells us nothing about the data a peer supplies.
+  if (blocked === "received") return "unknown";
   // It is asked when a read needs it: as old as the last one, which is no fault.
   if (accessMode === "on_demand") return "on_demand";
   if (!data) return "never";

@@ -167,7 +167,11 @@ function FeedPart({
       <AccordionDetails>
         <Stack sx={{ gap: 1 }}>
           {feed.changes && <ConditionsTermChanges changes={feed.changes} />}
-          <MetaRow label={t("polledBy")} value={t("role", { role: feed.role })} />
+          {feed.state === "received" ? (
+            <MetaRow label={t("feeds.standing")} value={t("state", { state: feed.state })} />
+          ) : (
+            <MetaRow label={t("polledBy")} value={t("role", { role: feed.role })} />
+          )}
           {interval && (
             <MetaRow
               label={t("review.interval")}

@@ -71,7 +71,9 @@ export function StatusTab({
   const { release, setup, trust, recovery, withdrawn, unreadable, feeds, roles, revision } = status;
   const standing = feeds.filter(standsStill);
   const { paged, paginationProps } = useClientPagination(standing);
-  const heavyFeeds = feeds.filter((feed) => feed.role === "heavy").length;
+  const heavyFeeds = feeds.filter(
+    (feed) => feed.role === "heavy" && feed.blocked !== "received",
+  ).length;
   const heavyOff = administration.heavy.state !== "enabled";
   const working = feeds.filter((feed) => feed.running);
   /** Three things that say nothing of each other: taken up, at work right now, and current. */

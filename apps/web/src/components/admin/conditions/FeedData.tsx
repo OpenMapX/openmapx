@@ -12,7 +12,15 @@ import { useClientPagination } from "../shared/tableHooks";
 import { currencyOf } from "./feedStanding";
 
 type Feed = ConditionsStatus["feeds"][number];
-type Data = Pick<Feed, "data" | "accessMode">;
+type Data = Pick<Feed, "data" | "accessMode" | "blocked">;
+
+function noPoll(
+  t: ReturnType<typeof useTranslations<"adminConditions">>,
+  { blocked, accessMode }: Data,
+) {
+  if (blocked === "received") return t("data.noLocalPoll");
+  return accessMode === "on_demand" ? t("data.neverRead") : t("data.never");
+}
 
 /** Until when what a feed brought counts as current. */
 function Currency({ feed }: { feed: Data }) {
@@ -21,7 +29,7 @@ function Currency({ feed }: { feed: Data }) {
   const currency = currencyOf(feed);
   if (currency === "on_demand") return <span>{t("data.onDemand")}</span>;
   const late = currency === "expired";
-  const until = feed.data?.freshUntil;
+  const until = currency === "unknown" ? undefined : feed.data?.freshUntil;
   return (
     <Box
       component="span"
@@ -35,15 +43,16 @@ function Currency({ feed }: { feed: Data }) {
 }
 
 /** The same of one feed, in the dialog about it. */
-export function FeedDataSummary({ data, accessMode }: Data) {
+export function FeedDataSummary(feed: Data) {
+  const { data } = feed;
   const t = useTranslations("adminConditions");
   const format = useAdminFormat();
-  const asked = accessMode === "on_demand";
+  const asked = currencyOf(feed) === "on_demand";
   return (
     <Typography variant="body2" component="div">
       {asked && <div>{t("data.onDemandNote")}</div>}
-      {!data && t(asked ? "data.neverRead" : "data.never")}
-      {data && !asked && <Currency feed={{ data, accessMode }} />}
+      {!data && noPoll(t, feed)}
+      {data && !asked && <Currency feed={feed} />}
       {data?.confirmedAt && (
         <div>{`${t("data.confirmed")}: ${format.dateTime(data.confirmedAt)}`}</div>
       )}
@@ -76,21 +85,21 @@ export function FeedDataTable({ feeds }: { feeds: readonly Feed[] }) {
         label={t("data.title")}
         columns={[t("feed"), t("data.lastPoll"), t("data.confirmed"), t("data.current")]}
       >
-        {paged.map(({ id, data, accessMode }) => (
-          <TableRow key={id} role="row">
-            <TableCell role="cell">{id}</TableCell>
+        {paged.map((feed) => (
+          <TableRow key={feed.id} role="row">
+            <TableCell role="cell">{feed.id}</TableCell>
             <TableCell role="cell" data-label={t("data.lastPoll")}>
               <span>
-                {data?.lastOutcome
-                  ? t("data.outcome", { outcome: data.lastOutcome })
-                  : t(accessMode === "on_demand" ? "data.neverRead" : "data.never")}
+                {feed.data?.lastOutcome
+                  ? t("data.outcome", { outcome: feed.data.lastOutcome })
+                  : noPoll(t, feed)}
               </span>
             </TableCell>
             <TableCell role="cell" data-label={t("data.confirmed")}>
-              <span>{format.timestamp(data?.confirmedAt)}</span>
+              <span>{format.timestamp(feed.data?.confirmedAt)}</span>
             </TableCell>
             <TableCell role="cell" data-label={t("data.current")} align="right">
-              <Currency feed={{ data, accessMode }} />
+              <Currency feed={feed} />
             </TableCell>
           </TableRow>
         ))}

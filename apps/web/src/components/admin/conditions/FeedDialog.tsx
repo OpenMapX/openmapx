@@ -216,13 +216,15 @@ function FeedSettings({
       <TextField
         select
         size="small"
-        label={t("polledBy")}
+        label={feed.blocked === "received" ? t("settings.localProcess") : t("polledBy")}
         value={role}
         onChange={(event) => setRole(event.target.value as typeof role)}
         helperText={
-          administration.heavy.state === "enabled"
-            ? t("settings.roleHelp")
-            : t("heavy.state", { state: administration.heavy.state })
+          feed.blocked === "received"
+            ? t("settings.localProcessHelp")
+            : administration.heavy.state === "enabled"
+              ? t("settings.roleHelp")
+              : t("heavy.state", { state: administration.heavy.state })
         }
       >
         {ROLES.map((name) => (
@@ -319,7 +321,7 @@ export function FeedDialog({
               <MetaRow label={t("feeds.standing")} value={<FeedStateChip feed={feed} />} />
               <MetaRow label={t("feedId")} value={feed.id} />
               <MetaRow label={t("operator")} value={feed.operator} />
-              {feed.accessMode === "bulk" && (
+              {feed.accessMode === "bulk" && feed.blocked !== "received" && (
                 <MetaRow label={t("intervalNow")} value={every(feed.cadenceSec)} />
               )}
               {feed.selected && (
@@ -332,7 +334,11 @@ export function FeedDialog({
                     label={t("data.label")}
                     value={
                       standing ? (
-                        <FeedDataSummary data={standing.data} accessMode={feed.accessMode} />
+                        <FeedDataSummary
+                          data={standing.data}
+                          accessMode={feed.accessMode}
+                          blocked={feed.blocked}
+                        />
                       ) : (
                         t("unknown")
                       )

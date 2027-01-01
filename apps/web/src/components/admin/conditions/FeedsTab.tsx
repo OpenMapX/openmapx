@@ -60,7 +60,7 @@ function stands(feed: ConditionsFeed, stand: Stand): boolean {
     case "approved":
       return feed.state === "approved";
     case "stopped":
-      return ["paused", "withdrawn", "recovering", "unused"].includes(feed.state);
+      return ["paused", "withdrawn", "recovering", "unused", "received"].includes(feed.state);
     case "not_selected":
       return feed.state === "not_selected";
     case "unavailable":
@@ -410,23 +410,26 @@ export function FeedsTab({ administration }: { administration: ConditionsAdminis
                     domain: feed.domain,
                     product: feed.product,
                     country: feed.country ? countryName(feed.country) : NO_COUNTRY,
-                    access: feed.accessMode,
+                    access: feed.blocked === "received" ? feed.blocked : feed.accessMode,
                     interval: every(feed.cadenceSec),
                   })}
                 </Typography>
               }
               meta={
                 <Typography variant="caption">
-                  {feed.selected ? t("role", { role: feed.role }) : "—"}
+                  {feed.selected && feed.blocked !== "received"
+                    ? t("role", { role: feed.role })
+                    : "—"}
                 </Typography>
               }
             />
           ))}
         </AdminCatalogTable>
       </AdminTableSurface>
-      {!heavyReady && feeds.some((feed) => feed.selected && feed.role === "heavy") && (
-        <Alert severity="warning">{t("heavy.assignedOff")}</Alert>
-      )}
+      {!heavyReady &&
+        feeds.some(
+          (feed) => feed.selected && feed.role === "heavy" && feed.blocked !== "received",
+        ) && <Alert severity="warning">{t("heavy.assignedOff")}</Alert>}
       <Box>
         {open && (
           <FeedDialog

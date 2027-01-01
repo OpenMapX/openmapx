@@ -1,4 +1,4 @@
-import type { ConditionsAdministration } from "@openmapx/core/api-contracts";
+import type { ConditionsAdministration, ConditionsStatus } from "@openmapx/core/api-contracts";
 import * as sample from "@openmapx/core/conditions-administration/testing";
 import { de, en } from "@openmapx/i18n";
 import { onlineManager, type QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -147,6 +147,27 @@ describe("an installation that cannot be administered here", () => {
   });
 });
 
+function suppliedByPeer(data?: ConditionsStatus["feeds"][number]["data"]) {
+  replies["GET "] = () =>
+    Response.json({ ...administration, heavy: { ...administration.heavy, state: "off" } });
+  replies["GET /status"] = () =>
+    Response.json({
+      ...sample.status,
+      roles: sample.status.roles.slice(0, 1),
+      feeds: [
+        {
+          id: "nl-ndw-flow",
+          role: "heavy",
+          approved: true,
+          adoption: "none",
+          blocked: "received",
+          accessMode: "bulk",
+          data,
+        },
+      ],
+    });
+}
+
 describe("status", () => {
   it("compares what was decided with what each process took up", async () => {
     open();
@@ -200,6 +221,28 @@ describe("status", () => {
     const waiting = within(await screen.findByRole("table", { name: "Stillstehende Feeds" }));
     expect(waiting.getByText("Liefert nichts Ausgewähltes")).toBeVisible();
     expect(waiting.getByText(unused)).toHaveAttribute("lang", "en");
+  });
+
+  it("shows peer supply without asking for a local process or claiming local freshness", async () => {
+    suppliedByPeer();
+    open();
+    const waiting = within(await screen.findByRole("table", { name: "Feeds that stand still" }));
+    expect(waiting.getByText("Supplied by a peer")).toBeVisible();
+    expect(screen.queryByLabelText(/needs attention/)).toBeNull();
+    expect(screen.queryByText(/assigned to the second process/)).toBeNull();
+    const data = within(screen.getByRole("table", { name: "Data of the selected feeds" }));
+    expect(data.getByText("No local polling")).toBeVisible();
+    expect(data.getByText("Unknown")).toBeVisible();
+    expect(screen.getByText("1 unknown")).toBeVisible();
+  });
+
+  it("keeps the previous poll without using it to date the peer’s data", async () => {
+    suppliedByPeer({ lastOutcome: "changed", freshUntil: "2099-12-01T10:00:00.000Z" });
+    open();
+    const data = within(await screen.findByRole("table", { name: "Data of the selected feeds" }));
+    expect(data.getByText("New data")).toBeVisible();
+    expect(data.getByText("Unknown")).toBeVisible();
+    expect(screen.getByText("1 unknown")).toBeVisible();
   });
 
   it("shows how current the data of each selected feed is, what is out of date first", async () => {
@@ -341,6 +384,33 @@ describe("feeds", () => {
     // One waits for a review and one for a credential.
     expect(await screen.findByText("2 of 260 feeds")).toBeVisible();
     expect(adminTestHistory.read()).toContain("filter=attention");
+  });
+
+  it("identifies a peer-supplied feed without advertising a local poller or cadence", async () => {
+    const user = userEvent.setup();
+    suppliedByPeer();
+    const feed = { ...sample.feedDetail("nl-ndw-flow"), state: "received", blocked: "received" };
+    replies["GET /feeds"] = () => Response.json([feed]);
+    replies["GET /feeds/nl-ndw-flow"] = () => Response.json(feed);
+    open("?tab=feeds&filter=stopped", "de");
+    const row = await screen.findByRole("row", { name: /Von einem Partner geliefert/ });
+    expect(row).toHaveTextContent("kein lokaler Abruf");
+    expect(row).not.toHaveTextContent(/Zweiter Prozess|Intervall/);
+    expect(screen.queryByText(/Einige Feeds sind dem zweiten Prozess/)).toBeNull();
+    await user.click(within(row).getByRole("button"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("Von einem Partner geliefert")).toBeVisible();
+    expect(dialog.getByText("Kein lokaler Abruf")).toBeVisible();
+    expect(dialog.getByRole("combobox", { name: "Prozess für den lokalen Abruf" })).toBeVisible();
+  });
+
+  it("keeps a peer-supplied feed that still needs a review in the attention filter", async () => {
+    const feed = { ...sample.feedDetail("nl-ndw-events"), blocked: "received" };
+    replies["GET /feeds"] = () => Response.json([feed]);
+    open("?tab=feeds&filter=attention");
+    const row = await screen.findByRole("row", { name: /Needs a review/ });
+    expect(row).toHaveTextContent("Supplied by a peer");
+    expect(row).not.toHaveTextContent("Primary process");
   });
 
   it("acts only on what the filter still shows", async () => {
@@ -653,6 +723,19 @@ describe("the review of a change", () => {
     expect(requests("POST", "/apply")[0]?.body).toMatchObject({
       code: { publisher: "OpenConditions", digests: [sample.DIGESTS.importer] },
     });
+  });
+
+  it("explains a switch to a peer in the preview before applying", async () => {
+    const user = userEvent.setup();
+    replies["POST /preview"] = () =>
+      Response.json({
+        ...sample.preview,
+        feeds: sample.preview.feeds.map((feed) => ({ ...feed, state: "received" })),
+        restricts: [{ id: "nl-ndw-events", why: "received", what: "it is received" }],
+      });
+    const review = within(await reviewFeed(user));
+    expect(await review.findByText(/A peer supplies this feed/)).toBeVisible();
+    expect(review.getByText("Supplied by a peer")).toBeVisible();
   });
 
   it("shows every stored value before and after, whatever asked for the change", async () => {

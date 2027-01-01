@@ -11,6 +11,7 @@ const STATE_COLOR: Partial<
   withdrawn: "error",
   recovering: "warning",
   unused: "info",
+  received: "info",
   paused: "info",
 };
 
@@ -25,6 +26,9 @@ export function FeedStateChip({ feed }: { feed: ConditionsFeed }) {
         variant={STATE_COLOR[feed.state] ? "filled" : "outlined"}
         label={t("state", { state: feed.state })}
       />
+      {feed.blocked === "received" && feed.state !== feed.blocked && (
+        <Chip size="small" color="info" label={t("state", { state: feed.blocked })} />
+      )}
       {feed.selected && feed.credentials && (
         <Chip
           size="small"
