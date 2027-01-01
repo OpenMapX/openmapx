@@ -249,7 +249,7 @@ export function DirectionsPanelContent() {
             timeMode={time.mode}
             value={time.value}
             onTimeModeChange={time.changeMode}
-            onValueChange={time.changeValue}
+            onClockChange={time.changeClock}
           />
         )}
         {showOptions && !hidesRouteControls && <RouteOptions />}

@@ -8,7 +8,7 @@ description: Plan a journey, read a departure board and change connections durin
 ## Planning a journey
 
 1. Open **Directions**, choose transit and set your starting point and destination.
-2. Choose when to leave or arrive. Departure and arrival times follow each stop's local clock.
+2. Choose when to leave or arrive. A departure time follows the clock where the trip starts, an arrival time the clock at the destination. The connections also show each stop's local time.
 3. Compare walking distances, transfers, platforms and alerts. Select a journey to see its legs and check the destination shown on the vehicle.
 4. To follow the journey, start navigation and allow location access.
 

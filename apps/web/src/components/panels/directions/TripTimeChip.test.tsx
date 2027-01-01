@@ -1,3 +1,4 @@
+import { viewerTimeZone } from "@openmapx/core";
 import { de } from "@openmapx/i18n";
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -18,7 +19,11 @@ it.each([
     <TripTimeChip
       mode="depart"
       travelMode="driving"
-      value={new Date(2026, 11, date, 14, 30)}
+      value={{
+        at: new Date(2026, 11, date, 14, 30),
+        clock: `2026-12-${date}T14:30`,
+        timeZone: viewerTimeZone(),
+      }}
       open={false}
       onToggle={() => {}}
     />,
