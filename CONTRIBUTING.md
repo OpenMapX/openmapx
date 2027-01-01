@@ -22,6 +22,8 @@ Before enabling a provider, verify access conditions, rate limits and reuse righ
 
 Maintainers use the native Bug, Feature and Task types. Integration requests use Feature with `integration`. The [label definitions](.github/labels.json) list the expected names, colors and descriptions. New and reopened issues enter `needs-triage`. Keep `needs-info` while a specific linked question awaits an answer. Closing an issue clears these two labels. Check the history before restoring either after a concurrent close or reopen. Link blockers using GitHub dependencies.
 
+A nightly test that fails opens an issue named after its workflow, such as `Install smoke: nightly run is failing`. Each later failure updates the issue, and the next nightly run that passes closes it. Keep notes in comments, because an update replaces the description.
+
 Priority and Effort are optional public fields. Estimate the full scope of the issue, including completed work. Keep Start date and Target date visible only to organization members.
 
 ### Ready for implementation
