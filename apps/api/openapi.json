@@ -48664,6 +48664,14 @@
                       "cadenceSec": {
                         "type": "number"
                       },
+                      "accessMode": {
+                        "type": "string",
+                        "enum": [
+                          "bulk",
+                          "on_demand"
+                        ],
+                        "description": "bulk: polled on a schedule. on_demand: asked when a read needs its area"
+                      },
                       "accounts": {
                         "type": "array",
                         "items": {
@@ -48745,6 +48753,7 @@
                       "role",
                       "own",
                       "cadenceSec",
+                      "accessMode",
                       "accounts"
                     ],
                     "additionalProperties": false
@@ -49354,6 +49363,14 @@
                     "cadenceSec": {
                       "type": "number"
                     },
+                    "accessMode": {
+                      "type": "string",
+                      "enum": [
+                        "bulk",
+                        "on_demand"
+                      ],
+                      "description": "bulk: polled on a schedule. on_demand: asked when a read needs its area"
+                    },
                     "accounts": {
                       "type": "array",
                       "items": {
@@ -49636,6 +49653,7 @@
                     "role",
                     "own",
                     "cadenceSec",
+                    "accessMode",
                     "accounts"
                   ],
                   "additionalProperties": false
@@ -57515,7 +57533,7 @@
                               "properties": {
                                 "code": {
                                   "type": "string",
-                                  "description": "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there"
+                                  "description": "version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there"
                                 },
                                 "message": {
                                   "type": "string"
@@ -57559,6 +57577,14 @@
                           },
                           "approved": {
                             "type": "boolean"
+                          },
+                          "accessMode": {
+                            "description": "on_demand: its data is as old as the last read that needed it",
+                            "type": "string",
+                            "enum": [
+                              "bulk",
+                              "on_demand"
+                            ]
                           },
                           "blocked": {
                             "type": "string",
@@ -57608,7 +57634,7 @@
                             "properties": {
                               "code": {
                                 "type": "string",
-                                "description": "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there"
+                                "description": "version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there"
                               },
                               "message": {
                                 "type": "string"

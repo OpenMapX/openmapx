@@ -318,9 +318,14 @@ export function FeedDialog({
               <MetaRow label={t("feeds.standing")} value={<FeedStateChip feed={feed} />} />
               <MetaRow label={t("feedId")} value={feed.id} />
               <MetaRow label={t("operator")} value={feed.operator} />
-              <MetaRow label={t("intervalNow")} value={every(feed.cadenceSec)} />
+              {feed.accessMode === "bulk" && (
+                <MetaRow label={t("intervalNow")} value={every(feed.cadenceSec)} />
+              )}
               {feed.selected && (
-                <MetaRow label={t("data.label")} value={<FeedDataSummary data={data} />} />
+                <MetaRow
+                  label={t("data.label")}
+                  value={<FeedDataSummary data={data} accessMode={feed.accessMode} />}
+                />
               )}
               <MetaRow label={t("account")} value={feed.accounts.join(", ") || undefined} />
               <MetaRow

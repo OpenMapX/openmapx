@@ -100,6 +100,8 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
     const feed = await call("GET", "/feeds/fi-digitraffic-events");
     expect(feed.body.description.destinations).toEqual(["tie.digitraffic.fi"]);
     expect(feed.body.choices).toMatchObject({ outputs: [], endpoints: [{ role: "main" }] });
+    expect(feed.body.accessMode).toBe("bulk");
+    expect((await call("GET", "/feeds/osm-parking")).body.accessMode).toBe("on_demand");
     const flow = await call("GET", "/feeds/fi-fintraffic-flow");
     expect(flow.body.choices.outputs).toContainEqual(
       expect.objectContaining({ name: "history", needs: ["speeds"] }),

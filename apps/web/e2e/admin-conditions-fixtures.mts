@@ -77,7 +77,7 @@ export function conditionsFixture(
           decisions,
           // What was fetched last is as recent as the page that shows it.
           feeds: sample.status.feeds.map((feed) =>
-            feed.data?.lastOutcome === "changed"
+            feed.data?.lastOutcome === "changed" && feed.accessMode === "bulk"
               ? {
                   ...feed,
                   data: {
@@ -116,7 +116,7 @@ export function conditionsFixture(
     case "POST /preview":
       return {
         body: {
-          ...(state === "normal" ? sample.releasePreview : sample.preview),
+          ...(state === "normal" || state === "blocked" ? sample.releasePreview : sample.preview),
           ...(state === "blocked" ? { blockers: sample.blockers } : {}),
         },
       };

@@ -28,6 +28,9 @@ export const FeedView = zod.object({
   disabled: zod.string().optional(),
   own: zod.boolean(),
   cadenceSec: zod.number(),
+  accessMode: zod
+    .enum(["bulk", "on_demand"])
+    .describe("bulk: polled on a schedule. on_demand: asked when a read needs its area"),
   accounts: zod.array(zod.string()),
   credentials: zod
     .object({

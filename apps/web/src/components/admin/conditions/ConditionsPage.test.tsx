@@ -75,8 +75,8 @@ beforeEach(() => {
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     sent.push({ method, path, body });
     const detail = /^\/feeds\/(.+)$/.exec(path)?.[1];
-    if (detail) return Response.json(sample.feedDetail(detail));
     const reply = replies[`${method} ${path}`];
+    if (detail && !reply) return Response.json(sample.feedDetail(detail));
     return reply ? reply(body as never) : failure(404, "CONDITIONS_NOT_FOUND");
   });
 });
@@ -109,7 +109,7 @@ const button = (name: string | RegExp, scope = screen as Pick<typeof screen, "ge
 async function reviewFeed(user: ReturnType<typeof userEvent.setup>) {
   open("?tab=feeds");
   await user.type(await screen.findByRole("textbox", { name: "Search feeds" }), "ndw events");
-  await user.click(await screen.findByRole("checkbox", { name: "Select NDW events" }));
+  await user.click(await screen.findByRole("checkbox", { name: "Select NDW (Netherlands)" }));
   await user.click(button("Review and approve (1)"));
   return screen.findByRole("dialog", { name: "Review and approve feeds" });
 }
@@ -166,11 +166,13 @@ describe("status", () => {
       Response.json({
         ...sample.status,
         feeds: [
-          { ...first, problem: { code: "slot", message: "its importer needs a newer service" } },
+          { ...first, problem: { code: "later", message: "its importer needs a newer service" } },
           ...others.map((feed) =>
             feed.id === "fi-fintraffic-flow"
               ? { ...feed, blocked: undefined, data: { lastOutcome: "held" } }
-              : feed,
+              : feed.id === "osm-parking"
+                ? { ...feed, problem: { code: "slot", message: "another description" } }
+                : feed,
           ),
         ],
       });
@@ -178,20 +180,23 @@ describe("status", () => {
     const waiting = within(await screen.findByRole("table", { name: "Stillstehende Feeds" }));
     expect(waiting.getByText("its importer needs a newer service")).toHaveAttribute("lang", "en");
     expect(waiting.getByText("Der Importer dieses Feeds läuft dort nicht.")).toBeVisible();
+    expect(waiting.getByText(/passt nicht zu dem, was diese Version/)).toBeVisible();
     expect(waiting.getByText(/Nicht freigegeben/)).toBeVisible();
     expect(waiting.getByText(/Dieser Feed wartet auf Zugangsdaten: sg-lta.api_key/)).toBeVisible();
     expect(waiting.getByText(/ist kein Platz/)).toBeVisible();
-    expect(screen.getByLabelText("5 Feeds brauchen Aufmerksamkeit")).toBeVisible();
+    expect(screen.getByLabelText("6 Feeds brauchen Aufmerksamkeit")).toBeVisible();
   });
 
   it("shows how current the data of each selected feed is, what is out of date first", async () => {
     open();
     const data = within(await screen.findByRole("table", { name: "Data of the selected feeds" }));
     const rows = data.getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
     expect(rows[0]).toHaveTextContent(/fi-fintraffic-flow.*Nothing new.*Out of date since/);
     expect(rows[1]).toHaveTextContent(/Not polled yet.*Unknown/);
     expect(rows[4]).toHaveTextContent(/fi-digitraffic-events.*New data.*Until/);
+    // Nobody read it for days, which makes it old and not out of date.
+    expect(rows[5]).toHaveTextContent(/osm-parking.*New data.*12\/29\/2026.*On demand$/);
   });
 
   it("says that assigned feeds wait while the second process is off", async () => {
@@ -227,16 +232,19 @@ describe("feeds", () => {
     const user = userEvent.setup();
     open("?tab=feeds");
     const table = await screen.findByRole("table", { name: "Feeds of the installed release" });
-    await within(table).findByRole("button", { name: "NDW events" });
+    await within(table).findByRole("button", { name: "NDW (Netherlands)" });
     // What needs a decision stands before the rest of the catalogue.
     const rows = within(table).getAllByRole("rowheader");
-    expect(rows[0]).toHaveTextContent("NDW events");
+    expect(rows[0]).toHaveTextContent("NDW (Netherlands)");
     // One page of rows, whatever the catalogue holds.
     expect(within(table).getAllByRole("row")).toHaveLength(26);
     expect(screen.getByText("260 of 260 feeds")).toBeVisible();
 
-    await user.type(screen.getByRole("textbox", { name: "Search feeds" }), "ndw speeds");
+    await user.type(screen.getByRole("textbox", { name: "Search feeds" }), "ndw speed");
     expect(await screen.findByText("1 of 260 feeds")).toBeVisible();
+    await user.click(button("Clear"));
+    await user.type(screen.getByRole("textbox", { name: "Search feeds" }), "openstreetmap");
+    expect(await screen.findByText("Parking, parking, on demand")).toBeVisible();
     await user.click(button("Clear"));
     await user.click(screen.getByRole("combobox", { name: "Standing" }));
     await user.click(await screen.findByRole("option", { name: "Needs attention" }));
@@ -260,16 +268,20 @@ describe("feeds", () => {
     const user = userEvent.setup();
     open("?tab=feeds");
     const search = await screen.findByRole("textbox", { name: "Search feeds" });
-    await screen.findByRole("button", { name: "NDW events" });
+    await screen.findByRole("button", { name: "NDW (Netherlands)" });
     search.focus();
     await user.keyboard("ndw events");
     await screen.findByText("1 of 260 feeds");
-    for (let step = 0; step < 15 && document.activeElement?.textContent !== "NDW events"; step += 1)
+    for (
+      let step = 0;
+      step < 15 && document.activeElement?.textContent !== "NDW (Netherlands)";
+      step += 1
+    )
       await user.tab();
-    expect(button("NDW events")).toHaveFocus();
+    expect(button("NDW (Netherlands)")).toHaveFocus();
     await user.keyboard("{Enter}");
-    const dialog = await screen.findByRole("dialog", { name: "NDW events" });
-    expect(within(dialog).getByText("terms.licence: CC0-1.0 → CC-BY-4.0")).toBeVisible();
+    const dialog = await screen.findByRole("dialog", { name: "NDW (Netherlands)" });
+    expect(within(dialog).getByText("terms.licence: CC-BY-4.0 → CC0-1.0")).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -277,7 +289,7 @@ describe("feeds", () => {
   it("changes settings without accepting terms, and keeps the settings it does not show", async () => {
     const user = userEvent.setup();
     open("?tab=feeds&source=nl-ndw-flow");
-    const dialog = await screen.findByRole("dialog", { name: "NDW measured speeds" });
+    const dialog = await screen.findByRole("dialog", { name: "NDW traffic speed (Netherlands)" });
     await user.click(
       await within(dialog).findByRole("checkbox", { name: "Past speeds and weekly profiles" }),
     );
@@ -304,7 +316,9 @@ describe("feeds", () => {
   it("offers what the feed has, within its publisher's bounds", async () => {
     const user = userEvent.setup();
     open("?tab=feeds&source=nl-ndw-flow");
-    const dialog = within(await screen.findByRole("dialog", { name: "NDW measured speeds" }));
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "NDW traffic speed (Netherlands)" }),
+    );
     expect(await dialog.findByText("Not polled yet")).toBeVisible();
     const box = (name: string) => dialog.getByRole("checkbox", { name });
     await user.click(box("Vehicle counts and occupancy"));
@@ -315,11 +329,10 @@ describe("feeds", () => {
       box("Past speeds and weekly profiles (needs Speeds and levels of service)"),
     ).toBeDisabled();
     expect(box("Each lane and vehicle class")).toBeChecked();
-    expect(dialog.queryByRole("checkbox", { name: "Keep raw files" })).toBeNull();
 
     const interval = dialog.getByRole("textbox", { name: "Seconds between requests (sites)" });
-    expect(interval).toHaveAccessibleDescription(/Empty keeps 1 day/);
-    await user.type(interval, "3600");
+    expect(interval).toHaveAccessibleDescription(/Empty keeps 5 min/);
+    await user.type(interval, "60");
     expect(interval).toBeInvalid();
     expect(dialog.getByRole("button", { name: "Review change" })).toBeDisabled();
     await user.clear(interval);
@@ -332,17 +345,41 @@ describe("feeds", () => {
 
   it("starts from what is set, and offers no parts where a feed has none", async () => {
     const user = userEvent.setup();
-    open("?tab=feeds&source=fi-digitraffic-events");
-    const dialog = within(await screen.findByRole("dialog", { name: "Digitraffic (Finland)" }));
+    open("?tab=feeds&source=osm-parking");
+    const dialog = within(await screen.findByRole("dialog", { name: "OpenStreetMap parking" }));
     const limit = await dialog.findByRole("textbox", { name: "Requests per minute at most" });
-    expect(limit).toHaveValue("30");
-    expect(limit).toHaveAccessibleDescription("Empty keeps the publisher’s limit of 60.");
+    expect(limit).toHaveValue("20");
+    expect(limit).toHaveAccessibleDescription("Empty keeps the publisher’s limit of 30.");
     expect(dialog.queryByRole("group", { name: "Keep" })).toBeNull();
     expect(dialog.getByRole("checkbox", { name: "Keep raw files" })).toBeChecked();
     await user.type(limit, "0");
     expect(limit).toBeInvalid();
     // Everything the form shows came with the feed itself.
     expect(requests("GET", "/configuration")).toHaveLength(0);
+  });
+
+  it("shows an on-demand feed as one, and not as out of date", async () => {
+    open("?tab=feeds&source=osm-parking");
+    const dialog = within(await screen.findByRole("dialog", { name: "OpenStreetMap parking" }));
+    expect(await dialog.findByText(/Its data is as old as the last read/)).toBeVisible();
+    expect(await dialog.findByText(/Last confirmed: 12\/29\/2026/)).toBeVisible();
+    expect(dialog.queryByText(/Out of date/)).toBeNull();
+    // Its addresses are settings and no credentials.
+    expect(dialog.getByText(/^overpass.urls: https:\/\/overpass-api.de/)).toBeVisible();
+    expect(dialog.queryByText("Credentials sent")).toBeNull();
+    expect(dialog.queryByText("Interval")).toBeNull();
+  });
+
+  it("leaves out what a feed does not have", async () => {
+    const feed = sample.feedDetail("fi-digitraffic-events");
+    replies["GET /feeds/fi-digitraffic-events"] = () =>
+      Response.json({ ...feed, choices: { ...feed?.choices, keepsRaw: false } });
+    open("?tab=feeds&source=fi-digitraffic-events");
+    const dialog = within(await screen.findByRole("dialog", { name: "Digitraffic (Finland)" }));
+    expect(
+      await dialog.findByRole("textbox", { name: "Requests per minute at most" }),
+    ).toHaveAccessibleDescription("The publisher states no limit. Empty sets none.");
+    expect(dialog.queryByRole("checkbox", { name: "Keep raw files" })).toBeNull();
   });
 
   it("pauses with a reason and passes on why the service refused", async () => {
@@ -370,7 +407,7 @@ describe("the review of a change", () => {
   it("applies exactly what was shown, once the terms are accepted and a reason is given", async () => {
     const user = userEvent.setup();
     const dialog = await reviewFeed(user);
-    expect(await within(dialog).findByText("tie.digitraffic.fi")).toBeInTheDocument();
+    expect(await within(dialog).findByText("opendata.ndw.nu")).toBeInTheDocument();
     expect(button("Apply", within(dialog))).toBeDisabled();
     await accept(user, dialog);
     await user.click(button("Apply", within(dialog)));
@@ -483,8 +520,43 @@ describe("the review of a change", () => {
       });
     await user.click(button("Apply", within(dialog)));
     expect(await within(dialog).findByText(/Only what it takes away is in force/)).toBeVisible();
-    expect(within(dialog).getByText("What stood in the way")).toBeVisible();
+    expect(within(dialog).getByText("Why it is not in force")).toBeVisible();
+    // A limit does not go away by waiting.
+    expect(within(dialog).queryByRole("button", { name: "Look again" })).toBeNull();
     expect(button("Preview again", within(dialog))).toBeEnabled();
+  });
+
+  it("looks again at a change whose rest may still be tried, until it is decided", async () => {
+    const user = userEvent.setup();
+    const dialog = await reviewFeed(user);
+    await accept(user, dialog);
+    const undecided = {
+      ...sample.decisions[0],
+      outcome: "restricted",
+      result: {
+        blockers: [
+          {
+            code: "preflight",
+            message: "the rest of it was not decided",
+            remedy: "look again in a minute",
+          },
+        ],
+      },
+    };
+    const look = `GET /decisions/${sample.DIGESTS.preview}`;
+    replies["POST /apply"] = () => Response.json(undecided);
+    replies[look] = () => Response.json(undecided);
+    await user.click(button("Apply", within(dialog)));
+    expect(
+      await within(dialog).findByText(/The service may still be trying the rest/),
+    ).toBeVisible();
+    expect(within(dialog).getByText(/failed or has not finished/)).toBeVisible();
+    await user.click(button("Look again", within(dialog)));
+    expect(await within(dialog).findByText(/^Nothing new at /)).toBeVisible();
+    replies[look] = () => Response.json(sample.decisions[0]);
+    await user.click(button("Look again", within(dialog)));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Applied at revision 12"));
+    expect(requests("POST", "/apply")).toHaveLength(1);
   });
 });
 
@@ -563,7 +635,7 @@ describe("limits, costs and decisions", () => {
     const user = userEvent.setup();
     open("?tab=limits");
     const totals = within(await screen.findByRole("table", { name: "Totals" }));
-    expect(totals.getByText("5,760")).toBeVisible();
+    expect(totals.getByText("4,320")).toBeVisible();
     expect(totals.getAllByText(/^At least /).length).toBeGreaterThan(0);
     expect(totals.getByText("Unknown")).toBeVisible();
     expect(totals.getAllByText("1 measured, 1 unknown").length).toBeGreaterThan(0);
@@ -584,6 +656,22 @@ describe("limits, costs and decisions", () => {
     expect(table.getByText("Ada")).toBeVisible();
     expect(table.getByText("operator, on the host")).toBeVisible();
     expect(table.getByText("Only restrictions, at 11")).toBeVisible();
+  });
+
+  it("says why the release of an image was not installed", async () => {
+    const message = "release 12 does not go with what this instance has";
+    replies["GET /decisions"] = () =>
+      Response.json([
+        {
+          ...sample.decisions[0],
+          actor: "image:12",
+          outcome: "refused",
+          result: { blockers: [{ code: "catalogue", feed: "my-feed", message, remedy: "" }] },
+        },
+      ]);
+    open("?tab=decisions", "de");
+    expect(await screen.findByText(/^my-feed: Die Version widerspricht einem Feed/)).toBeVisible();
+    expect(screen.getByText(message)).toHaveAttribute("lang", "en");
   });
 });
 

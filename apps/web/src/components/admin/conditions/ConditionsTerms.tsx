@@ -97,11 +97,14 @@ export function ConditionsTerms({
   const cell = object(access.sendsReaderArea).cellDegrees;
   const limits = object(access.requestLimits);
   const permissions = Object.entries(object(terms.permissions));
-  const credentials = (
-    Array.isArray(object(description.credentials).names)
-      ? (object(description.credentials).names as unknown[])
-      : []
-  ).map((entry) => text(object(entry).name) ?? plainValue(entry));
+  const named = object(description.credentials).names;
+  const inputs = (Array.isArray(named) ? (named as unknown[]) : []).map((entry) => ({
+    name: text(object(entry).name) ?? plainValue(entry),
+    addresses: object(entry).addresses,
+  }));
+  // A setting that holds addresses stands among the credentials and is none.
+  const credentials = inputs.filter(({ addresses }) => addresses === undefined);
+  const addresses = inputs.filter((input) => strings(input.addresses).length > 0);
   const resources = Object.entries(object(description.resources)).flatMap(([role, value]) => {
     const { method, from, use, ...rest } = object(value);
     const more = Object.entries(rest).filter(([, entry]) => entry !== undefined);
@@ -168,6 +171,12 @@ export function ConditionsTerms({
         }
       />
       <MetaRow label={t("terms.credentials")} value={credentials.join(", ") || undefined} />
+      <MetaRow
+        label={t("terms.addresses")}
+        value={addresses
+          .map((input) => `${input.name}: ${strings(input.addresses).join(", ")}`)
+          .join("; ")}
+      />
       <MetaRow
         label={t("terms.parent")}
         value={description.parent ? plainValue(description.parent) : undefined}

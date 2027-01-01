@@ -95,8 +95,10 @@ export function DecisionsTab() {
                       })}
                     />
                     {decisionBlockers(decision).map(({ code, feed, message }) => (
-                      <Typography key={`${code}:${feed ?? ""}`} variant="caption" lang="en">
-                        {message}
+                      <Typography key={`${code}:${feed ?? ""}`} variant="caption" component="div">
+                        {feed && `${feed}: `}
+                        {t("blocker", { code })}
+                        <div lang="en">{message}</div>
                       </Typography>
                     ))}
                   </Stack>

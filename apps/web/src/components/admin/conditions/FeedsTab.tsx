@@ -71,6 +71,8 @@ function stands(feed: ConditionsFeed, stand: Stand): boolean {
 const rank = (feed: ConditionsFeed) => (needsAttention(feed) ? 0 : feed.selected ? 1 : 2);
 
 const empty: ConditionsFeed[] = [];
+/** A feed of many countries, or of none in particular. */
+const NO_COUNTRY = "none";
 
 /** Every feed of the installed release: find some, see how they stand and decide about them. */
 export function FeedsTab({ administration }: { administration: ConditionsAdministration }) {
@@ -403,7 +405,8 @@ export function FeedsTab({ administration }: { administration: ConditionsAdminis
                   {t("feeds.facts", {
                     domain: feed.domain,
                     product: feed.product,
-                    country: feed.country ? countryName(feed.country) : "—",
+                    country: feed.country ? countryName(feed.country) : NO_COUNTRY,
+                    access: feed.accessMode,
                     interval: every(feed.cadenceSec),
                   })}
                 </Typography>

@@ -275,6 +275,8 @@ function withRestored(
 }
 
 const MANY_FEEDS = 3;
+/** The blocker that stands for a trial of the change in the service's processes. */
+const TRIAL = "preflight";
 
 /**
  * The one way a change reaches the service: what it comes to, then the reason,
@@ -293,6 +295,7 @@ export function ChangeReviewDialog({
   const t = useTranslations("adminConditions");
   const common = useTranslations("common");
   const errorText = useConditionsError();
+  const format = useAdminFormat();
   const showToast = useAdminToast();
   const { admin, pending, error, reset, run } = useConditionsAction();
   const [body, setBody] = useState(initial);
@@ -307,6 +310,8 @@ export function ChangeReviewDialog({
   const [stale, setStale] = useState(false);
   const [outcome, setOutcome] = useState<ConditionsDecision | null>(null);
   const [notApplied, setNotApplied] = useState(false);
+  /** When the same result was found again. */
+  const [unchangedAt, setUnchangedAt] = useState<Date | null>(null);
   const query = useQuery(admin.queries.preview(body, attempt));
   const preview = query.data;
 
@@ -337,6 +342,7 @@ export function ChangeReviewDialog({
     setAttempt((value) => value + 1);
     setOutcome(null);
     setNotApplied(false);
+    setUnchangedAt(null);
     reset();
   };
   const settle = (decision: ConditionsDecision) => {
@@ -385,10 +391,16 @@ export function ChangeReviewDialog({
         return undefined;
       }
     });
-    if (decision) settle(decision);
+    if (!decision) return;
+    setUnchangedAt(JSON.stringify(decision) === JSON.stringify(outcome) ? new Date() : null);
+    settle(decision);
   };
 
   const refused = outcome ? decisionBlockers(outcome) : [];
+  // The service keeps what is taken away on record before it tries the rest, and
+  // calls a trial that failed and one that still runs the same.
+  const maybeTrying =
+    outcome?.outcome === "restricted" && refused.some(({ code: why }) => why === TRIAL);
   return (
     <Dialog open onClose={onClose} busy={pending} maxWidth="md" fullWidth scroll="paper">
       <DialogHeader title={title} onClose={onClose} closeDisabled={pending} />
@@ -397,13 +409,33 @@ export function ChangeReviewDialog({
           <Box role="status" sx={{ "&:empty": { mb: -2.5 } }}>
             {stale && preview && <Alert severity="warning">{t("review.stale")}</Alert>}
             {notApplied && <Alert severity="info">{t("review.notApplied")}</Alert>}
+            {unchangedAt && (
+              <Alert severity="info">
+                {t("review.unchanged", { time: format.preciseTime(unchangedAt) })}
+              </Alert>
+            )}
           </Box>
           {outcome && (
-            <Alert severity={outcome.outcome === "restricted" ? "warning" : "error"}>
+            <Alert
+              severity={outcome.outcome === "restricted" ? "warning" : "error"}
+              action={
+                maybeTrying ? (
+                  <Button
+                    color="inherit"
+                    size="small"
+                    disabled={pending}
+                    onClick={() => void lookUp()}
+                  >
+                    {t("review.lookAgain")}
+                  </Button>
+                ) : undefined
+              }
+            >
               {t("review.outcome", {
                 outcome: outcome.outcome,
                 revision: String(outcome.revision ?? ""),
               })}
+              {maybeTrying && ` ${t("review.maybeTrying")}`}
             </Alert>
           )}
           {refused.length > 0 && <Blockers blockers={refused} title={t("review.refusedBy")} />}

@@ -248,8 +248,8 @@
                               "properties": {
                                 "code": {
                                   "type": "string",
-                                  "enum": ["version", "importer"],
-                                  "description": "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there"
+                                  "enum": ["version", "slot", "importer"],
+                                  "description": "version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there"
                                 },
                                 "message": {
                                   "type": "string"
@@ -280,6 +280,11 @@
                           "approved": {
                             "type": "boolean"
                           },
+                          "accessMode": {
+                            "description": "on_demand: its data is as old as the last read that needed it",
+                            "type": "string",
+                            "enum": ["bulk", "on_demand"]
+                          },
                           "blocked": {
                             "type": "string",
                             "enum": ["paused", "withdrawn", "recovering", "unused"]
@@ -307,8 +312,8 @@
                             "properties": {
                               "code": {
                                 "type": "string",
-                                "enum": ["version", "importer"],
-                                "description": "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there"
+                                "enum": ["version", "slot", "importer"],
+                                "description": "version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there"
                               },
                               "message": {
                                 "type": "string"
@@ -720,6 +725,11 @@
                       "cadenceSec": {
                         "type": "number"
                       },
+                      "accessMode": {
+                        "type": "string",
+                        "enum": ["bulk", "on_demand"],
+                        "description": "bulk: polled on a schedule. on_demand: asked when a read needs its area"
+                      },
                       "accounts": {
                         "type": "array",
                         "items": {
@@ -789,6 +799,7 @@
                       "role",
                       "own",
                       "cadenceSec",
+                      "accessMode",
                       "accounts"
                     ]
                   }
@@ -947,6 +958,11 @@
                     },
                     "cadenceSec": {
                       "type": "number"
+                    },
+                    "accessMode": {
+                      "type": "string",
+                      "enum": ["bulk", "on_demand"],
+                      "description": "bulk: polled on a schedule. on_demand: asked when a read needs its area"
                     },
                     "accounts": {
                       "type": "array",
@@ -1193,6 +1209,7 @@
                     "role",
                     "own",
                     "cadenceSec",
+                    "accessMode",
                     "accounts"
                   ]
                 }
@@ -2836,6 +2853,7 @@
                               "state_unreadable",
                               "no_way_back",
                               "unknown_feed",
+                              "catalogue",
                               "setting",
                               "requalify",
                               "code_approval",

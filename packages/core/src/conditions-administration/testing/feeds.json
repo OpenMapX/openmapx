@@ -1,0 +1,633 @@
+[
+  {
+    "id": "at-asfinag-events",
+    "name": "ASFINAG events (Austria)",
+    "domain": "roads",
+    "product": "events",
+    "operator": "asfinag",
+    "country": "AT",
+    "state": "not_selected",
+    "selected": false,
+    "role": "primary",
+    "own": false,
+    "cadenceSec": 300,
+    "accessMode": "bulk",
+    "accounts": ["at-asfinag-events"],
+    "credentials": {
+      "reason": "missing",
+      "names": ["at-asfinag-events.user", "at-asfinag-events.password"],
+      "message": "missing credentials: at-asfinag-events.user, at-asfinag-events.password"
+    },
+    "review": "r1.0.2a750eabe39af07e715b",
+    "description": {
+      "source": {
+        "domain": "roads",
+        "operator": "asfinag",
+        "product": "events",
+        "format": "datex2"
+      },
+      "terms": {
+        "licence": "CC-BY-4.0",
+        "licenceUrl": "https://www.mobilitydata.gv.at/en/data",
+        "termsUrl": "https://contentportal.asfinag.at/assets/licenses/cc-by-40-asf/de/cc-by-40-asf.html",
+        "rights": {
+          "display": true,
+          "redistribution": true,
+          "derivedRedistribution": true,
+          "commercialUse": true,
+          "retention": true,
+          "attributionRequired": true,
+          "changeNotice": true,
+          "shareAlike": false
+        },
+        "permissions": {
+          "display": "yes",
+          "redistribute": "yes",
+          "derive": "yes",
+          "retain": "yes",
+          "commercial": "yes"
+        },
+        "restricted": false,
+        "keepsRawFiles": true
+      },
+      "access": {
+        "mode": "bulk"
+      },
+      "destinations": ["contentportal.asfinag.at"],
+      "resources": {
+        "main": {
+          "use": "data",
+          "method": "GET",
+          "from": [
+            "https://contentportal.asfinag.at/datex2/v3/planned-events",
+            "https://contentportal.asfinag.at/datex2/v3/unplanned-events"
+          ]
+        }
+      },
+      "credentials": {
+        "auth": {
+          "kind": "basic",
+          "user": "user",
+          "password": "password"
+        },
+        "names": [
+          {
+            "name": "at-asfinag-events.password"
+          },
+          {
+            "name": "at-asfinag-events.user"
+          }
+        ]
+      }
+    },
+    "choices": {
+      "outputs": [],
+      "endpoints": [
+        {
+          "role": "main",
+          "minCadenceSec": 300
+        }
+      ],
+      "keepsRaw": true
+    }
+  },
+  {
+    "id": "fi-digitraffic-events",
+    "name": "Digitraffic (Finland)",
+    "domain": "roads",
+    "product": "events",
+    "operator": "digitraffic",
+    "country": "FI",
+    "state": "not_selected",
+    "selected": false,
+    "role": "primary",
+    "own": false,
+    "cadenceSec": 120,
+    "accessMode": "bulk",
+    "accounts": [],
+    "review": "r1.0.6407521583d28b209aee",
+    "description": {
+      "source": {
+        "domain": "roads",
+        "operator": "digitraffic",
+        "product": "events",
+        "format": "digitraffic"
+      },
+      "terms": {
+        "licence": "CC-BY-4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+        "termsUrl": "https://www.digitraffic.fi/en/terms-of-service/",
+        "rights": {
+          "display": true,
+          "redistribution": true,
+          "derivedRedistribution": true,
+          "commercialUse": true,
+          "retention": true,
+          "attributionRequired": true,
+          "changeNotice": true,
+          "shareAlike": false
+        },
+        "permissions": {
+          "display": "yes",
+          "redistribute": "yes",
+          "derive": "yes",
+          "retain": "yes",
+          "commercial": "yes"
+        },
+        "restricted": false,
+        "keepsRawFiles": true
+      },
+      "access": {
+        "mode": "bulk"
+      },
+      "destinations": ["tie.digitraffic.fi"],
+      "resources": {
+        "main": {
+          "use": "data",
+          "method": "GET",
+          "from": [
+            "https://tie.digitraffic.fi/api/traffic-message/v2/exempted-transports",
+            "https://tie.digitraffic.fi/api/traffic-message/v2/roadworks",
+            "https://tie.digitraffic.fi/api/traffic-message/v2/traffic-announcements",
+            "https://tie.digitraffic.fi/api/traffic-message/v2/weight-restrictions"
+          ]
+        }
+      },
+      "credentials": {
+        "names": []
+      }
+    },
+    "choices": {
+      "outputs": [],
+      "endpoints": [
+        {
+          "role": "main",
+          "minCadenceSec": 120
+        }
+      ],
+      "keepsRaw": true
+    }
+  },
+  {
+    "id": "fi-fintraffic-flow",
+    "name": "Fintraffic TMS traffic speed (Finland)",
+    "domain": "roads",
+    "product": "flow",
+    "operator": "fintraffic",
+    "country": "FI",
+    "state": "not_selected",
+    "selected": false,
+    "role": "primary",
+    "own": false,
+    "cadenceSec": 300,
+    "accessMode": "bulk",
+    "accounts": [],
+    "review": "r1.0.3031edcdefd7627b7ac8",
+    "description": {
+      "source": {
+        "domain": "roads",
+        "operator": "fintraffic",
+        "product": "flow",
+        "format": "fintraffic-tms"
+      },
+      "terms": {
+        "licence": "CC-BY-4.0",
+        "licenceUrl": "https://www.fintraffic.fi/en/fintraffic/open-data",
+        "termsUrl": "https://www.digitraffic.fi/en/terms-of-service/",
+        "rights": {
+          "display": true,
+          "redistribution": true,
+          "derivedRedistribution": true,
+          "commercialUse": true,
+          "retention": true,
+          "attributionRequired": true,
+          "changeNotice": true,
+          "shareAlike": false
+        },
+        "permissions": {
+          "display": "yes",
+          "redistribute": "yes",
+          "derive": "yes",
+          "retain": "yes",
+          "commercial": "yes"
+        },
+        "restricted": false,
+        "keepsRawFiles": true
+      },
+      "access": {
+        "mode": "bulk"
+      },
+      "destinations": ["tie.digitraffic.fi"],
+      "resources": {
+        "main": {
+          "use": "data",
+          "method": "GET",
+          "from": ["https://tie.digitraffic.fi/api/tms/v1/stations/data"]
+        },
+        "sites": {
+          "use": "reference data",
+          "method": "GET",
+          "from": ["https://tie.digitraffic.fi/api/tms/v1/stations"]
+        }
+      },
+      "alsoRequests": ["https://tie.digitraffic.fi/api/tms/v1/stations/{station}/sensor-constants"],
+      "credentials": {
+        "names": []
+      }
+    },
+    "choices": {
+      "outputs": [
+        {
+          "name": "speeds",
+          "title": "speeds and levels of service of each site",
+          "needs": []
+        },
+        {
+          "name": "volumes",
+          "title": "vehicle counts and occupancy",
+          "needs": []
+        },
+        {
+          "name": "overlays",
+          "title": "congestion shown on the map",
+          "needs": []
+        },
+        {
+          "name": "history",
+          "title": "what the speeds were",
+          "needs": ["speeds"]
+        }
+      ],
+      "endpoints": [
+        {
+          "role": "main",
+          "minCadenceSec": 300
+        },
+        {
+          "role": "sites",
+          "minCadenceSec": 21600
+        }
+      ],
+      "keepsRaw": true
+    }
+  },
+  {
+    "id": "nl-ndw-events",
+    "name": "NDW (Netherlands)",
+    "domain": "roads",
+    "product": "events",
+    "operator": "ndw",
+    "country": "NL",
+    "state": "not_selected",
+    "selected": false,
+    "role": "primary",
+    "own": false,
+    "cadenceSec": 60,
+    "accessMode": "bulk",
+    "accounts": [],
+    "review": "r1.0.2050bed294a1bcb2e76d",
+    "description": {
+      "source": {
+        "domain": "roads",
+        "operator": "ndw",
+        "product": "events",
+        "format": "datex2"
+      },
+      "terms": {
+        "licence": "CC0-1.0",
+        "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "termsUrl": "https://www.ndw.nu/service/copyright",
+        "rights": {
+          "display": true,
+          "redistribution": true,
+          "derivedRedistribution": true,
+          "commercialUse": true,
+          "retention": true,
+          "attributionRequired": false,
+          "changeNotice": false,
+          "shareAlike": false
+        },
+        "permissions": {
+          "display": "yes",
+          "redistribute": "yes",
+          "derive": "yes",
+          "retain": "yes",
+          "commercial": "yes"
+        },
+        "restricted": false,
+        "keepsRawFiles": true
+      },
+      "access": {
+        "mode": "bulk"
+      },
+      "destinations": ["opendata.ndw.nu"],
+      "resources": {
+        "main": {
+          "use": "data",
+          "method": "GET",
+          "from": ["https://opendata.ndw.nu/actueel_beeld.xml.gz"]
+        }
+      },
+      "credentials": {
+        "names": []
+      }
+    },
+    "choices": {
+      "outputs": [],
+      "endpoints": [
+        {
+          "role": "main",
+          "minCadenceSec": 60
+        }
+      ],
+      "keepsRaw": true
+    }
+  },
+  {
+    "id": "nl-ndw-flow",
+    "name": "NDW traffic speed (Netherlands)",
+    "domain": "roads",
+    "product": "flow",
+    "operator": "ndw",
+    "country": "NL",
+    "state": "not_selected",
+    "selected": false,
+    "role": "primary",
+    "own": false,
+    "cadenceSec": 300,
+    "accessMode": "bulk",
+    "accounts": [],
+    "review": "r1.0.647dced5ae5d8279bb85",
+    "description": {
+      "source": {
+        "domain": "roads",
+        "operator": "ndw",
+        "product": "flow",
+        "format": "datex2-measured"
+      },
+      "terms": {
+        "licence": "CC0-1.0",
+        "licenceUrl": "https://www.ndw.nu",
+        "termsUrl": "https://ntm.ndw.nu/publicaties/ef10b6e4-84ea-468b-aca8-9a8bbdd30a73",
+        "rights": {
+          "display": true,
+          "redistribution": true,
+          "derivedRedistribution": true,
+          "commercialUse": true,
+          "retention": true,
+          "attributionRequired": false,
+          "changeNotice": false,
+          "shareAlike": false
+        },
+        "permissions": {
+          "display": "yes",
+          "redistribute": "yes",
+          "derive": "yes",
+          "retain": "yes",
+          "commercial": "yes"
+        },
+        "restricted": false,
+        "keepsRawFiles": true
+      },
+      "access": {
+        "mode": "bulk"
+      },
+      "destinations": ["opendata.ndw.nu"],
+      "resources": {
+        "main": {
+          "use": "data",
+          "method": "GET",
+          "from": ["https://opendata.ndw.nu/snelheden_en_intensiteiten_meetgegevens.xml.gz"]
+        },
+        "sites": {
+          "use": "reference data",
+          "method": "GET",
+          "from": [
+            "https://opendata.ndw.nu/snelheden_en_intensiteiten_configuratie_meetlocaties.xml.gz"
+          ]
+        }
+      },
+      "credentials": {
+        "names": []
+      }
+    },
+    "choices": {
+      "outputs": [
+        {
+          "name": "speeds",
+          "title": "speeds and levels of service of each site",
+          "needs": []
+        },
+        {
+          "name": "volumes",
+          "title": "vehicle counts and occupancy",
+          "needs": []
+        },
+        {
+          "name": "channels",
+          "title": "readings of each lane and vehicle class",
+          "needs": ["speeds", "volumes"]
+        },
+        {
+          "name": "overlays",
+          "title": "congestion shown on the map",
+          "needs": []
+        },
+        {
+          "name": "history",
+          "title": "what the speeds were",
+          "needs": ["speeds"]
+        }
+      ],
+      "endpoints": [
+        {
+          "role": "main",
+          "minCadenceSec": 300
+        },
+        {
+          "role": "sites",
+          "minCadenceSec": 300
+        }
+      ],
+      "keepsRaw": true
+    }
+  },
+  {
+    "id": "osm-parking",
+    "name": "OpenStreetMap parking",
+    "domain": "parking",
+    "product": "parking",
+    "operator": "osm",
+    "state": "not_selected",
+    "selected": false,
+    "role": "primary",
+    "own": false,
+    "cadenceSec": 3600,
+    "accessMode": "on_demand",
+    "accounts": [],
+    "review": "r1.0.6cabd464fd03362f1f04",
+    "description": {
+      "source": {
+        "domain": "parking",
+        "operator": "osm",
+        "product": "parking",
+        "format": "overpass"
+      },
+      "terms": {
+        "licence": "ODbL-1.0",
+        "licenceUrl": "https://opendatacommons.org/licenses/odbl/1-0/",
+        "termsUrl": "https://www.openstreetmap.org/copyright",
+        "rights": {
+          "display": true,
+          "redistribution": true,
+          "derivedRedistribution": true,
+          "commercialUse": true,
+          "retention": true,
+          "attributionRequired": true,
+          "changeNotice": false,
+          "shareAlike": true
+        },
+        "permissions": {
+          "display": "yes",
+          "redistribute": "yes",
+          "derive": "yes",
+          "retain": "yes",
+          "commercial": "yes"
+        },
+        "restricted": true,
+        "keepsRawFiles": true
+      },
+      "access": {
+        "mode": "on_demand",
+        "sendsReaderArea": {
+          "cellDegrees": 0.05,
+          "within": [-180, -90, 180, 90]
+        },
+        "requestLimits": {
+          "perMinute": 30,
+          "perDay": 5000
+        }
+      },
+      "destinations": ["overpass-api.de", "overpass.kumi.systems"],
+      "resources": {
+        "main": {
+          "use": "data",
+          "method": "POST",
+          "from": ["${@overpass.urls}/api/interpreter"],
+          "body": "data=[out:json][timeout:25];nwr[\"amenity\"=\"parking\"]({south},{west},{north},{east});out center tags;",
+          "perValueOf": "@overpass.urls"
+        }
+      },
+      "credentials": {
+        "names": [
+          {
+            "name": "overpass.url",
+            "optional": true,
+            "addresses": []
+          },
+          {
+            "name": "overpass.urls",
+            "addresses": ["https://overpass-api.de/", "https://overpass.kumi.systems/"]
+          }
+        ]
+      }
+    },
+    "choices": {
+      "outputs": [],
+      "endpoints": [
+        {
+          "role": "main",
+          "minCadenceSec": 3600
+        }
+      ],
+      "maxPerMinute": 30,
+      "keepsRaw": true
+    }
+  },
+  {
+    "id": "sg-lta-events",
+    "name": "LTA DataMall Traffic Incidents (Singapore)",
+    "domain": "roads",
+    "product": "events",
+    "operator": "lta",
+    "country": "SG",
+    "state": "not_selected",
+    "selected": false,
+    "role": "primary",
+    "own": false,
+    "cadenceSec": 120,
+    "accessMode": "bulk",
+    "accounts": ["sg-lta"],
+    "credentials": {
+      "reason": "missing",
+      "names": ["sg-lta.api_key"],
+      "message": "missing credentials: sg-lta.api_key"
+    },
+    "review": "r1.0.ada82cede962bfe5e169",
+    "description": {
+      "source": {
+        "domain": "roads",
+        "operator": "lta",
+        "product": "events",
+        "format": "lta"
+      },
+      "terms": {
+        "licence": "LicenseRef-Singapore-ODL-1.0",
+        "licenceUrl": "https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html",
+        "termsUrl": "https://datamall.lta.gov.sg/content/datamall/en/SingaporeOpenDataLicence.html",
+        "rights": {
+          "display": true,
+          "redistribution": true,
+          "derivedRedistribution": true,
+          "commercialUse": true,
+          "retention": true,
+          "attributionRequired": true,
+          "changeNotice": false,
+          "shareAlike": false
+        },
+        "permissions": {
+          "display": "yes",
+          "redistribute": "yes",
+          "derive": "yes",
+          "retain": "yes",
+          "commercial": "yes"
+        },
+        "restricted": false,
+        "keepsRawFiles": true
+      },
+      "access": {
+        "mode": "bulk"
+      },
+      "destinations": ["datamall2.mytransport.sg"],
+      "resources": {
+        "main": {
+          "use": "data",
+          "method": "GET",
+          "from": ["https://datamall2.mytransport.sg/ltaodataservice/TrafficIncidents"]
+        }
+      },
+      "credentials": {
+        "auth": {
+          "kind": "header-key",
+          "header": "AccountKey",
+          "credential": "@sg-lta.api_key"
+        },
+        "names": [
+          {
+            "name": "sg-lta.api_key"
+          }
+        ]
+      }
+    },
+    "choices": {
+      "outputs": [],
+      "endpoints": [
+        {
+          "role": "main",
+          "minCadenceSec": 120
+        }
+      ],
+      "keepsRaw": true
+    }
+  }
+]

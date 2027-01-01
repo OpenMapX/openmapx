@@ -7,6 +7,7 @@ import type {
   FeedView,
   InstanceStatus,
 } from "../generated/models";
+import feedAnswers from "./feeds.json" with { type: "json" };
 
 /** Answers of an OpenConditions instance, cut down to what the tests and screenshots show. */
 export const DIGESTS = {
@@ -29,52 +30,75 @@ const feed = (id: string, name: string, over: Partial<FeedView> = {}): FeedView 
   role: "primary",
   own: false,
   cadenceSec: 300,
+  accessMode: "bulk",
   accounts: [],
   review: `r1.0.${id.length.toString(16).padStart(20, "0")}`,
   ...over,
 });
 
-export const feeds: readonly FeedView[] = [
-  feed("de-bast-counts-flow", "BASt counting stations", { product: "flow", cadenceSec: 3600 }),
-  feed("fi-digitraffic-events", "Digitraffic (Finland)", {
-    state: "approved",
-    selected: true,
-    cadenceSec: 120,
-  }),
-  feed("fi-fintraffic-flow", "Fintraffic traffic measurement", {
-    product: "flow",
-    state: "paused",
-    selected: true,
-    blocked: "paused",
-    cadenceSec: 60,
-  }),
-  feed("nl-ndw-events", "NDW events", {
-    state: "review_required",
-    selected: true,
-    cadenceSec: 60,
-  }),
-  feed("nl-ndw-flow", "NDW measured speeds", {
-    product: "flow",
-    state: "approved",
-    selected: true,
-    role: "heavy",
-    cadenceSec: 60,
-  }),
-  feed("sg-lta-events", "LTA traffic incidents (Singapore)", {
-    state: "approved",
-    selected: true,
-    accounts: ["sg-lta"],
-    credentials: {
-      reason: "missing",
-      names: ["sg-lta.api_key"],
-      message: "missing credentials: sg-lta.api_key",
+type Settings = NonNullable<FeedDetail["settings"]>;
+const selected = (
+  state: FeedDetail["state"],
+  settings: Partial<Settings> = {},
+  more: Partial<FeedDetail> = {},
+): Partial<FeedDetail> => ({
+  state,
+  selected: true,
+  role: settings.role ?? "primary",
+  settings: {
+    role: "primary",
+    paused: state === "paused",
+    cadence: {},
+    options: {},
+    ...settings,
+  },
+  ...more,
+});
+/**
+ * Feeds as an OpenConditions ingest service describes them before anything is
+ * decided: its answers to `GET /admin/v1/feeds/{id}` at commit 378edd40.
+ */
+const describedFeeds = feedAnswers as readonly FeedDetail[];
+/** What was decided about the described feeds. The others are not selected. */
+const DECIDED: Readonly<Record<string, Partial<FeedDetail>>> = {
+  "fi-digitraffic-events": selected("approved"),
+  "fi-fintraffic-flow": selected("paused", {}, { blocked: "paused" }),
+  "nl-ndw-events": selected(
+    "review_required",
+    {},
+    {
+      changes: [
+        { field: "terms.licence", was: "CC-BY-4.0", now: "CC0-1.0" },
+        {
+          field: "destinations",
+          was: ["downloads.ndw.example", "opendata.ndw.nu"],
+          now: ["opendata.ndw.nu"],
+        },
+      ],
     },
+  ),
+  "nl-ndw-flow": selected("approved", {
+    role: "heavy",
+    options: { outputs: ["speeds", "history"] },
   }),
+  "osm-parking": selected("approved", { options: { perMinute: 20 } }),
+  "sg-lta-events": selected("approved"),
+};
+const details: readonly FeedDetail[] = [
+  ...describedFeeds.map((entry) => ({ ...entry, ...DECIDED[entry.id] })),
   feed("us-wzdx-archive-events", "Retired work zone archive", {
     state: "disabled",
     disabled: "The publisher ended this service.",
   }),
 ];
+
+export const feedDetail = (id: string): FeedDetail | undefined =>
+  details.find((entry) => entry.id === id);
+
+/** What a list of feeds says of each: what a review covers and the settings stay out. */
+export const feeds: readonly FeedView[] = details.map(
+  ({ description: _, changes: __, choices: ___, settings: ____, ...view }) => view,
+);
 
 /** The feeds above among as many as a real catalogue lists. */
 export function manyFeeds(count: number): FeedView[] {
@@ -90,100 +114,6 @@ export function manyFeeds(count: number): FeedView[] {
   return [...feeds, ...more].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
-const terms = {
-  licence: "CC-BY-4.0",
-  licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
-  termsUrl: "https://www.digitraffic.fi/en/terms-of-service/",
-  notice: "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY",
-  permissions: {
-    display: "yes",
-    redistribute: "yes",
-    derive: "yes",
-    retain: "yes",
-    commercial: "yes",
-  },
-  restricted: false,
-  keepsRawFiles: true,
-};
-export const description = {
-  source: { domain: "roads", operator: "digitraffic", product: "events", format: "digitraffic" },
-  terms,
-  access: { mode: "bulk", requestLimits: { perMinute: 60 } },
-  destinations: ["tie.digitraffic.fi"],
-  resources: {
-    main: {
-      use: "data",
-      method: "GET",
-      from: [
-        "https://tie.digitraffic.fi/api/traffic-message/v2/roadworks",
-        "https://tie.digitraffic.fi/api/traffic-message/v2/traffic-announcements",
-      ],
-    },
-  },
-  credentials: { names: [] },
-};
-
-const needs = (...names: string[]) => ({ needs: names });
-/** What can be set for a feed, as the service offers it, and what is set. */
-function settingsOf({ id, product, cadenceSec, role, state, selected }: FeedView) {
-  const flow = product === "flow";
-  return {
-    choices: {
-      outputs: flow
-        ? [
-            { name: "speeds", title: "speeds and levels of service of each site", ...needs() },
-            { name: "volumes", title: "vehicle counts and occupancy", ...needs() },
-            {
-              name: "channels",
-              title: "readings of each lane and vehicle class",
-              ...needs("speeds", "volumes"),
-            },
-            { name: "overlays", title: "congestion shown on the map", ...needs() },
-            { name: "history", title: "what the speeds were", ...needs("speeds") },
-          ]
-        : [],
-      endpoints: [
-        { role: "main", minCadenceSec: cadenceSec },
-        ...(flow ? [{ role: "sites", minCadenceSec: 86_400 }] : []),
-      ],
-      ...(flow ? {} : { maxPerMinute: 60 }),
-      keepsRaw: !flow,
-    },
-    ...(selected
-      ? {
-          settings: {
-            role,
-            paused: state === "paused",
-            cadence: {},
-            options:
-              id === "nl-ndw-flow"
-                ? { outputs: ["speeds", "history"] }
-                : id === "fi-digitraffic-events"
-                  ? { perMinute: 30 }
-                  : {},
-          },
-        }
-      : {}),
-  };
-}
-
-export function feedDetail(id: string): FeedDetail | undefined {
-  const found = feeds.find((entry) => entry.id === id);
-  if (!found) return undefined;
-  return {
-    ...found,
-    ...(found.state === "disabled" ? {} : { description, ...settingsOf(found) }),
-    ...(found.state === "review_required"
-      ? {
-          changes: [
-            { field: "terms.licence", was: "CC0-1.0", now: "CC-BY-4.0" },
-            { field: "destinations", was: ["opendata.ndw.nu"], now: ["tie.digitraffic.fi"] },
-          ],
-        }
-      : {}),
-  };
-}
-
 const range = (
   low: number,
   high: number | undefined,
@@ -193,23 +123,27 @@ const range = (
   ...(high === undefined ? {} : { high }),
   basis,
 });
-const feedCosts = (id: string, known: boolean) => ({
+const DAY = 86_400;
+const feedCosts = (id: string, known: boolean, cadenceSec: number, urls: number) => ({
   id,
   polls: known ? 300 : 0,
   acquires: { what: "source" as const, coverage: [id.slice(0, 2).toUpperCase()] },
   lane: "small" as const,
-  ageSec: range(0, 120, "declared"),
+  ageSec: range(0, cadenceSec, "declared"),
   recoverySec: known ? range(2, 9, "measured") : range(0, undefined, "unknown"),
-  requestsPerDay: range(2_880, 2_880, "declared"),
+  requestsPerDay: range((DAY / cadenceSec) * urls, (DAY / cadenceSec) * urls, "declared"),
   downloadPerDay: known ? range(1.9e8, 2.6e8, "measured") : range(0, undefined, "unknown"),
   databaseWritesPerDay: known ? range(3.1e8, 5.2e8, "measured") : range(0, undefined, "unknown"),
   deviceWritesPerDay: range(0, undefined, "unknown"),
   storedBytes: known ? range(4.8e7, 6.1e7, "measured") : range(0, undefined, "unknown"),
 });
 export const capacity: NonNullable<Costs["capacity"]> = {
-  feeds: [feedCosts("fi-digitraffic-events", true), feedCosts("nl-ndw-events", false)],
+  feeds: [
+    feedCosts("fi-digitraffic-events", true, 120, 4),
+    feedCosts("nl-ndw-events", false, 60, 1),
+  ],
   totals: {
-    requestsPerDay: { low: 5_760, high: 5_760, parts: { declared: 2 } },
+    requestsPerDay: { low: 4_320, high: 4_320, parts: { declared: 2 } },
     downloadPerDay: { low: 1.9e8, parts: { measured: 1, unknown: 1 } },
     databaseWritesPerDay: { low: 3.1e8, parts: { measured: 1, unknown: 1 } },
     deviceWritesPerDay: { low: 0, parts: { unknown: 2 } },
@@ -297,6 +231,7 @@ export const status: InstanceStatus = {
       id: "fi-digitraffic-events",
       role: "primary",
       approved: true,
+      accessMode: "bulk",
       running: { since: "2027-01-01T10:12:04.000Z", role: "primary", current: true },
       data: {
         lastOutcome: "changed",
@@ -309,6 +244,7 @@ export const status: InstanceStatus = {
       id: "fi-fintraffic-flow",
       role: "primary",
       approved: true,
+      accessMode: "bulk",
       blocked: "paused",
       data: {
         lastOutcome: "validated_unchanged",
@@ -316,17 +252,31 @@ export const status: InstanceStatus = {
         freshUntil: "2026-12-28T07:40:00.000Z",
       },
     },
-    { id: "nl-ndw-events", role: "primary", approved: false },
+    { id: "nl-ndw-events", role: "primary", approved: false, accessMode: "bulk" },
     {
       id: "nl-ndw-flow",
       role: "heavy",
       approved: true,
+      accessMode: "bulk",
       problem,
+    },
+    {
+      id: "osm-parking",
+      role: "primary",
+      approved: true,
+      accessMode: "on_demand",
+      data: {
+        lastOutcome: "changed",
+        confirmedAt: "2026-12-29T17:20:00.000Z",
+        // Nobody has looked at a map there since.
+        freshUntil: "2026-12-29T18:20:00.000Z",
+      },
     },
     {
       id: "sg-lta-events",
       role: "primary",
       approved: true,
+      accessMode: "bulk",
       waiting: {
         reason: "missing",
         names: ["sg-lta.api_key"],
@@ -366,8 +316,8 @@ export const preview: ChangePreview = {
       actions: ["approve"],
       state: "approved",
       role: "primary",
-      review: "r1.0.6407521583d28b209aee",
-      description,
+      review: feedDetail("nl-ndw-events")?.review,
+      description: feedDetail("nl-ndw-events")?.description,
       changes: feedDetail("nl-ndw-events")?.changes,
     },
   ],
@@ -401,8 +351,8 @@ export const releasePreview: ChangePreview = {
       actions: ["replace", "wait"],
       state: "review_required",
       role: "primary",
-      review: "r1.0.0000000000000000beef",
-      description,
+      review: feedDetail("fi-digitraffic-events")?.review,
+      description: feedDetail("fi-digitraffic-events")?.description,
       changes: [{ field: "terms.licence", was: "CC0-1.0", now: "CC-BY-4.0" }],
     },
   ],
@@ -411,9 +361,8 @@ export const releasePreview: ChangePreview = {
 export const blockers: ChangePreview["blockers"] = [
   {
     code: "over_capacity",
-    feed: "nl-ndw-flow",
-    message: "it takes at least 210 GB of the 200 GB declared for the database",
-    remedy: "leave parts of the feed out, or raise the limit",
+    message: "the database: at least 210000000000 of 200000000000 bytes",
+    remedy: "leave parts of a feed out, or raise the limit",
   },
 ];
 

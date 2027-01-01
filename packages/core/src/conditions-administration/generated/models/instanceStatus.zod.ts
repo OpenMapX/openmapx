@@ -144,7 +144,7 @@ export const InstanceStatus = zod.object({
           code: zod
             .string()
             .describe(
-              "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there",
+              "version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there",
             ),
           message: zod.string(),
         }),
@@ -157,6 +157,10 @@ export const InstanceStatus = zod.object({
       id: zod.string(),
       role: zod.enum(["primary", "heavy"]),
       approved: zod.boolean(),
+      accessMode: zod
+        .enum(["bulk", "on_demand"])
+        .optional()
+        .describe("on_demand: its data is as old as the last read that needed it"),
       blocked: zod.enum(["paused", "withdrawn", "recovering", "unused"]).optional(),
       running: zod
         .object({
@@ -172,7 +176,7 @@ export const InstanceStatus = zod.object({
           code: zod
             .string()
             .describe(
-              "version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there",
+              "version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there",
             ),
           message: zod.string(),
         })

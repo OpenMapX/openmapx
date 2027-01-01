@@ -45,7 +45,7 @@ Sign in as an administrator and open **Admin → Data → OpenConditions**. The 
 4. If the feed needs a key, open **Credentials** and choose **Enter** for its account. The service stores the values encrypted and uses them without a restart. Nobody can read them back. Some providers ask for a login on their own page instead. A few feeds also need an option such as a subscription ID, which stays under **Admin → System → Services → openconditions-ingest → Configuration**.
 5. In **Status**, check that the feed is taken up and isn't listed under **Feeds that stand still**. Then look for a known observation in its coverage. Verify [OSM query access](./osm-data-queries.md#openconditions) if the feed needs map data.
 
-If something else changed since the preview, nothing is applied and you get the current one to read. If the answer is lost, choose **Look up the result**. Applying the same preview again repeats the decision and changes nothing twice.
+If something else changed since the preview, nothing is applied and you get the current one to read. If the answer is lost, choose **Look up the result**. Restrictions take effect before the rest of a change is tried. If only they are in force, choose **Look again** to see whether the rest followed. Applying the same preview again repeats the decision and changes nothing twice.
 
 You can also set an account's credentials as variables of the service in the [private environment file](../install/managing-services.md#configuring-a-service). Use one of the two ways for an account. If both supply values, the service uses neither.
 
@@ -60,7 +60,7 @@ You can also set an account's credentials as variables of the service in the [pr
 | Update or go back to other importers       | **Importers**                     | Importers are code, so a publisher or importer you haven't accepted yet needs its own confirmation. Nothing is installed until then. |
 | See who decided what                       | **Decisions**                     | Lists decisions made here and on the host with their reasons.                                                                        |
 
-A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Status** lists the last poll of every selected feed and until when its data counts as current. **Data → Coverage & freshness** compares sources by region.
+A feed stops and waits for a review when its terms, rights, servers or credentials change. The others carry on. **Status** lists the last poll of every selected feed and until when its data counts as current. An on-demand feed is asked when someone reads its area, so its data is as old as the last read. **Data → Coverage & freshness** compares sources by region.
 
 Only signed-in administrators can use this page. OpenMapX creates the service's administration token itself and keeps it on the server. Never expose port 4101 of the ingest container outside the Docker network. The [`instance` command](https://github.com/OpenConditions/openconditions/blob/main/docs/feeds.md#approve-feeds) in that container makes the same decisions from the host, for example while the API is down. Some tasks are only available there, such as [saving the setup](https://github.com/OpenConditions/openconditions/blob/main/docs/backup-restore-upgrade.md#save-the-setup) and resuming a restored instance.
 

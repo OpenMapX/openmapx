@@ -25,7 +25,9 @@ export function inForce(
   t: ReturnType<typeof useTranslations<"adminConditions">>,
 ): ConditionsDecision {
   if (decision.outcome !== "refused") return decision;
-  const reasons = decisionBlockers(decision).map(({ message, remedy }) => `${message}: ${remedy}`);
+  const reasons = decisionBlockers(decision).map(
+    ({ code, message, remedy }) => `${t("blocker", { code })} ${message}: ${remedy}`,
+  );
   throw new AdminDisplayError(
     [t("review.outcome", { outcome: decision.outcome, revision: "" }), ...reasons].join(" "),
   );

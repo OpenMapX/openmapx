@@ -5586,7 +5586,7 @@
       "stand": "{stand, select, attention {Needs attention} approved {Approved} stopped {Standing still} not_selected {Not selected} unavailable {Cannot be selected} other {{stand}}}",
       "count": "{shown, number} of {total, number} feeds",
       "none": "No feeds match the current filters.",
-      "facts": "{domain, select, roads {Roads} charging {Charging} fuel {Fuel} parking {Parking} hazards {Hazards} weather {Road weather} cameras {Cameras} vehicles {Service vehicles} border {Border crossings} other {{domain}}}, {product}, {country}, every {interval}",
+      "facts": "{domain, select, roads {Roads} charging {Charging} fuel {Fuel} parking {Parking} hazards {Hazards} weather {Road weather} cameras {Cameras} vehicles {Service vehicles} border {Border crossings} other {{domain}}}, {product}{country, select, none {} other {, {country}}}, {access, select, on_demand {on demand} other {every {interval}}}",
       "select": "Select {feed}",
       "selectPage": "Select all feeds on this page",
       "selected": "{count, plural, one {# feed selected} other {# feeds selected}}",
@@ -5634,7 +5634,8 @@
       "parent": "Grouped under",
       "changed": "Changed since the last approval",
       "change": "{field}: {was} → {now}",
-      "limit": "{limit, select, perMinute {{value} a minute} perDay {{value} a day} other {{limit}: {value}}}"
+      "limit": "{limit, select, perMinute {{value} a minute} perDay {{value} a day} other {{limit}: {value}}}",
+      "addresses": "Addresses set"
     },
     "settings": {
       "title": "Settings",
@@ -5688,8 +5689,8 @@
       "codeNote": "Importers run without credentials, network access or other files. These limits contain mistakes, not a hostile publisher. An importer decides which records your instance shows.",
       "acceptCode": "I trust {publisher} and accept these importers",
       "blocked": "This cannot be applied until you resolve",
-      "refusedBy": "What stood in the way",
-      "outcome": "{outcome, select, restricted {Only what it takes away is in force, at revision {revision}. The rest was not applied.} refused {Refused. Nothing changed.} other {In force at revision {revision}.}}",
+      "refusedBy": "Why it is not in force",
+      "outcome": "{outcome, select, restricted {Only what it takes away is in force, at revision {revision}. The rest is not in force.} refused {Refused. Nothing changed.} other {In force at revision {revision}.}}",
       "applied": "Applied at revision {revision}",
       "uncertain": "The answer was lost, so this may be in force. Look up the result, or apply again. Applying twice changes nothing more.",
       "lookUp": "Look up the result",
@@ -5697,7 +5698,10 @@
       "apply": "Apply",
       "applying": "Applying…",
       "again": "Preview again",
-      "restriction": "{why, select, terms {Its terms allow less.} deselected {It is deselected.} paused {It is paused.} withdrawn {Its importer was withdrawn.} recovering {It waits for the restore.} unused {It serves nothing it is collected for.} other {}}"
+      "restriction": "{why, select, terms {Its terms allow less.} deselected {It is deselected.} paused {It is paused.} withdrawn {Its importer was withdrawn.} recovering {It waits for the restore.} unused {It serves nothing it is collected for.} other {}}",
+      "maybeTrying": "The service may still be trying the rest. Look again in a minute.",
+      "lookAgain": "Look again",
+      "unchanged": "Nothing new at {time}."
     },
     "costs": {
       "memoryBasis": "The service’s own limits",
@@ -5723,7 +5727,7 @@
       "acquires": "{coverage}{area, select, inside {, inside your area} beyond {, more than your area} unknown {, extent unknown} other {}}",
       "warning": "{code, select, may_exceed {{limit}: this may pass the limit.} unknown {{limit}: nobody can say whether this stays within the limit, because part of it is unknown.} over_budget {{feed} may need more requests a day than its publisher allows.} beyond_area {{feed} is fetched whole, however small your area is.} no_limit {{limit}: no limit is declared, so nothing stops the service before the disk is full.} other {}}"
     },
-    "blocker": "{code, select, no_release {No importer release is installed.} withdrawn {The publisher withdrew this release.} not_offered {The publisher no longer offers this release.} older_release {This release is older than the installed one.} trust_expired {The publisher’s information has expired.} no_importer {No importer of the release reads this feed.} slot_mismatch {The importer does not fit this service.} state_unreadable {The release cannot read what the feed has stored.} no_way_back {There would be no way back from this release.} unknown_feed {The release has no such feed.} setting {A setting does not fit this feed.} requalify {This setting needs a fresh check first.} code_approval {New importers need your approval.} over_capacity {It passes a limit you declared.} preflight {A process cannot take it up.} other {{code}}}",
+    "blocker": "{code, select, no_release {No importer release is installed.} withdrawn {The publisher withdrew this release.} not_offered {The publisher no longer offers this release.} older_release {This release is older than the installed one.} trust_expired {The publisher’s information has expired.} no_importer {No importer of the release reads this feed.} slot_mismatch {The importer does not fit this service.} state_unreadable {The release cannot read what the feed has stored.} no_way_back {There would be no way back from this release.} unknown_feed {The release has no such feed.} setting {A setting does not fit this feed.} requalify {This setting needs a fresh check first.} code_approval {New importers need your approval.} over_capacity {It passes a limit you declared.} catalogue {The release conflicts with a feed this instance defines itself.} preflight {The trial of the change failed or has not finished.} other {{code}}}",
     "release": {
       "thisImage": "this image",
       "none": "None",
@@ -5872,9 +5876,12 @@
       "until": "Until {date}",
       "expired": "Out of date since {date}",
       "unknown": "Unknown",
-      "outcome": "{outcome, select, changed {New data} validated_unchanged {Nothing new} complete_empty {Nothing to report} partial {Read in part} failed {Failed} skipped_overlap {Skipped, the one before still ran} missing_configuration {Configuration missing} held {Held back, no room} other {{outcome}}}"
+      "outcome": "{outcome, select, changed {New data} validated_unchanged {Nothing new} complete_empty {Nothing to report} partial {Read in part} failed {Failed} skipped_overlap {Skipped, the one before still ran} missing_configuration {Configuration missing} held {Held back, no room} other {{outcome}}}",
+      "onDemand": "On demand",
+      "onDemandNote": "Asked when a read needs its area. Its data is as old as the last read.",
+      "neverRead": "Not read yet"
     },
-    "problem": "{code, select, version {The process still reads this feed in another way than decided.} importer {The importer of this feed does not run there.} other {}}"
+    "problem": "{code, select, version {The process still reads this feed in another way than decided.} slot {The importer of this feed does not match what this version of the service expects.} importer {The importer of this feed does not run there.} other {}}"
   },
   "adminCoverage": {
     "title": "Coverage & freshness",

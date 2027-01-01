@@ -5234,6 +5234,17 @@ export const ListConditionsFeeds200ItemBlocked = {
   unused: "unused",
 } as const;
 
+/**
+ * bulk: polled on a schedule. on_demand: asked when a read needs its area
+ */
+export type ListConditionsFeeds200ItemAccessMode =
+  (typeof ListConditionsFeeds200ItemAccessMode)[keyof typeof ListConditionsFeeds200ItemAccessMode];
+
+export const ListConditionsFeeds200ItemAccessMode = {
+  bulk: "bulk",
+  on_demand: "on_demand",
+} as const;
+
 export type ListConditionsFeeds200ItemCredentials = {
   reason: string;
   names: string[];
@@ -5282,6 +5293,8 @@ export type ListConditionsFeeds200Item = {
   disabled?: string;
   own: boolean;
   cadenceSec: number;
+  /** bulk: polled on a schedule. on_demand: asked when a read needs its area */
+  accessMode: ListConditionsFeeds200ItemAccessMode;
   accounts: string[];
   credentials?: ListConditionsFeeds200ItemCredentials;
   review?: string;
@@ -5619,6 +5632,17 @@ export const GetConditionsFeed200Blocked = {
   unused: "unused",
 } as const;
 
+/**
+ * bulk: polled on a schedule. on_demand: asked when a read needs its area
+ */
+export type GetConditionsFeed200AccessMode =
+  (typeof GetConditionsFeed200AccessMode)[keyof typeof GetConditionsFeed200AccessMode];
+
+export const GetConditionsFeed200AccessMode = {
+  bulk: "bulk",
+  on_demand: "on_demand",
+} as const;
+
 export type GetConditionsFeed200Credentials = {
   reason: string;
   names: string[];
@@ -5782,6 +5806,8 @@ export type GetConditionsFeed200 = {
   disabled?: string;
   own: boolean;
   cadenceSec: number;
+  /** bulk: polled on a schedule. on_demand: asked when a read needs its area */
+  accessMode: GetConditionsFeed200AccessMode;
   accounts: string[];
   credentials?: GetConditionsFeed200Credentials;
   review?: string;
@@ -10000,7 +10026,7 @@ export const GetConditionsStatus200RolesItemRole = {
 
 export type GetConditionsStatus200RolesItemProblems = {
   [key: string]: {
-    /** version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there */
+    /** version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there */
     code: string;
     message: string;
   };
@@ -10029,6 +10055,17 @@ export const GetConditionsStatus200FeedsItemRole = {
   heavy: "heavy",
 } as const;
 
+/**
+ * on_demand: its data is as old as the last read that needed it
+ */
+export type GetConditionsStatus200FeedsItemAccessMode =
+  (typeof GetConditionsStatus200FeedsItemAccessMode)[keyof typeof GetConditionsStatus200FeedsItemAccessMode];
+
+export const GetConditionsStatus200FeedsItemAccessMode = {
+  bulk: "bulk",
+  on_demand: "on_demand",
+} as const;
+
 export type GetConditionsStatus200FeedsItemBlocked =
   (typeof GetConditionsStatus200FeedsItemBlocked)[keyof typeof GetConditionsStatus200FeedsItemBlocked];
 
@@ -10054,7 +10091,7 @@ export type GetConditionsStatus200FeedsItemRunning = {
 };
 
 export type GetConditionsStatus200FeedsItemProblem = {
-  /** version: this service reads the feed otherwise than it is committed. importer: what reads it does not run there */
+  /** version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there */
   code: string;
   message: string;
 };
@@ -10093,6 +10130,8 @@ export type GetConditionsStatus200FeedsItem = {
   id: string;
   role: GetConditionsStatus200FeedsItemRole;
   approved: boolean;
+  /** on_demand: its data is as old as the last read that needed it */
+  accessMode?: GetConditionsStatus200FeedsItemAccessMode;
   blocked?: GetConditionsStatus200FeedsItemBlocked;
   running?: GetConditionsStatus200FeedsItemRunning;
   problem?: GetConditionsStatus200FeedsItemProblem;

@@ -5586,7 +5586,7 @@
       "stand": "{stand, select, attention {Braucht Aufmerksamkeit} approved {Freigegeben} stopped {Steht still} not_selected {Nicht ausgewählt} unavailable {Nicht auswählbar} other {{stand}}}",
       "count": "{shown, number} von {total, number} Feeds",
       "none": "Keine Feeds entsprechen den aktuellen Filtern.",
-      "facts": "{domain, select, roads {Straßen} charging {Laden} fuel {Kraftstoff} parking {Parken} hazards {Gefahren} weather {Straßenwetter} cameras {Kameras} vehicles {Einsatzfahrzeuge} border {Grenzübergänge} other {{domain}}}, {product}, {country}, alle {interval}",
+      "facts": "{domain, select, roads {Straßen} charging {Laden} fuel {Kraftstoff} parking {Parken} hazards {Gefahren} weather {Straßenwetter} cameras {Kameras} vehicles {Einsatzfahrzeuge} border {Grenzübergänge} other {{domain}}}, {product}{country, select, none {} other {, {country}}}, {access, select, on_demand {auf Anfrage} other {alle {interval}}}",
       "select": "{feed} auswählen",
       "selectPage": "Alle Feeds auf dieser Seite auswählen",
       "selected": "{count, plural, one {# Feed ausgewählt} other {# Feeds ausgewählt}}",
@@ -5634,7 +5634,8 @@
       "parent": "Zusammengefasst unter",
       "changed": "Seit der letzten Freigabe geändert",
       "change": "{field}: {was} → {now}",
-      "limit": "{limit, select, perMinute {{value} pro Minute} perDay {{value} pro Tag} other {{limit}: {value}}}"
+      "limit": "{limit, select, perMinute {{value} pro Minute} perDay {{value} pro Tag} other {{limit}: {value}}}",
+      "addresses": "Gesetzte Adressen"
     },
     "settings": {
       "title": "Einstellungen",
@@ -5688,8 +5689,8 @@
       "codeNote": "Importer laufen ohne Zugangsdaten, Netzwerkzugriff oder andere Dateien. Diese Grenzen fangen Fehler ab, keinen böswilligen Herausgeber. Ein Importer entscheidet, welche Datensätze deine Instanz zeigt.",
       "acceptCode": "Ich vertraue {publisher} und akzeptiere diese Importer",
       "blocked": "Das lässt sich erst anwenden, wenn du Folgendes löst",
-      "refusedBy": "Was im Weg stand",
-      "outcome": "{outcome, select, restricted {Nur was weggenommen wird, ist mit Revision {revision} wirksam. Der Rest wurde nicht angewendet.} refused {Abgelehnt. Es hat sich nichts geändert.} other {Mit Revision {revision} wirksam.}}",
+      "refusedBy": "Warum es nicht wirksam ist",
+      "outcome": "{outcome, select, restricted {Nur was weggenommen wird, ist mit Revision {revision} wirksam. Der Rest ist nicht wirksam.} refused {Abgelehnt. Es hat sich nichts geändert.} other {Mit Revision {revision} wirksam.}}",
       "applied": "Mit Revision {revision} angewendet",
       "uncertain": "Die Antwort ging verloren, die Änderung könnte wirksam sein. Sieh das Ergebnis nach oder wende sie erneut an. Zweimaliges Anwenden ändert nichts weiter.",
       "lookUp": "Ergebnis nachsehen",
@@ -5697,7 +5698,10 @@
       "apply": "Anwenden",
       "applying": "Wird angewendet…",
       "again": "Neue Vorschau",
-      "restriction": "{why, select, terms {Seine Bedingungen erlauben weniger.} deselected {Er wird abgewählt.} paused {Er wird pausiert.} withdrawn {Sein Importer wurde zurückgezogen.} recovering {Er wartet auf die Wiederherstellung.} unused {Er liefert nichts, wofür er gesammelt wird.} other {}}"
+      "restriction": "{why, select, terms {Seine Bedingungen erlauben weniger.} deselected {Er wird abgewählt.} paused {Er wird pausiert.} withdrawn {Sein Importer wurde zurückgezogen.} recovering {Er wartet auf die Wiederherstellung.} unused {Er liefert nichts, wofür er gesammelt wird.} other {}}",
+      "maybeTrying": "Vielleicht probiert der Dienst den Rest noch aus. Sieh in einer Minute noch einmal nach.",
+      "lookAgain": "Noch einmal nachsehen",
+      "unchanged": "Um {time} nichts Neues."
     },
     "costs": {
       "memoryBasis": "Grenzen des Dienstes",
@@ -5723,7 +5727,7 @@
       "acquires": "{coverage}{area, select, inside {, innerhalb deines Gebiets} beyond {, mehr als dein Gebiet} unknown {, Ausdehnung unbekannt} other {}}",
       "warning": "{code, select, may_exceed {{limit}: Die Grenze kann überschritten werden.} unknown {{limit}: Ob die Grenze eingehalten wird, lässt sich nicht sagen, weil ein Teil unbekannt ist.} over_budget {{feed} braucht womöglich mehr Anfragen pro Tag, als der Herausgeber erlaubt.} beyond_area {{feed} wird ganz abgerufen, wie klein dein Gebiet auch ist.} no_limit {{limit}: Es ist keine Grenze festgelegt. Nichts hält den Dienst auf, bevor der Datenträger voll ist.} other {}}"
     },
-    "blocker": "{code, select, no_release {Es ist keine Importer-Version installiert.} withdrawn {Der Herausgeber hat diese Version zurückgezogen.} not_offered {Der Herausgeber bietet diese Version nicht mehr an.} older_release {Diese Version ist älter als die installierte.} trust_expired {Die Angaben des Herausgebers sind abgelaufen.} no_importer {Kein Importer der Version liest diesen Feed.} slot_mismatch {Der Importer passt nicht zu diesem Dienst.} state_unreadable {Die Version kann den gespeicherten Stand des Feeds nicht lesen.} no_way_back {Von dieser Version gäbe es keinen Weg zurück.} unknown_feed {Die Version kennt diesen Feed nicht.} setting {Eine Einstellung passt nicht zu diesem Feed.} requalify {Diese Einstellung braucht zuerst eine neue Prüfung.} code_approval {Neue Importer brauchen deine Zustimmung.} over_capacity {Es überschreitet eine von dir festgelegte Grenze.} preflight {Ein Prozess kann es nicht übernehmen.} other {{code}}}",
+    "blocker": "{code, select, no_release {Es ist keine Importer-Version installiert.} withdrawn {Der Herausgeber hat diese Version zurückgezogen.} not_offered {Der Herausgeber bietet diese Version nicht mehr an.} older_release {Diese Version ist älter als die installierte.} trust_expired {Die Angaben des Herausgebers sind abgelaufen.} no_importer {Kein Importer der Version liest diesen Feed.} slot_mismatch {Der Importer passt nicht zu diesem Dienst.} state_unreadable {Die Version kann den gespeicherten Stand des Feeds nicht lesen.} no_way_back {Von dieser Version gäbe es keinen Weg zurück.} unknown_feed {Die Version kennt diesen Feed nicht.} setting {Eine Einstellung passt nicht zu diesem Feed.} requalify {Diese Einstellung braucht zuerst eine neue Prüfung.} code_approval {Neue Importer brauchen deine Zustimmung.} over_capacity {Es überschreitet eine von dir festgelegte Grenze.} catalogue {Die Version widerspricht einem Feed, den diese Instanz selbst definiert.} preflight {Der Probelauf der Änderung ist gescheitert oder noch nicht fertig.} other {{code}}}",
     "release": {
       "thisImage": "dieses Image",
       "none": "Keine",
@@ -5872,9 +5876,12 @@
       "until": "Bis {date}",
       "expired": "Veraltet seit {date}",
       "unknown": "Unbekannt",
-      "outcome": "{outcome, select, changed {Neue Daten} validated_unchanged {Nichts Neues} complete_empty {Nichts zu melden} partial {Nur teilweise gelesen} failed {Fehlgeschlagen} skipped_overlap {Übersprungen, der vorige lief noch} missing_configuration {Konfiguration fehlt} held {Zurückgehalten, kein Platz} other {{outcome}}}"
+      "outcome": "{outcome, select, changed {Neue Daten} validated_unchanged {Nichts Neues} complete_empty {Nichts zu melden} partial {Nur teilweise gelesen} failed {Fehlgeschlagen} skipped_overlap {Übersprungen, der vorige lief noch} missing_configuration {Konfiguration fehlt} held {Zurückgehalten, kein Platz} other {{outcome}}}",
+      "onDemand": "Auf Anfrage",
+      "onDemandNote": "Wird abgefragt, wenn jemand sein Gebiet abruft. Seine Daten sind so alt wie der letzte Abruf.",
+      "neverRead": "Noch nicht abgefragt"
     },
-    "problem": "{code, select, version {Der Prozess liest diesen Feed noch anders als beschlossen.} importer {Der Importer dieses Feeds läuft dort nicht.} other {}}"
+    "problem": "{code, select, version {Der Prozess liest diesen Feed noch anders als beschlossen.} slot {Der Importer dieses Feeds passt nicht zu dem, was diese Version des Dienstes erwartet.} importer {Der Importer dieses Feeds läuft dort nicht.} other {}}"
   },
   "adminCoverage": {
     "title": "Abdeckung und Aktualität",
