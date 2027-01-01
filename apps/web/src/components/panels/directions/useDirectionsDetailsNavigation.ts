@@ -7,6 +7,8 @@ import { useCallback, useMemo, useReducer } from "react";
 export interface TransitDetailsSelection {
   identity: string;
   itinerary: TripItinerary;
+  /** The stops it runs between, when it is one connection of a longer trip. */
+  segment?: { fromIndex: number; toIndex: number };
 }
 
 export interface DetailsNavigationState {

@@ -1842,6 +1842,50 @@ describe("EV and chained transit recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "common.back" }));
     expect(screen.getByTestId("transit-itinerary-card")).toBeInTheDocument();
   });
+  it("keeps an opened segment when a newer chain takes another connection", () => {
+    seedOriginDestination();
+    act(() => {
+      useDirectionsStore.getState().addWaypoint(0);
+      useDirectionsStore.getState().setWaypoint(1, [12.37, 51.34], "Leipzig");
+      useDirectionsStore.getState().setMode("transit");
+    });
+    const opened = reviewTransitFixture();
+    const publish = (itinerary: typeof opened) =>
+      useTransitChainPlanMock.mockReturnValue({
+        data: {
+          segments: [{ fromIndex: 0, toIndex: 1, itinerary }],
+          schedule: {
+            stops: [],
+            departure: itinerary.startTime,
+            arrival: itinerary.endTime,
+            totalTravelSeconds: 2280,
+            totalDwellSeconds: 0,
+            totalWaitSeconds: 0,
+            violations: [],
+          },
+          fidelity: "exact",
+          warnings: [],
+        },
+        isLoading: false,
+        isError: false,
+      });
+    publish(opened);
+    const view = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Open transit details" }));
+    publish({
+      ...opened,
+      id: "next",
+      legs: [{ ...nth(opened.legs, 0), tripId: "mo:next" }],
+    });
+    view.rerender(<DirectionsPanelContent />);
+    expect(screen.getByText("Berlin")).toBeInTheDocument();
+    expect(screen.getByText("Leipzig")).toBeInTheDocument();
+    expect(screen.queryByTestId("transit-itinerary-card")).toBeNull();
+
+    // Another trip has nothing to do with it.
+    act(() => useDirectionsStore.getState().setWaypoint(1, [13.74, 51.05], "Dresden"));
+    expect(screen.getByTestId("transit-itinerary-card")).toBeInTheDocument();
+  });
   it("shows chained transit failure and retries only that request", () => {
     seedOriginDestination();
     act(() => {
@@ -2480,6 +2524,32 @@ it("keeps real details and active selection across result object replacement and
   ).toBe(selected);
   expect(screen.getAllByText("RE1").length).toBeGreaterThan(0);
   expect(useDirectionsStore.getState().transitItineraries).toHaveLength(2);
+});
+it("keeps the opened connection when a newer answer no longer lists it", async () => {
+  seedOriginDestination();
+  act(() => useDirectionsStore.getState().setMode("transit"));
+  const opened = reviewTransitFixture();
+  const next = {
+    ...opened,
+    id: "next",
+    startTime: "2026-11-06T21:44:00Z",
+    legs: [{ ...nth(opened.legs, 0), tripId: "mo:next" }],
+  };
+  publishReviewTransit([opened]);
+  const view = renderPanel();
+  fireEvent.click(screen.getByRole("button", { name: "Open transit details" }));
+  publishReviewTransit([next]);
+  view.rerender(<DirectionsPanelContent />);
+
+  expect(screen.queryByTestId("transit-itinerary-card")).toBeNull();
+  expect(screen.getByRole("button", { name: "common.back" })).toBeInTheDocument();
+  // The map draws the active one, so it still shows what the details describe.
+  const { transitItineraries, activeItineraryIndex } = useDirectionsStore.getState();
+  expect(transitItineraries[activeItineraryIndex]).toBe(opened);
+  expect(transitItineraries).toEqual([opened, next]);
+
+  fireEvent.click(screen.getByRole("button", { name: "common.back" }));
+  expect(screen.getAllByTestId("transit-itinerary-card")).toHaveLength(2);
 });
 it("ignores an old details callback after the user changes the search", () => {
   seedOriginDestination();
