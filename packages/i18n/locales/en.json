@@ -958,6 +958,10 @@
     "freshness": {
       "needsRefresh": "Couldn't refresh; this information may be out of date"
     },
+    "missing": {
+      "source": "Some conditions here may be missing",
+      "area": "There is more here than the map shows. Zoom in to see all"
+    },
     "report": {
       "unconfirmed": "Unconfirmed user report"
     },

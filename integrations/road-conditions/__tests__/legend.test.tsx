@@ -107,7 +107,17 @@ describe("RoadConditionsLegend time-horizon control", () => {
   });
 
   it("shows loading, partial, stale, and unavailable fetch feedback without hiding controls", () => {
-    for (const status of ["loading", "partial", "stale", "error"] as const) {
+    const own = { partial: "roadConditions.missing.source", cut: "roadConditions.missing.area" };
+    for (const [status, text] of Object.entries(own)) {
+      useRoadConditionsStore.setState({
+        viewportFetchStatus: status as keyof typeof own,
+        routeFetchStatus: "ready",
+      });
+      const { unmount } = render(<RoadConditionsLegend />);
+      expect(screen.getByRole("status")).toHaveTextContent(text);
+      unmount();
+    }
+    for (const status of ["loading", "stale", "error"] as const) {
       useRoadConditionsStore.setState({ viewportFetchStatus: status, routeFetchStatus: "idle" });
       const { unmount } = render(<RoadConditionsLegend />);
       expect(screen.getByRole("status")).toHaveTextContent(

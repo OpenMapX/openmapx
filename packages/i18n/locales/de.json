@@ -958,6 +958,10 @@
     "freshness": {
       "needsRefresh": "Aktualisierung fehlgeschlagen; diese Angaben sind möglicherweise nicht mehr aktuell"
     },
+    "missing": {
+      "source": "Hier können Meldungen fehlen",
+      "area": "Hier gibt es mehr Meldungen, als die Karte zeigt. Zoome hinein, um alle zu sehen"
+    },
     "report": {
       "unconfirmed": "Unbestätigte Nutzermeldung"
     },

@@ -441,6 +441,15 @@ describe("RoadConditionsLayer horizon query", () => {
     expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("partial");
   });
 
+  it("says that there is more here than it shows", async () => {
+    const { features } = eventsToFeatureCollection([situation()]);
+    const json = async () => ({ type: "FeatureCollection", features, truncated: true });
+    fetchMock.mockResolvedValue({ ok: true, json });
+    render(<RoadConditionsLayer />);
+    await waitFor(() => expect(sourceFeatures("Point")).toHaveLength(1));
+    expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("cut");
+  });
+
   it("rebuilds its layers with the last data after a style swap", async () => {
     respondWith([
       {
@@ -879,6 +888,20 @@ describe("RoadConditionsLayer viewport scheduler", () => {
       await flush(5_000);
       expect(shownIds()).toEqual([]);
       expect(popupRemove).toHaveBeenCalledTimes(1);
+      // Nothing is left that could be out of date: the layer has nothing to show for the area.
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("error");
+      await flush(FRESHNESS_DEADLINE_MS);
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("error");
+    });
+
+    it("calls an area that was clear unavailable, not out of date, once it cannot be asked", async () => {
+      respondWith([]);
+      render(<RoadConditionsLayer />);
+      await flush();
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("ready");
+      fetchMock.mockRejectedValue(new Error("temporary outage"));
+      await flush(FRESHNESS_DEADLINE_MS);
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("error");
     });
 
     it("keeps a popup's refresh warning when another record of it ends", async () => {

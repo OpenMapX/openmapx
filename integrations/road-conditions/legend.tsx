@@ -207,7 +207,7 @@ export function RoadConditionsLegend() {
     Object.values(s.sourceStatus).some((status) => status.state === "loading"),
   );
   const fetchStatus =
-    (["loading", "error", "stale", "partial"] as const).find((status) =>
+    (["loading", "error", "stale", "partial", "cut"] as const).find((status) =>
       [viewportFetchStatus, routeFetchStatus].includes(status),
     ) ?? "ready";
 
@@ -227,7 +227,11 @@ export function RoadConditionsLegend() {
           checked={showIncidents}
           onChange={toggleIncidents}
         >
-          {fetchStatus !== "ready" ? (
+          {fetchStatus === "partial" || fetchStatus === "cut" ? (
+            <LegendStatus state="partial">
+              {t(fetchStatus === "cut" ? "missing.area" : "missing.source")}
+            </LegendStatus>
+          ) : fetchStatus !== "ready" ? (
             <LegendStatus state={fetchStatus === "error" ? "unavailable" : fetchStatus} />
           ) : null}
         </LegendSwitch>

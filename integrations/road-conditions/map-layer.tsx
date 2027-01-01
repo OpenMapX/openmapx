@@ -104,7 +104,7 @@ export interface RoadConditionDisplaySources {
   data: GeoJsonData;
   /** In-memory child records used to resolve a grouped marker's popup. */
   eventsByDisplayId: Map<string, RoadConditionEvent[]>;
-  /** When each situation drawn here runs out, on the server's clock. */
+  /** When each situation that still holds runs out, on the server's clock; also of those not drawn. */
   deadlinesMs: (number | undefined)[];
 }
 
@@ -126,11 +126,11 @@ export function buildSources(
   /** While navigating: only events near this route (see `isNearRoute`). */
   route: PreparedRouteMatcher | null = null,
 ): RoadConditionDisplaySources {
-  const events = features
+  const held = features
     .map(roadConditionFeatureToEvent)
     .filter((event): event is RoadConditionEvent => event !== null)
-    .filter((event) => !roadConditionExpired(event, atMs))
-    .filter((event) => !route || isNearRoute(event.geometry, route));
+    .filter((event) => !roadConditionExpired(event, atMs));
+  const events = held.filter((event) => !route || isNearRoute(event.geometry, route));
   const groups = buildRoadConditionDisplayGroups(events);
   const eventsByDisplayId = new Map(
     groups.map((group) => [group.displayId, group.events] as const),
@@ -143,7 +143,7 @@ export function buildSources(
       ),
     } as GeoJsonData,
     eventsByDisplayId,
-    deadlinesMs: events.map(roadConditionDeadline),
+    deadlinesMs: held.map(roadConditionDeadline),
   };
 }
 
@@ -175,7 +175,8 @@ export function RoadConditionsLayer() {
     styleVersion,
     visible: layerVisible,
   });
-  const hasViewportDataRef = useRef(false);
+  /** How many situations of the last answer still hold. */
+  const heldRef = useRef(0);
   // While a ground trip runs, the overlay shows what is along and beside the route,
   // not the whole area; outside navigation it stays complete. Shared by the phone and
   // the Android Auto car map, which both mount this layer.
@@ -262,11 +263,15 @@ export function RoadConditionsLayer() {
       corridorRef.current,
     );
     eventsByDisplayIdRef.current = eventsByDisplayId;
+    heldRef.current = deadlinesMs.length;
+    // The last of what a failed refresh left has run out: an empty map is not an old one.
+    if (heldRef.current === 0 && useRoadConditionsStore.getState().viewportFetchStatus === "stale")
+      setViewportFetchStatus("error");
     refreshPopup(viewNeedsRefreshRef.current);
     publishGeoJson([{ sourceId: AREA_LAYERS.source, data }]);
     stopWaitingRef.current();
     stopWaitingRef.current = atNextDeadline(deadlinesMs, serverNow, publishFeatures);
-  }, [publishGeoJson, refreshPopup]);
+  }, [publishGeoJson, refreshPopup, setViewportFetchStatus]);
   useEffect(() => () => stopWaitingRef.current(), []);
   useEffect(() => {
     corridorRef.current = corridor;
@@ -315,13 +320,12 @@ export function RoadConditionsLayer() {
       lastFeaturesRef.current = Array.isArray(fc.features) ? fc.features : [];
       viewNeedsRefreshRef.current = false;
       publishFeatures();
-      hasViewportDataRef.current = true;
-      setViewportFetchStatus(fc.partial ? "partial" : fc.truncated ? "stale" : "ready");
+      setViewportFetchStatus(fc.partial ? "partial" : fc.truncated ? "cut" : "ready");
     } catch {
       if (!request.isCurrent()) return;
       // Keep the last good source data visible while making the degraded state
-      // explicit to the legend. A first-load failure has no stale data to keep.
-      setViewportFetchStatus(hasViewportDataRef.current ? "stale" : "error");
+      // explicit to the legend. Without any there is nothing that could be stale.
+      setViewportFetchStatus(heldRef.current > 0 ? "stale" : "error");
       viewNeedsRefreshRef.current = true;
       refreshPopup(true);
     }
@@ -429,7 +433,7 @@ export function RoadConditionsLayer() {
       enabled: layerVisible,
       deps: [fetchData],
       onInactive: () => {
-        hasViewportDataRef.current = false;
+        heldRef.current = 0;
         eventsByDisplayIdRef.current = new Map();
         setViewportFetchStatus("idle");
       },

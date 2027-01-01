@@ -117,18 +117,22 @@ function result<T>(
   failed: boolean,
   filtered: boolean,
   contributors: readonly unknown[],
+  /** A provider answered, and said that it knows of more than it could give. */
+  gap = false,
 ) {
   const outcome = !asked
     ? "outside-coverage"
     : items.length
-      ? failed || filtered
+      ? failed || filtered || gap
         ? "partial"
         : "ok"
       : failed
         ? "unavailable"
-        : filtered
-          ? "policy"
-          : "empty";
+        : gap
+          ? "partial"
+          : filtered
+            ? "policy"
+            : "empty";
   return { items, outcome, contributors } as const;
 }
 
@@ -199,13 +203,20 @@ export async function roadConditionResult(
         SEVERITY_RANK[e.severity.label] >= SEVERITY_RANK[opts.minSeverity]) &&
       (opts?.horizonDays == null || withinHorizon(e, opts.horizonDays, now)),
   );
-  return result(
-    items,
-    providers.length,
-    settled.some((r) => r.status === "rejected" || r.value.partial !== undefined),
-    allowed.length < merged.length,
-    items.flatMap((e) => e.contributors ?? []),
-  );
+  const stopped = (reason: string) =>
+    settled.some((r) => r.status === "fulfilled" && r.value.partial === reason);
+  return {
+    ...result(
+      items,
+      providers.length,
+      settled.some((r) => r.status === "rejected"),
+      allowed.length < merged.length,
+      items.flatMap((e) => e.contributors ?? []),
+      stopped("unavailable"),
+    ),
+    /** A provider stopped before the end of the area; a smaller one shows the rest. */
+    cut: stopped("area"),
+  };
 }
 
 /**

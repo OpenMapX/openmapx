@@ -100,7 +100,9 @@ export function RouteConditionsLayer() {
   const [answered, setEvents] = useState<RoadConditionEvent[]>(EMPTY_EVENTS);
   // Each situation ends at its own deadline, whether or not a refresh answers.
   const events = useUnexpired(answered, roadConditionDeadline, serverNow);
-  const hasRouteDataRef = useRef(false);
+  /** How many situations of the last answer still hold. */
+  const heldRef = useRef(0);
+  heldRef.current = events.length;
   const { publish: publishGeoJson, beginRequest } = useGeoJsonSourceDataBridge({
     mapRef,
     mapReady,
@@ -108,6 +110,11 @@ export function RouteConditionsLayer() {
     visible: layerVisible,
   });
   const setRouteFetchStatus = useRoadConditionsStore((s) => s.setRouteFetchStatus);
+  // The last of what a failed refresh left has run out: an empty route is not an old one.
+  useEffect(() => {
+    if (events.length === 0 && useRoadConditionsStore.getState().routeFetchStatus === "stale")
+      setRouteFetchStatus("error");
+  }, [events, setRouteFetchStatus]);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const popupInputRef = useRef<RoadConditionPopupInput | null>(null);
   const viewNeedsRefreshRef = useRef(false);
@@ -131,7 +138,6 @@ export function RouteConditionsLayer() {
   useEffect(() => {
     if (!layerVisible || geometry.length < 2) {
       setEvents(EMPTY_EVENTS);
-      hasRouteDataRef.current = false;
       setRouteFetchStatus("idle");
       return;
     }
@@ -158,7 +164,6 @@ export function RouteConditionsLayer() {
     // geometry. Failed refreshes are different: they retain the last good
     // route result and surface a stale status.
     setEvents(EMPTY_EVENTS);
-    hasRouteDataRef.current = false;
     setRouteFetchStatus("idle");
 
     const load = async () => {
@@ -174,19 +179,18 @@ export function RouteConditionsLayer() {
         if (cancelled || !request.isCurrent()) return;
         if (result.ok) {
           setEvents(result.events);
-          hasRouteDataRef.current = true;
           viewNeedsRefreshRef.current = false;
-          setRouteFetchStatus(result.partial ? "partial" : result.truncated ? "stale" : "ready");
+          setRouteFetchStatus(result.partial ? "partial" : result.truncated ? "cut" : "ready");
         } else {
           viewNeedsRefreshRef.current = true;
           refreshOpenPopup(true);
-          setRouteFetchStatus(hasRouteDataRef.current ? "stale" : "error");
+          setRouteFetchStatus(heldRef.current > 0 ? "stale" : "error");
         }
       } catch {
         if (!cancelled && request.isCurrent()) {
           viewNeedsRefreshRef.current = true;
           refreshOpenPopup(true);
-          setRouteFetchStatus(hasRouteDataRef.current ? "stale" : "error");
+          setRouteFetchStatus(heldRef.current > 0 ? "stale" : "error");
         }
       } finally {
         inFlight = false;

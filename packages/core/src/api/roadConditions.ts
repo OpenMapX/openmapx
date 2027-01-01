@@ -42,7 +42,7 @@ export interface FetchRoadConditionsOptions {
 export interface FetchRoadConditionsResult {
   events: RoadConditionEvent[];
   ok: boolean;
-  /** The server's reply cap left less severe situations out of `events`. */
+  /** The area holds more than `events`; what closes a road was kept first. */
   truncated?: true;
   /** Some provider observations could not be included. */
   partial?: true;

@@ -11,8 +11,14 @@ export type MinSeverity = "all" | "minor" | "moderate" | "major" | "critical";
  */
 export type Horizon = "active" | "week" | "all";
 
-/** `partial`: the answer is new, but lacks a source that has something to say here. */
-export type RoadConditionFetchStatus = "idle" | "loading" | "ready" | "partial" | "stale" | "error";
+/**
+ * How the conditions on the map stand. `partial`: they are new, but a source
+ * with something to say here is missing; `cut`: there are more here than one
+ * answer holds; `stale`: they are old, as the last refresh failed; `error`:
+ * there are none to show, whether or not there are any.
+ */
+export type RoadConditionFetchStatus =
+  "idle" | "loading" | "ready" | "partial" | "cut" | "stale" | "error";
 
 /** How a road data source drawn by the overlay stands for the current view. */
 export interface RoadSourceStatus {

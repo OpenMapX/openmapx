@@ -1,5 +1,6 @@
 import {
   type BBox,
+  closesRoadForCars,
   ROAD_CONDITION_USES,
   type RoadConditionBindingDetail,
   type RoadConditionUse,
@@ -47,24 +48,22 @@ async function assertCurrent(ctx: HostIntegrationContext, revision: string) {
 const BINDABLE_SITUATION_ID = /^[a-z0-9][a-z0-9-]*:situation:[^/\\?#]+$/;
 
 /**
- * The most situations one `/events` reply carries. A single provider's display
- * read stops after 2,000 situations, so this cap binds only when further
- * providers add to it; the browser's reply ceiling is derived from it. A
- * reply the cap shortened says so with `truncated: true`.
+ * The most situations one `/events` reply carries; the browser's reply ceiling
+ * is derived from it. A reply that it shortened, or a provider that stopped
+ * before the end of the area, says so with `truncated: true`.
  */
 export const MAX_EVENTS_PER_REPLY = 3000;
 
 /**
- * At most `max` situations, keeping the most severe ones in their original
- * order when there are more.
+ * At most `max` situations in their original order: when there are more, those
+ * that close the road to cars and then the most severe ones. Whether a road can
+ * be driven at all matters to a trip more than any rating.
  */
-function mostSevere(events: RoadConditionEvent[], max: number): RoadConditionEvent[] {
+function mostImportant(events: RoadConditionEvent[], max: number): RoadConditionEvent[] {
   if (events.length <= max) return events;
-  const kept = new Set(
-    [...events]
-      .sort((a, b) => SEVERITY_RANK[b.severity.label] - SEVERITY_RANK[a.severity.label])
-      .slice(0, max),
-  );
+  const rank = ({ effects, severity }: RoadConditionEvent) =>
+    SEVERITY_RANK[severity.label] + (effects.some(closesRoadForCars) ? 100 : 0);
+  const kept = new Set([...events].sort((a, b) => rank(b) - rank(a)).slice(0, max));
   return events.filter((event) => kept.has(event));
 }
 
@@ -192,12 +191,12 @@ export function setup(ctx: HostIntegrationContext): void {
         );
         requireAnswer(result.outcome);
         const events = result.items;
-        const kept = mostSevere(events, MAX_EVENTS_PER_REPLY);
+        const kept = mostImportant(events, MAX_EVENTS_PER_REPLY);
         const fc = eventsToFeatureCollection(kept);
         return {
           ...fc,
           ...(result.outcome === "partial" ? { partial: true } : {}),
-          ...(kept.length < events.length ? { truncated: true } : {}),
+          ...(result.cut || kept.length < events.length ? { truncated: true } : {}),
         };
       });
       await assertCurrent(ctx, policy.revision);

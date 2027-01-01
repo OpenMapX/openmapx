@@ -587,8 +587,10 @@ describe("RouteConditionsLayer", () => {
       await flush(115_000);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(drawn()).toContain("Publisher long");
+      expect(useRoadConditionsStore.getState().routeFetchStatus).toBe("stale");
       await flush(5_000);
       expect(drawn()).toBe("[]");
+      expect(useRoadConditionsStore.getState().routeFetchStatus).toBe("error");
     } finally {
       unmount?.();
       vi.useRealTimers();

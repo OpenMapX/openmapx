@@ -9,7 +9,7 @@ import type {
   RoadConditionsQuery,
   RoadFlowSegment,
 } from "../types.js";
-import { situation } from "./fixtures.js";
+import { effect, situation } from "./fixtures.js";
 
 type Handler = (
   req: { query: Record<string, string | undefined>; body: unknown },
@@ -416,7 +416,7 @@ describe("GET /events for a use", () => {
     expect(ids((await h.get({ bbox: BBOX, use: "alerts" })).body)).toEqual(["shown"]);
   });
 
-  it("says that an answer is partial, and is unavailable when nothing but the gap is known", async () => {
+  it("says that an answer is partial, also when nothing but the gap is known", async () => {
     const some = eventsHarness({
       providers: [byUse(async () => ({ events: [shown], partial: "unavailable" }))],
     });
@@ -427,12 +427,55 @@ describe("GET /events for a use", () => {
     const none = eventsHarness({
       providers: [byUse(async () => ({ events: [], partial: "unavailable" }))],
     });
-    expect((await none.get({ bbox: BBOX })).status).toBe(503);
+    // Nobody failed to answer: a trip may take what appears from now on for new.
+    expect(await none.get({ bbox: BBOX })).toMatchObject({
+      status: 200,
+      body: { features: [], partial: true },
+    });
     const empty = eventsHarness({ providers: [byUse(async () => ({ events: [] }))] });
     expect(await empty.get({ bbox: BBOX })).toMatchObject({
       status: 200,
       body: { type: "FeatureCollection", features: [] },
     });
+  });
+});
+
+describe("GET /events of an area with more than an answer holds", () => {
+  const BBOX = "13.39,52.49,13.41,52.51";
+  const by = (
+    answer: Awaited<ReturnType<NonNullable<RoadConditionsProvider["getEventsFor"]>>>,
+  ) => ({
+    ...eventsProvider("p", async () => []),
+    getEventsFor: async () => answer,
+  });
+
+  it("says that a provider stopped early as it says that it stopped itself", async () => {
+    const h = eventsHarness({
+      providers: [by({ events: [event({ id: "a" })], partial: "area" })],
+    });
+    const { body } = await h.get({ bbox: BBOX });
+    expect(body).toMatchObject({ truncated: true, features: [{ id: "a" }] });
+    expect(body).not.toHaveProperty("partial");
+  });
+
+  it("leaves out no closure before anything else, however severe", async () => {
+    const at = (i: number) =>
+      ({ type: "Point", coordinates: [-170 + (i % 340), -80 + Math.floor(i / 340)] }) as const;
+    const critical = Array.from({ length: MAX_EVENTS_PER_REPLY }, (_, i) =>
+      event({ id: `c:${i}`, severity: { label: "critical" }, geometry: at(i) as never }),
+    );
+    const shut = event({
+      id: "shut",
+      severity: { label: "unknown" },
+      geometry: { type: "Point", coordinates: [175, 85] },
+      effects: [effect("x", "closure")],
+    });
+    const h = eventsHarness({ providers: [by({ events: [...critical, shut] })] });
+    const { body } = await h.get({ bbox: BBOX });
+    const ids = (body as { features: { id: string }[] }).features.map(({ id }) => id);
+    expect(ids).toHaveLength(MAX_EVENTS_PER_REPLY);
+    expect(ids).toContain("shut");
+    expect(body).toMatchObject({ truncated: true });
   });
 });
 
