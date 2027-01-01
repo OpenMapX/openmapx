@@ -2378,6 +2378,12 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "restricted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The revision that took a use of data away last. Whoever keeps answers drops them when it moves"
+          },
           "release": {
             "type": "object",
             "properties": {
@@ -2856,7 +2862,16 @@
             }
           }
         },
-        "required": ["instance", "revision", "image", "withdrawn", "roles", "feeds", "decisions"]
+        "required": [
+          "instance",
+          "revision",
+          "restricted",
+          "image",
+          "withdrawn",
+          "roles",
+          "feeds",
+          "decisions"
+        ]
       },
       "Intake": {
         "type": "object",

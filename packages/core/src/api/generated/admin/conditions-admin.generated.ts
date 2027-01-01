@@ -14574,6 +14574,12 @@ export type GetConditionsStatus200 = {
    * @maximum 9007199254740991
    */
   revision: number;
+  /**
+   * The revision that took a use of data away last. Whoever keeps answers drops them when it moves
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  restricted: number;
   release?: GetConditionsStatus200Release;
   unreadable?: string;
   previous?: GetConditionsStatus200Previous;

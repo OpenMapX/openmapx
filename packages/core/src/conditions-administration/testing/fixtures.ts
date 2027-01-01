@@ -199,6 +199,7 @@ const problem = { code: "importer", message: "its importer did not start within 
 export const status: InstanceStatus = {
   instance: "maps.example.org",
   revision: 12,
+  restricted: 11,
   release: { digest: DIGESTS.installed, sequence: 11, origin: "image", pinned: false },
   previous: { digest: DIGESTS.previous, sequence: 10, origin: "image" },
   staged: {

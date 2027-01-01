@@ -8,6 +8,9 @@ import { Decision } from "./decision.zod";
 export const instanceStatusRevisionMin = 0;
 export const instanceStatusRevisionMax = 9007199254740991;
 
+export const instanceStatusRestrictedMin = 0;
+export const instanceStatusRestrictedMax = 9007199254740991;
+
 export const instanceStatusReleaseDigestRegExp = new RegExp("^[0-9a-f]{64}$");
 export const instanceStatusReleaseSequenceMin = -9007199254740991;
 export const instanceStatusReleaseSequenceMax = 9007199254740991;
@@ -73,6 +76,13 @@ export const instanceStatusRecoveryLostItemUntilRegExp = new RegExp(
 export const InstanceStatus = zod.object({
   instance: zod.string(),
   revision: zod.int().min(instanceStatusRevisionMin).max(instanceStatusRevisionMax),
+  restricted: zod
+    .int()
+    .min(instanceStatusRestrictedMin)
+    .max(instanceStatusRestrictedMax)
+    .describe(
+      "The revision that took a use of data away last. Whoever keeps answers drops them when it moves",
+    ),
   release: zod
     .object({
       digest: zod.string().regex(instanceStatusReleaseDigestRegExp),
