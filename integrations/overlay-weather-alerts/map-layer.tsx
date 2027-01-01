@@ -39,10 +39,17 @@ type AlertCollection = GeoJSON.FeatureCollection & { sources?: unknown };
 
 const NO_ALERTS: AlertCollection = { type: "FeatureCollection", features: [] };
 
-/** An absent or unreadable expiry leaves the feed's own time limit in force. */
+/**
+ * When the alert ends: by its publisher's word or, where that is sooner, by the
+ * time it may be shown without a newer answer. Neither readable leaves the
+ * feed's own time limit in force.
+ */
 function alertExpiry(properties: GeoJSON.GeoJsonProperties): number {
-  const expires: unknown = properties?.expires;
-  return typeof expires === "string" ? Date.parse(expires) : NaN;
+  const ends = [properties?.expires, properties?.expiresAt].flatMap((value: unknown) => {
+    const end = typeof value === "string" ? Date.parse(value) : NaN;
+    return Number.isFinite(end) ? [end] : [];
+  });
+  return ends.length > 0 ? Math.min(...ends) : NaN;
 }
 
 export const SEVERITY_COLORS: Record<string, string> = {

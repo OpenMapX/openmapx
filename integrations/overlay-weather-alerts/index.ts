@@ -31,6 +31,8 @@ export interface NormalizedFeature {
     instruction: string | null;
     onset: string | null;
     expires: string | null;
+    /** From then on the alert may not be shown without a newer answer, whatever it states itself. */
+    expiresAt?: string;
     areaDesc: string;
     /** The feed id of the alert's first source. */
     source: string;
@@ -70,6 +72,7 @@ export function alertToFeature(alert: HazardAlert): NormalizedFeature {
       instruction: alert.instruction ?? null,
       onset: alert.onset ?? alert.effective ?? alert.sent,
       expires: alert.expires ?? null,
+      ...(alert.expiresAt ? { expiresAt: alert.expiresAt } : {}),
       areaDesc: alert.areaDescription ?? "",
       source: alert.sources[0] ?? "",
       sourceUrl: alert.web ?? null,

@@ -2634,6 +2634,9 @@
           "expires?": {
             "signature": "string | undefined"
           },
+          "expiresAt?": {
+            "signature": "string | undefined"
+          },
           "geometry": {
             "signature": "Geometry"
           },
@@ -2750,6 +2753,9 @@
           },
           "ended": {
             "signature": "boolean"
+          },
+          "expiresAt?": {
+            "signature": "string | undefined"
           },
           "feltReports?": {
             "signature": "number | undefined"

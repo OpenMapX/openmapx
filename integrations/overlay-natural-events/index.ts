@@ -60,6 +60,8 @@ export interface NaturalEventFeature {
     /** The feed id of the hazard's first source. */
     source: string;
     sources: string[];
+    /** From then on the event may not be shown without a newer answer. */
+    expiresAt?: string;
     contributors?: readonly Attribution[];
   };
 }
@@ -107,6 +109,7 @@ export function hazardToFeature(hazard: NaturalHazard): NaturalEventFeature | nu
       sourceUrl: hazard.detailUrl ?? null,
       source: hazard.sources[0] ?? "",
       sources: hazard.sources,
+      ...(hazard.expiresAt ? { expiresAt: hazard.expiresAt } : {}),
       ...(hazard.contributors === undefined
         ? {}
         : { contributors: snapshotContributors(hazard.contributors) }),

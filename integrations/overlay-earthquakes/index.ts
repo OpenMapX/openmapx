@@ -45,6 +45,8 @@ interface EarthquakeFeature {
     /** 1 for a large event in an oceanic region (not a warning), else 0. */
     tsunami: number;
     sources: string[];
+    /** From then on the event may not be shown without a newer answer. */
+    expiresAt?: string;
     contributors?: readonly Attribution[];
   };
 }
@@ -125,6 +127,7 @@ export function hazardToFeature(hazard: NaturalHazard): EarthquakeFeature | null
       alert: hazard.severity?.declared ?? null,
       tsunami: hazard.tsunamiFlag ? 1 : 0,
       sources: hazard.sources,
+      ...(hazard.expiresAt ? { expiresAt: hazard.expiresAt } : {}),
       ...(hazard.contributors === undefined
         ? {}
         : { contributors: snapshotContributors(hazard.contributors) }),

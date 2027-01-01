@@ -29,6 +29,8 @@ export interface HazardAlert extends ContributingRecord {
   effective?: string;
   onset?: string;
   expires?: string;
+  /** From this instant of the server's clock on it may not be shown without a newer answer. */
+  expiresAt?: string;
   senderName?: string;
   web?: string;
   sources: string[];
@@ -65,6 +67,8 @@ export interface NaturalHazard extends ContributingRecord {
   end?: string;
   ended: boolean;
   updatedAt?: string;
+  /** From this instant of the server's clock on it may not be shown without a newer answer. */
+  expiresAt?: string;
   severity?: {
     /** `none`: the publisher states it has no impact. */
     label: "none" | "minor" | "moderate" | "major" | "critical" | "unknown";

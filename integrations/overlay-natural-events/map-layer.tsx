@@ -18,6 +18,7 @@ import {
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
+import { useFeaturesUntilDeadline } from "@/integration-api/overlay/useFeaturesUntilDeadline";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -152,6 +153,18 @@ export function NaturalEventLayer() {
     visible: layerVisible,
   });
 
+  const showEvents = useFeaturesUntilDeadline(
+    layerVisible,
+    useCallback(
+      (data: GeoJSON.FeatureCollection) => {
+        setEventCount(data.features.length);
+        publishGeoJson([{ sourceId: SOURCE_ID, data }]);
+      },
+      [publishGeoJson, setEventCount],
+    ),
+    popup.close,
+  );
+
   const fetchEvents = useCallback(async () => {
     const map = mapRef.current;
     if (!map) return;
@@ -173,13 +186,12 @@ export function NaturalEventLayer() {
       const data = await res.json();
       if (!request.isCurrent()) return;
       setUnavailable(false);
-      setEventCount(data.features?.length ?? 0);
       setLastUpdated(Date.now());
 
       const captured = captureHazardFeatures(data, resolveContributors, (feature) =>
         Array.isArray(feature.properties?.sources) ? feature.properties.sources : [],
       );
-      publishGeoJson([{ sourceId: SOURCE_ID, data: captured }]);
+      showEvents(captured);
     } catch {
       // A network failure leaves the layer as it was; an aborted request says nothing.
       if (request.isCurrent()) setUnavailable(true);
@@ -193,9 +205,8 @@ export function NaturalEventLayer() {
     locale,
     mapRef,
     days,
-    publishGeoJson,
+    showEvents,
     setLoading,
-    setEventCount,
     setLastUpdated,
     setUnavailable,
   ]);
