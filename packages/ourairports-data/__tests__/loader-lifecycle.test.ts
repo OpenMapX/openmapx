@@ -84,6 +84,25 @@ describe("OurAirports background load", () => {
     });
   });
 
+  it("loads as soon as an administrator approves the source, but lets a failing one rest", async () => {
+    let answer = (_file: string): unknown => {
+      throw Object.assign(new Error("refused"), { code: "HTTP_DESTINATION_REFUSED" });
+    };
+    const http = csvClient((_req, file) => answer(file));
+    loader.startBackgroundLoad(http, log);
+    expect(await loader.getStore(log)).toBeNull();
+
+    answer = () => httpStatus(503);
+    expect(await loader.getStore(log)).toBeNull();
+    const calls = http.calls.length;
+    expect(await loader.getStore(log)).toBeNull();
+    expect(http.calls).toHaveLength(calls);
+
+    vi.setSystemTime(Date.now() + 61 * 60 * 1000);
+    answer = (file) => ({ status: 200, headers: {}, body: CSV[file] });
+    expect((await loader.getStore(log))?.byIata.has("FRA")).toBe(true);
+  });
+
   it("revalidates with the same generation's validators and starts afresh after a reload", async () => {
     let first = true;
     const http = csvClient((req, file) => {

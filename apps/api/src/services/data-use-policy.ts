@@ -10,6 +10,7 @@ import {
 } from "./provider-access";
 import {
   decideProvider,
+  deliveringSource,
   missingAccounts,
   operationReceipt,
   publicReason,
@@ -237,7 +238,7 @@ function reviewCatalog(needed?: Set<string>, bindings?: Bindings) {
     }
     if (!owner.isBuiltIn && owner.manifest.runtimeDataSources) continue;
     for (const ds of owner.manifest.dataSources ?? []) {
-      if (!localOrLink(owner, ds)) {
+      if (!localOrLink(owner, ds) && deliveringSource(ds.sourceId) === ds.sourceId) {
         const id = sourceApprovalId(binding, ds.sourceId);
         add(id, id === ds.sourceId ? ds : [binding?.identity, ds]);
       }
@@ -364,7 +365,9 @@ export function providerSettingsPreview(
       const id = sourceApprovalId(binding, ds.sourceId);
       const bound = binding?.sourceId === ds.sourceId;
       const code = catalog.get(id);
-      if (!code || localOrLink(owner, ds)) continue;
+      // A supplier follows the service that delivers its data. There is nothing to approve.
+      if (!code || localOrLink(owner, ds) || deliveringSource(ds.sourceId) !== ds.sourceId)
+        continue;
       const result = sourceDecision(owner, ds, policy, selection, id);
       const operation = {
         integration: owner.id,
@@ -506,7 +509,7 @@ function requestRestrictions(
       ) {
         providerExclusions.add(ds.sourceId);
       } else if (
-        absent.get(owner.id)?.has(ds.sourceId) ||
+        absent.get(owner.id)?.has(deliveringSource(ds.sourceId)) ||
         (owner.isBuiltIn === false && binding?.sourceId !== ds.sourceId) ||
         (owner.isBuiltIn && !supportsOperation(owner.id, ds.sourceId))
       ) {

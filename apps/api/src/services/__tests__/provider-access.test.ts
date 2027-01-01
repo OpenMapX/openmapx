@@ -445,6 +445,29 @@ it.each([
     "https://open-landmarks.benmaps.fr/api/v1/preview.json",
   ],
   ["transit-irail", "irail", "https://api.irail.be/v1/stations?format=json&lang=en"],
+  ["transit-tfl", "tfl", "https://api.tfl.gov.uk/StopPoint?lat=51.5&lon=-0.1&radius=500&app_key=k"],
+  [
+    "geocoding-db-ris",
+    "db-ris-stations",
+    "https://apis.deutschebahn.com/db/apis/ris-stations/v1/stop-places/by-name/Berlin%20Hbf?limit=6",
+  ],
+  ["geocoding-entur", "entur-geocoder", "https://api.entur.io/geocoder/v3/autocomplete?q=Oslo"],
+  ["transit-entur", "entur-geocoder", "https://api.entur.io/geocoder/v3/autocomplete?q=Oslo"],
+  [
+    "transit-entur",
+    "entur-nsr",
+    "https://api.entur.io/stop-places/v1/read/stop-places/NSR%3AStopPlace%3A337",
+  ],
+  [
+    "knowledge-ourairports",
+    "ourairports",
+    "https://davidmegginson.github.io/ourairports-data/airports.csv",
+  ],
+  [
+    "overlay-ourairports",
+    "ourairports",
+    "https://davidmegginson.github.io/ourairports-data/navaids.csv",
+  ],
   ["transit-mbta", "mbta", "https://api-v3.mbta.com/predictions?filter[stop]=place-sstat"],
   ["transit-transitland", "transitland", "https://transit.land/api/v2/rest/stops"],
   [

@@ -287,8 +287,38 @@ export function reviewedRead(id: string, source: string, url: URL) {
 const wikipediaReaders = new Set(["knowledge-wikipedia", "knowledge-wikidata"]);
 const summaryPath = /^\/api\/rest_v1\/page\/summary\/[^/]+$/;
 
+const ourAirportsFiles =
+  /^\/ourairports-data\/(airports|runways|airport-frequencies|navaids)\.csv$/;
+
 // Each row belongs to a specific consumer, even when two operations share an account.
 const sharedReads: [string, string, string, RegExp][] = [
+  [
+    "transit-tfl",
+    "tfl",
+    "api.tfl.gov.uk",
+    /^\/(StopPoint(\/Search\/[^/]+|\/[^/]+(\/(Arrivals|Disruption))?)?|Line\/[^/]+\/(Status|Route\/Sequence\/(inbound|outbound)))$/,
+  ],
+  [
+    "geocoding-db-ris",
+    "db-ris-stations",
+    "apis.deutschebahn.com",
+    /^\/db\/apis\/ris-stations\/v1\/(stop-places\/(by-name\/[^/]+|by-position|\d+)|(platforms|connecting-times)\/\d+|local-services\/by-key)$/,
+  ],
+  ["knowledge-ourairports", "ourairports", "davidmegginson.github.io", ourAirportsFiles],
+  ["overlay-ourairports", "ourairports", "davidmegginson.github.io", ourAirportsFiles],
+  [
+    "geocoding-entur",
+    "entur-geocoder",
+    "api.entur.io",
+    /^\/geocoder\/v3\/(autocomplete|reverse|place)$/,
+  ],
+  ["transit-entur", "entur-geocoder", "api.entur.io", /^\/geocoder\/v3\/autocomplete$/],
+  [
+    "transit-entur",
+    "entur-nsr",
+    "api.entur.io",
+    /^\/stop-places\/v1\/read\/(stop-places\/[^/]+(\/(children|parkings))?|quays\/[^/]+(\/stop-place)?|(fare-zones|topographic-places)\/[^/]+)$/,
+  ],
   ["transit-irail", "irail", "api.irail.be", /^\/v1\/(stations|liveboard|connections|vehicle)$/],
   [
     "transit-mbta",
@@ -387,6 +417,44 @@ const sharedReads: [string, string, string, RegExp][] = [
   ],
 ];
 
+// Queries that a publisher only takes as a request body. Each address is exact.
+const reviewedQueries: [string, string, string][] = [
+  ["transit-entur", "entur-journey-planner", "https://api.entur.io/journey-planner/v3/graphql"],
+  ["transit-entur", "entur-vehicles", "https://api.entur.io/realtime/v2/vehicles/graphql"],
+  [
+    "live-transit-entur",
+    "entur-live-situations",
+    "https://api.entur.io/journey-planner/v3/graphql",
+  ],
+  [
+    "live-transit-entur",
+    "entur-live-vehicles",
+    "https://api.entur.io/realtime/v2/vehicles/graphql",
+  ],
+];
+export function reviewedQuery(id: string, source: string, url: URL) {
+  return queryRules(id, source).includes(url.href);
+}
+function queryRules(id: string, source: string) {
+  return reviewedQueries
+    .filter(([owner, product]) => owner === id && product === source)
+    .map(([, , address]) => address);
+}
+
+// Suppliers whose records another source's service returns. They are credited
+// with each result and never contacted, so that service's approval covers them.
+const suppliedThrough = new Map([
+  ["entur-geocoder-nsr", "entur-geocoder"],
+  ["entur-geocoder-osm", "entur-geocoder"],
+  ["entur-geocoder-kartverket-addresses", "entur-geocoder"],
+  ["entur-geocoder-kartverket-place-names", "entur-geocoder"],
+  ["entur-geocoder-custom-poi", "entur-geocoder"],
+]);
+/** The source whose service delivers this one's data: itself, unless it is only a supplier. */
+export function deliveringSource(source: string) {
+  return suppliedThrough.get(source) ?? source;
+}
+
 function readRules(id: string, source: string): [string, RegExp][] {
   const rule = Object.hasOwn(readPaths, source) ? readPaths[source] : undefined;
   if (rule && rule[0] === id) return [[rule[1], rule[2]]];
@@ -401,6 +469,7 @@ const reservedHosts = new Set([
   ...feeds.map(({ host }) => host),
   ...Object.values(readPaths).map(([, host]) => host),
   ...sharedReads.map(([, , host]) => host),
+  ...reviewedQueries.map(([, , address]) => new URL(address).hostname),
   "api.liteapi.travel",
 ]);
 export function reservedProviderDestination(url: URL) {
@@ -424,14 +493,15 @@ export function operationReceipt(id: string, source: string) {
   if (feed) return feed.owners.includes(id) ? feed : undefined;
   if (source === "wikipedia" && wikipediaReaders.has(id))
     return ["language.wikipedia.org", summaryPath.source];
-  const rows = readRules(id, source);
-  if (rows.length) return rows.map(([host, pattern]) => [host, pattern.source]);
-  return undefined;
+  const rows = readRules(id, source).map(([host, pattern]) => [host, pattern.source]);
+  const queries = queryRules(id, source).map((address) => ["POST", address]);
+  return rows.length || queries.length ? [...rows, ...queries] : undefined;
 }
 
 // Dedicated guards validate methods, credentials and products in allowProviderRequest.
 // A manifest credit by itself has no corresponding hosted operation.
-export function supportsOperation(id: string, source: string) {
+export function supportsOperation(id: string, credited: string): boolean {
+  const source = deliveringSource(credited);
   if (source === "transitous") return Object.hasOwn(transitPaths, id);
   if (paidOperation(id)?.source === source) return true;
   if (source === "maptiler") return id === "geocoding-maptiler";
@@ -450,6 +520,8 @@ const accountFields = new Map<string, string[]>([
   ["liteapi", ["liteApiKey"]],
   ["mangrove-signer", ["signerClientId", "signerRedirectUri"]],
   ["openweathermap", ["apiKey"]],
+  ["tfl", ["apiKey"]],
+  ["db-ris-stations", ["clientId", "apiKey"]],
 ]);
 
 export function missingAccounts(

@@ -6,6 +6,7 @@ import {
   decideProvider,
   feedDefinition,
   matchFeed,
+  reviewedQuery,
   reviewedRead,
   transitPaths,
 } from "./provider-operations";
@@ -262,7 +263,8 @@ export function allowProviderRequest(
         ((read && url.pathname === "/v3.0/data/hotels") ||
           (request.method === "POST" && url.pathname === "/v3.0/hotels/rates"))
       );
-    return read && reviewedRead(id, ds.sourceId, url);
+    if (read) return reviewedRead(id, ds.sourceId, url);
+    return request.method === "POST" && reviewedQuery(id, ds.sourceId, url);
   });
   return (
     known.length > 0 &&

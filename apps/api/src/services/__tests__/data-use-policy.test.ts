@@ -86,6 +86,39 @@ it("reports effective feed permission separately from a saved approval", async (
   }
 });
 
+it("lets a supplier follow the approval of the service that returns its data", async () => {
+  const owner = {
+    id: "geocoding-entur",
+    isBuiltIn: true,
+    enabled: true,
+    manifest: {
+      dataSources: [
+        { sourceId: "entur-geocoder", commercialUse: "yes" },
+        { sourceId: "entur-geocoder-nsr", commercialUse: "yes" },
+        { sourceId: "entur-geocoder-osm", commercialUse: "yes" },
+      ],
+    },
+  };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  const { choices } = providerSettingsPreview({});
+  expect(choices.map(({ id }) => id)).toEqual(["entur-geocoder"]);
+  dbRowsMock.mockReturnValue([{ key: "dataUse.localQueriesOnly", value: false }]);
+  await refreshDataUsePolicy();
+  expect([...(await getProviderSourceExclusions())].sort()).toEqual([
+    "entur-geocoder",
+    "entur-geocoder-nsr",
+    "entur-geocoder-osm",
+  ]);
+  dbRowsMock.mockReturnValue([
+    { key: "dataUse.localQueriesOnly", value: false },
+    { key: "dataUse.approvedSources", value: choices[0]?.code },
+  ]);
+  invalidateDataUsePolicy();
+  await refreshDataUsePolicy();
+  expect((await getProviderSourceExclusions()).size).toBe(0);
+  expect((await getGatedIntegrationIds()).size).toBe(0);
+});
+
 it("does not offer an unreviewed host as an effective recipient", async () => {
   const owner = {
     id: "unknown-client",
