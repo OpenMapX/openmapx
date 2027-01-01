@@ -1,11 +1,11 @@
 {
   "name": "Mapillary Street-Level Imagery",
-  "description": "Street-level imagery and navigation",
+  "description": "Browse Mapillary street imagery",
   "dataSources": {
     "mapillary": {
       "purpose": "Street-level imagery. Coverage tiles, image metadata and the imagery itself are all fetched by the OpenMapX server; your browser never contacts Mapillary or Meta.",
       "dataSent": "Only the OpenMapX server contacts Mapillary, sending the map area being viewed and the identifier of any image opened. Your IP address and browser details are not exposed to Mapillary/Meta.",
-      "dataReceived": "Nearest image ID, image metadata and navigation links, vector tiles (sequence lines + image points), and panoramic imagery."
+      "dataReceived": "Capture locations and times, photographer usernames, sequences, coverage tiles, photos and panoramas."
     }
   }
 }

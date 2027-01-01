@@ -53,7 +53,7 @@ const registrationDefinitions: SubjectDataRegistration[] = [
     recipients: [
       { id: "openmapx-controller", roleCode: "controller", country: "DE" },
       { id: "openstreetmap", roleCode: "independent-controller" },
-      { id: "mapillary", roleCode: "independent-controller", country: "US" },
+      { id: "mapillary", roleCode: "independent-controller" },
     ],
     article15: "include",
     portability: { decision: "exclude", reasonCode: "credential-material" },

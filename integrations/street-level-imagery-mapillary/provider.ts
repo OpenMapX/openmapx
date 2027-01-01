@@ -13,7 +13,7 @@ import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 
 const GRAPH = "https://graph.mapillary.com";
 const FIELDS =
-  "id,computed_geometry,compass_angle,camera_type,captured_at,sequence,thumb_1024_url,thumb_2048_url,thumb_original_url";
+  "id,creator,computed_geometry,compass_angle,camera_type,captured_at,sequence,thumb_1024_url,thumb_2048_url,thumb_original_url";
 // Mapillary's /images endpoint rejects anything wider than ~0.0002 deg per side.
 const NEAREST_DELTAS = [0.0001, 0.00015, 0.0002];
 /**
@@ -26,6 +26,7 @@ const PANO_CAMERA_TYPES = new Set(["spherical", "equirectangular"]);
 
 interface GraphImage {
   id: string;
+  creator?: { username?: string };
   computed_geometry?: { type: "Point"; coordinates: [number, number] };
   geometry?: { type: "Point"; coordinates: [number, number] };
   compass_angle?: number;
@@ -53,6 +54,7 @@ export function graphImageToStreetLevelImage(
 
   return {
     id: raw.id,
+    author: raw.creator?.username?.trim() || undefined,
     providerId,
     lngLat: coordinatesOf(raw),
     heading: raw.compass_angle,

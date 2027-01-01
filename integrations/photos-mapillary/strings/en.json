@@ -4,7 +4,7 @@
   "dataSources": {
     "mapillary": {
       "purpose": "Street-level photos near a place for the place detail panel",
-      "dataSent": "Bounding box coordinates (~660 m around point), result limit",
+      "dataSent": "The server sends the area around the place and the requested number of results.",
       "dataReceived": "Images with id, coordinates, thumbnail URLs, capture timestamp, creator username"
     }
   }

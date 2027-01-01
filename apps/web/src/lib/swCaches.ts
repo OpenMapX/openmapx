@@ -49,7 +49,7 @@ export const LEGACY_DEFAULT_CACHES = [
 
 /** The app's own images and icon font, which every build copies from `public/`. */
 export function isPublicAssetPath(pathname: string): boolean {
-  return /^\/(?:(?:attribution|fonts|globe|icons)\/[A-Za-z0-9._/-]{1,128}|(?:osm|mapillary)-logo\.svg|favicon\.ico)$/.test(
+  return /^\/(?:(?:attribution|fonts|globe|icons)\/[A-Za-z0-9._/-]{1,128}|osm-logo\.svg|mapillary-logo\.png|favicon\.ico)$/.test(
     pathname,
   );
 }

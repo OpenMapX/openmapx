@@ -1,11 +1,11 @@
 {
   "name": "Mapillary-Straßenansicht",
-  "description": "Straßenansichtsbilder von Mapillary",
+  "description": "Straßenansichten von Mapillary durchsuchen",
   "dataSources": {
     "mapillary": {
       "purpose": "Straßenansichten. Kacheln, Bild-Metadaten und die Bilder selbst werden vom OpenMapX-Server geladen; Ihr Browser kontaktiert Mapillary oder Meta nie direkt.",
       "dataSent": "Nur der OpenMapX-Server kontaktiert Mapillary und übermittelt den betrachteten Kartenausschnitt sowie die ID eines geöffneten Bildes. Ihre IP-Adresse und Browserdaten werden Mapillary/Meta nicht offengelegt.",
-      "dataReceived": "Nächstgelegene Bild-ID, Bild-Metadaten und Navigationslinks, Vektorkacheln (Sequenzlinien + Bildpunkte) sowie Panoramabilder."
+      "dataReceived": "Aufnahmepositionen und Zeiten, Nutzernamen der Fotografierenden, Bildfolgen, Kartenkacheln, Fotos und Panoramen."
     }
   }
 }

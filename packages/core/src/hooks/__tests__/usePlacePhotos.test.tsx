@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "../../api/client";
 import { API_ENDPOINTS } from "../../api/endpoints";
+import { useNavigationStore } from "../../stores/navigationStore";
 import { createQueryWrapper, createTestQueryClient } from "../../test/queryWrapper";
 import { usePlacePhotos } from "../usePlacePhotos";
 
@@ -26,6 +27,26 @@ describe("usePlacePhotos", () => {
     );
   });
 
+  it("isolates route stops from browsing and filters older server responses", async () => {
+    const spy = vi.spyOn(apiClient, "get").mockResolvedValue({
+      photos: [{ source: "mapillary", url: "https://example.com/a.jpg" }],
+    } as never);
+    useNavigationStore.setState({ status: "rerouting" });
+    try {
+      const { result, unmount } = renderHook(() => usePlacePhotos(52.5, 13.4), {
+        wrapper: createQueryWrapper(),
+      });
+      await waitFor(() => expect(result.current.data).toEqual([]));
+      expect(spy).toHaveBeenCalledWith(
+        API_ENDPOINTS.photos,
+        expect.objectContaining({ navigation: "true" }),
+        expect.anything(),
+      );
+      unmount();
+    } finally {
+      useNavigationStore.setState({ status: "idle" });
+    }
+  });
   it("sends only lat/lng when no options are provided", async () => {
     const spy = vi.spyOn(apiClient, "get").mockResolvedValue({ photos: [] } as never);
 

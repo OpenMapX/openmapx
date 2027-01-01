@@ -29,7 +29,7 @@ export default function PrivacyContent(props: PolicyProps) {
         Datenschutzerklärung
       </Typography>
       <Typography variant="body2" sx={{ color: "text.secondary", mb: 4 }}>
-        Zuletzt aktualisiert: 28. Dezember 2026
+        Zuletzt aktualisiert: 1. Januar 2027
       </Typography>
       <Section title={T.controller}>
         <Contact legal={legal} locale="de" />
@@ -125,10 +125,14 @@ export default function PrivacyContent(props: PolicyProps) {
           <Link href="https://osmfoundation.org/wiki/Privacy_Policy">
             OpenStreetMap (Vereinigtes Königreich)
           </Link>{" "}
-          oder <Link href="https://www.mapillary.com/privacy">Mapillary (Meta, USA)</Link> öffnet,
-          soweit verfügbar, den jeweiligen Anbieter im Browser. Er sieht Verbindungsdaten und
-          Berechtigungsanfrage. Wir erhalten eine Kennung und öffentliche Profildaten wie Name und
-          Bild, erzeugen eine interne Platzhalteradresse und speichern die Zugriffstoken
+          oder{" "}
+          <Link href="https://www.mapillary.com/privacy">
+            Mapillary (Meta Platforms Ireland, bei Wohnsitz im Vereinigten Königreich oder in
+            Südkorea Meta Platforms, Inc.)
+          </Link>{" "}
+          öffnet, soweit verfügbar, den jeweiligen Anbieter im Browser. Er sieht Verbindungsdaten
+          und Berechtigungsanfrage. Wir erhalten eine Kennung und öffentliche Profildaten wie Name
+          und Bild, erzeugen eine interne Platzhalteradresse und speichern die Zugriffstoken
           verschlüsselt, bis Sie die Verknüpfung lösen oder das Konto löschen. Die App kann einen
           zwei Minuten gültigen Einmalcode gegen eine Sitzung eintauschen.
         </p>

@@ -102,7 +102,7 @@ overrides:
   # Orval pins this maintained v4 release, including the merge/omap DoS fixes.
   # Keep this exception scoped to dev-only code generation, not runtime parsers.
   # It names no Orval version, so an Orval update keeps the v4 it imports.
-  "orval>js-yaml": "4.3.3" # GHSA-2xrw-5p2q-h55j
+  "orval>js-yaml": "4.3.3"
   # Expo's Jest environment still brings in jsdom 26 and its types. Both
   # request parse5 7, which has no release with the fix for GHSA-wp8c-jm64-5g84.
   "parse5@7": "^8.1.1"

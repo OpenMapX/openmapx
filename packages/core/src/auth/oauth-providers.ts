@@ -13,6 +13,6 @@ export const oauthProviders: OAuthProviderMeta[] = [
   {
     providerId: "mapillary",
     name: "Mapillary",
-    icon: "/mapillary-logo.svg",
+    icon: "/mapillary-logo.png",
   },
 ];
