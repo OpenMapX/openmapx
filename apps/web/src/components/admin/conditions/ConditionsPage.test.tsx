@@ -1065,8 +1065,8 @@ describe("an answer that is lost", () => {
     expect(await within(dialog).findByText("The outcome is unknown")).toBeVisible();
     expect(button("Apply", within(dialog))).toBeDisabled();
 
-    // The service finds an apply by its preview. It is asked as often as it takes.
-    const look = `GET /attempts/${sample.DIGESTS.preview}`;
+    // The service finds this attempt by its own name. It is asked as often as it takes.
+    const look = attempted("POST", "/apply");
     replies[look] = () => failure(502, "CONDITIONS_UNREACHABLE");
     await user.click(button("Look up the result", within(dialog)));
     expect(await within(dialog).findByText(/cannot be asked right now/)).toBeVisible();
@@ -1085,22 +1085,22 @@ describe("an answer that is lost", () => {
     expect(requests("POST", "/apply")).toHaveLength(1);
   });
 
-  it("may be applied again once the service says that no decision came of it", async () => {
+  it("keeps the original request when retrying after an empty lookup", async () => {
     const user = userEvent.setup();
     const dialog = await reviewFeed(user);
     await accept(user, dialog);
     replies["POST /apply"] = () => failure(502, "CONDITIONS_UNCERTAIN");
     await user.click(button("Apply", within(dialog)));
-    replies[`GET /attempts/${sample.DIGESTS.preview}`] = () => Response.json({ state: "none" });
+    replies[attempted("POST", "/apply")] = () => Response.json({ state: "none" });
     await user.click(await within(dialog).findByRole("button", { name: "Look up the result" }));
-    expect(await within(dialog).findByText("No decision came of it")).toBeVisible();
+    expect(await within(dialog).findByText("No decision is visible yet")).toBeVisible();
     replies["POST /apply"] = () => Response.json(sample.decisions[0]);
     await user.click(button("Apply", within(dialog)));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Applied at revision 12"));
     const [first, second] = requests("POST", "/apply").map(
       ({ body }) => (body as { request: string }).request,
     );
-    expect(first).not.toBe(second);
+    expect(second).toBe(first);
   });
 
   type User = ReturnType<typeof userEvent.setup>;
@@ -1210,6 +1210,30 @@ describe("an answer that is lost", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     },
   );
+
+  it("keeps an unresolved attempt in sight and blocks a second write after closing", async () => {
+    const user = userEvent.setup();
+    const dialog = await reviewFeed(user);
+    await accept(user, dialog);
+    replies["POST /apply"] = () => failure(502, "CONDITIONS_UNCERTAIN");
+    await user.click(button("Apply", within(dialog)));
+    await within(dialog).findByText("The outcome is unknown");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      await screen.findByText(/Review and approve feeds: The outcome is unknown/),
+    ).toBeVisible();
+    await user.click(button("Review and approve (1)"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    replies[attempted("POST", "/apply")] = () => Response.json({ state: "none" });
+    await user.click(button("Look up the result"));
+    expect(await screen.findByText(/No decision is visible yet/)).toBeVisible();
+    replies[attempted("POST", "/apply")] = () =>
+      Response.json({ state: "decided", decision: sample.decisions[0] });
+    await user.click(button("Look again"));
+    expect(await screen.findByText(/revision 12/i)).toBeVisible();
+    expect(requests("POST", "/apply")).toHaveLength(1);
+  });
 
   it("stays in sight after the dialog was closed, until somebody found out", async () => {
     const user = userEvent.setup();

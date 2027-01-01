@@ -6,7 +6,11 @@ import Stack from "@mui/material/Stack";
 import type { ConditionsDecision, ConditionsPreviewBody } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
-import { type LostAnswer, useConditionsAction } from "@/lib/admin/conditionsAdmin";
+import {
+  type LostAnswer,
+  UnresolvedConditionsWrite,
+  useConditionsAction,
+} from "@/lib/admin/conditionsAdmin";
 import { useAdminToast } from "../shared/AdminToast";
 import { ChangeReviewDialog } from "./ChangeReviewDialog";
 import { decisionReasons } from "./conditionsDecision";
@@ -17,7 +21,6 @@ import { type ConditionsActionRequest, ReasonDialog } from "./ReasonDialog";
 interface OpenAttempt {
   title: string;
   lost: LostAnswer;
-  recorded: boolean;
 }
 interface ConditionsActions {
   /** Shows what a change comes to and applies exactly that. */
@@ -25,7 +28,7 @@ interface ConditionsActions {
   /** Asks for a reason and runs an action that needs no preview. */
   act: (request: ConditionsActionRequest) => void;
   /** Keeps an attempt in sight whose dialog closes while its outcome is unknown. */
-  leave: (title: string, lost: LostAnswer | null, recorded?: boolean) => void;
+  leave: (title: string, lost: LostAnswer | null) => void;
 }
 const ActionsContext = createContext<ConditionsActions | null>(null);
 
@@ -53,7 +56,6 @@ function LeftAttempt({ attempt, onDone }: { attempt: OpenAttempt; onDone: () => 
     <LostAnswerAlert
       lost={lost}
       title={attempt.title}
-      recorded={attempt.recorded}
       pending={pending}
       failed={error !== null}
       onLookUp={() => void lookUp(setDecision)}
@@ -77,21 +79,23 @@ export function ConditionsActionsProvider({ children }: { children: ReactNode })
     [],
   );
   const leave = useCallback<ConditionsActions["leave"]>(
-    (title, lost, recorded = true) => {
-      if (!lost || lost.state === "none") return;
+    (title, lost) => {
+      if (!lost) return;
       forget(lost.key);
-      setLeft((all) => [...all, { title, lost, recorded }]);
+      setLeft((all) => [...all, { title, lost }]);
     },
     [forget],
   );
   const actions = useMemo<ConditionsActions>(
     () => ({
       review: (title, body) =>
-        setReview((current) => ({ id: (current?.id ?? 0) + 1, title, body })),
-      act: setAction,
+        !left.length && setReview((current) => ({ id: (current?.id ?? 0) + 1, title, body })),
+      act: (request) => {
+        if (!left.length) setAction(request);
+      },
       leave,
     }),
-    [leave],
+    [leave, left.length],
   );
   return (
     <ActionsContext.Provider value={actions}>
@@ -106,7 +110,9 @@ export function ConditionsActionsProvider({ children }: { children: ReactNode })
           ))}
         </Stack>
       )}
-      {children}
+      <UnresolvedConditionsWrite.Provider value={left.length > 0}>
+        {children}
+      </UnresolvedConditionsWrite.Provider>
       {review && (
         <ChangeReviewDialog
           key={review.id}
@@ -122,7 +128,7 @@ export function ConditionsActionsProvider({ children }: { children: ReactNode })
         <ReasonDialog
           request={action}
           onClose={(lost) => {
-            leave(action.title, lost, action.recorded);
+            leave(action.title, lost);
             setAction(null);
           }}
           onDone={(message) => showToast(message)}

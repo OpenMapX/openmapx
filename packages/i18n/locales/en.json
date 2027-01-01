@@ -5948,8 +5948,9 @@
       "nothing": "{setting, select, outputs {Everything} uses {Everything} cadence {The feed’s own} perMinute {The publisher’s limit} databaseBytes {No limit} databaseWritesPerDay {No limit} deviceWritesPerDay {No limit} downloadPerDay {No limit} reserveBytes {A tenth of the database size} area {No area} digest {None} previous {None} definition {None} other {Not set}}"
     },
     "lost": {
-      "title": "{recorded, select, false {{state, select, running {The service is still working on it} none {It is over} other {The answer was lost}}} other {{state, select, running {The service is still working on it} none {No decision came of it} other {The outcome is unknown}}}}",
-      "text": "{recorded, select, false {{state, select, running {Look again in a minute.} none {What it received stands in the table of releases. You can try again.} other {It may have taken effect. Look up what came of it before you try again.}}} other {{state, select, running {Nothing new can be sent meanwhile. Look again in a minute.} none {The service has no record of it and is not working on it. You can try again.} other {The answer was lost, so this may be in force. Look up the result. Until then nothing new can be sent.}}}}",
+      "title": "{state, select, running {The service is still working on it} none {No decision is visible yet} other {The outcome is unknown}}",
+      "text": "{state, select, running {Nothing new can be sent meanwhile. Look again in a minute.} none {The request may still arrive. Look again or retry the same action with the same details in the original dialog. If you closed it, check the service and its decisions before starting another action.} other {The answer was lost, so this may be in force. Look up the result before making another change.}}",
+      "checked": "I checked the service and its decisions",
       "lookUp": "Look up the result",
       "lookAgain": "Look again",
       "lookedUp": "Last looked at {time}",

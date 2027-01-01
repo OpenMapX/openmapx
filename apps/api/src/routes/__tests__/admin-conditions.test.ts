@@ -468,9 +468,11 @@ describe("changes", () => {
     const response = await send(at("applyConditionsChange"));
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ outcome: "committed", actorName: "Test Admin" });
+    const sent = JSON.parse(received[0]?.body.toString() ?? "null");
+    expect(sent.request).toMatch(/^[a-z0-9-]{16,63}$/);
     expect(received.map(({ request }) => request.url)).toEqual([
       "/admin/v1/apply",
-      `/admin/v1/attempts/${sample.DIGESTS.preview}`,
+      `/admin/v1/attempts/${sent.request}`,
     ]);
   });
 

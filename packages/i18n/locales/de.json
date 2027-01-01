@@ -5948,8 +5948,9 @@
       "nothing": "{setting, select, outputs {Alles} uses {Alles} cadence {Der des Feeds} perMinute {Das Limit des Herausgebers} databaseBytes {Keine Grenze} databaseWritesPerDay {Keine Grenze} deviceWritesPerDay {Keine Grenze} downloadPerDay {Keine Grenze} reserveBytes {Ein Zehntel der Datenbankgröße} area {Kein Gebiet} digest {Keine} previous {Keine} definition {Keine} other {Nicht gesetzt}}"
     },
     "lost": {
-      "title": "{recorded, select, false {{state, select, running {Der Dienst arbeitet noch daran} none {Der Vorgang ist beendet} other {Die Antwort ging verloren}}} other {{state, select, running {Der Dienst arbeitet noch daran} none {Es wurde nichts entschieden} other {Das Ergebnis ist unbekannt}}}}",
-      "text": "{recorded, select, false {{state, select, running {Sieh in einer Minute noch einmal nach.} none {Was dabei empfangen wurde, steht in der Tabelle der Versionen. Du kannst es erneut versuchen.} other {Der Vorgang kann trotzdem gewirkt haben. Frage das Ergebnis ab, bevor du es erneut versuchst.}}} other {{state, select, running {Solange lässt sich nichts Neues senden. Sieh in einer Minute noch einmal nach.} none {Der Dienst hat dazu keinen Eintrag und arbeitet nicht daran. Du kannst es erneut versuchen.} other {Die Antwort ging verloren. Die Änderung kann trotzdem wirksam sein. Frage das Ergebnis ab. Bis dahin lässt sich nichts Neues senden.}}}}",
+      "title": "{state, select, running {Der Dienst arbeitet noch daran} none {Noch keine Entscheidung sichtbar} other {Das Ergebnis ist unbekannt}}",
+      "text": "{state, select, running {Bis dahin sind keine Änderungen möglich. Prüfe das Ergebnis in einer Minute erneut.} none {Die Anfrage kann noch eintreffen. Prüfe das Ergebnis erneut oder wiederhole den Vorgang im ursprünglichen Dialog mit denselben Angaben. Hast du den Dialog geschlossen, prüfe vor einer neuen Aktion den Dienst und seine Entscheidungen.} other {Die Antwort ging verloren. Die Änderung kann schon gelten. Prüfe das Ergebnis vor der nächsten Änderung.}}",
+      "checked": "Ich habe den Dienst und die Entscheidungen geprüft",
       "lookUp": "Ergebnis abfragen",
       "lookAgain": "Noch einmal nachsehen",
       "lookedUp": "Zuletzt nachgesehen um {time}",

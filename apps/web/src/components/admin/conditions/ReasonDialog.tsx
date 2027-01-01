@@ -32,8 +32,6 @@ export interface ConditionsActionRequest {
   run: (admin: ConditionsAdmin, given: { reason: string; request: string }) => Promise<string>;
   /** What to say about it by its record, where the answer was lost. */
   found: (decision: ConditionsDecision) => string;
-  /** False for what usually leaves no record, such as a check that found nothing new. */
-  recorded?: false;
   onDone?: () => void;
 }
 
@@ -91,7 +89,6 @@ export function ReasonDialog({
           {lost ? (
             <LostAnswerAlert
               lost={lost}
-              recorded={request.recorded}
               pending={pending}
               failed={error !== null}
               onLookUp={() => void lookUp(request.found).then(settle)}

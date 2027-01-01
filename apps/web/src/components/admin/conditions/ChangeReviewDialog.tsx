@@ -391,8 +391,7 @@ export function ChangeReviewDialog({
         setAttempt((value) => value + 1);
         return undefined;
       }
-      // The service finds an apply by its preview, whoever asked for it first.
-    }, preview.digest);
+    });
     if (decision) settle(decision);
   };
   const close = () => onClose(lost);

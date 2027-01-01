@@ -179,8 +179,6 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
       outcome: (answer: T) => Record<string, unknown>;
       /** The answer as the decision on record gives it; absent where it does not. */
       fromDecision?: (decision: ConditionsDecision) => T | undefined;
-      /** What the service finds the attempt by, where that is not the attempt's own name. */
-      key?: string;
       shown?: (answer: T) => Promise<T>;
     },
     run: (options: CallOptions, who: { actor: string; request: string }) => Promise<T>,
@@ -189,7 +187,7 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
     const given = { ...(request.query as object), ...(request.body as object) };
     const attempt =
       "request" in given && typeof given.request === "string" ? given.request : randomUUID();
-    const { action, targetId, target, details, outcome, fromDecision, shown, key } = audit;
+    const { action, targetId, target, details, outcome, fromDecision, shown } = audit;
     const record = (result: Record<string, unknown>, about = targetId) =>
       writeAuditLog({
         actorId: actor,
@@ -205,7 +203,7 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
           async (error: unknown) => {
             if (!(error instanceof ConditionsAdministrationError) || error.failure !== "uncertain")
               throw error;
-            const found = await conditions.getAttempt(key ?? attempt, options).catch(() => null);
+            const found = await conditions.getAttempt(attempt, options).catch(() => null);
             if (fromDecision && found?.state === "decided" && found.decision) {
               const recovered = fromDecision(found.decision);
               if (recovered !== undefined) return recovered;
@@ -377,8 +375,6 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
           ...decision,
           action: "conditions.change.apply",
           targetId: digest,
-          // The service keeps each decision under its preview, whoever asked for it first.
-          key: digest,
           details: { baseRevision: revision },
         },
         (options, who) =>

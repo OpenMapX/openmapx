@@ -12,7 +12,15 @@ import {
 } from "@openmapx/core/api-contracts";
 import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useActivityClient } from "./activityQueries";
 import { AdminDisplayError } from "./adminRequestError";
 
@@ -176,9 +184,12 @@ export function useConditionsAdmin() {
 }
 export type ConditionsAdmin = ReturnType<typeof useConditionsAdmin>;
 
+/** A dialog closed with an unresolved write. Reads, including reconciliation, stay available. */
+export const UnresolvedConditionsWrite = createContext(false);
+
 /** An attempt whose answer was lost. What came of it is unknown until the service says so. */
 export interface LostAnswer {
-  /** What the service finds it by: the name this page gave it, or the preview it applies. */
+  /** What the service finds it by: the unique name this page gave it. */
   key: string;
   /** `lost` before anybody looked. After that, what the service last said of it. */
   state: "lost" | Exclude<ConditionsAttempt["state"], "decided">;
@@ -230,27 +241,26 @@ export function useConditionsAction(earlier: LostAnswer | null = null) {
     },
     [admin, errorText],
   );
-  /**
-   * For what decides something. `action` sends the name it is given along. When
-   * its answer is lost, `lost` says so until `lookUp` finds what came of it, and
-   * whoever shows it offers no second attempt before. `key` is what the service
-   * finds it by where that is not its name.
-   */
+  const blocked = useContext(UnresolvedConditionsWrite);
+  // An empty lookup may race delivery. Keep the same name on a retry so the
+  // service can compare the operation, actor and inputs before doing any work.
   const run = useCallback(
-    <T>(action: (request: string) => Promise<T>, key?: string) => {
-      const request = attemptName();
-      setLost(null);
+    <T>(action: (request: string) => Promise<T>) => {
+      if (blocked || pending || (lost && lost.state !== "none")) return Promise.resolve(undefined);
+      const request = lost?.key ?? attemptName();
       return ask(async () => {
         try {
-          return await action(request);
+          const answer = await action(request);
+          setLost(null);
+          return answer;
         } catch (thrown) {
           if (!mayHaveDecided(thrown)) throw thrown;
-          setLost({ key: key ?? request, state: "lost" });
+          setLost({ key: request, state: "lost" });
           return undefined;
         }
       });
     },
-    [ask],
+    [ask, blocked, lost, pending],
   );
   /** Asks what came of the lost attempt. `settle` gets its decision, as `run` would have. */
   const lookUp = useCallback(
@@ -279,6 +289,6 @@ export function useConditionsAction(earlier: LostAnswer | null = null) {
     [admin.client, ask, lost],
   );
   /** Whether an earlier attempt may still take effect, so that nothing new may be sent. */
-  const open = lost !== null && lost.state !== "none";
+  const open = blocked || (lost !== null && lost.state !== "none");
   return { admin, pending, error, reset, lost, open, run, ask, lookUp };
 }
