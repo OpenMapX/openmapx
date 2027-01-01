@@ -209,7 +209,13 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
   it("refuses a stale preview and one that is blocked", async () => {
     const stale = await review(limit());
     await apply(await review(limit()));
-    expect(await apply(stale)).toMatchObject({ status: 409, body: { code: "CONDITIONS_STALE" } });
+    const request = randomUUID();
+    expect(await apply(stale, "test", request)).toMatchObject({
+      status: 409,
+      body: { code: "CONDITIONS_STALE" },
+    });
+    // The listener has reserved the name, even though it never made a decision.
+    expect((await call("GET", `/attempts/${request}`)).body).toEqual({ state: "claimed" });
 
     const blocked = await review({ feeds: { "no-such-feed": {} } });
     expect(blocked.preview.blockers).toEqual([

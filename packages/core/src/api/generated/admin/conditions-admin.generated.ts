@@ -5780,7 +5780,7 @@ export type ApplyConditionsChange503 = {
 };
 
 /**
- * decided: the recorded decision. running: local work or an unsettled activation. Any restriction shown is in force. If the owner stopped, settle the activation on the host. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive.
+ * decided: the recorded decision. running: local work or an unsettled activation. Any restriction shown is in force. If the owner stopped, settle the activation on the host. claimed: the name is reserved without a visible decision. Another listener may still be working. Do not retry. Check the original process, decisions and effects. none: no decision, claim or local work is visible for this key. A delayed request can still arrive.
  */
 export type GetConditionsAttempt200State =
   (typeof GetConditionsAttempt200State)[keyof typeof GetConditionsAttempt200State];
@@ -5788,6 +5788,7 @@ export type GetConditionsAttempt200State =
 export const GetConditionsAttempt200State = {
   decided: "decided",
   running: "running",
+  claimed: "claimed",
   none: "none",
 } as const;
 
@@ -6358,7 +6359,7 @@ export type GetConditionsAttempt200Decision = {
 };
 
 export type GetConditionsAttempt200 = {
-  /** decided: the recorded decision. running: local work or an unsettled activation. Any restriction shown is in force. If the owner stopped, settle the activation on the host. none: no decision or local work is visible. The outcome is unknown. A delayed request can still arrive. */
+  /** decided: the recorded decision. running: local work or an unsettled activation. Any restriction shown is in force. If the owner stopped, settle the activation on the host. claimed: the name is reserved without a visible decision. Another listener may still be working. Do not retry. Check the original process, decisions and effects. none: no decision, claim or local work is visible for this key. A delayed request can still arrive. */
   state: GetConditionsAttempt200State;
   decision?: GetConditionsAttempt200Decision;
 };

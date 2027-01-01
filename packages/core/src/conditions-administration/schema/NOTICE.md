@@ -2,9 +2,9 @@
 
 `admin.openapi.json` is an unmodified copy of OpenConditions' administration API document:
 
-- Source: <https://github.com/OpenConditions/openconditions>, `services/ingest/admin-openapi.json` at commit `18c76e79b9123e52d61515d7ae673e79a7eeafcc`
+- Source: <https://github.com/OpenConditions/openconditions>, `services/ingest/admin-openapi.json` at commit `b71546463209f0aa026094e80d3bb8f42e7fb5de`
 - API path: `/admin/v1`
-- SHA-256: `12a8e2515469a008d0ee6bea48be16d4f77989cc849923ce63ee05d6b1c23077`
+- SHA-256: `598cf81c77eb3478a3fd418ca3750e82164d71faf278e1a948affe27056cb9e0`
 - License: AGPL-3.0-or-later, as the OpenConditions service that generates it
 
 `scripts/conditions-administration/contract.mjs` prepares the document for the client generator. It removes the instance header, which the transport adds to every request, and gives each request a second shape without the actor for the host's own route. Answers are opened, since they may gain fields, and so is every list of codes in an answer that stands beside the service's own `message` or `what`: a new code is then shown with that text instead of refusing the whole answer. It changes no field. It stops when the document has other operations, or when a request accepts unknown fields.

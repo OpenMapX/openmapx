@@ -279,7 +279,7 @@ export function useConditionsAction(earlier: LostAnswer | null = null) {
         }
         setLost({
           key: lost.key,
-          state: state === "running" ? "running" : "none",
+          state: state === "decided" ? "lost" : state,
           decision,
           lookedUpAt: new Date(),
         });

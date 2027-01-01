@@ -53,6 +53,8 @@ If something else changed since the preview, nothing is applied and you get the 
 
 If the answer to any of these actions is lost, the page says that the outcome is unknown and sends nothing more until you choose **Look up the result**. You can look again as often as you like. If you close the dialog first, the question stays at the top of the page.
 
+If you see **Request received, outcome unknown**, do not repeat the action. Another process may still be working. Choose **Look again** later. If the original process has stopped without recording a decision, check the service, the decision history and any changes at the provider. Close the dialog and confirm what you checked at the top of the page. This clears the warning without sending the request again.
+
 A pending decision can already restrict what leaves the instance. Check again after the trial. If the original process has stopped and the decision is still pending, use the preview token shown on the page to close the attempt on the host. Replace `PREVIEW_TOKEN` with that value.
 
 ```bash

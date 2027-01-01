@@ -63,9 +63,9 @@ export function LostAnswerAlert({
         >
           {t(state === "lost" ? "lost.lookUp" : "lost.lookAgain")}
         </Button>
-        {state === "none" && onClose && (
+        {(state === "none" || state === "claimed") && onClose && (
           <Button color="inherit" size="small" disabled={pending} onClick={onClose}>
-            {t("lost.checked")}
+            {t("lost.checked", { state })}
           </Button>
         )}
       </Box>

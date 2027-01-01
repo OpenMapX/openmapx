@@ -220,7 +220,7 @@ export const getGetAttemptUrl = (key: string) => {
 };
 
 /**
- * @summary Look up a lost reply. Ask again while running. Even if none is visible, retry only the same request under the same name.
+ * @summary Look up a lost reply. Wait while running. Check unresolved claims before taking any further action. Only retry a missing request under the same name.
  */
 export const getAttempt = async (
   key: string,

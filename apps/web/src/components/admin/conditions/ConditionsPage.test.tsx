@@ -1104,6 +1104,26 @@ describe("an answer that is lost", () => {
     expect(requests("POST", "/apply")).toHaveLength(1);
   });
 
+  it("blocks replay of a reserved request until the operator checks its effects", async () => {
+    const user = userEvent.setup();
+    const dialog = await reviewFeed(user);
+    await accept(user, dialog);
+    replies["POST /apply"] = () => failure(502, "CONDITIONS_UNCERTAIN");
+    await user.click(button("Apply", within(dialog)));
+    replies[attempted("POST", "/apply")] = () => Response.json({ state: "claimed" });
+    await user.click(await within(dialog).findByRole("button", { name: "Look up the result" }));
+    expect(await within(dialog).findByText("Request received, outcome unknown")).toBeVisible();
+    expect(button("Apply", within(dialog))).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(button("Review and approve (1)"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(button("I checked that processing stopped and verified the effects"));
+    await user.click(button("Review and approve (1)"));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    expect(requests("POST", "/apply")).toHaveLength(1);
+  });
+
   it("keeps the original request when retrying after an empty lookup", async () => {
     const user = userEvent.setup();
     const dialog = await reviewFeed(user);

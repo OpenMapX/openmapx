@@ -515,6 +515,7 @@ describe("changes", () => {
 
   it("does not take an attempt that is still tried, or that it cannot ask about, for decided", async () => {
     for (const state of [
+      json(200, { state: "claimed" }),
       json(200, { state: "running", decision: sample.decisions[1] }),
       json(200, { state: "none" }),
       json(500, {}),
@@ -529,8 +530,10 @@ describe("changes", () => {
       expect(mocks.audit.mock.calls[0]?.[0].details).toMatchObject({ outcome: "uncertain" });
     }
     // The page asks again itself, as often as it likes.
-    answer = json(200, { state: "running" });
-    expect((await send(at("getConditionsAttempt"))).json()).toEqual({ state: "running" });
+    for (const state of ["running", "claimed"]) {
+      answer = json(200, { state });
+      expect((await send(at("getConditionsAttempt"))).json()).toEqual({ state });
+    }
   });
 
   it("looks up what came of a change whose answer cannot be read, and records it", async () => {

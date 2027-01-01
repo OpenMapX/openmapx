@@ -5956,9 +5956,9 @@
       "nothing": "{setting, select, outputs {Alles} uses {Alles} cadence {Der des Feeds} perMinute {Das Limit des Herausgebers} databaseBytes {Keine Grenze} databaseWritesPerDay {Keine Grenze} deviceWritesPerDay {Keine Grenze} downloadPerDay {Keine Grenze} reserveBytes {Ein Zehntel der Datenbankgröße} area {Kein Gebiet} digest {Keine} previous {Keine} definition {Keine} other {Nicht gesetzt}}"
     },
     "lost": {
-      "title": "{state, select, running {Die Entscheidung steht noch aus} none {Noch keine Entscheidung sichtbar} other {Das Ergebnis ist unbekannt}}",
-      "text": "{state, select, running {Bis dahin sind keine Änderungen möglich. Prüfe das Ergebnis in einer Minute erneut.} none {Die Anfrage kann noch eintreffen. Prüfe das Ergebnis erneut oder wiederhole den Vorgang im ursprünglichen Dialog mit denselben Angaben. Hast du den Dialog geschlossen, prüfe vor einer neuen Aktion den Dienst und seine Entscheidungen.} other {Die Antwort ging verloren. Die Änderung kann schon gelten. Prüfe das Ergebnis vor der nächsten Änderung.}}",
-      "checked": "Ich habe den Dienst und die Entscheidungen geprüft",
+      "title": "{state, select, running {Die Entscheidung steht noch aus} claimed {Anfrage eingegangen, Ergebnis unbekannt} none {Noch keine Entscheidung sichtbar} other {Das Ergebnis ist unbekannt}}",
+      "text": "{state, select, running {Bis dahin sind keine Änderungen möglich. Prüfe das Ergebnis in einer Minute erneut.} claimed {Wiederhole die Anfrage nicht. Ein anderer Prozess könnte sie noch bearbeiten. Sieh später noch einmal nach. Wenn der Prozess beendet ist, prüfe den Dienst, seine Entscheidungen und mögliche Änderungen beim Anbieter, bevor du fortfährst.} none {Die Anfrage kann noch eintreffen. Prüfe das Ergebnis erneut oder wiederhole den Vorgang im ursprünglichen Dialog mit denselben Angaben. Hast du den Dialog geschlossen, prüfe vor einer neuen Aktion den Dienst und seine Entscheidungen.} other {Die Antwort ging verloren. Die Änderung kann schon gelten. Prüfe das Ergebnis vor der nächsten Änderung.}}",
+      "checked": "{state, select, claimed {Ich habe geprüft, dass die Verarbeitung beendet ist, und die Auswirkungen kontrolliert} other {Ich habe den Dienst und die Entscheidungen geprüft}}",
       "lookUp": "Ergebnis abfragen",
       "lookAgain": "Noch einmal nachsehen",
       "lookedUp": "Zuletzt nachgesehen um {time}",
