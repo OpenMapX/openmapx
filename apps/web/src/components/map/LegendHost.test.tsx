@@ -7,7 +7,7 @@ import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAP_FOOTER_OBSTRUCTION_ID,
   publishMapFooterBox,
@@ -27,6 +27,14 @@ vi.mock("@/extension-runtime/IntegrationSlot", async (importOriginal) => ({
   IntegrationSlot: ({ integration }: { integration: IntegrationMetadata }) => (
     <div data-testid={`legend-slot-${integration.id}`} />
   ),
+}));
+
+const map = vi.hoisted(() => ({ container: null as HTMLElement | null }));
+vi.mock("@/integration-api/map/MapContext", () => ({
+  useMap: () => ({
+    mapRef: { current: map.container && { getContainer: () => map.container } },
+    mapReady: map.container !== null,
+  }),
 }));
 
 const sheet = vi.hoisted(() => ({
@@ -379,5 +387,101 @@ describe("LegendHost with an installed toolbar legend", () => {
     act(() => gammaStore.getState().openPanel());
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
     expect(screen.getAllByText("gamma title")).toHaveLength(1);
+  });
+});
+
+describe("LegendHost beside a card on the map", () => {
+  const overlay: IntegrationMetadata = {
+    id: "overlay-delta",
+    name: "delta",
+    enabled: true,
+    isBuiltIn: true,
+    domains: ["map-overlay"],
+    frontend: {
+      mapLayer: true,
+      overlay: {
+        id: "delta",
+        legend: { kind: "categorical", title: "delta title", items: [{ color: "#00f" }] },
+      },
+    },
+  };
+  const store = createOverlayStore({ overlayId: "delta", extra: {} });
+  const box = (left: number, top: number, width: number, height: number) =>
+    new DOMRect(left, top, width, height);
+  const legend = () => screen.queryByRole("region", { name: "legend" });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    map.container = document.body.appendChild(document.createElement("div"));
+    // The legend stands at the bottom of the map, in its middle.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const at = this.dataset.at?.split(",").map(Number);
+      return at ? box(at[0] ?? 0, at[1] ?? 0, 300, 200) : box(400, 500, 400, 300);
+    });
+  });
+  afterEach(() => {
+    act(() => store.getState().closePanel());
+    map.container?.remove();
+    map.container = null;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** As MapLibre does for whichever layer opens one: a child of the map's own element. */
+  async function openCard(at: string): Promise<HTMLElement> {
+    const card = document.createElement("div");
+    card.className = "maplibregl-popup omx-popup";
+    card.dataset.at = at;
+    await act(async () => void map.container?.append(card));
+    return card;
+  }
+  function renderLegend() {
+    render(
+      <IntegrationRegistryContext.Provider value={new IntegrationRegistry([overlay])}>
+        <LegendHost />
+      </IntegrationRegistryContext.Provider>,
+    );
+    act(() => store.getState().openPanel());
+  }
+
+  it("folds while a card would open underneath it, and comes back with the card gone", async () => {
+    renderLegend();
+    expect(legend()).toBeInTheDocument();
+    const card = await openCard("500,400");
+    expect(legend()).toBeNull();
+    await act(async () => card.remove());
+    expect(legend()).toBeInTheDocument();
+  });
+
+  it("stays beside a card that has the map to itself", async () => {
+    renderLegend();
+    await openCard("20,100");
+    expect(legend()).toBeInTheDocument();
+  });
+
+  it("unfolds over the card for whoever asks for it, until the next card", async () => {
+    renderLegend();
+    const first = await openCard("500,400");
+    fireEvent.click(screen.getByRole("button", { name: "showLegend" }));
+    expect(legend()).toBeInTheDocument();
+    await act(async () => first.remove());
+    await openCard("520,420");
+    expect(legend()).toBeNull();
+  });
+
+  it("stays hidden after the card for whoever had hidden it", async () => {
+    renderLegend();
+    fireEvent.click(screen.getByRole("button", { name: "hideLegend" }));
+    const card = await openCard("500,400");
+    await act(async () => card.remove());
+    expect(legend()).toBeNull();
   });
 });

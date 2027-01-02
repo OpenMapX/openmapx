@@ -13,7 +13,7 @@ import { overlayIdOf, useNavigationStore, useSidebarStore } from "@openmapx/core
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   hasSlotCode,
   IntegrationSlot,
@@ -40,6 +40,7 @@ import {
 } from "@/lib/sheetFollow";
 import { DeclarativeLegend } from "./overlay/DeclarativeLegend";
 import { dedupeSharedMapLayers } from "./sharedIntegrationLayer";
+import { useCardUnderLegend } from "./useCardUnderLegend";
 
 const FLUSH_BOTTOM = "var(--omx-safe-bottom)";
 
@@ -87,7 +88,9 @@ export function LegendHost() {
     setPrevGuardActive(guardActive);
     setOverride(null);
   }
-  const showLegends = override ?? !guardActive;
+  const legendRef = useRef<HTMLDivElement>(null);
+  const card = useCardUnderLegend(legendRef);
+  const showLegends = !card.folded && (override ?? !guardActive);
 
   // Shift with the left sidebar so the stack stays centred in the visible map,
   // exactly as the footer/attribution do (same predicate + PANEL_WIDTH).
@@ -213,7 +216,10 @@ export function LegendHost() {
         <Box sx={{ ...anchor, ...centred }}>
           <IconButton
             size="small"
-            onClick={() => setOverride(true)}
+            onClick={() => {
+              card.unfold();
+              setOverride(true);
+            }}
             aria-label={t("showLegend")}
             sx={{
               // Square tab flush with the bottom edge, rounded top: mirrors the
@@ -251,6 +257,7 @@ export function LegendHost() {
         >
           {expanded && current && (
             <Paper
+              ref={legendRef}
               elevation={3}
               role="region"
               aria-label={t("legend")}
