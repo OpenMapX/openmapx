@@ -56,3 +56,17 @@ it("says why a recipient is not asked", () => {
   access({ localOnly: true });
   expect(recipientState(configured, keyed)).toBe("excluded");
 });
+
+it("names no supplier of a runtime catalogue, whose server gets the requests in its place", () => {
+  const supplier = { sourceId: "supplier", name: "Supplier", endUserExposure: "server-only" };
+  const tiles = { sourceId: "tiles", name: "Tiles", endUserExposure: "direct" };
+  const catalogue = {
+    id: "catalogue",
+    isBuiltIn: false,
+    config: {},
+    strings: {},
+    manifest: { runtimeDataSources: true, dataSources: [supplier, tiles] },
+  } as unknown as Parameters<typeof integrationRecipients>[0];
+  // Its browser code can still contact one directly.
+  expect(integrationRecipients(catalogue)).toEqual([tiles]);
+});
