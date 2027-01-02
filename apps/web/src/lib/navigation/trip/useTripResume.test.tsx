@@ -98,6 +98,22 @@ describe("useTripResume", () => {
     );
   });
 
+  it("unlocks speech within the tap, before the trip is resumed", async () => {
+    const order: string[] = [];
+    vi.stubGlobal("speechSynthesis", {
+      cancel: () => undefined,
+      speak: (utterance: { volume: number }) => order.push(`speak at volume ${utterance.volume}`),
+    });
+    vi.stubGlobal("SpeechSynthesisUtterance", class {});
+    resume.mockImplementationOnce(async () => void order.push("resume"));
+    keepTrip("me");
+    const { result } = await open();
+    await waitFor(() => expect(result.current.pending).not.toBeNull());
+    expect(order).toEqual([]);
+    act(() => result.current.accept());
+    expect(order).toEqual(["speak at volume 0", "resume"]);
+  });
+
   it.each([
     ["another account", signedIn("you")],
     ["nobody", visitor],

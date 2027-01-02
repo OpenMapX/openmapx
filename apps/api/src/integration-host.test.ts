@@ -84,6 +84,7 @@ import {
   withAdministrativeConfigurationReadScope,
 } from "./services/administrative-configuration-context.js";
 import { getAttributionIndex } from "./services/attribution/index.js";
+import { installProviderAccess } from "./services/provider-access.js";
 import { secretsKeyProblem } from "./services/secrets.js";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry.js";
 import { RateLimiter } from "./utils/rate-limit.js";
@@ -2420,6 +2421,55 @@ describe("initIntegrations: loader", () => {
         expect((await app.inject("/api/integrations/demo/scope")).json()).toEqual({
           scope: "demo",
         });
+      });
+
+      it("hands the purpose of a place website read to the provider rules, for built-ins only", async () => {
+        g.__omxInstalledScope = currentIntegrationScope;
+        const source = (id: string) =>
+          [
+            `// hands the purpose of a place website read to the provider rules: ${id}`,
+            "export function setup(ctx) {",
+            '  ctx.registerRoute("GET", "/check", (_request, reply) => {',
+            "    const { allowRequest } = globalThis.__omxInstalledScope();",
+            '    const website = new URL("https://www.trattoria.example/");',
+            '    reply.send([allowRequest(website, "GET", "venue-website"), allowRequest(website, "GET")]);',
+            "  });",
+            "}",
+          ].join("\n");
+        const dataSources = [
+          {
+            sourceId: "venue-website",
+            name: "Website",
+            url: "https://example.test/data",
+            licensing: licensingFromDeclaration("Test", undefined, "Website"),
+            providerCountry: "US",
+            providerPrivacyUrl: "https://example.test/privacy",
+          },
+        ];
+        writeBuiltIn("restaurants", source("restaurants"), {
+          backend: { routes: true },
+          dataSources,
+        });
+        writeInstalled("demo", source("demo"), { manifest: { dataSources } });
+        const dispose = installProviderAccess(() => ({
+          ready: true,
+          revision: "venue",
+          enabled: new Set(["restaurants", "demo"]),
+          approved: new Set(["venue-website"]),
+          localOnly: false,
+          denied: new Set(),
+          blocked: new Set(),
+        }));
+        try {
+          const app = makeApp();
+          await initIntegrations(app, [builtIn(), installed()]);
+          const check = async (id: string) =>
+            (await app.inject(`/api/integrations/${id}/check`)).json();
+          expect(await check("restaurants")).toEqual([true, false]);
+          expect(await check("demo")).toEqual([false, false]);
+        } finally {
+          dispose();
+        }
       });
 
       it("returns the bound provider from the registry", async () => {

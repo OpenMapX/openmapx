@@ -284,6 +284,8 @@ export function reviewedRead(id: string, source: string, url: URL) {
   );
 }
 
+/** Features that read a place's own website through `readVenueWebsite`. */
+const venueReaders = new Set(["hotels", "restaurants"]);
 const wikipediaReaders = new Set(["knowledge-wikipedia", "knowledge-wikidata"]);
 const summaryPath = /^\/api\/rest_v1\/page\/summary\/[^/]+$/;
 
@@ -493,6 +495,8 @@ export function operationReceipt(id: string, source: string) {
   if (feed) return feed.owners.includes(id) ? feed : undefined;
   if (source === "wikipedia" && wikipediaReaders.has(id))
     return ["language.wikipedia.org", summaryPath.source];
+  if (source === "venue-website")
+    return venueReaders.has(id) ? ["website named by the place", "/robots.txt", "page"] : undefined;
   const rows = readRules(id, source).map(([host, pattern]) => [host, pattern.source]);
   const queries = queryRules(id, source).map((address) => ["POST", address]);
   return rows.length || queries.length ? [...rows, ...queries] : undefined;

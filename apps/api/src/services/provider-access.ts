@@ -6,8 +6,10 @@ import {
   decideProvider,
   feedDefinition,
   matchFeed,
+  reservedProviderDestination,
   reviewedQuery,
   reviewedRead,
+  supportsOperation,
   transitPaths,
 } from "./provider-operations";
 import { localOrLink, paidOperation } from "./provider-policy";
@@ -190,6 +192,19 @@ export function allowProviderRequest(
     return false;
   if (url.username || url.password || url.hash) return false;
   const read = request.method === "GET" && !request.hasBody;
+  // A venue's website can be any public host, so the shared reader that bounds
+  // such a request names it. Our providers keep their own rules and approvals.
+  if (request.purpose === "venue-website")
+    return (
+      read &&
+      url.protocol === "https:" &&
+      !url.port &&
+      url.hostname === host &&
+      !reservedProviderDestination(url) &&
+      supportsOperation(id, "venue-website") &&
+      sources.some((ds) => ds.sourceId === "venue-website") &&
+      decide("venue-website")
+    );
   if (matches("transitous.org")) {
     // MOTIS looks an exact trip up by its legs, which it takes as a POST body.
     const exactTrip = request.method === "POST" && url.pathname === "/api/v6/refresh-itinerary";

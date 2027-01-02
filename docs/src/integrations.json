@@ -1752,6 +1752,21 @@
         "commercial": "yes",
         "privacy": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
         "terms": null
+      },
+      {
+        "name": "The place's own website",
+        "licenses": [
+          {
+            "text": "Terms of each website",
+            "url": "https://wiki.openstreetmap.org/wiki/Key:website"
+          }
+        ],
+        "credit": null,
+        "sent": "When you compare prices for a hotel that names a website, the OpenMapX server reads that page and its robots.txt. The website sees the server's address and that it is an OpenMapX server. It receives nothing about you or your dates. Pages that robots.txt excludes are not read.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://wiki.openstreetmap.org/wiki/Key:website",
+        "terms": null
       }
     ]
   },
@@ -4124,10 +4139,25 @@
           }
         ],
         "credit": "© OpenStreetMap contributors",
-        "sent": "No request is made to OpenStreetMap. The OpenMapX server makes one robots-aware, byte-capped request to the contributed venue website (plus its robots.txt) and sends only normal HTTP request metadata. It does not submit forms or crawl provider sites.",
+        "sent": "No request is made to OpenStreetMap. The website comes from the place's map data.",
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://wiki.osmfoundation.org/wiki/Privacy_Policy",
+        "terms": null
+      },
+      {
+        "name": "The place's own website",
+        "licenses": [
+          {
+            "text": "Terms of each website",
+            "url": "https://wiki.openstreetmap.org/wiki/Key:website"
+          }
+        ],
+        "credit": null,
+        "sent": "When you open a place to eat that names a website, the OpenMapX server reads that page and its robots.txt. The website sees the server's address and that it is an OpenMapX server. It receives nothing about you. Pages that robots.txt excludes are not read, and delivery platforms are never read.",
+        "exposure": "server-only",
+        "commercial": "conditional",
+        "privacy": "https://wiki.openstreetmap.org/wiki/Key:website",
         "terms": null
       }
     ]

@@ -93,7 +93,10 @@ Use the scoped logger, configuration, secret, HTTP, cache and database clients. 
 | Credentials, binary data, streams, headers, tiles or quota-bound requests                   | `ctx.http` or an injected `HttpClient`                                             |
 | Public unkeyed JSON from a fixed host in built-in code                                      | `fetchJson` from `@openmapx/core`                                                  |
 | Addresses from feeds or settings needing specific mirror authorization or download handling | Built-in `safeFetch*` helpers or `mobilityHttpTransport`                           |
+| A website named by a place in the map data, in built-in code                                | `readVenueWebsite` from `@openmapx/core/server`                                    |
 | Quota-bound acquisition                                                                     | `ctx.upstreamRuntime` for admission and caching, with the appropriate client above |
+
+`readVenueWebsite` is the only way to reach a host that no rule can name in advance. It reads one page over HTTPS within fixed limits, follows `robots.txt` and passes its purpose to the host, which requires the `venue-website` source in the manifest and the administrator's approval. Return links from the page, never its content.
 
 `ctx.http` accepts configurable public HTTP(S) destinations. It rejects URL credentials and non-public addresses, pins checked DNS answers to each new socket and checks every redirect. Match `HTTP_DESTINATION_REFUSED` by code across bundle boundaries. The reason distinguishes `policy` from `resolution`. Never log the full destination or credentials.
 

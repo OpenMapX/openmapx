@@ -4,7 +4,12 @@
   "dataSources": {
     "openstreetmap": {
       "purpose": "Liefert das offizielle Website-Tag des Lokals, um Links zur Speisekarte, zur direkten Bestellung und zu ausdrücklich verlinkten Lieferplattformen zu finden",
-      "dataSent": "Es erfolgt keine Anfrage an OpenStreetMap. Der OpenMapX-Server ruft die beigesteuerte Website des Lokals (sowie robots.txt) einmal unter Beachtung von robots.txt und mit Größenlimit ab und sendet dabei nur normale HTTP-Metadaten. Formulare werden nicht abgesendet und Lieferplattformen nicht gecrawlt."
+      "dataSent": "Es erfolgt keine Anfrage an OpenStreetMap. Die Website stammt aus den Kartendaten des Ortes."
+    },
+    "venue-website": {
+      "purpose": "Findet die Links zu Speisekarte und Bestellung, die ein Lokal auf seiner eigenen Website anbietet",
+      "dataSent": "Wenn du ein Lokal mit eingetragener Website öffnest, liest der OpenMapX-Server diese Seite und ihre robots.txt. Die Website sieht die Adresse des Servers und dass es ein OpenMapX-Server ist. Über dich erfährt sie nichts. Seiten, die robots.txt ausschließt, werden nicht gelesen, Lieferplattformen nie.",
+      "dataReceived": "Links zur Speisekarte und zur Bestellung. Die Seite selbst wird nicht gespeichert"
     }
   }
 }

@@ -546,8 +546,8 @@ export function buildIntegrationContext(args: {
     await revalidateProviderAccess();
   };
   policy.revalidate = revalidateProviderAccess;
-  scope.allowRequest = (url, method) =>
-    policy.allowDestination?.(url, { method, scoped: true }) === true;
+  scope.allowRequest = (url, method, purpose) =>
+    policy.allowDestination?.(url, { method, scoped: true, purpose }) === true;
   const http = createHttpClient(log, policy);
   shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
