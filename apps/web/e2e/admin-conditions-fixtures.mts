@@ -5,8 +5,9 @@ import * as sample from "../../../packages/core/src/conditions-administration/te
  * (the default), `single` (the second process is off), `held` (a restored
  * instance that waits), `blocked` (a change passes a declared limit),
  * `uncertain` (the answer of an apply is lost and the service still works on
- * it), `unreachable` (the service
- * does not answer), `remote` or `not_installed`.
+ * it), `troubled` (feeds that wait, a limit that is passed, a denial, past
+ * readings that are behind, and a move that leaves a gap), `unreachable` (the
+ * service does not answer), `remote` or `not_installed`.
  */
 export const CONDITIONS_STATES = [
   "normal",
@@ -14,6 +15,7 @@ export const CONDITIONS_STATES = [
   "held",
   "blocked",
   "uncertain",
+  "troubled",
   "unreachable",
   "remote",
   "not_installed",
@@ -63,6 +65,9 @@ export function conditionsFixture(
     { ...sample.decisions[0], actorName: "Ada Example" },
     ...sample.decisions.slice(1),
   ];
+  const trouble = state === "troubled" ? sample.troubled(Date.now()) : undefined;
+  if (/^GET \/feeds\/[a-z0-9-]+\/endpoints$/.test(route))
+    return { body: trouble?.endpoints ?? { endpoints: [], leftOut: [] } };
   const detail = /^GET \/feeds\/([a-z0-9-]+)$/.exec(route)?.[1];
   if (detail) {
     const feed = sample.feedDetail(detail);
@@ -81,6 +86,7 @@ export function conditionsFixture(
       : { body: { state: "decided", decision: decisions[0] } };
   switch (route) {
     case "GET /status":
+      if (trouble) return { body: { ...trouble.status, decisions } };
       return {
         body: {
           ...sample.status,
@@ -116,7 +122,7 @@ export function conditionsFixture(
         },
       };
     case "GET /costs":
-      return { body: { capacity: sample.capacity } };
+      return { body: { capacity: trouble?.capacity ?? sample.capacity } };
     case "GET /accounts":
       return { body: [...sample.accounts] };
     case "GET /decisions":
@@ -126,6 +132,7 @@ export function conditionsFixture(
         body: { change: { release: { digest: sample.DIGESTS.previous, downgrade: true } } },
       };
     case "POST /preview":
+      if (trouble) return { body: trouble.preview };
       return {
         body: {
           ...(state === "normal" || state === "blocked" ? sample.releasePreview : sample.preview),

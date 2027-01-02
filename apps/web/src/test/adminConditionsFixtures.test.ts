@@ -12,6 +12,7 @@ const PATHS: Partial<Record<keyof typeof conditionsAdminOperations, string>> = {
   getConditionsStatus: "/status",
   listConditionsFeeds: "/feeds",
   getConditionsFeed: "/feeds/nl-ndw-events",
+  getConditionsFeedEndpoints: "/feeds/nl-ndw-events/endpoints",
   exportConditionsConfiguration: "/configuration",
   getConditionsCosts: "/costs",
   listConditionsAccounts: "/accounts",
