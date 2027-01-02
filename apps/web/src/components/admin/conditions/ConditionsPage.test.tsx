@@ -1385,7 +1385,7 @@ describe("the review of a change", () => {
     expect(row("Another account since")).toBe("asfinag, changed 2 times");
     expect(row("Obligations")).toBe("credit the source, say that data was changed");
     expect(row("Version of the terms")).toBe("2.1");
-    expect(row("Raw files")).toBe("Kept as received");
+    expect(row("Raw files")).toBe("May be kept as received");
     expect(row("audience")).toBe("eu: yes");
     expect(dialog.textContent).not.toContain("[object Object]");
   });
