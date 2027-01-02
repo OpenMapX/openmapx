@@ -21,8 +21,15 @@ export function FeedEndpoints({ endpoints }: { endpoints: ConditionsFeedEndpoint
   const t = useTranslations("adminConditions");
   const when = useWhen();
   const late = endpoints.filter(({ standsUntil }) => isPast(standsUntil)).length;
+  const standing = late === 0 ? "none" : late === endpoints.length ? "all" : "some";
   return (
-    <Details summary={t("endpoints.summary", { count: endpoints.length, late })}>
+    <Details
+      summary={t("endpoints.summary", {
+        count: endpoints.length,
+        late,
+        standing,
+      })}
+    >
       <InventoryTable
         label={t("endpoints.label")}
         columns={[

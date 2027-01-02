@@ -813,6 +813,19 @@ describe("one feed and its publisher", () => {
     expect(dialog.queryByText(/Eine Tagesgrenze ist ausgeschöpft/)).toBeNull();
   });
 
+  it("says once when a trial is repeated, with how often it came to nothing", async () => {
+    const { status, capacity } = sample.troubled(Date.now());
+    replies["GET /status"] = () => Response.json(status);
+    replies["GET /costs"] = () => Response.json({ capacity });
+    replies["GET /feeds/de-bw-mobidata-parking"] = () =>
+      Response.json({ ...sample.feedDetail("nl-ndw-flow"), id: "de-bw-mobidata-parking" });
+    const dialog = await openFeed("de-bw-mobidata-parking");
+    expect(await dialog.findByText(/^Next trial: in 24 minutes \(/)).toHaveTextContent(
+      "2 trials in a row had no result.",
+    );
+    expect(dialog.queryByText("Trial without a result")).toBeNull();
+  });
+
   it("says of a denied feed that an administrator did it, in the list as well", async () => {
     replies["GET /status"] = () => Response.json(sample.troubled(Date.now()).status);
     const dialog = await openFeed("nl-ndw-events");
@@ -1907,6 +1920,13 @@ describe("limits, costs and decisions", () => {
     expect(table.getByText("Ada")).toBeVisible();
     expect(table.getByText("operator, on the host")).toBeVisible();
     expect(table.getByText("Only restrictions, at 11")).toBeVisible();
+  });
+
+  it("names no revision for a decision that has none, such as an export", async () => {
+    replies["GET /decisions"] = () =>
+      Response.json([{ ...sample.decisions[0], action: "setup-export", revision: undefined }]);
+    open("?tab=decisions", "de");
+    expect(await screen.findByText("Wirksam")).toBeVisible();
   });
 
   it("lists the costs recorded by the service with the decision that accepted them", async () => {

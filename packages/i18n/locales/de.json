@@ -5570,7 +5570,8 @@
       "noFeeds": "Kein Feed ist ausgewählt",
       "withoutProcess": "{adoption, select, absent {Der Prozess, der ihn abruft, läuft nicht.} refused {Der Prozess, der ihn abruft, kann ihn nicht übernehmen. Seine Probleme stehen oben.} other {{adoption}}}",
       "denied": "Ein Administrator hat diesen Feed gesperrt. Damit endete seine Freigabe, und es wird nichts abgerufen. Um ihn wieder zu nutzen, prüfe ihn und gib ihn frei. Gespeicherte Datensätze bleiben zurückgehalten, bis du sie bei dieser Prüfung wieder zulässt.",
-      "heldNewer": "OpenConditions hält ihn aus einem Grund zurück, den diese OpenMapX-Version nicht kennt."
+      "heldNewer": "OpenConditions hält ihn aus einem Grund zurück, den diese OpenMapX-Version nicht kennt.",
+      "nextTrial": "Nächster Probelauf: {time}."
     },
     "recovery": {
       "state": "{state, select, held {Diese Instanz wurde wiederhergestellt und ist angehalten} rebuilding {Diese Instanz wurde wiederhergestellt und sammelt ihre Daten neu} complete {Die Wiederherstellung ist abgeschlossen} other {Diese Instanz wurde wiederhergestellt}}",
@@ -5960,7 +5961,7 @@
       "action": "{action, select, update {Version installiert} rollback {Zu einer früheren Version zurückgekehrt} pin {Geändert, ob die Version beibehalten wird} configure {Feeds oder Einstellungen geändert} deny {Feeds gesperrt} pause {Feeds pausiert} resume {Feeds fortgesetzt} erase {Datensätze gelöscht} repair {Repariert} rekey {Den geheimen Schlüssel ersetzt} credentials {Zugangsdaten geändert} revoke {Zugangsdaten widerrufen} login {Angemeldet} withdraw {Der Herausgeber hat etwas zurückgezogen} restore {Wiederhergestellt} setup_export {Einrichtung exportiert} start {Beim Start des Dienstes übernommen} other {{action}}}",
       "acceptedCosts": "Akzeptierte Risiken",
       "acceptedHosts": "Akzeptierte Server für Zugangsdaten",
-      "came": "{outcome, select, committed {Wirksam ab {revision}} restricted {Nur Einschränkungen, ab {revision}} refused {Abgelehnt} other {{outcome}}}"
+      "came": "{outcome, select, committed {{revision, select, none {Wirksam} other {Wirksam ab {revision}}}} restricted {Nur Einschränkungen, ab {revision}} refused {Abgelehnt} other {{outcome}}}"
     },
     "data": {
       "title": "Daten der ausgewählten Feeds",
@@ -6025,7 +6026,7 @@
     "endpoints": {
       "label": "Adressen des Herausgebers",
       "address": "Adresse",
-      "summary": "Adressen des Herausgebers: {count, number}{late, plural, =0 {} one {, davon # veraltet} other {, davon # veraltet}}",
+      "summary": "Adressen des Herausgebers: {count, number}{standing, select, all {, {count, plural, one {veraltet} other {alle veraltet}}} some {, davon {late, number} veraltet} other {}}",
       "accepted": "Zuletzt übernommen",
       "notAccepted": "Noch nicht, oder bei einer anderen Adresse mitgezählt",
       "noDeadline": "Keine eigene Frist",

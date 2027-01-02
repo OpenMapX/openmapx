@@ -710,6 +710,11 @@ export function troubled(now: number) {
         denied: true,
         adoption: "none",
         accessMode: "bulk",
+        data: {
+          lastOutcome: "changed",
+          confirmedAt: at(-1_512),
+          freshUntil: at(-1_502),
+        },
       },
     ],
   };

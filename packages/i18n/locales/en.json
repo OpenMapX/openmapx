@@ -5570,7 +5570,8 @@
       "noFeeds": "No feed is selected",
       "withoutProcess": "{adoption, select, absent {The process that polls it is not running.} refused {The process that polls it cannot take it up. See its problems above.} other {{adoption}}}",
       "denied": "An administrator denied this feed, which ended its approval. Nothing is fetched. To use it again, review and approve it. Stored records stay held back until you restore them in that review.",
-      "heldNewer": "OpenConditions holds it back for a reason that this OpenMapX version does not know."
+      "heldNewer": "OpenConditions holds it back for a reason that this OpenMapX version does not know.",
+      "nextTrial": "Next trial: {time}."
     },
     "recovery": {
       "state": "{state, select, held {This instance was restored and is held} rebuilding {This instance was restored and collects its data again} complete {The restore is complete} other {This instance was restored}}",
@@ -5960,7 +5961,7 @@
       "action": "{action, select, update {Installed a release} rollback {Went back to a release} pin {Changed whether the release is kept} configure {Changed feeds or settings} deny {Denied feeds} pause {Paused feeds} resume {Resumed feeds} erase {Erased records} repair {Repaired} rekey {Replaced the secrets key} credentials {Changed credentials} revoke {Revoked credentials} login {Logged in} withdraw {The publisher withdrew something} restore {Restored} setup_export {Exported the setup} start {Taken up when the service started} other {{action}}}",
       "acceptedCosts": "Accepted risks",
       "acceptedHosts": "Accepted servers for credentials",
-      "came": "{outcome, select, committed {In force at {revision}} restricted {Only restrictions, at {revision}} refused {Refused} other {{outcome}}}"
+      "came": "{outcome, select, committed {{revision, select, none {In force} other {In force at {revision}}}} restricted {Only restrictions, at {revision}} refused {Refused} other {{outcome}}}"
     },
     "data": {
       "title": "Data of the selected feeds",
@@ -6025,7 +6026,7 @@
     "endpoints": {
       "label": "Publisher addresses",
       "address": "Address",
-      "summary": "Publisher addresses: {count, number}{late, plural, =0 {} one {, of which # is out of date} other {, of which # are out of date}}",
+      "summary": "Publisher addresses: {count, number}{standing, select, all {, {count, plural, one {out of date} other {all out of date}}} some {, of which {late, number} {late, plural, one {is} other {are}} out of date} other {}}",
       "accepted": "Last accepted",
       "notAccepted": "Not yet, or counted with another address",
       "noDeadline": "No deadline of its own",

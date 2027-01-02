@@ -35,6 +35,19 @@ export function OverLimit({ over }: { over: NonNullable<Feed["overLimit"]> }) {
   );
 }
 
+/** When a trial without a result is repeated. */
+export function NextTrial({ retry }: { retry: Feed["retry"] }) {
+  const t = useTranslations("adminConditions");
+  const when = useWhen();
+  if (!retry?.after) return null;
+  return (
+    <div>
+      {t("waiting.nextTrial", { time: when(retry.after) })}
+      {retry.failures > 1 && ` ${t("costs.retryCount", { count: retry.failures })}`}
+    </div>
+  );
+}
+
 /** How far the measurement of a large feed is, and when it goes on. */
 export function TrialState({ feed: { qualification, retry } }: { feed: Feed }) {
   const t = useTranslations("adminConditions");

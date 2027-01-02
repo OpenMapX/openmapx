@@ -16,12 +16,14 @@ import { useConditionsAdmin, useConditionsError } from "@/lib/admin/conditionsAd
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { ErrorState } from "../shared/ErrorState";
-import { InventoryTable } from "../shared/InventoryTable";
+import { IDENTIFIER, InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
 import { CostReasons } from "./ConditionsCosts";
 import { decisionBlockers } from "./conditionsDecision";
 
 const OUTCOME_COLOR = { committed: "success", restricted: "warning", refused: "error" } as const;
+/** It is in force without a revision of its own, such as an export. */
+const NO_REVISION = "none";
 const PAGE = 50;
 /** The most the service lists. */
 const ALL = 200;
@@ -75,7 +77,9 @@ export function DecisionsTab() {
           >
             {paged.map((decision) => (
               <TableRow key={decision.id} role="row">
-                <TableCell role="cell">{format.dateTime(decision.at)}</TableCell>
+                <TableCell role="cell" sx={IDENTIFIER}>
+                  {format.dateTime(decision.at)}
+                </TableCell>
                 <TableCell role="cell" data-label={t("decisions.who")}>
                   <span>{who(decision)}</span>
                 </TableCell>
@@ -110,7 +114,7 @@ export function DecisionsTab() {
                       color={OUTCOME_COLOR[decision.outcome]}
                       label={t("decisions.came", {
                         outcome: decision.outcome,
-                        revision: String(decision.revision ?? ""),
+                        revision: String(decision.revision ?? NO_REVISION),
                       })}
                     />
                     {decisionBlockers(decision).map(({ code, feed, message }) => (

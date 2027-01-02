@@ -35,7 +35,7 @@ import { isHeld, passesByItself } from "./feedStanding";
 import { HeldFeed } from "./HeldFeed";
 import { HeldUses } from "./HeldUses";
 import { ServiceDetails } from "./ServiceDetails";
-import { OverLimit, TrialState } from "./TrialState";
+import { NextTrial, OverLimit } from "./TrialState";
 import { useAmounts } from "./useAmounts";
 
 const ROLES = ["primary", "heavy"] as const;
@@ -388,10 +388,9 @@ export function FeedDialog({
                     <ServiceDetails message={held.message} />
                   </>
                 ) : (
-                  <>
-                    <HeldFeed held={held} />
-                    {measured && <TrialState feed={measured} />}
-                  </>
+                  <HeldFeed held={held}>
+                    <NextTrial retry={measured?.retry} />
+                  </HeldFeed>
                 )}
               </Alert>
             )}

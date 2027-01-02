@@ -238,12 +238,13 @@ export function LayerSelector() {
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        gap: 0.3,
+                        gap: "1px",
                         py: 0.3,
                         background: "linear-gradient(transparent, var(--omx-overlay-bg) 30%)",
                       }}
                     >
-                      <LayersIcon fontSize="inline" sx={{ color: "text.secondary" }} />
+                      {/* Drawn close to the word, which has little room in a longer language. */}
+                      <LayersIcon fontSize="inline" sx={{ color: "text.secondary", ml: "-1px" }} />
                       <Typography
                         component="p"
                         variant="caption"
