@@ -91,6 +91,7 @@ describe("traceSpanEdges", () => {
       { lat: 51.2, lon: 6.82 },
     ]);
     expect(body.shape_match).toBe("map_snap");
+    expect(body.costing_options).toEqual({ auto: { speed_types: [] } });
     expect(body.filters.attributes).toContain("edge.id");
   });
 
@@ -231,10 +232,11 @@ describe("traceSpanEdges", () => {
 describe("resolveSpanEdges", () => {
   const cond: BoundCondition = boundCondition({ id: "a:1", segments: [span] });
 
-  it("does not reuse persisted verdicts from the permissive trace policy", async () => {
-    const oldKey = spanKey("a:1", span).replace(/^trace-v2\|/, "");
+  it("does not reuse traces that could have used baked traffic", async () => {
+    const oldKey = spanKey("a:1", span).replace(/^trace-v\d+\|/, "");
     const cache: SpanEdgeCache = new Map([
       [oldKey, [{ forward: true, level: 0, tile: 1, index: 7 }]],
+      [`trace-v2|${oldKey}`, null],
     ]);
     const trace = vi.fn().mockResolvedValue(null);
     const result = await resolveSpanEdges(
@@ -244,7 +246,6 @@ describe("resolveSpanEdges", () => {
       trace,
     );
     expect(result).toMatchObject({ cacheHits: 0, traced: 1, negative: 1 });
-    expect(spanKey("a:1", span)).toMatch(/^trace-v2\|/);
   });
 
   it("traces uncached spans once, then serves from cache (including negative results)", async () => {

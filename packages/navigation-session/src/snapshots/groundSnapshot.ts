@@ -5,7 +5,7 @@ import {
   type GroundProgressSnapshot,
   type MeasuredSpeed,
 } from "@openmapx/core/navigation";
-import { activeAlertOf, wantsIncidents } from "../ground/groundHazards";
+import { activeAlertOf, unexpired, wantsIncidents } from "../ground/groundHazards";
 import { shownSharing } from "../tripSharing";
 
 /**
@@ -41,7 +41,7 @@ function measuredSpeedOf({ lastAcceptedFix }: GroundMobileSession): MeasuredSpee
 }
 
 /** What moves with every fix, in both shapes. */
-function groundProgressFields(session: GroundMobileSession) {
+function groundProgressFields(session: GroundMobileSession, nowMs: number) {
   const { connectivity, revision, sessionId, status, payload } = session;
   const { startPackage, reroute } = payload;
   const unknownAhead = payload.referencesFailed || startPackage.hazards?.incidentsMissing;
@@ -57,7 +57,7 @@ function groundProgressFields(session: GroundMobileSession) {
     coasting: payload.coasting,
     currentSpeedLimit: payload.currentSpeedLimit,
     measuredSpeed: measuredSpeedOf(session),
-    activeAlert: activeAlertOf(session),
+    activeAlert: activeAlertOf(session, nowMs),
     connectivity,
     // Nothing is ever asked about a track.
     liveDataUnavailable:
@@ -71,16 +71,20 @@ function groundProgressFields(session: GroundMobileSession) {
   };
 }
 
-/** Unless the trip runs `inPage`, one message has to carry the snapshot. */
+/**
+ * Unless the trip runs `inPage`, one message has to carry the snapshot. What has
+ * run out at `nowMs` is not in it.
+ */
 export function groundFullSnapshot(
   session: GroundMobileSession,
   inPage = false,
+  nowMs = Date.now(),
 ): GroundFullSnapshot {
   const { payload } = session;
   const { startPackage } = payload;
   const { hazards, offer } = startPackage;
   return {
-    ...groundProgressFields(session),
+    ...groundProgressFields(session, nowMs),
     type: "full",
     mode: startPackage.mode,
     units: session.units,
@@ -106,7 +110,8 @@ export function groundFullSnapshot(
     ...(startPackage.approachWayIds && { approachWayIds: startPackage.approachWayIds }),
     namesLandmarks: !!startPackage.landmarkReferences,
     ...(startPackage.timing && { timing: startPackage.timing }),
-    ...(hazards && wantsIncidents(payload) && { hazards: { incidents: hazards.incidents } }),
+    ...(hazards &&
+      wantsIncidents(payload) && { hazards: { incidents: unexpired(hazards.incidents, nowMs) } }),
     ...(offer && {
       offer: {
         offerId: offer.offerId,
@@ -119,6 +124,9 @@ export function groundFullSnapshot(
   };
 }
 
-export function groundProgressSnapshot(session: GroundMobileSession): GroundProgressSnapshot {
-  return { ...groundProgressFields(session), type: "progress" };
+export function groundProgressSnapshot(
+  session: GroundMobileSession,
+  nowMs = Date.now(),
+): GroundProgressSnapshot {
+  return { ...groundProgressFields(session, nowMs), type: "progress" };
 }

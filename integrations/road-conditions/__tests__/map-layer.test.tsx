@@ -432,6 +432,24 @@ describe("RoadConditionsLayer horizon query", () => {
     expect(sourceFeatures("Point")[0]?.properties?._id).toBe("last-good");
   });
 
+  it("says that an answer lacks a source, which is not one that may be out of date", async () => {
+    const { features } = eventsToFeatureCollection([situation()]);
+    const json = async () => ({ type: "FeatureCollection", features, partial: true });
+    fetchMock.mockResolvedValue({ ok: true, json });
+    render(<RoadConditionsLayer />);
+    await waitFor(() => expect(sourceFeatures("Point")).toHaveLength(1));
+    expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("partial");
+  });
+
+  it("says that there is more here than it shows", async () => {
+    const { features } = eventsToFeatureCollection([situation()]);
+    const json = async () => ({ type: "FeatureCollection", features, truncated: true });
+    fetchMock.mockResolvedValue({ ok: true, json });
+    render(<RoadConditionsLayer />);
+    await waitFor(() => expect(sourceFeatures("Point")).toHaveLength(1));
+    expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("cut");
+  });
+
   it("rebuilds its layers with the last data after a style swap", async () => {
     respondWith([
       {
@@ -816,6 +834,111 @@ describe("RoadConditionsLayer viewport scheduler", () => {
     expect(popupRemove).toHaveBeenCalledTimes(1);
   });
 
+  describe("a situation's deadline", () => {
+    const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const member = (id: string, over: Partial<RoadConditionEvent>) =>
+      situation({
+        id,
+        groupId: "works",
+        geometry: { type: "Point", coordinates: [10.5, 45.5] },
+        contributors: [{ sourceId: id, name: `Publisher ${id}` }],
+        ...over,
+      });
+    const shownIds = () =>
+      sourceFeatures("Point").map((feature) => feature.properties?._id as string);
+    const credits = () => JSON.stringify(sourceFeatures("Point").map((f) => f.properties));
+    const lastPopup = () => String(nth(popupHtml.mock.calls, -1)[0]);
+
+    async function openPopup() {
+      const marker = nth(sourceFeatures("Point"), 0);
+      const layer = { id: MARKER_LAYER, type: "symbol" };
+      fake.setRenderedFeatures(MARKER_LAYER, [
+        { ...marker, layer, source: SOURCE, state: {} } as never,
+      ]);
+      await act(async () => {
+        fake.emit("click", { point: { x: 10, y: 20 }, lngLat: { lng: 10.5, lat: 45.5 } });
+      });
+    }
+
+    it("ends it on a still map while every refresh fails: marker, group, popup and credit", async () => {
+      const short = member("short", { severity: { label: "critical" }, expiresAt: inMs(5_000) });
+      const long = member("long", { severity: { label: "minor" }, expiresAt: inMs(70_000) });
+      respondWith(eventsToFeatureCollection([short, long]).features);
+      render(<RoadConditionsLayer />);
+      await flush();
+      await openPopup();
+      expect(credits()).toContain("Publisher short");
+      expect(lastPopup()).toContain("Publisher short");
+      fetchMock.mockRejectedValue(new Error("temporary outage"));
+
+      await flush(5_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(shownIds()).toEqual(["long"]);
+      expect(nth(sourceFeatures("Point"), 0).properties?.severity).toBe("minor");
+      expect(credits()).not.toContain("Publisher short");
+      expect(lastPopup()).not.toContain("Publisher short");
+      expect(lastPopup()).toContain("Publisher long");
+      expect(popupRemove).not.toHaveBeenCalled();
+
+      // A failed refresh keeps what still holds, and says so until its own end.
+      await flush(FRESHNESS_DEADLINE_MS);
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("stale");
+      expect(shownIds()).toEqual(["long"]);
+      expect(lastPopup()).toContain("roadConditions.freshness.needsRefresh");
+      await flush(5_000);
+      expect(shownIds()).toEqual([]);
+      expect(popupRemove).toHaveBeenCalledTimes(1);
+      // Nothing is left that could be out of date: the layer has nothing to show for the area.
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("error");
+      await flush(FRESHNESS_DEADLINE_MS);
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("error");
+    });
+
+    it("calls an area that was clear unavailable, not out of date, once it cannot be asked", async () => {
+      respondWith([]);
+      render(<RoadConditionsLayer />);
+      await flush();
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("ready");
+      fetchMock.mockRejectedValue(new Error("temporary outage"));
+      await flush(FRESHNESS_DEADLINE_MS);
+      expect(useRoadConditionsStore.getState().viewportFetchStatus).toBe("error");
+    });
+
+    it("keeps a popup's refresh warning when another record of it ends", async () => {
+      const short = member("short", { expiresAt: inMs(65_000) });
+      respondWith(eventsToFeatureCollection([short, member("open", {})]).features);
+      render(<RoadConditionsLayer />);
+      await flush();
+      await openPopup();
+      fetchMock.mockRejectedValue(new Error("temporary outage"));
+      await flush(65_000);
+      expect(shownIds()).toEqual(["open"]);
+      expect(lastPopup()).toContain("roadConditions.freshness.needsRefresh");
+    });
+
+    it("never draws what ran out while its answer was on the way", async () => {
+      const features = eventsToFeatureCollection([
+        member("late", { expiresAt: inMs(5_000) }),
+        member("open", {}),
+      ]).features;
+      const answer = { ok: true, json: async () => ({ type: "FeatureCollection", features }) };
+      fetchMock.mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(answer), 6_000)),
+      );
+      render(<RoadConditionsLayer />);
+      await flush(6_000);
+      expect(shownIds()).toEqual(["open"]);
+    });
+
+    it("leaves no timer behind", async () => {
+      respondWith(eventsToFeatureCollection([member("a", { expiresAt: inMs(5_000) })]).features);
+      const view = render(<RoadConditionsLayer />);
+      await flush();
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   it("bounds getBounds() reads and network requests under a 60Hz moveend burst that stays in the padded viewport", async () => {
     const getBoundsSpy = vi.spyOn(fake.map, "getBounds");
     render(<RoadConditionsLayer />);
@@ -959,17 +1082,21 @@ it("reads each feature through the client's validating reader", () => {
     expiresAt: "2026-09-11T12:10:00Z",
   });
   const feature = nth(eventsToFeatureCollection([served]).features, 0);
-  const result = buildSources([
-    feature,
-    {
-      geometry: { type: "Point", coordinates: [13, 52] },
-      properties: props({ id: "x", validity: undefined }),
-    },
-    {
-      geometry: { type: "Point", coordinates: [13, 52] },
-      properties: { ...props({ id: "odd" }), effects: [{ id: "odd/1", kind: "teleport" }] },
-    },
-  ]);
+  const result = buildSources(
+    [
+      feature,
+      {
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: props({ id: "x", validity: undefined }),
+      },
+      {
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: { ...props({ id: "odd" }), effects: [{ id: "odd/1", kind: "teleport" }] },
+      },
+    ],
+    "en",
+    Date.parse("2026-09-11T12:05:00Z"),
+  );
   const events = [...result.eventsByDisplayId.values()].flat();
   // A situation without a readable validity cannot be shown truthfully.
   expect(events.map((event) => event.id)).toEqual(["source:record", "odd"]);

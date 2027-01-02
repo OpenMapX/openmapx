@@ -125,6 +125,23 @@ describe("web SDK hooks", () => {
     expect(result.current.incidents).toEqual([]);
   });
 
+  it("useNavIncidents drops an incident at its deadline without another answer", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useNavIncidents());
+      const route = { mode: "driving", distance: 90_000, geometry: [] } as unknown as Route;
+      const short = { alongMeters: 1_000, expiresAtMs: Date.now() + 5_000 };
+      const open = { alongMeters: 2_000 };
+      act(() => showGroundTrip(route, { routeIncidents: [short, open] as never }));
+      act(() => moveTrip({ connectivity: "online", progress: { alongMeters: 0 } as never }));
+      expect(result.current.incidents).toEqual([short, open]);
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(result.current.incidents).toEqual([open]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retainInteractiveLayers adds the layers and removes them again", () => {
     const remove = retainInteractiveLayers(["ext:acme:a", "ext:acme:b"]);
     expect(INTERACTIVE_LAYER_IDS.has("ext:acme:a")).toBe(true);

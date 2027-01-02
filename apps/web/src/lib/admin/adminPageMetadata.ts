@@ -22,7 +22,8 @@ export type AdminPageTitle =
   | "search"
   | "overture"
   | "cache"
-  | "coverage";
+  | "coverage"
+  | "conditions";
 
 /** The browser title of an admin page, in the reader's language. */
 export async function adminPageMetadata(

@@ -20,7 +20,6 @@ describe("withCache", () => {
     store.set("hit-key", JSON.stringify({ data: "cached" }));
     const mockRedis = {
       get: vi.fn(async (k: string) => store.get(k) ?? null),
-      set: vi.fn(),
     };
     vi.doMock("../../redis.js", () => ({ redis: mockRedis }));
     const { withCache } = await import("../cache.js");
@@ -31,31 +30,59 @@ describe("withCache", () => {
   });
 
   it("calls fn() and writes to cache on miss", async () => {
-    const store = new Map<string, string>();
-    const mockRedis = {
-      get: vi.fn(async () => null),
-      set: vi.fn(async (k: string, v: string) => {
-        store.set(k, v);
-      }),
-    };
+    const mockRedis = { get: vi.fn(async () => null), eval: vi.fn(async () => 1) };
     vi.doMock("../../redis.js", () => ({ redis: mockRedis }));
     const { withCache } = await import("../cache.js");
     const fn = vi.fn().mockResolvedValue({ data: "fresh" });
     const result = await withCache("miss-key", 300, fn);
     expect(fn).toHaveBeenCalledOnce();
     expect(result).toEqual({ data: "fresh" });
-    expect(mockRedis.set).toHaveBeenCalledWith(
+    expect(mockRedis.eval.mock.calls[0]?.slice(3)).toEqual([
       "miss-key",
+      expect.any(String),
+      "0",
       JSON.stringify({ data: "fresh" }),
-      "EX",
       300,
-    );
+    ]);
+  });
+
+  it("neither keeps nor shares what was asked for before a clear", async () => {
+    const store = new Map<string, string>();
+    const EPOCH = "openmapx:cache-control:epoch";
+    vi.doMock("../../redis.js", () => ({
+      redis: {
+        get: async (key: string) => store.get(key) ?? null,
+        set: async (key: string, value: string) => void store.set(key, value),
+        publish: async () => 0,
+        eval: async (script: string, _keys: number, ...args: string[]) => {
+          const [epochKey, key, , epoch, value] = args as [string, string, string, string, string];
+          if (!script.startsWith("-- write-if-current")) {
+            store.set(epochKey, String(Number(store.get(epochKey) ?? 0) + 1));
+          } else if ((store.get(EPOCH) ?? "0") === epoch) store.set(key, value);
+          return 1;
+        },
+      },
+    }));
+    const { withCacheStatus } = await import("../cache.js");
+    const { cacheInvalidation } = await import("../../services/cache-invalidation.js");
+    const ask = (fn: () => Promise<string>) =>
+      withCacheStatus("cache:area", 3600, fn, { staleOnError: true });
+    let release!: (value: string) => void;
+    const early = vi.fn(() => new Promise<string>((done) => (release = done)));
+    const first = ask(early);
+    await vi.waitFor(() => expect(early).toHaveBeenCalled());
+    await cacheInvalidation.invalidate(["cache:*"], async () => {});
+    // Asked after the clear: an answer of its own, which is kept.
+    await expect(ask(async () => "current")).resolves.toMatchObject({ data: "current" });
+    release("withdrawn");
+    await expect(first).resolves.toMatchObject({ data: "withdrawn" });
+    expect(store.get("cache:area")).toBe(JSON.stringify("current"));
+    expect([...store.values()]).not.toContain(JSON.stringify("withdrawn"));
   });
 
   it("falls through to fn() when Redis.get() throws", async () => {
     const mockRedis = {
       get: vi.fn().mockRejectedValue(new Error("connection refused")),
-      set: vi.fn(),
     };
     vi.doMock("../../redis.js", () => ({ redis: mockRedis }));
     const { withCache } = await import("../cache.js");
@@ -68,7 +95,7 @@ describe("withCache", () => {
   it("returns fn() result even when cache write throws", async () => {
     const mockRedis = {
       get: vi.fn(async () => null),
-      set: vi.fn().mockRejectedValue(new Error("write error")),
+      eval: vi.fn().mockRejectedValue(new Error("write error")),
     };
     vi.doMock("../../redis.js", () => ({ redis: mockRedis }));
     const { withCache } = await import("../cache.js");

@@ -9,20 +9,21 @@ Sign in with an [administrator account](./users-and-access.md#the-first-admin) a
 
 ## Where to go
 
-| Task                                                                                               | Menu                                |
-| -------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| [Inspect a failed job or review logs](./monitoring.md)                                             | **Activity**                        |
-| [See service health and settings](../install/managing-services.md)                                 | **System → Services**               |
-| [Check the domain or service selection](../install/configuration.md#changing-the-domain)           | **System → Deployment**             |
-| [Check a release](../install/upgrading.md) or [check backups](./backup-and-restore.md)             | **System → Updates** or **Backups** |
-| [Collect a diagnostic report](./monitoring.md#health-page-and-the-report)                          | **System → Health**                 |
-| [Prepare regional data](../install/preparing-data.md) or [check coverage](./coverage-freshness.md) | **Data**                            |
-| [Choose a provider or set a key](./integrations-administration.md)                                 | **Integrations**                    |
-| [Restrict outgoing queries or sources](./integrations-administration.md#data-use-policy)           | **Settings → Data use**             |
-| [Review third-party code or services](./community-extensions.md)                                   | **Extensions**                      |
-| [Manage an account or revoke a session](./users-and-access.md)                                     | **Users**                           |
-| [Process a request or set retention](./data-subject-requests.md)                                   | **Privacy**                         |
-| Configure authentication, email, the map or [notifications](./monitoring.md#notifications)         | **Settings**                        |
+| Task                                                                                                  | Menu                                |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| [Inspect a failed job or review logs](./monitoring.md)                                                | **Activity**                        |
+| [See service health and settings](../install/managing-services.md)                                    | **System → Services**               |
+| [Check the domain or service selection](../install/configuration.md#changing-the-domain)              | **System → Deployment**             |
+| [Check a release](../install/upgrading.md) or [check backups](./backup-and-restore.md)                | **System → Updates** or **Backups** |
+| [Collect a diagnostic report](./monitoring.md#health-page-and-the-report)                             | **System → Health**                 |
+| [Prepare regional data](../install/preparing-data.md) or [check coverage](./coverage-freshness.md)    | **Data**                            |
+| [Choose OpenConditions feeds or enter their credentials](../guides/openconditions.md#check-the-feeds) | **Data → OpenConditions**           |
+| [Choose a provider or set a key](./integrations-administration.md)                                    | **Integrations**                    |
+| [Restrict outgoing queries or sources](./integrations-administration.md#data-use-policy)              | **Settings → Data use**             |
+| [Review third-party code or services](./community-extensions.md)                                      | **Extensions**                      |
+| [Manage an account or revoke a session](./users-and-access.md)                                        | **Users**                           |
+| [Process a request or set retention](./data-subject-requests.md)                                      | **Privacy**                         |
+| Configure authentication, email, the map or [notifications](./monitoring.md#notifications)            | **Settings**                        |
 
 On small screens, open the menu at the top left. In a long list, open **Filters** to narrow the results. Select a status count in **Integrations** to see matching providers.
 

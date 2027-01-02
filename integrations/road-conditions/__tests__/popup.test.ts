@@ -474,13 +474,22 @@ describe("incident card impacts", () => {
 });
 
 describe("incident card warnings", () => {
-  it("warns of an expired condition, and of a failed refresh", () => {
-    const expired = situation({ expiresAt: new Date(AT - 1000).toISOString() });
-    expect(card([expired])?.warning).toBe("freshness.stale");
-    expect(
-      card([situation({ expiresAt: new Date(AT + 60_000).toISOString() })]),
-    ).not.toHaveProperty("warning");
-    expect(card([expired], { needsRefresh: true })?.warning).toBe("freshness.needsRefresh");
+  it("warns of a failed refresh, and shows nothing of a record past its deadline", () => {
+    const held = situation({ expiresAt: new Date(AT + 60_000).toISOString() });
+    expect(card([held])).not.toHaveProperty("warning");
+    expect(card([held], { needsRefresh: true })?.warning).toBe("freshness.needsRefresh");
+
+    const expired = situation({
+      id: "expired",
+      severity: { label: "critical" },
+      roads: [{ ref: "A99" }],
+      attribution: { provider: "Withdrawn publisher" },
+      expiresAt: new Date(AT).toISOString(),
+    });
+    expect(card([expired])).toBeUndefined();
+    expect(card([expired], { needsRefresh: true })).toBeUndefined();
+    // What is left of a group is a card of its own, without the other's text or credit.
+    expect(card([expired, held])).toEqual(card([held]));
   });
 
   it("marks an unconfirmed crowd report", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useOverlayVisibilitySetter } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   LegendChoice,
   LegendKey,
@@ -10,16 +10,11 @@ import {
   LegendSwitch,
 } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
-import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useEarthquakeStore } from "./store";
 
 const TIME_RANGES = ["hour", "day", "week", "month"] as const;
-const MAG_PRESETS = [
-  { label: "M2.5+", value: 2.5 },
-  { label: "M4.5+", value: 4.5 },
-  { label: "M6+", value: 6.0 },
-  { label: "All", value: 0 },
-] as const;
+/** The least magnitudes to choose from; 0 shows all. */
+const MAG_PRESETS = [2.5, 4.5, 6, 0] as const;
 
 const DEPTH_LEGEND = [
   { label: "0–33 km", color: "#ff4500" },
@@ -45,6 +40,7 @@ const MAG_SIZES = [
 
 export function EarthquakeLegend() {
   const t = useTranslations("earthquakes");
+  const format = useFormatter();
   const panelOpen = useEarthquakeStore((s) => s.panelOpen);
   const layerVisible = useEarthquakeStore((s) => s.layerVisible);
   const loading = useEarthquakeStore((s) => s.loading);
@@ -54,6 +50,7 @@ export function EarthquakeLegend() {
   const showHeatmap = useEarthquakeStore((s) => s.showHeatmap);
   const lastUpdated = useEarthquakeStore((s) => s.lastUpdated);
   const unavailable = useEarthquakeStore((s) => s.unavailable);
+  const partial = useEarthquakeStore((s) => s.partial);
   const setLayerVisible = useOverlayVisibilitySetter("earthquakes");
   const setTimeRange = useEarthquakeStore((s) => s.setTimeRange);
   const setMinMagnitude = useEarthquakeStore((s) => s.setMinMagnitude);
@@ -78,9 +75,9 @@ export function EarthquakeLegend() {
       <LegendChoice
         label={t("magnitude")}
         value={minMagnitude}
-        options={MAG_PRESETS.map(({ label, value }) => ({
+        options={MAG_PRESETS.map((value) => ({
           value,
-          label: value === 0 ? t("all") : label,
+          label: value === 0 ? t("all") : `M${format.number(value)}+`,
         }))}
         onChange={setMinMagnitude}
       />
@@ -107,6 +104,7 @@ export function EarthquakeLegend() {
         items={MAG_SIZES.map((item) => ({ ...item, color: RECENCY_LEGEND[0].color }))}
       />
       {unavailable && !loading && <LegendStatus state="unavailable" />}
+      {partial && !unavailable && !loading && <LegendStatus state="partial" />}
       <LegendStatus state="updated" at={lastUpdated} />
     </OverlayLegend>
   );

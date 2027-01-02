@@ -27,12 +27,14 @@ export function asksWithCurrentSettings(
 /**
  * The providers an integration contacts once it is switched on, for the
  * administrator who decides about the switch. An installed extension's browser
- * code can also contact one directly.
+ * code can also contact one directly. The suppliers of a runtime catalogue are
+ * credits: the extension's service or the entered server gets the requests.
  */
 export function integrationRecipients(owner: Owner): IntegrationDataSource[] {
+  const catalogue = !owner.isBuiltIn && owner.manifest.runtimeDataSources === true;
   return (owner.manifest.dataSources ?? []).filter(
     (source) =>
-      asksProvider(source) ||
+      (!catalogue && asksProvider(source)) ||
       (!owner.isBuiltIn &&
         (source.endUserExposure === "direct" || source.endUserExposure === "mixed")),
   );

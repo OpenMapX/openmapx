@@ -8,6 +8,7 @@ import {
   formatMeasurementDistance,
   type GroundMobileSession,
   type IncidentAlert,
+  incidentAt,
   labelledIncidentType,
   type MobileNavigationSession,
   type NavProgress,
@@ -54,6 +55,20 @@ export function wantsIncidents({ startPackage }: Along): boolean {
   return startPackage.settings.incidentAlerts || startPackage.settings.avoidIncidents;
 }
 
+/** What is left of the incidents once their deadlines are kept: none needs an answer to end. */
+export function unexpired(
+  incidents: RoadHazards["incidents"],
+  nowMs: number,
+): RoadHazards["incidents"] {
+  return incidents.filter(
+    ({ expiresAtMs }) => typeof expiresAtMs !== "number" || expiresAtMs > nowMs,
+  );
+}
+
+/** An incident as it is at this moment; null when there is nothing to warn of now. */
+const judged = (incident: RoadHazards["incidents"][number], nowMs: number) =>
+  incidentAt(incident as unknown as IncidentAlert, nowMs);
+
 /** On foot only level crossings matter: the others tell people to slow down or give way. */
 function wantsCameras({ startPackage }: Along): boolean {
   return startPackage.settings.speedCameraAlerts && startPackage.mode !== "walking";
@@ -81,8 +96,8 @@ export function askForHazards(
  * The mutation that keeps an answer, or null when it belongs to another route.
  *
  * Only a complete answer proves that nothing else is there. An incomplete one
- * can add or update a warning, but neither withdraws one it leaves out nor
- * counts as the state the route was planned with.
+ * can add or update a warning, but withdraws none it leaves out. What it leaves
+ * out still ends at its own deadline.
  */
 export function applyGroundHazards(
   session: MobileNavigationSession,
@@ -98,7 +113,7 @@ export function applyGroundHazards(
     // During an outage the answer is as old as the incidents that were dropped with it.
     ...(session.connectivity === "offline"
       ? (held ?? NO_INCIDENTS)
-      : withIncidents(held, outcome.incidents)),
+      : withIncidents(held, outcome.incidents, nowMs)),
     alerts: merged(held?.alerts ?? [], outcome.alerts),
   };
   const { hazardsAsked, ...payload } = session.payload;
@@ -131,17 +146,22 @@ const NO_INCIDENTS: Omit<RoadHazards, "alerts"> = {
 function withIncidents(
   held: RoadHazards | undefined,
   answer: HazardOutcome["incidents"],
+  nowMs: number,
 ): Omit<RoadHazards, "alerts"> {
   if (!answer) return NO_INCIDENTS;
   const { complete, noSource } = answer;
-  const incidents = merged(held?.incidents ?? [], answer);
-  const known = held?.knownIncidentIds ?? (complete ? incidents.map(({ id }) => id) : undefined);
+  const incidents = unexpired(merged(held?.incidents ?? [], answer), nowMs);
+  // Waiting for a complete answer could take the whole trip, with a source that
+  // never answers. What closes the road from now on is new.
+  const knownIncidentIds =
+    held?.knownIncidentIds ??
+    incidents.flatMap((incident) => (judged(incident, nowMs)?.closesRoad ? [incident.id] : []));
   return {
     incidents,
     incidentsComplete: complete,
     // An instance without a source has none that failed.
     incidentsMissing: !complete && !noSource,
-    ...(known && { knownIncidentIds: known }),
+    knownIncidentIds,
   };
 }
 
@@ -206,12 +226,18 @@ function cameraPermitted(camera: RoadHazards["alerts"][number], along: Along): b
 }
 
 /** The most important alert the traveller is approaching, or null. Aboard a ferry nobody drives. */
-function approachingAlert({ connectivity, payload }: GroundMobileSession) {
+function approachingAlert({ connectivity, payload }: GroundMobileSession, nowMs: number) {
   const { hazards, mode, settings } = payload.startPackage;
   if (!hazards || !payload.progress || payload.offRoute) return null;
   const { alongMeters: along, speedMps, onFerry } = payload.progress as unknown as NavProgress;
   if (onFerry) return null;
-  const incidents = settings.incidentAlerts && connectivity === "online" ? hazards.incidents : [];
+  // Judged now, and only where one can become active: a trip may hold thousands.
+  const incidents =
+    settings.incidentAlerts && connectivity === "online"
+      ? hazards.incidents
+          .filter(({ alongMeters: at }) => at > along && at - along <= INCIDENT_LOOKAHEAD_METERS)
+          .flatMap((incident) => judged(incident, nowMs) ?? [])
+      : [];
   const alerts = hazards.alerts.filter((alert) => {
     if (mode === "walking") return alert.type === "railway_crossing";
     if (alert.type !== "speed_camera") return true;
@@ -226,8 +252,11 @@ function approachingAlert({ connectivity, payload }: GroundMobileSession) {
 }
 
 /** The alert to show now, with the distance left to it. */
-export function activeAlertOf(session: GroundMobileSession): ActiveRouteAlert | null {
-  const active = approachingAlert(session);
+export function activeAlertOf(
+  session: GroundMobileSession,
+  nowMs: number,
+): ActiveRouteAlert | null {
+  const active = approachingAlert(session, nowMs);
   if (!active) return null;
   const { alert, distanceMeters, warn } = active;
   const incident = alert.type === "traffic_incident" ? (alert as IncidentAlert) : null;
@@ -235,7 +264,9 @@ export function activeAlertOf(session: GroundMobileSession): ActiveRouteAlert | 
     id: alert.id,
     type: alert.type,
     distanceMeters,
-    warn,
+    // A report is worth a look, not an alarm.
+    warn: warn && !incident?.unconfirmed,
+    ...(incident?.unconfirmed && { unconfirmed: true }),
     ...(incident && { eventType: labelledIncidentType(incident) }),
     ...(incident?.delaySeconds !== undefined && { delaySeconds: incident.delaySeconds }),
   };
@@ -251,15 +282,18 @@ export function followHazards(
   nowMs: number,
 ): { session: GroundMobileSession; effects: SessionEffect[] } {
   const nothing = { session, effects: [] };
-  const active = approachingAlert(session);
+  const active = approachingAlert(session, nowMs);
   if (!active || SILENT_ALERT_TYPES.has(active.alert.type)) return nothing;
   // A position from a while ago does not tell how far it is now.
   const seenAtMs = session.payload.coasting ? nowMs : (session.lastAcceptedFix?.timestampMs ?? 0);
   if (nowMs - seenAtMs > MAX_CUE_AGE_MS) return nothing;
-  // Not tied to the route: a new one that passes the same place is no news.
-  const cueId = `${session.sessionId}:alert:${active.alert.id}`.slice(0, MAX_CUE_ID_LENGTH);
+  // Not tied to the route: a new one that passes the same place is no news. That
+  // the road is closed is, also to who has heard of the works that close it.
+  const cueOf = (kind: "alert" | "closed") =>
+    `${session.sessionId}:${kind}:${active.alert.id}`.slice(0, MAX_CUE_ID_LENGTH);
+  const cueId = cueOf((active.alert as Partial<IncidentAlert>).closesRoad ? "closed" : "alert");
   const { events } = session.cueLedger;
-  if (events.includes(cueId)) return nothing;
+  if (events.includes(cueId) || events.includes(cueOf("closed"))) return nothing;
 
   const text = announcementOf(session, active.alert, active.distanceMeters);
   return {
@@ -308,9 +342,11 @@ export function withoutIncidents(payload: Along): Along {
 }
 
 /**
- * Whether a closure that appeared after the route was planned lies ahead and
- * the traveller wants to go around it. Only a complete answer can say so. Aboard
- * a ferry it waits until a measured position is on a road to turn into.
+ * Whether a closure lies ahead that did not close the road when the route was
+ * planned, and the traveller wants to go around it. It counts whatever else an
+ * answer may lack, and from the moment it closes the road: that is what a new
+ * route would avoid. Aboard a ferry it waits until a measured position is on a
+ * road to turn into.
  */
 export function closureAhead(session: GroundMobileSession, nowMs: number): boolean {
   const { startPackage, tickState, progress, offRoute, coasting } = session.payload;
@@ -318,11 +354,14 @@ export function closureAhead(session: GroundMobileSession, nowMs: number): boole
   const along = alongMeters(session);
   if (!settings.avoidIncidents || along === null || offRoute || coasting) return false;
   if (progress?.onFerry) return false;
-  if (!hazards?.incidentsComplete || !hazards.knownIncidentIds) return false;
+  if (!hazards?.knownIncidentIds) return false;
   const known = new Set(hazards.knownIncidentIds);
-  const closed = (hazards.incidents as unknown as IncidentAlert[]).some(
-    ({ id, closesRoad, alongMeters: at }) =>
-      closesRoad && !known.has(id) && at > along && at - along <= INCIDENT_LOOKAHEAD_METERS,
+  const closed = hazards.incidents.some(
+    (incident) =>
+      incident.alongMeters > along &&
+      incident.alongMeters - along <= INCIDENT_LOOKAHEAD_METERS &&
+      !known.has(incident.id) &&
+      judged(incident, nowMs)?.closesRoad === true,
   );
   return shouldRerouteForClosure(closed, tickState.lastRerouteAtMs, CLOSURE_REROUTE_WAIT_MS, nowMs);
 }

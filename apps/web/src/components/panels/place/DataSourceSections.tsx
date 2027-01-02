@@ -385,6 +385,7 @@ export function DataSourceSections({ detail, domain }: Props) {
       {structuredSections.length > 0 && (
         <StructuredSections
           sections={structuredSections}
+          webcam={(detail.providerId ?? domain) === "webcam"}
           pricingLabels={{
             standard: t("pricingStandardPlan"),
             unlockFee: t("pricingUnlockFee"),

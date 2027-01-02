@@ -85,6 +85,14 @@ Data Manager mounts both tokens. It limits the API token to the routes the API u
 
 To rotate them, stop the API and Data Manager and pause host commands and timers. Delete both files, run `openmapx compose render`, restart both services and resume the timers.
 
+### `conditions-administration-token` (generated, API only)
+
+Every CLI compose render creates this token when it is absent, in the format and under the file rules of the Data Manager tokens above. Only the API mounts it. If the OpenConditions extension is installed with its ingest service on this server, the render also gives the value to that service as its administration token and opens its administration port on the network the platform shares with extensions. Otherwise nothing accepts it.
+
+**Whoever holds the token controls the OpenConditions instance.** They can approve publishers, install importers and enter provider credentials. Extensions, Data Manager and browsers never receive it.
+
+To rotate it, delete the file and run `openmapx compose render`. Then update the ingest service with `openmapx services update <service>` and run `openmapx services start api`. Administration is unavailable until both containers have the new value. Map data stays available.
+
 ### `postgres-api-password` and `postgres-data-manager-password` (generated)
 
 Every CLI compose render creates the database passwords of the API's and

@@ -33,6 +33,13 @@ describe("AlertWidget", () => {
     expect(text).toContain("+10");
   });
 
+  it("marks a report nobody confirmed", () => {
+    const closure = { eventType: "closure" };
+    expect(shown(alertOf("traffic_incident", closure))).not.toContain("incidentUnconfirmed");
+    render(<AlertWidget alert={alertOf("traffic_incident", { ...closure, unconfirmed: true })} />);
+    expect(screen.getAllByRole("status")[1]).toHaveTextContent("incidentUnconfirmed");
+  });
+
   it("leaves out a delay under a minute", () => {
     expect(
       shown(alertOf("traffic_incident", { eventType: "accident", delaySeconds: 59 })),

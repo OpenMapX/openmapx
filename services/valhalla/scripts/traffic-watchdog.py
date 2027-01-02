@@ -1287,7 +1287,9 @@ def pending_request(graph):
         return None
     # Reject unusable inputs while still serving. A confirmed fence must
     # instead follow the recovery path, even after a partial publication.
-    if predicted and fence is None and not (graph / UNVERIFIED_GENERATIONS).exists():
+    if predicted and fence is None:
+        if (graph / UNVERIFIED_GENERATIONS).exists():
+            return None
         try:
             prediction_inputs(graph, request, optional_json(graph / GENERATIONS_MANIFEST))
         except (ValueError, OSError) as error:
@@ -1399,7 +1401,7 @@ def replace_predictions(graph, previous, csv, empty, request):
     fsync_directory(graph)
 
 
-def prediction_inputs(graph, request, prior):
+def prediction_inputs(graph, request, prior, *, recovering=False):
     csv = graph / "predicted-csv" / request["preparedGeneration"]
     if not csv.is_dir() or csv.is_symlink() or csv.parent.is_symlink():
         raise ValueError("Missing prepared traffic")
@@ -1416,6 +1418,11 @@ def prediction_inputs(graph, request, prior):
         raise ValueError("Invalid clean tile receipt")
     if not isinstance(prior, dict) or clean not in (request["expectedGeneration"], prior.get("baseGraphGeneration")):
         raise ValueError("The clean tiles belong to a different street graph")
+    # Older workers can still offer prepared profiles. Only an explicit
+    # withdrawal may start a new operation. A confirmed, interrupted swap
+    # must recover under its original fence before routing can resume.
+    if not empty and not recovering:
+        raise ValueError("Cannot verify current permissions for predicted traffic")
     return csv, empty, clean
 
 
@@ -1424,15 +1431,15 @@ def rebuild(graph, request, state_path):
     predicted = request["plan"] == "apply-predicted-and-rebuild"
     generation = request["expectedGeneration"]
     prior = optional_json(graph / GENERATIONS_MANIFEST) or {}
+    fence = graph / MAINTENANCE_FENCE
+    retry = fence.exists()
     if predicted:
-        csv, empty, base = prediction_inputs(graph, request, prior)
+        csv, empty, base = prediction_inputs(graph, request, prior, recovering=retry)
     else:
         base = prior.get("baseGraphGeneration")
 
-    fence = graph / MAINTENANCE_FENCE
     tiles, tar = graph / "valhalla_tiles", graph / "traffic.tar"
     previous = graph / ".traffic-previous"
-    retry = fence.exists()
     if retry:
         if read_json(fence) != request:
             raise ValueError("Foreign traffic maintenance fence")

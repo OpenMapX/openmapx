@@ -7,6 +7,8 @@ import {
   type LngLat,
   localizedTextFor,
   type RoadConditionEvent,
+  roadConditionExpired,
+  serverNow,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import type { MapGeoJSONFeature } from "maplibre-gl";
@@ -39,7 +41,7 @@ export interface RoadConditionPopupInput {
   locale: string;
   /** Refresh last-good context without presenting it as current. */
   needsRefresh?: boolean;
-  /** The instant effects and expiry are evaluated at; default now. */
+  /** The instant, on the server's clock, effects and deadlines are evaluated at; default now. */
   atMs?: number;
 }
 
@@ -376,13 +378,15 @@ function latest(values: (string | undefined)[]): string | undefined {
 /**
  * One card for a display group: records of the same situation, perhaps from
  * several sources, read as one condition. The most severe record names it;
- * every record's impacts and credit are kept.
+ * every record's impacts and credit are kept. A record past its deadline has
+ * no part in it, and without another there is no card.
  */
 export function buildIncidentCard(
-  events: RoadConditionEvent[],
+  records: RoadConditionEvent[],
   input: RoadConditionPopupInput,
   atMs: number,
 ): IncidentCard | undefined {
+  const events = records.filter((event) => !roadConditionExpired(event, atMs));
   if (events.length === 0) return undefined;
   const { translate } = input;
   const representative = mostSevereEvent(events);
@@ -408,10 +412,6 @@ export function buildIncidentCard(
       ),
     ),
   ];
-  const expired = events.some((event) => {
-    const expiresAt = Date.parse(event.expiresAt ?? "");
-    return Number.isFinite(expiresAt) && expiresAt <= atMs;
-  });
   const updatedAt = latest(events.map((event) => event.updatedAt));
   const formatUpdated = input.formatRelative ?? input.formatDateTime;
   const sameText = (a?: string, b?: string) =>
@@ -435,11 +435,7 @@ export function buildIncidentCard(
     ...(estimatedLines([shownHeadline, description]) > TEXT_LINES_SHOWN + 1
       ? { more: { show: translate("panel.showMore"), hide: translate("panel.showLess") } }
       : {}),
-    ...(input.needsRefresh
-      ? { warning: translate("freshness.needsRefresh") }
-      : expired
-        ? { warning: translate("freshness.stale") }
-        : {}),
+    ...(input.needsRefresh ? { warning: translate("freshness.needsRefresh") } : {}),
     credits: roadConditionAttributions(events),
     ...(updatedAt
       ? { updated: translate("panel.updated", { time: formatUpdated(updatedAt) }) }
@@ -564,7 +560,7 @@ export function popupEvents(
 export function buildRoadConditionPopupHtml(
   input: RoadConditionPopupInput,
 ): RoadConditionPopupContent {
-  const atMs = input.atMs ?? Date.now();
+  const atMs = input.atMs ?? serverNow();
   const seen = new Set<string>();
   const cards: { card: IncidentCard; rank: number }[] = [];
 

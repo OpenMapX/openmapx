@@ -2640,6 +2640,9 @@
           "expires?": {
             "signature": "string | undefined"
           },
+          "expiresAt?": {
+            "signature": "string | undefined"
+          },
           "geometry": {
             "signature": "Geometry"
           },
@@ -2756,6 +2759,9 @@
           },
           "ended": {
             "signature": "boolean"
+          },
+          "expiresAt?": {
+            "signature": "string | undefined"
           },
           "feltReports?": {
             "signature": "number | undefined"
@@ -5616,6 +5622,10 @@
         },
         "signature": ""
       },
+      "RoadConditionUse": {
+        "kind": "type",
+        "signature": "\"alerts\" | \"display\" | \"routing\""
+      },
       "RoadConditionValidity": {
         "kind": "interface",
         "members": {
@@ -5663,6 +5673,9 @@
           },
           "getEvents": {
             "signature": "(bbox: BBox, opts?: RoadConditionsQuery | undefined) => Promise<RoadConditionEvent[]>"
+          },
+          "getEventsFor?": {
+            "signature": "((use: \"alerts\" | \"display\" | \"routing\", bbox: BBox, opts?: RoadConditionsQuery | undefined) => Promise<{ events: RoadConditionEvent[]; partial?: DataSourcePartialReason | undefined; }>) | undefined"
           },
           "getFlow?": {
             "signature": "((bbox: BBox, opts?: RoadFlowQuery | undefined) => Promise<RoadFlowSegment[]>) | undefined"
@@ -6110,6 +6123,9 @@
           },
           "contributors?": {
             "signature": "readonly Attribution[] | undefined"
+          },
+          "liveTraffic?": {
+            "signature": "true | undefined"
           },
           "mode": {
             "signature": "IsochroneTravelMode"
@@ -11935,6 +11951,10 @@
         }
       },
       "signature": ""
+    },
+    "ROAD_CONDITION_USES": {
+      "kind": "const",
+      "signature": "readonly [\"display\", \"alerts\", \"routing\"]"
     },
     "RadiusLimits": {
       "kind": "interface",

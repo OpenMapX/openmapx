@@ -1,6 +1,11 @@
 "use client";
 
-import { ALERT_DISPLAY_MAX_AGE_MS, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
+import {
+  ALERT_DISPLAY_MAX_AGE_MS,
+  sanitizeUrl,
+  serverNow,
+  useOverlayExclusion,
+} from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import * as maplibregl from "maplibre-gl";
@@ -39,10 +44,17 @@ type AlertCollection = GeoJSON.FeatureCollection & { sources?: unknown };
 
 const NO_ALERTS: AlertCollection = { type: "FeatureCollection", features: [] };
 
-/** An absent or unreadable expiry leaves the feed's own time limit in force. */
+/**
+ * When the alert ends: by its publisher's word or, where that is sooner, by the
+ * time it may be shown without a newer answer. Neither readable leaves the
+ * feed's own time limit in force.
+ */
 function alertExpiry(properties: GeoJSON.GeoJsonProperties): number {
-  const expires: unknown = properties?.expires;
-  return typeof expires === "string" ? Date.parse(expires) : NaN;
+  const ends = [properties?.expires, properties?.expiresAt].flatMap((value: unknown) => {
+    const end = typeof value === "string" ? Date.parse(value) : NaN;
+    return Number.isFinite(end) ? [end] : [];
+  });
+  return ends.length > 0 ? Math.min(...ends) : NaN;
 }
 
 export const SEVERITY_COLORS: Record<string, string> = {
@@ -243,6 +255,7 @@ export function WeatherAlertLayer() {
   const setAlertCount = useWeatherAlertStore((s) => s.setAlertCount);
   const setLastUpdated = useWeatherAlertStore((s) => s.setLastUpdated);
   const setUnavailable = useWeatherAlertStore((s) => s.setUnavailable);
+  const setPartial = useWeatherAlertStore((s) => s.setPartial);
 
   const resolveContributors = useContributorResolver();
   useRenderedMapAttributions("weather-alerts", ALL_LAYER_IDS, layerVisible);
@@ -270,21 +283,22 @@ export function WeatherAlertLayer() {
       const last = lastLoadRef.current;
       if (!last) return;
       if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
-      const now = Date.now();
-      let next = last.at + ALERT_DISPLAY_MAX_AGE_MS + 1;
+      // How old the load is goes by this device's clock, when an alert ends by the server's.
+      let wait = last.at + ALERT_DISPLAY_MAX_AGE_MS + 1 - Date.now();
+      const now = serverNow();
       const drawn = drawnRef.current;
       drawn.clear();
       let current = NO_ALERTS;
-      if (now < next) {
+      if (wait > 0) {
         const features = last.data.features.filter(({ properties }) => {
           const expires = alertExpiry(properties);
           if (!properties || expires <= now) return false;
-          if (expires < next) next = expires;
+          if (expires - now < wait) wait = expires - now;
           drawn.set(properties.id, properties);
           return true;
         });
         current = { ...last.data, features };
-        clearTimerRef.current = setTimeout(redraw, next - now);
+        clearTimerRef.current = setTimeout(redraw, wait);
       } else {
         lastLoadRef.current = null;
       }
@@ -332,6 +346,7 @@ export function WeatherAlertLayer() {
       const at = Date.now();
       lastLoadRef.current = { at, data: captured };
       setUnavailable(false);
+      setPartial((data as { partial?: unknown }).partial === true);
       setLastUpdated(at);
       expireStale();
     } catch {
@@ -353,6 +368,7 @@ export function WeatherAlertLayer() {
     setLoading,
     setLastUpdated,
     setUnavailable,
+    setPartial,
   ]);
 
   useMapLayerGroup(
@@ -433,13 +449,12 @@ export function WeatherAlertLayer() {
     // Reject it before choosing the overlay so the one underneath can open.
     acceptFeature: ({ properties }) => {
       const last = lastLoadRef.current;
-      const now = Date.now();
-      if (!last || now - last.at > ALERT_DISPLAY_MAX_AGE_MS) return false;
+      if (!last || Date.now() - last.at > ALERT_DISPLAY_MAX_AGE_MS) return false;
       const alert = drawnRef.current.get(properties.id);
       if (!alert || alert.sent !== properties.sent || !activeSeverities.has(String(alert.severity)))
         return false;
       const expires = alertExpiry(alert);
-      return !Number.isFinite(expires) || expires > now;
+      return !Number.isFinite(expires) || expires > serverNow();
     },
     onClick: ({ event, features }) => {
       const hits = features.flatMap((feature) => {

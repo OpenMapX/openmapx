@@ -108,6 +108,7 @@ export {
   guidanceApproachMeters,
   guidanceLanesForStep,
   type IncidentAlert,
+  incidentAt,
   incidentTypeLabelKey,
   isLiveNavigationStatus,
   isNearRoute,
@@ -298,4 +299,5 @@ export * from "./search";
 export * from "./stores";
 export * from "./types";
 export * from "./utils";
+export { atNextDeadline } from "./utils/atNextDeadline";
 export * from "./vehicles";

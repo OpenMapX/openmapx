@@ -33,11 +33,7 @@ import { discoverLatestOvertureRelease } from "./jobs/overture/pull.js";
 import { overtureLinksOutstanding } from "./jobs/overture/rebuild-links.js";
 import { compareOvertureReleases } from "./jobs/overture/retention.js";
 import { createSearchIndexRuntimeState, getSearchIndexStatus } from "./jobs/search-index/state.js";
-import {
-  type BakePredictedDeps,
-  type BakePredictedResult,
-  bakePredicted as bakePredictedDefault,
-} from "./jobs/traffic/bake-predicted.js";
+import type { BakePredictedDeps, BakePredictedResult } from "./jobs/traffic/bake-predicted.js";
 import { ensureTrafficExtract, isTrafficExtractStale } from "./jobs/traffic/ensure-extract.js";
 import {
   filterWaysToEdges,
@@ -92,18 +88,6 @@ const TRAFFIC_EXTRACT_CRON_DEFAULT = "0 5 * * *";
  * the previous cycle still running is skipped.
  */
 const TRAFFIC_LIVE_CRON_DEFAULT = "*/2 * * * *";
-/**
- * Predicted-traffic bake cron: fetches OpenConditions' historical speed
- * profiles and bakes them into Valhalla's loose graph tiles, then rebuilds
- * the traffic.tar extract + way-to-edge map and restarts Valhalla. Weekly,
- * Monday 06:00 UTC, after the OpenConditions profile-derive job (Monday
- * 03:30) has had time to publish a fresh `segments/profiles.json`, and well
- * past the 05:00 daily extract-guard cron so the two rebuild chains don't
- * race the same `traffic.tar`/way-to-edge map. Unlike the every-2-minute live
- * writer, this bake shells out to a slow tile-rewriting tool and restarts
- * Valhalla, so it runs far less often.
- */
-const TRAFFIC_PREDICTED_CRON_DEFAULT = "0 6 * * 1";
 /** Overture release check: weekly, Tuesday 06:00 UTC, after the daily extract guard. */
 const OVERTURE_SYNC_CRON_DEFAULT = "0 6 * * 2";
 /** How long a scheduled run waits for another data job before it is given up. */
@@ -196,10 +180,7 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   roadConditionsFeedToken?: string;
   /** Override the predicted-traffic bake cron schedule (e.g. for tests). */
   trafficPredictedCronExpression?: string;
-  /**
-   * The bake prepares CSVs and asks the operations agent to apply them. Gated on
-   * `roadConditionsFeedUrl` exactly like the live-traffic writer above.
-   */
+  /** No baker is installed until routing can verify a profile's current permissions. */
   bakePredicted?: (deps: BakePredictedDeps) => Promise<BakePredictedResult>;
   /**
    * Override the auto-bump schedule. Auto-bump is OPT-IN: unlike the daily
@@ -222,7 +203,7 @@ interface CronJobs {
   trafficExtractCron: Cron | null;
   /** Live-traffic writer cron; null when no road-conditions feed is installed. */
   trafficLiveCron: Cron | null;
-  /** Predicted-traffic bake cron; null when no road-conditions feed is installed. */
+  /** Null unless both the feed and a baker are available. */
   trafficPredictedCron: Cron | null;
   /** Weekly auto-bump cron; null unless `TRANSITOUS_AUTO_BUMP_CRON` is set (opt-in). */
   autoBumpCron: Cron | null;
@@ -369,8 +350,8 @@ const transitFailureSchema = z.object({
 /**
  * Wire up the data-manager's scheduled jobs: the Transitous sync, feed-proxy
  * heartbeat, staleness alerts and auto-bump, the Overture sync and link retry,
- * the street extract refresh, and the traffic extract guard, live writer and
- * predicted bake. They are owned by the data-manager process so that they share
+ * the street extract refresh, and the traffic extract guard and live writer.
+ * They are owned by the data-manager process so that they share
  * its inflight lock (one sync at a time, no matter the trigger).
  */
 export function setupCron(options: CronSetupOptions): CronHandles {
@@ -709,7 +690,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   const refreshWaysToEdges = options.refreshWaysToEdges ?? refreshWaysToEdgesDefault;
 
   // The way_id → GraphId map is refreshed from the current OpenConditions key
-  // set so both traffic writers see ways added since the last graph rebuild.
+  // set so the live writer sees ways added since the last graph rebuild.
   // It runs inside a traffic-maintenance execution.
   const refreshWaysToEdgesMap = async (refilter = false): Promise<void> => {
     if (!options.getCoveredWayIds) {
@@ -719,7 +700,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     try {
       const coveredWayIds = await options.getCoveredWayIds();
       // Live misses need only the existing, generation-checked raw map.
-      // Keep watchdog regeneration for scheduled maintenance and the bake.
+      // Keep watchdog regeneration for scheduled maintenance.
       const refresh = refilter
         ? (options.refreshWaysToEdges ?? filterWaysToEdges)
         : refreshWaysToEdges;
@@ -846,13 +827,10 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     refreshWaysToEdges: () => runWaysToEdgesRefresh(true),
   });
 
-  const bake = options.bakePredicted ?? bakePredictedDefault;
+  const bake = options.bakePredicted;
 
-  // Bakes OpenConditions' historical profiles into the loose graph tiles and
-  // runs the full downstream rebuild chain (traffic.tar + way-to-edge map +
-  // Valhalla restart) itself: this cron just gates on configuration and logs
-  // the result, mirroring the live-traffic cron's shape.
   const runTrafficPredicted = async (): Promise<void> => {
+    if (!bake) return;
     if (!roadConditionsFeedUrl) {
       log.info("traffic-predicted: skipped (no road-conditions feed service installed)");
       return;
@@ -887,10 +865,9 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     "TRAFFIC_LIVE_CRON",
     TRAFFIC_LIVE_CRON_DEFAULT,
   );
-  const trafficPredictedExpr = pickCronExpression(
+  const trafficPredictedExpr = pickOptInCronExpression(
     options.trafficPredictedCronExpression,
     "TRAFFIC_PREDICTED_CRON",
-    TRAFFIC_PREDICTED_CRON_DEFAULT,
   );
 
   const world =
@@ -1032,13 +1009,15 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     },
     trafficPredictedCron: {
       name: "traffic-predicted",
-      expression: roadConditionsFeedUrl ? trafficPredictedExpr : null,
+      expression: roadConditionsFeedUrl && bake ? trafficPredictedExpr : null,
       run: runTrafficPredicted,
       onReject: { level: "error", message: "traffic-predicted: cron threw" },
       scheduled: "traffic-predicted: scheduled",
-      disabled: !trafficPredictedExpr
-        ? "traffic-predicted: disabled by env"
-        : "traffic-predicted: disabled (no road-conditions feed service installed)",
+      disabled: !roadConditionsFeedUrl
+        ? "traffic-predicted: disabled (no road-conditions feed service installed)"
+        : !bake
+          ? "traffic-predicted: disabled (cannot verify permissions for baked speeds)"
+          : "traffic-predicted: disabled by env",
     },
   };
   if (

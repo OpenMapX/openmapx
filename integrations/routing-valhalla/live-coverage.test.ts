@@ -121,7 +121,7 @@ describe("traceRouteCoverage", () => {
     await traceRouteCoverage(
       route([LEG_A]),
       routeProof,
-      { speed_types: ["freeflow", "constrained", "predicted", "current"] },
+      { use_highways: 0, speed_types: ["freeflow", "constrained", "predicted", "current"] },
       post,
       () => NOW,
     );
@@ -132,7 +132,7 @@ describe("traceRouteCoverage", () => {
       shape_match: "edge_walk",
       costing: "auto",
       costing_options: {
-        auto: { speed_types: ["freeflow", "constrained", "predicted", "current"] },
+        auto: { use_highways: 0, speed_types: ["current"] },
       },
       date_time: { type: 0 },
     });

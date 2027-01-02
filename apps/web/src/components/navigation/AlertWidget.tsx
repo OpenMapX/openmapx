@@ -72,6 +72,11 @@ export function AlertWidget({ alert }: { alert: ActiveRouteAlert }) {
         <Typography variant="body2" sx={{ fontWeight: 600 }}>
           {label}
         </Typography>
+        {alert.unconfirmed && (
+          <Typography variant="caption" component="div">
+            {t("incidentUnconfirmed")}
+          </Typography>
+        )}
         <Typography variant="caption" sx={{ opacity: 0.85 }}>
           {distanceText}
         </Typography>

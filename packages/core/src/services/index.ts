@@ -180,6 +180,13 @@ export {
   resolveProxyHost,
 } from "./compose-renderer";
 export {
+  CONDITIONS_ADMINISTRATION,
+  CONDITIONS_ADMINISTRATION_URL,
+  CONDITIONS_READER_URL,
+  type ConditionsAdministrationGap,
+  conditionsAdministrationGap,
+} from "./conditions-administration";
+export {
   integrationConfigEnvName,
   serviceConfigEnvName,
   serviceConfigEnvPrefix,
@@ -295,6 +302,7 @@ export {
   DataManagerHttpError,
   validateDataManagerBaseUrl,
 } from "./data-manager/transport";
+export { databaseClients, parseStackModel, type StackModel } from "./database-clients";
 export {
   BACKUP_DATABASE_STATE_SQL,
   type BackupDatabaseState,
@@ -311,6 +319,7 @@ export {
 export type { RestorePass, RestoreSection } from "./database-roles";
 export {
   API_DATABASE_ROLE,
+  announceRestore,
   databaseSettingsQuery,
   databaseSwapSql,
   leftoverPreviousDatabaseDropSql,

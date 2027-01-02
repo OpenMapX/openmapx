@@ -149,6 +149,8 @@ export async function traceSpanEdges(
   const body = {
     shape: span.geometry.map(([lon, lat]) => ({ lat, lon })),
     costing: "auto",
+    // Match to the street graph independently of the traffic being replaced.
+    costing_options: { auto: { speed_types: [] } },
     shape_match: "map_snap",
     trace_options: { search_radius: 30, gps_accuracy: 5 },
     filters: { attributes: needsPortions ? SPEED_FILTER : TRACE_FILTER, action: "include" },

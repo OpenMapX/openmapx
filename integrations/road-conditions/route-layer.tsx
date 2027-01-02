@@ -4,7 +4,10 @@ import {
   fetchRoadConditionsWithStatus,
   projectEventsToRoute,
   type RoadConditionEvent,
+  roadConditionDeadline,
+  serverNow,
   useNavigationStore,
+  useUnexpired,
 } from "@openmapx/core";
 import type * as maplibregl from "maplibre-gl";
 import { useLocale, useTranslations } from "next-intl";
@@ -94,8 +97,12 @@ export function RouteConditionsLayer() {
     return drawn.routes[drawn.activeRouteIndex]?.geometry ?? [];
   }, [navigating, followsTrack, navRoute, drawn.routes, drawn.activeRouteIndex]);
 
-  const [events, setEvents] = useState<RoadConditionEvent[]>(EMPTY_EVENTS);
-  const hasRouteDataRef = useRef(false);
+  const [answered, setEvents] = useState<RoadConditionEvent[]>(EMPTY_EVENTS);
+  // Each situation ends at its own deadline, whether or not a refresh answers.
+  const events = useUnexpired(answered, roadConditionDeadline, serverNow);
+  /** How many situations of the last answer still hold. */
+  const heldRef = useRef(0);
+  heldRef.current = events.length;
   const { publish: publishGeoJson, beginRequest } = useGeoJsonSourceDataBridge({
     mapRef,
     mapReady,
@@ -103,6 +110,11 @@ export function RouteConditionsLayer() {
     visible: layerVisible,
   });
   const setRouteFetchStatus = useRoadConditionsStore((s) => s.setRouteFetchStatus);
+  // The last of what a failed refresh left has run out: an empty route is not an old one.
+  useEffect(() => {
+    if (events.length === 0 && useRoadConditionsStore.getState().routeFetchStatus === "stale")
+      setRouteFetchStatus("error");
+  }, [events, setRouteFetchStatus]);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const popupInputRef = useRef<RoadConditionPopupInput | null>(null);
   const viewNeedsRefreshRef = useRef(false);
@@ -126,7 +138,6 @@ export function RouteConditionsLayer() {
   useEffect(() => {
     if (!layerVisible || geometry.length < 2) {
       setEvents(EMPTY_EVENTS);
-      hasRouteDataRef.current = false;
       setRouteFetchStatus("idle");
       return;
     }
@@ -135,28 +146,27 @@ export function RouteConditionsLayer() {
     if (!box || !map || !mapReady) return;
 
     let cancelled = false;
-    let inFlight = false;
     let activeRequest: ReturnType<typeof beginRequest> | null = null;
     let stopRefreshing: (() => void) | undefined;
     const refreshOpenPopup = (needsRefresh: boolean) => {
-      if (popupRef.current && popupInputRef.current) {
-        popupRef.current.setHTML(
-          buildRoadConditionPopupHtml({ ...popupInputRef.current, atMs: Date.now(), needsRefresh })
-            .html,
-        );
-      }
+      if (!popupRef.current || !popupInputRef.current) return;
+      const content = buildRoadConditionPopupHtml({
+        ...popupInputRef.current,
+        atMs: serverNow(),
+        needsRefresh,
+      });
+      if (content.groupCount === 0) closeIncidentPopup(map, popupRef);
+      else popupRef.current.setHTML(content.html);
     };
 
     // A changed route must not briefly display incidents projected on the old
     // geometry. Failed refreshes are different: they retain the last good
     // route result and surface a stale status.
     setEvents(EMPTY_EVENTS);
-    hasRouteDataRef.current = false;
     setRouteFetchStatus("idle");
 
     const load = async () => {
-      if (cancelled || inFlight) return;
-      inFlight = true;
+      if (cancelled || activeRequest) return;
       const request = beginRequest();
       activeRequest = request;
       setRouteFetchStatus("loading");
@@ -167,22 +177,21 @@ export function RouteConditionsLayer() {
         if (cancelled || !request.isCurrent()) return;
         if (result.ok) {
           setEvents(result.events);
-          hasRouteDataRef.current = true;
           viewNeedsRefreshRef.current = false;
-          setRouteFetchStatus(result.partial || result.truncated ? "stale" : "ready");
+          setRouteFetchStatus(result.partial ? "partial" : result.truncated ? "cut" : "ready");
         } else {
           viewNeedsRefreshRef.current = true;
           refreshOpenPopup(true);
-          setRouteFetchStatus(hasRouteDataRef.current ? "stale" : "error");
+          setRouteFetchStatus(heldRef.current > 0 ? "stale" : "error");
         }
       } catch {
         if (!cancelled && request.isCurrent()) {
           viewNeedsRefreshRef.current = true;
           refreshOpenPopup(true);
-          setRouteFetchStatus(hasRouteDataRef.current ? "stale" : "error");
+          setRouteFetchStatus(heldRef.current > 0 ? "stale" : "error");
         }
       } finally {
-        inFlight = false;
+        if (activeRequest === request) activeRequest = null;
       }
     };
     const stopPolling = () => {
@@ -195,7 +204,8 @@ export function RouteConditionsLayer() {
     // already running its own, viewport-scoped fetch for the same events up
     // there. Pausing rather than clearing `events` keeps the last known
     // result ready the instant the user zooms back below the threshold,
-    // with a fresh fetch firing immediately then.
+    // with a fresh fetch firing immediately then. Its status goes, though:
+    // the legend speaks for the layer that draws.
     const syncPolling = () => {
       if (map.getZoom() < minZoom) {
         if (!stopRefreshing) {
@@ -204,6 +214,9 @@ export function RouteConditionsLayer() {
         }
       } else {
         stopPolling();
+        activeRequest?.cancel();
+        activeRequest = null;
+        setRouteFetchStatus("idle");
         closeIncidentPopup(map, popupRef);
       }
     };
@@ -223,7 +236,8 @@ export function RouteConditionsLayer() {
     // The whole route, not just the stretch ahead: while planning there is no
     // "ahead" yet, and while driving the overview still shows the full trip.
     const lookaheadMeters = Number.POSITIVE_INFINITY;
-    return projectEventsToRoute(events, geometry, 0, { lookaheadMeters });
+    const clock = new Date(serverNow());
+    return projectEventsToRoute([...events], geometry, 0, { lookaheadMeters, now: clock, clock });
   }, [events, geometry]);
 
   const displayGroups = useMemo(() => {
@@ -271,7 +285,7 @@ export function RouteConditionsLayer() {
     if (!layerVisible) return;
     const data: GeoJsonSourceData = {
       type: "FeatureCollection",
-      features: buildRoadConditionFeatures(displayGroups, locale, Date.now(), (events) =>
+      features: buildRoadConditionFeatures(displayGroups, locale, serverNow(), (events) =>
         roadConditionAttributions(events),
       ),
     };
@@ -294,7 +308,7 @@ export function RouteConditionsLayer() {
 
           const { lngLat } = interaction.event;
           const input: RoadConditionPopupInput = {
-            atMs: Date.now(),
+            atMs: serverNow(),
             needsRefresh: viewNeedsRefreshRef.current,
             hits,
             fallbackCoordinates: [lngLat.lng, lngLat.lat],

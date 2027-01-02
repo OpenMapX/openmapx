@@ -7,6 +7,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { EMPTY_FEATURE_COLLECTION } from "@/integration-api/map/mapLayerGroup";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
+import { useFeaturesUntilDeadline } from "@/integration-api/overlay/useFeaturesUntilDeadline";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -54,6 +55,14 @@ export function EffisBurnedAreaLayer({ active, popupController }: EffisBurnedAre
     styleVersion: mapContext.styleVersion,
     visible: active,
   });
+  const show = useFeaturesUntilDeadline(
+    active,
+    useCallback(
+      (data: GeoJSON.FeatureCollection) => bridge.publish([{ sourceId: EFFIS_SOURCE, data }]),
+      [bridge.publish],
+    ),
+    popupController.closeAll,
+  );
   const publish = useCallback(
     (data: WildfireFeatureCollection) => {
       const captured = captureHazardFeatures(data, resolveContributors, (feature) =>
@@ -63,9 +72,9 @@ export function EffisBurnedAreaLayer({ active, popupController }: EffisBurnedAre
             ? [feature.properties.provider]
             : [],
       );
-      bridge.publish([{ sourceId: EFFIS_SOURCE, data: captured }]);
+      show(captured);
     },
-    [bridge.publish, resolveContributors],
+    [show, resolveContributors],
   );
   const clear = useCallback(() => {
     bridge.reset([{ sourceId: EFFIS_SOURCE, data: EMPTY_FEATURE_COLLECTION }]);

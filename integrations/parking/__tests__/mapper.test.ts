@@ -4,6 +4,7 @@ import {
   isI18nToken,
   resolveToken,
   sharedStrings,
+  sharedT,
 } from "@openmapx/integration-framework/strings";
 import type { ParkingArea, ParkingSite } from "@openmapx/mobility-core/parking";
 import { describe, expect, it } from "vitest";
@@ -285,10 +286,14 @@ describe("mapParkingSiteToDetail", () => {
       ["Occupancy", "70%"],
       ["Status", "Spaces available"],
       ["Trend", "Filling up"],
-      ["Last Updated", "2026-10-05 08:00:00 UTC"],
       ["Disabled Spaces", "3 / 8"],
       ["Motorcycles", "9 / 30"],
     ]);
+    // An instant for the panel to say in the reader's language and time, as every other place does.
+    expect(section(detail.sections, "Availability")).toMatchObject({
+      caption: sharedT.row.lastUpdated,
+      captionTimestamp: AT,
+    });
     expect(rowsOf(section(detail.sections, "Facility"))).toEqual([
       ["Layout", "Parking Garage"],
       ["Capacity", "400"],
@@ -418,7 +423,6 @@ describe("mapParkingSiteToDetail", () => {
       ["Free Spaces", "120 / 400"],
       ["Occupancy", "70%"],
       ["Data Freshness", "Stale"],
-      ["Last Updated", "2026-10-05 08:00:00 UTC"],
     ]);
   });
 

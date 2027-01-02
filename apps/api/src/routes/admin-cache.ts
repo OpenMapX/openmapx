@@ -1,31 +1,13 @@
 import { cacheNamespaceForKey, resolveCachePattern } from "@openmapx/core/cache-namespaces";
 import type { FastifyInstance } from "fastify";
 import { redis } from "../redis";
-import { cacheInvalidation } from "../services/cache-invalidation";
+import { APP_CACHE_GLOBS, clearCaches, SCAN_COUNT, scanPattern } from "../services/clear-caches";
 import { writeAuditLog } from "../utils/audit-log";
 import { APP_CACHE_PREFIXES, isAppCachePattern } from "../utils/cache-policy";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
-const APP_CACHE_GLOBS = APP_CACHE_PREFIXES.map((prefix) => `${prefix}*`);
-const SCAN_COUNT = 500,
-  UNLINK_BATCH = 500;
-type RedisClient = NonNullable<typeof redis>;
-/** Consume each SCAN page before requesting the next; never retain the full key list. */
-async function scanPattern(client: RedisClient, match: string, remove: boolean): Promise<number> {
-  let count = 0;
-  const stream = client.scanStream({ match, count: SCAN_COUNT });
-  for await (const page of stream as AsyncIterable<string[]>) {
-    for (let offset = 0; offset < page.length; offset += UNLINK_BATCH) {
-      const batch = page
-        .slice(offset, offset + UNLINK_BATCH)
-        .filter((key) => APP_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)));
-      count += remove && batch.length ? await client.unlink(...batch) : batch.length;
-    }
-  }
-  return count;
-}
 export async function adminCacheRoute(app: FastifyInstance): Promise<void> {
   declareRouteAuth(app, "admin");
   app.addHook("onRequest", async (request) => {
@@ -74,10 +56,6 @@ export async function adminCacheRoute(app: FastifyInstance): Promise<void> {
       details: { namespace: clearAll ? "all" : namespace, patterns },
       request,
     });
-    return cacheInvalidation.invalidate(patterns, async () => {
-      let deleted = 0;
-      if (redis) for (const pattern of patterns) deleted += await scanPattern(redis, pattern, true);
-      return { deleted, patterns };
-    });
+    return clearCaches(patterns);
   });
 }

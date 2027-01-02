@@ -229,6 +229,9 @@ describe("valhalla.service.getRoute walking guidance", () => {
     const calls = stubValhalla();
     const result = await valhalla.service.getRoute(WALK, "walking", { lang: "en" });
     expect(calls).toEqual(["/route", "/trace_attributes", "/locate"]);
+    for (const [, init] of vi.mocked(valhalla.answer).mock.calls) {
+      expect(JSON.parse(init.body).costing_options.pedestrian.speed_types).toEqual([]);
+    }
     const route = result.routes[0];
     expect(route?.steps.map((step) => step.instruction)).toContain("Cross Spandauer Straße");
     expect(route?.legs[0]?.steps).toEqual(route?.steps);

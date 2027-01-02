@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useInterval } from "@/hooks/useTimers";
+import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
+import { useOverlayInForeground } from "@/integration-api/overlay/useOverlayInForeground";
 
 /** The shortest pause between two requests of one still, whatever the source says. */
 const MIN_REFRESH_SEC = 30;
@@ -57,4 +59,34 @@ export function useRefreshStamp(
   );
 
   return [setElement, stamp, setStamp];
+}
+
+// A still can refresh every ten minutes or never. Check display independently,
+// without asking the publisher to send a new image. A failed check ends the card.
+export function useCameraStill(proxy: string) {
+  const [unavailable, setUnavailable] = useState(false);
+  const visible = useOverlayInForeground(!unavailable);
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    const stop = repeatInForeground(async () => {
+      try {
+        const response = await fetch(proxy, {
+          method: "HEAD",
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]),
+        });
+        if (response.status === 204) return;
+      } catch {
+        // Loss of contact also ends permission to keep showing the still.
+      }
+      if (!controller.signal.aborted) setUnavailable(true);
+    }, 30_000);
+    return () => {
+      stop();
+      controller.abort();
+    };
+  }, [proxy, visible]);
+  return { visible, withdraw: () => setUnavailable(true) };
 }

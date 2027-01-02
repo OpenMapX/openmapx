@@ -59,6 +59,8 @@ export const activeAlertSchema = z.object({
   distanceMeters: z.number().finite().nonnegative(),
   /** Whether it calls for action now, such as braking for a camera. */
   warn: z.boolean(),
+  /** An incident that somebody reported and nobody confirmed. */
+  unconfirmed: z.boolean().optional(),
   /** The kind of incident and the delay it causes, when the alert is one. */
   eventType: shortText.optional(),
   delaySeconds: z.number().finite().nonnegative().optional(),

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
 import { createAttentionFixture } from "./admin-attention-fixtures.mts";
+import { conditionsFixture, conditionsState } from "./admin-conditions-fixtures.mts";
 import {
   HEALTH_REPORT_ID,
   HEALTH_STATES,
@@ -498,6 +499,7 @@ const notificationsFixture = createNotificationsFixture(
   notificationsState,
   adminFixtures["/api/admin/settings"],
 );
+const openConditionsState = conditionsState(process.env.FIXTURE_CONDITIONS_STATE);
 /** empty, mixed, acknowledged, critical or many; unset preserves the default overview items. */
 const attentionFixture = createAttentionFixture(
   process.env.FIXTURE_ATTENTION_STATE,
@@ -564,6 +566,8 @@ function resolve(url: URL, request: IncomingMessage): Answer | undefined {
   if (attention) return attention;
   const notifications = notificationsFixture(url.pathname, request.method ?? "GET");
   if (notifications) return notifications;
+  const conditions = conditionsFixture(openConditionsState, url.pathname, request.method ?? "GET");
+  if (conditions) return json(conditions.body, conditions.status);
   const health = healthFixture(healthState, url, request.method ?? "GET");
   if (health) return health;
   if (url.pathname === `/api/admin/system/diagnostics/${HEALTH_REPORT_ID}/report`)

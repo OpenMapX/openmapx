@@ -102,7 +102,7 @@ Open **Stops** to see distances and arrival times, including planned visits, or 
 
 ### If the route changes
 
-After a wrong turn, OpenMapX replans from your position and keeps outstanding stops. Driving routes follow your heading where possible. Repeated reroutes can pause briefly. With **Avoid closures and incidents** on, the app also looks for ways around new closures.
+After a wrong turn, OpenMapX replans from your position and keeps outstanding stops. Driving routes follow your heading where possible. Repeated reroutes can pause briefly. With **Avoid closures and incidents** on, the app also looks for ways around new closures. It tells you about what applies to you at that moment. A night closure counts during its hours, and a lorry ban isn't announced in a car. Reports that nobody has confirmed are announced as unconfirmed and never change your route.
 
 With current traffic speeds, the app checks driving routes about every five minutes and updates your arrival time. It can offer a much faster route while the map is on screen. Turn off offers in navigation settings.
 

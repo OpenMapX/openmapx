@@ -82,6 +82,13 @@ let rootDir: string;
 let infraDir: string;
 let runningServices: string[];
 let pgRestoreFails: boolean;
+/** What `docker compose config` prints of the stack. */
+let stack: unknown;
+/** The roles with a session in the live database. */
+let connectedRoles: string;
+/** The restored schemas that want to be told of a restore, and how they answer. */
+let toldSchemas: string;
+let toldAnswer: { exitCode: number; stdout: string; stderr: string };
 /** Exit code of the helper that replaces a service's volumes. */
 let volumeRestoreExit: number;
 let volumeRestoreOutput: string;
@@ -328,6 +335,18 @@ beforeEach(() => {
   dockerDriver = "";
   dockerRootDir = "/var/lib/docker";
   installedReadFails = false;
+  stack = {
+    services: {
+      postgis: {},
+      api: { depends_on: { postgis: {} } },
+      "data-manager": { environment: { DATABASE_URL: "postgresql://a@openmapx-postgis:5432/b" } },
+      martin: { depends_on: { postgis: {} } },
+      timeline: { environment: { NOTE: "openmapx-postgis-exporter is another service" } },
+    },
+  };
+  connectedRoles = "";
+  toldSchemas = "";
+  toldAnswer = { exitCode: 0, stdout: "", stderr: "" };
   roleClaimedBy = "";
   container.inside = false;
   serverRoles = "1 1 postgres\n0 1 openmapx_api\n";
@@ -336,7 +355,11 @@ beforeEach(() => {
   vi.mocked(measureStorage).mockClear();
   vi.mocked(replayAndClose).mockClear();
 
-  vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+  vi.mocked(execa).mockImplementation(((
+    command: string,
+    args: string[],
+    options?: { input?: string },
+  ) => {
     if (existsSync(coreServices.backupStoreLockPath(infraDir))) sawStoreLockDuringRun = true;
     if (hasLeaseStoreArtifact()) sawLeaseStoreDuringRun = true;
 
@@ -350,6 +373,20 @@ beforeEach(() => {
         stdout: runningServices.map((service) => JSON.stringify({ Service: service })).join("\n"),
         stderr: "",
       });
+    }
+    if (command === "docker" && args.includes("config")) {
+      return Promise.resolve({ exitCode: 0, stdout: JSON.stringify(stack), stderr: "" });
+    }
+    if (command === "docker" && args.some((arg) => arg.includes("pg_stat_activity"))) {
+      // A session that ends late has ten seconds. Nobody waits for them here.
+      if (vi.isFakeTimers()) vi.setSystemTime(Date.now() + 6_000);
+      return Promise.resolve({ exitCode: 0, stdout: connectedRoles, stderr: "" });
+    }
+    if (command === "docker" && options?.input?.includes("after_restore")) {
+      const answer = options.input.includes("pg_proc")
+        ? { exitCode: 0, stdout: toldSchemas, stderr: "" }
+        : toldAnswer;
+      return Promise.resolve(answer);
     }
     if (command === "docker" && args.some((arg) => arg.includes("rolcanlogin"))) {
       return Promise.resolve({ exitCode: 0, stdout: serverRoles, stderr: "" });
@@ -695,7 +732,7 @@ describe("restoreBackup core", () => {
     ).resolves.toBeDefined();
   });
 
-  it("restarts a service that is both a dependent client and a tar target with leaveStopped", async () => {
+  it("leaves a client stopped with leaveStopped although its volumes were restored too", async () => {
     writeBackup("pre-update-client-tar", [POSTGIS_DUMP, tarVolume("api", "openmapx-api-files")], {
       "postgis__openmapx-pgdata.dump": "dump",
       "api__openmapx-api-files.tar.gz": "tar",
@@ -708,8 +745,8 @@ describe("restoreBackup core", () => {
         stopRunning: true,
         leaveStopped: true,
       }),
-    ).resolves.toEqual({ stopped: ["data-manager", "martin"] });
-    expect(composeStarts()).toEqual(["api"]);
+    ).resolves.toEqual({ stopped: ["api", "data-manager", "martin"] });
+    expect(composeStarts()).toEqual([]);
   });
 
   it("sets the replay marker in the scratch database before the swap and replays after onSwapped", async () => {
@@ -747,6 +784,130 @@ describe("restoreBackup core", () => {
     expect(composeStarts()).toEqual(["api"]);
   });
 
+  it("stops the services an extension or an overlay added, as the stack describes them", async () => {
+    stack = {
+      services: {
+        postgis: { networks: { "openmapx-ext-postgis": null } },
+        "demo-ingest": { networks: { "openmapx-ext-postgis": { aliases: ["demo-ingest"] } } },
+        "demo-worker": { command: ["--db", "postgresql://demo@openmapx-postgis/openmapx"] },
+        "demo-shell": { network_mode: "service:postgis" },
+        "demo-viewer": { networks: { openmapx: null } },
+      },
+    };
+    running(["postgis", "demo-ingest", "demo-worker", "demo-shell", "demo-viewer"]);
+    const input = { backupId: "pre-update-1", serviceIds: ["postgis"], leaveStopped: false };
+    await expect(restoreBackup(infraDir, { ...input, stopRunning: false })).rejects.toThrow(
+      /must be stopped: demo-ingest, demo-worker, demo-shell\. Pass/,
+    );
+    await restoreBackup(infraDir, { ...input, stopRunning: true });
+    expect(composeStops()).toEqual(["demo-ingest", "demo-worker", "demo-shell"]);
+  });
+
+  it("keeps idle overlay jobs that could reconnect by service name or alias stopped", async () => {
+    stack = {
+      services: {
+        postgis: { networks: { openmapx: { aliases: ["geo"] }, "openmapx-ext-postgis": null } },
+        poller: { networks: { openmapx: null }, environment: { PGHOST: "postgis" } },
+        retry: { networks: { openmapx: null }, command: ["psql", "postgresql://geo/openmapx"] },
+        viewer: { networks: { openmapx: null }, environment: { PGHOST: "other-postgis" } },
+      },
+    };
+    running(["postgis", "poller", "retry", "viewer"]);
+    await expect(
+      restoreBackup(infraDir, {
+        backupId: "pre-update-1",
+        stopRunning: true,
+        leaveStopped: true,
+        onSwapped: () => {
+          expect(composeStops()).toEqual(["poller", "retry"]);
+        },
+      }),
+    ).resolves.toEqual({ stopped: ["poller", "retry"] });
+    expect(composeStarts()).toEqual([]);
+  });
+
+  it("refuses without a change when it cannot read what the stack consists of", async () => {
+    running(["postgis", "api"]);
+    stack = "no stack";
+    await expect(
+      restoreBackup(infraDir, { backupId: "pre-update-1", stopRunning: true, leaveStopped: false }),
+    ).rejects.toThrow("could not be read from Docker Compose");
+    expect(composeStops()).toEqual([]);
+  });
+
+  it("replaces nothing while something the stack does not know is still connected", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      running(["postgis", "api"]);
+      connectedRoles = "ext_demo\n";
+      await expect(
+        restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow(/still connected to openmapx as ext_demo/);
+    } finally {
+      errorSpy.mockRestore();
+      vi.useRealTimers();
+    }
+    expect(sqlRun().some((sql) => /RENAME TO/.test(sql))).toBe(false);
+    expect(composeStarts()).toEqual(["api"]);
+  });
+
+  it("tells a restored schema of the restore before the swap and passes on what it asks", async () => {
+    running(["postgis"]);
+    toldSchemas = `${JSON.stringify({ schema: "conditions", role: "ext_demo" })}\n`;
+    toldAnswer = { exitCode: 0, stdout: "Demo is held: repeat later denials\n", stderr: "" };
+    const said: string[] = [];
+    const spies = (["log", "warn", "error"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((line) => void said.push(String(line))),
+    );
+    try {
+      await restoreBackup(infraDir, {
+        backupId: "pre-update-1",
+        stopRunning: true,
+        leaveStopped: false,
+      });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    const calls = vi.mocked(execa).mock.calls as unknown as Array<
+      [string, string[], { input?: string }?]
+    >;
+    const told = calls.findIndex(([, , options]) =>
+      options?.input?.startsWith(`SELECT "conditions".after_restore('pre-update-1', '20`),
+    );
+    const swap = calls.findIndex(([, , options]) => /RENAME TO/.test(options?.input ?? ""));
+    expect(told).toBeGreaterThan(-1);
+    expect(told).toBeLessThan(swap);
+    expect(calls[told]?.[1]).toEqual(
+      expect.arrayContaining(["-U", "ext_demo", "-d", "openmapx__restore"]),
+    );
+    expect(said.join("\n")).toContain("Demo is held: repeat later denials");
+  });
+
+  it("replaces nothing when a restored schema cannot be told of the restore", async () => {
+    running(["postgis", "api"]);
+    toldSchemas = `${JSON.stringify({ schema: "conditions", role: "ext_demo" })}\n`;
+    toldAnswer = { exitCode: 3, stdout: "", stderr: "ERROR: cannot hold" };
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow(/telling the schema conditions of the restore failed: ERROR: cannot hold/);
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(sqlRun().some((sql) => /RENAME TO/.test(sql))).toBe(false);
+    expect(composeStarts()).toEqual(["api"]);
+  });
+
   it("sets no marker when the restored database is not the platform's", async () => {
     writeBackup("other-db", [{ ...POSTGIS_DUMP, postgresDb: "dawarich" }], {
       "postgis__openmapx-pgdata.dump": "dump",
@@ -764,7 +925,7 @@ describe("restoreBackup core", () => {
     expect(onSwapped).not.toHaveBeenCalled();
   });
 
-  it("leaves the API and data-manager stopped when replay fails after the swap", async () => {
+  it("leaves every client stopped when replay fails after the swap", async () => {
     running(["postgis", "api", "data-manager", "martin"]);
     const answer = vi.mocked(execa).getMockImplementation() as unknown as (
       command: string,
@@ -788,7 +949,7 @@ describe("restoreBackup core", () => {
     } finally {
       errorSpy.mockRestore();
     }
-    expect(composeStarts()).toEqual(["martin"]);
+    expect(composeStarts()).toEqual([]);
     expect(sqlRun().some((sql) => sql.includes("DELETE FROM restore_replay_pending"))).toBe(false);
   });
 

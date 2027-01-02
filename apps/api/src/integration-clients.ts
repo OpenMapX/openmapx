@@ -21,11 +21,7 @@ import type { SendingHttpClient } from "@openmapx/integration-framework/backup-t
 import type { FastifyInstance } from "fastify";
 import { redis } from "./redis";
 import { cacheInvalidation, withDeadline } from "./services/cache-invalidation";
-import {
-  policyChanged,
-  providerNamespace,
-  providerPolicyInstalled,
-} from "./services/provider-access";
+import { policyChanged, providerNamespace } from "./services/provider-access";
 import { BoundedSingleFlight } from "./utils/bounded-single-flight";
 import { httpCacheKey } from "./utils/http-cache-key";
 import {
@@ -499,7 +495,20 @@ export function createHttpClient(
   };
 }
 
-export function createCacheClient(prefix: string): CacheClient {
+// What these answer with is revocable, though others read it: the data sources
+// of other integrations, and a routing graph that is replaced in place.
+const ANSWERS_FOR_OTHERS = new Set(["data-source", "routing"]);
+
+/**
+ * `readsRevocable` says whether the integration has read data that can be taken
+ * back while the host's configuration stays as it is. Its answers carry no
+ * permission that a later hit could check, so none is kept or shared.
+ */
+export function createCacheClient(
+  prefix: string,
+  readsRevocable: () => boolean = () => false,
+): CacheClient {
+  const revocable = () => ANSWERS_FOR_OTHERS.has(prefix) || readsRevocable();
   const write = async (
     epoch: string | null,
     key: string,
@@ -547,17 +556,27 @@ export function createCacheClient(prefix: string): CacheClient {
       callerSignal?: AbortSignal,
       shouldCache?: (value: T) => boolean,
     ): Promise<T> {
-      // Managed routing graphs can be replaced in place without an endpoint
-      // change. Until there is an applied graph receipt, never reuse directions.
-      if (prefix === "routing" && providerPolicyInstalled()) {
+      const revision = providerNamespace();
+      const k = `int:${prefix}:${revision}${key}`;
+      const epoch = await cacheInvalidation.captureEpoch();
+      // A clear crossing a fresh request also invalidates its answer.
+      const assertCurrent = async () => {
+        if (
+          policyChanged() ||
+          revision !== providerNamespace() ||
+          (revocable() && ((await cacheInvalidation.captureEpoch()) !== epoch || epoch === null))
+        )
+          throw new Error("Provider policy changed");
+      };
+      if (revocable()) {
+        // Do not join an earlier request or read or populate its shared entry.
+        // Leave explicit operational keys (such as a routing provider's pause) alone.
         callerSignal?.throwIfAborted();
         const value = await fn(callerSignal ?? new AbortController().signal);
-        if (policyChanged()) throw new Error("Provider policy changed");
+        await assertCurrent();
+        callerSignal?.throwIfAborted();
         return value;
       }
-      const revision = providerNamespace();
-      const k = `int:${prefix}:${providerNamespace()}${key}`;
-      const epoch = await cacheInvalidation.captureEpoch();
       if (redis) {
         try {
           const cached = await withDeadline(redis.get(k));
@@ -574,9 +593,14 @@ export function createCacheClient(prefix: string): CacheClient {
         `cache:${epoch ?? randomUUID()}:${k}:${ttlSeconds}`,
         async (operationSignal) => {
           const result = await fn(operationSignal);
-          if (policyChanged() || revision !== providerNamespace())
-            throw new Error("Provider policy changed");
-          if (redis && !operationSignal.aborted && (shouldCache?.(result) ?? true)) {
+          await assertCurrent();
+          // This very request can be the integration's first read of such data.
+          if (
+            redis &&
+            !revocable() &&
+            !operationSignal.aborted &&
+            (shouldCache?.(result) ?? true)
+          ) {
             await cacheInvalidation
               .writeIfCurrent(k, JSON.stringify(result), cacheTtlWithJitter(ttlSeconds), epoch)
               .catch(() => {});

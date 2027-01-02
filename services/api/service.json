@@ -115,6 +115,7 @@
       "OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS": "${OPENMAPX_ALLOW_PRIVATE_FEED_HOSTS:-}",
       "OPENMAPX_DAWARICH_PRIVATE_HOSTS": "${OPENMAPX_DAWARICH_PRIVATE_HOSTS:-}",
       "DATA_MANAGER_TOKEN_FILE": "/run/secrets/data-manager-api-token",
+      "CONDITIONS_ADMINISTRATION_TOKEN_FILE": "/run/secrets/conditions-administration-token",
       "MOTIS_LICENSE_FILE": "/var/lib/openmapx/motis/live/license.json",
       "MOTIS_DATA_DIR": "${MOTIS_DATA_DIR:-}",
       "MOTIS_CAPABILITY_SNAPSHOT_PATH": "${MOTIS_CAPABILITY_SNAPSHOT_PATH:-}",
@@ -258,6 +259,11 @@
     {
       "source": "@infra:secrets/data-manager-api-token",
       "target": "/run/secrets/data-manager-api-token",
+      "readOnly": true
+    },
+    {
+      "source": "@infra:secrets/conditions-administration-token",
+      "target": "/run/secrets/conditions-administration-token",
       "readOnly": true
     },
     {

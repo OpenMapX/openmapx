@@ -224,6 +224,7 @@ export type {
   RoadConditionSeverityLabel,
   RoadConditionsProvider,
   RoadConditionsQuery,
+  RoadConditionUse,
   RoadConditionValidity,
   RoadFlowQuery,
   RoadFlowSegment,
@@ -451,6 +452,7 @@ export {
 } from "./query";
 export { IntegrationRegistry } from "./registry";
 export { captureReviewProviderContributors } from "./review-attribution";
+export { roadConditionsFor } from "./road-conditions-use";
 export { storedRouteHandler } from "./route-handler";
 export { withRoutingContributors } from "./routing-contributors";
 export { scheduleRegistrationProblem } from "./schedule";

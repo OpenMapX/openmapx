@@ -10,6 +10,7 @@ export const ListAdminAuditLog200EntriesItemTargetType = {
   auth_policy: "auth_policy",
   backup: "backup",
   cache: "cache",
+  conditions: "conditions",
   configuration_migration: "configuration_migration",
   credential_transfer: "credential_transfer",
   data_manager_job: "data_manager_job",

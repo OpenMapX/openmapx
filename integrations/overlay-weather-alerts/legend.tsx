@@ -20,6 +20,7 @@ export function WeatherAlertLegend() {
   const alertCount = useWeatherAlertStore((s) => s.alertCount);
   const lastUpdated = useWeatherAlertStore((s) => s.lastUpdated);
   const unavailable = useWeatherAlertStore((s) => s.unavailable);
+  const partial = useWeatherAlertStore((s) => s.partial);
 
   return (
     <OverlayLegend
@@ -52,6 +53,8 @@ export function WeatherAlertLegend() {
             <LegendStatus state="loading" />
           ) : unavailable ? (
             <LegendStatus state="unavailable" />
+          ) : partial ? (
+            <LegendStatus state="partial" />
           ) : (
             alertCount === 0 && lastUpdated != null && <LegendStatus state="empty" />
           )}

@@ -52,6 +52,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   destination("search", "/admin/data/search", "data", true),
   destination("transit", "/admin/data/transit", "data"),
   destination("coverage", "/admin/data/coverage", "data"),
+  destination("conditions", "/admin/data/conditions", "data", true),
   destination("operations", "/admin/data/operations", "data", true),
   destination("users", "/admin/users", "users"),
   destination("privacy", "/admin/privacy", "privacy"),
@@ -111,6 +112,8 @@ export function adminTabsForPath(path: string): readonly string[] {
     return ["overview", "configuration", "credentials", "health", "sources"];
   if (path === "/admin/activity") return ["jobs", "audit", "logs"];
   if (path === "/admin/extensions") return ["browse", "installed", "sources", "local"];
+  if (path === "/admin/data/conditions")
+    return ["status", "feeds", "importers", "accounts", "limits", "decisions"];
   if (path === "/admin/data/transit")
     return ["sources", "catalog", "credentials", "pipeline", "mobility"];
   return [];

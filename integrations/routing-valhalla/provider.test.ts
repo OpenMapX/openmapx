@@ -371,9 +371,9 @@ describe("drivingSideIn", () => {
 });
 
 describe("buildCostingOptions", () => {
-  const defaultSpeedTypes = { speed_types: ["freeflow", "constrained", "predicted"] };
+  const defaultSpeedTypes = { speed_types: [] };
 
-  it("uses trekking surface preferences and default speed sources for cycling", () => {
+  it("uses trekking surface preferences and base street speeds for cycling", () => {
     expect(buildCostingOptions({}, "bicycle")).toEqual({
       avoid_bad_surfaces: 0.5,
       ...defaultSpeedTypes,
@@ -412,10 +412,10 @@ describe("buildCostingOptions", () => {
     expect(buildCostingOptions({}, "pedestrian")).toEqual(defaultSpeedTypes);
   });
 
-  it("adds all speed_types incl current when useLiveTraffic is set", () => {
+  it("permits only current traffic on top of base street speeds", () => {
     expect(
       buildCostingOptions({ useLiveTraffic: true } as RoutingOptions, "auto").speed_types,
-    ).toEqual(["freeflow", "constrained", "predicted", "current"]);
+    ).toEqual(["current"]);
   });
 });
 
@@ -526,6 +526,7 @@ describe("valhalla.service.getRoute exclusion body params", () => {
   let capturedBody: Record<string, unknown>;
 
   beforeEach(() => {
+    valhalla.settings = { ...valhalla.settings, url: "http://valhalla:8002" };
     capturedBody = {};
     valhalla.answer = vi.fn(async (url: string, init?: RequestInit) => {
       // Walking routes follow up with edge and street-name lookups; these
@@ -582,6 +583,9 @@ describe("valhalla.service.getRoute exclusion body params", () => {
     valhalla.settings = { ...valhalla.settings, url: "https://api.stadiamaps.com" };
     const stadia = await valhalla.service.getRoute(WPS, "driving", {});
     expect(stadia.routes[0]?.sourceIds).toEqual(["stadia-maps"]);
+    expect(capturedBody.costing_options).toMatchObject({
+      auto: { speed_types: ["freeflow", "constrained", "predicted"] },
+    });
   });
 
   it("preserves maneuver road names for incident matching", async () => {
@@ -597,7 +601,7 @@ describe("valhalla.service.getRoute exclusion body params", () => {
       expect(capturedBody.date_time).toEqual({ type: 0 });
       expect(capturedBody.costing_options).toMatchObject({
         [costing]: {
-          speed_types: ["freeflow", "constrained", "predicted", "current"],
+          speed_types: ["current"],
         },
       });
       // Valhalla refuses `ignore_closures` beside a location's `exclude_closures`,
@@ -615,7 +619,7 @@ describe("valhalla.service.getRoute exclusion body params", () => {
       const costing = mode === "cycling" ? "bicycle" : "pedestrian";
       expect(capturedBody.costing_options).toMatchObject({
         [costing]: {
-          speed_types: ["freeflow", "constrained", "predicted"],
+          speed_types: [],
           ignore_closures: true,
         },
       });
@@ -630,7 +634,7 @@ describe("valhalla.service.getRoute exclusion body params", () => {
     expect(capturedBody.date_time).toEqual({ type: 1, value: "2026-09-12T10:00" });
     expect(capturedBody.costing_options).toMatchObject({
       auto: {
-        speed_types: ["freeflow", "constrained", "predicted"],
+        speed_types: [],
         ignore_closures: true,
       },
     });
@@ -640,10 +644,32 @@ describe("valhalla.service.getRoute exclusion body params", () => {
     await valhalla.service.optimizeRoute?.(WPS, "driving", { useLiveTraffic: false });
     expect(capturedBody.costing_options).toMatchObject({
       auto: {
-        speed_types: ["freeflow", "constrained", "predicted"],
+        speed_types: [],
         ignore_closures: true,
       },
     });
+  });
+
+  it("uses only current traffic for live optimization and no traffic for an arrival time", async () => {
+    await valhalla.service.optimizeRoute?.(WPS, "driving", { useLiveTraffic: true });
+    expect(capturedBody.costing_options).toMatchObject({ auto: { speed_types: ["current"] } });
+    await valhalla.service.optimizeRoute?.(WPS, "driving", {
+      useLiveTraffic: true,
+      arriveBy: "2026-09-12T10:00",
+    });
+    expect(capturedBody.costing_options).toMatchObject({ auto: { speed_types: [] } });
+  });
+
+  it("does not let trace matching fall back to baked traffic", async () => {
+    valhalla.answer = (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      return Response.json({ edges: [] });
+    };
+    await valhalla.service.getMatch?.(
+      WPS.map(([lng, lat]) => ({ lng, lat })),
+      "driving",
+    );
+    expect(capturedBody.costing_options).toEqual({ auto: { speed_types: ["current"] } });
   });
 
   it("forwards sanitized closure exclusions to optimized routes", async () => {
@@ -830,7 +856,20 @@ describe("buildTrafficRequestExtras", () => {
     expect(extras.recostings).toHaveLength(1);
   });
 
-  it("recosts against everything except live speeds, preserving other options", () => {
+  it("keeps the hosted provider's own historical speeds in its comparison", () => {
+    const extras = buildTrafficRequestExtras(
+      live,
+      "auto",
+      { speed_types: ["freeflow", "constrained", "predicted", "current"] },
+      2,
+      true,
+    );
+    expect(extras.recostings).toMatchObject([
+      { speed_types: ["freeflow", "constrained", "predicted"] },
+    ]);
+  });
+
+  it("compares against the base graph without live or baked speeds", () => {
     const extras = buildTrafficRequestExtras(
       live,
       "auto",
@@ -845,7 +884,7 @@ describe("buildTrafficRequestExtras", () => {
         name: "baseline",
         maneuver_penalty: 10,
         use_tolls: 0,
-        speed_types: ["freeflow", "constrained", "predicted"],
+        speed_types: [],
       },
     ]);
   });
@@ -884,7 +923,8 @@ describe("getRoute request body", () => {
     const body = bodyOf(spy);
     expect(body.prioritize_bidirectional).toBe(true);
     expect(body.reverse_time_tracking).toBe("heuristic");
-    expect(body.recostings).toHaveLength(1);
+    expect(body.costing_options.auto.speed_types).toEqual(["current"]);
+    expect(body.recostings).toMatchObject([{ speed_types: [] }]);
     // The running Valhalla service caps this at two alternates, i.e. three
     // routes including the primary. Request the service-limit-aligned value
     // rather than relying on server-side clamping.
@@ -1016,6 +1056,10 @@ describe("getRoute near a road closed to all but local access", () => {
   it("reaches an end behind the road through its nearest point when there is no path", async () => {
     const { bodies, result } = await run([noPath, ok], { useLiveTraffic: true, localAccess });
     expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(body.costing_options).toMatchObject({ auto: { speed_types: ["current"] } });
+      expect(body.recostings).toMatchObject([{ speed_types: [] }]);
+    }
     const locations = nth(bodies, 1)["locations"] as Record<string, unknown>[];
     expect(locations).toEqual([
       expect.objectContaining({ lon: 13.3, lat: 52.5, type: "break" }),
@@ -1188,6 +1232,7 @@ describe("Valhalla proof propagation", () => {
       const request = JSON.parse(init?.body as string);
       if (new URL(url).pathname === "/trace_attributes") {
         expect(request.shape_match).toBe("edge_walk");
+        expect(request.costing_options.auto.speed_types).toEqual(["current"]);
         return Response.json({
           units: "kilometers",
           edges: [{ length: 1, speeds_non_faded: { current_flow: 80 } }],

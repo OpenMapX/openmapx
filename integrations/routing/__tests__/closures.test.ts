@@ -104,6 +104,26 @@ describe("activeClosuresForBbox", () => {
     expect(getEvents).toHaveBeenCalledWith(TEST_BBOX, {});
   });
 
+  it("asks for what may route, where a provider tells the uses apart", async () => {
+    const shown = vi.fn().mockRejectedValue(new Error("asked without a use"));
+    const getEventsFor = vi.fn().mockResolvedValue({ events: [boundEvent()] });
+    const provider = { id: "road-conditions-test", getEvents: shown, getEventsFor };
+    const ctx = makeRoadConditionsCtx([provider], "road-conditions", new Set(["left-out"]));
+    const { roadConditionImpact } = await activeClosuresForBbox(ctx, TEST_BBOX);
+    expect(getEventsFor.mock.calls).toEqual([
+      ["routing", TEST_BBOX, { excludedSourceIds: ["left-out"] }],
+    ]);
+    expect(roadConditionImpact.availability).toBe("unsupported");
+
+    // A gap in what may route is a provider that could not say, not a clear road.
+    getEventsFor.mockResolvedValue({ events: [], partial: "unavailable" });
+    const gap = await activeClosuresForBbox(ctx, TEST_BBOX);
+    expect(gap.roadConditionImpact).toMatchObject({
+      availability: "unavailable",
+      reasons: ["road_condition_provider_unavailable"],
+    });
+  });
+
   describe("situations without routing evidence", () => {
     it("never turn raw geometry into an exclusion, whatever its shape", async () => {
       const geometries: RoadConditionEvent["geometry"][] = [
@@ -293,6 +313,56 @@ describe("activeClosuresForBbox", () => {
       expect(result.hardLines).toEqual([lineCoordinates]);
       expect(result.localAccessLines).toEqual([]);
       expect(result.points).toEqual([]);
+    });
+
+    it("stay, for a trip that leaves now, while the clock moves on", async () => {
+      const hard = boundEvent(
+        { id: "test:hard", geometry: line },
+        effect("test:hard/closure"),
+        currentEvidence,
+      );
+      const local = boundEvent(
+        { id: "test:local", geometry: line },
+        effect("test:local/closure", "closure", { applicability: localAccessOnly }),
+        { ...currentEvidence, applicability: localAccessOnly },
+      );
+      // Every look at the clock finds it one millisecond later.
+      const Frozen = Date;
+      vi.stubGlobal(
+        "Date",
+        class extends Frozen {
+          constructor(at?: number) {
+            super(at ?? Frozen.now());
+            if (at === undefined) vi.setSystemTime(Frozen.now() + 1);
+          }
+        },
+      );
+      try {
+        const result = await run([hard, local]);
+        expect(result.hardLines).toEqual([lineCoordinates]);
+        expect(result.localAccessLines).toEqual([lineCoordinates]);
+        expect(result.roadConditionImpact.reasons).not.toContain(
+          "unsupported_future_shared_traffic",
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("stay when their source was checked while the providers were asked", async () => {
+      const getEvents = vi.fn(async () => {
+        vi.setSystemTime(now + 2_000);
+        return [
+          boundEvent({ id: "test:hard", geometry: line }, effect("test:hard/closure"), {
+            ...currentEvidence,
+            source_checked_at: new Date(now + 1_000).toISOString(),
+          }),
+        ];
+      });
+      const ctx = makeRoadConditionsCtx([{ id: "road-conditions-test", getEvents }]);
+      const result = await activeClosuresForBbox(ctx, TEST_BBOX);
+      expect(result.hardLines).toEqual([lineCoordinates]);
+      expect(result.roadConditionImpact.evaluatedAt).toBe(new Date(now + 2_000).toISOString());
     });
 
     it("hand over a closure open to local access as a local-access line, not a hard one", async () => {

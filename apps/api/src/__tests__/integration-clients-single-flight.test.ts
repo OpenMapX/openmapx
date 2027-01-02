@@ -106,6 +106,64 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("integration cache single-flight", () => {
+  it.each([
+    ["data-source", false],
+    ["routing", false],
+    ["overlay-weather-alerts", true],
+  ])("never reuses revocable results from %s before or during a clear", async (prefix, reads) => {
+    const cache = createCacheClient(prefix, () => reads);
+    const key = `int:${prefix}:result`;
+    sharedValues.set(key, JSON.stringify("revoked"));
+    const fetch = vi.fn(async () => "current");
+    await expect(cache.withCache("result", 60, fetch)).resolves.toBe("current");
+    await cacheInvalidation.invalidate(["int:*"], async () => {
+      await expect(cache.withCache("result", 60, fetch)).resolves.toBe("current");
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sharedValues.get(key)).toBe(JSON.stringify("revoked"));
+  });
+
+  it("does not mistake two failed epoch reads for an unchanged epoch", async () => {
+    const cache = createCacheClient("data-source");
+    const unavailable = new Error("offline");
+    redisMock.get.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+    try {
+      await expect(cache.withCache("map", 60, async () => "old")).rejects.toThrow(
+        "Provider policy changed",
+      );
+    } finally {
+      redisMock.get.mockClear();
+    }
+  });
+
+  it("keeps nothing of the request in which an integration first reads revocable data", async () => {
+    let reads = false;
+    const cache = createCacheClient("overlay-weather-alerts", () => reads);
+    const load = async () => {
+      reads = true;
+      return "alerts";
+    };
+    await expect(cache.withCache("map", 60, load)).resolves.toBe("alerts");
+    expect(await cache.get("map")).toBeNull();
+  });
+
+  it("rejects a late conditions result across withdrawal and never shares the old request", async () => {
+    const cache = createCacheClient("overlay-earthquakes", () => true);
+    const started = deferred();
+    const release = deferred();
+    const first = cache.withCache("map", 60, async () => {
+      started.resolve();
+      await release.promise;
+      return "withdrawn";
+    });
+    await started.promise;
+    await expect(cache.withCache("map", 60, async () => "current")).resolves.toBe("current");
+    await cacheInvalidation.invalidate(["int:*"], async () => {});
+    release.resolve();
+    await expect(first).rejects.toThrow(/changed/);
+    expect(await cache.get("map")).toBeNull();
+  });
+
   it("starts a new withCache flight after clear and prevents the old fill overwriting shared data", async () => {
     const gate = deferred();
     const cache = createCacheClient("clear-race");

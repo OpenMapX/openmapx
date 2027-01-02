@@ -9,7 +9,7 @@ import { configuredTrustedWebOrigins } from "../utils/csrf.js";
 import { requestNetworkKey } from "../utils/rate-limit.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
-import { imageRedirectAllowed, isAllowedImage } from "./image-hosts.js";
+import { currentCameraStill, imageRedirectAllowed, isAllowedImage } from "./image-hosts.js";
 import { createImageProxyBudgetFromEnv } from "./image-proxy-budget.js";
 
 /**
@@ -39,6 +39,8 @@ export function withPublisherHeaders<A>(
     return fetchImpl(input, addresses, { ...init, headers });
   };
 }
+
+class MediaPolicyChanged extends Error {}
 
 const MAX_SIZE = 15 * 1024 * 1024; // 15 MB
 
@@ -155,6 +157,9 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(400).send({ error: "Only HTTP(S) URLs allowed" });
       }
 
+      // Names one view of one camera, whose publisher is asked again each time.
+      const camera = parsed.hash.startsWith("#camera=");
+      if (camera) reply.header("Cache-Control", "private, no-store");
       if (!isAllowedImage(parsed)) {
         return reply.status(403).send({ error: "Domain not allowed" });
       }
@@ -177,6 +182,11 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
         // The reference stays with us; the publisher sees its own address.
         const imageUrl = parsed.href.split("#")[0] ?? parsed.href;
         try {
+          // The open card can renew its display without fetching another publisher image.
+          if (camera && req.method === "HEAD") {
+            if (!(await currentCameraStill(parsed))) throw new MediaPolicyChanged();
+            return reply.status(204).send();
+          }
           // Manual redirect handling: each Location target is checked again, so
           // neither an account picture nor a camera still can lead elsewhere.
           const upstream = await fetchWithRedirects(imageUrl, {
@@ -189,14 +199,20 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             validateRedirectUrl: (next) => imageRedirectAllowed(parsed, next),
             resolveConnectionAddresses: resolvePublicConnectionAddresses,
             pinnedFetchImplementation: withPublisherHeaders(async (input, addresses, init) => {
+              if (camera && !(await currentCameraStill(parsed))) throw new MediaPolicyChanged();
               await revalidateProviderAccess();
-              if (!isAllowedImage(parsed)) throw new Error("Media policy changed");
+              init.signal?.throwIfAborted();
+              if (!isAllowedImage(parsed)) throw new MediaPolicyChanged();
               return transport.fetch(input, addresses, init);
             }),
             releaseResponse: transport.releaseResponse,
           });
 
-          if (policyChanged() || !isAllowedImage(parsed)) {
+          if (
+            (camera && upstream.ok && !(await currentCameraStill(parsed))) ||
+            policyChanged() ||
+            !isAllowedImage(parsed)
+          ) {
             await cancelResponseBody(upstream);
             return reply.status(403).send({ error: "Media policy changed" });
           }
@@ -314,6 +330,9 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
           }
           return reply;
         } catch (err) {
+          if (err instanceof MediaPolicyChanged) {
+            return reply.status(403).send({ error: "Media policy changed" });
+          }
           req.log.warn(
             { imageSource: summarizeExternalUrl(url), errorClass: safeErrorClass(err) },
             "Image proxy fetch failed",

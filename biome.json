@@ -33,6 +33,7 @@
       "!packages/entur-client/schema/geocoder.openapi.json",
       "!packages/otp-client/schema/*.graphql",
       "!integrations/transit-mbta/schema/swagger.json",
+      "!packages/core/src/conditions-administration/schema/admin.openapi.json",
       "!packages/brands/src/data/brands-index.json",
       "!integrations/overlay-sun-time/data/timezones.simplified.json",
       "!packages/*/api-report.json"

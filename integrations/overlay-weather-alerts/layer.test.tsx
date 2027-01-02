@@ -6,6 +6,12 @@ import { useMapAttributionStore } from "@/integration-api/overlay/mapAttribution
 import { act, createFakeMap, type FakeMap, render, waitFor } from "@/test";
 import { ALL_SEVERITIES, useWeatherAlertStore } from "./store";
 
+/** How far the server's clock is ahead of this device's. */
+const clock = vi.hoisted(() => ({ ahead: 0 }));
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  serverNow: () => Date.now() + clock.ahead,
+}));
 const mapContext = vi.hoisted(() => ({ mapRef: { current: null as FakeMap["map"] | null } }));
 
 vi.mock("@/integration-api/map/MapContext", () => ({
@@ -80,6 +86,7 @@ const drawn = () =>
 
 beforeEach(() => {
   popups.open = 0;
+  clock.ahead = 0;
   fake = createFakeMap({ styleLoaded: true });
   mapContext.mapRef.current = fake.map;
   now = T;
@@ -122,6 +129,31 @@ describe("WeatherAlertLayer freshness", () => {
     render(<WeatherAlertLayer />);
     await waitFor(() => expect(drawn()).toEqual(["current", "open-ended"]));
     expect(useWeatherAlertStore.getState().alertCount).toBe(2);
+  });
+
+  it("goes by the server's clock, whatever this device's says", async () => {
+    clock.ahead = 3_600_000;
+    answer = () =>
+      Response.json({
+        ...ALERTS,
+        features: [
+          feature("over", new Date(T + 1_800_000).toISOString()),
+          feature("current", new Date(T + 3_630_000).toISOString()),
+        ],
+      });
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    render(<WeatherAlertLayer />);
+    await waitFor(() => expect(drawn()).toEqual(["current"]));
+    // Its time is up in half a minute, not in an hour.
+    expect(timers.mock.calls.map(([, delay]) => delay)).toContain(30_000);
+    now = T + 30_000;
+    act(() => {
+      fake.setRenderedFeatures("openmapx-weather-alerts-points", [
+        feature("current", new Date(T + 3_630_000).toISOString()),
+      ] as never);
+      clickMap();
+    });
+    expect(popups.open).toBe(0);
   });
 
   it("keeps the last alerts through a failed refresh while they are recent", async () => {

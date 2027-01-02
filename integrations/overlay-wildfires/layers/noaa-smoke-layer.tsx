@@ -8,6 +8,7 @@ import { useMap } from "@/integration-api/map/MapContext";
 import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSourceDataBridge";
 import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
+import { useFeaturesUntilDeadline } from "@/integration-api/overlay/useFeaturesUntilDeadline";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -127,6 +128,15 @@ export function NoaaSmokeLayer({ active, popupController }: NoaaSmokeLayerProps)
     visible: active,
   });
 
+  const showSmoke = useFeaturesUntilDeadline(
+    active,
+    useCallback(
+      (data: GeoJSON.FeatureCollection) => bridge.publish([{ sourceId: NOAA_SMOKE_SOURCE, data }]),
+      [bridge.publish],
+    ),
+    popupController.closeAll,
+  );
+
   const fetchSmoke = useCallback(async () => {
     if (!active || !mapContext.mapReady || !mapContext.mapRef.current) return;
     const request = bridge.beginRequest();
@@ -149,7 +159,7 @@ export function NoaaSmokeLayer({ active, popupController }: NoaaSmokeLayerProps)
             ? [feature.properties.provider]
             : [],
       );
-      bridge.publish([{ sourceId: NOAA_SMOKE_SOURCE, data: captured }]);
+      showSmoke(captured);
       setSourceStatus("noaa-hms", {
         loading: false,
         fetchedAt: Date.parse(data.fetchedAt),
@@ -166,7 +176,7 @@ export function NoaaSmokeLayer({ active, popupController }: NoaaSmokeLayerProps)
   }, [
     active,
     bridge.beginRequest,
-    bridge.publish,
+    showSmoke,
     env.apiUrl,
     mapContext.mapReady,
     mapContext.mapRef,

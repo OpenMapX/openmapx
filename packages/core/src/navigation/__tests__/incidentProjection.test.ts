@@ -1158,3 +1158,29 @@ describe("projectEventsToRoute matcher preparation", () => {
     }
   });
 });
+
+describe("a situation's serving deadline", () => {
+  const point: RoadConditionEvent["geometry"] = { type: "Point", coordinates: [13.05, 52.0] };
+  const clock = new Date("2026-09-11T12:00:00Z");
+  const project = (expiresAt?: string) =>
+    projectEventsToRoute(
+      [ev("a", "major", point, "closure", expiresAt ? { expiresAt } : {})],
+      route,
+      0,
+      {
+        now: new Date("2026-09-12T12:00:00Z"),
+        clock,
+      },
+    );
+
+  it("travels with the alert", () => {
+    expect(project("2026-09-11T12:00:05Z")[0]?.expiresAtMs).toBe(clock.getTime() + 5_000);
+    expect(project()[0]).not.toHaveProperty("expiresAtMs");
+    expect(project("soon")[0]).not.toHaveProperty("expiresAtMs");
+  });
+
+  it("leaves the situation out from that instant of the wall clock on", () => {
+    expect(project("2026-09-11T12:00:00Z")).toEqual([]);
+    expect(project("2026-09-11T11:59:59Z")).toEqual([]);
+  });
+});

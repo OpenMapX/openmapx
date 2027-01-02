@@ -252,6 +252,17 @@ describe("site operational evidence adapter", () => {
     expect(freshenStream(stream, AT).freshness).toBe("not-applicable");
   });
 
+  it("passes on what a feed that stands still waits for, unless it has an error to tell", () => {
+    const message = (error: string | null) =>
+      siteStreams(
+        "openconditions",
+        "ev",
+        snapshot(feed({ status: "paused", action: "resume_feed", error })),
+      )[0]?.attempt.message;
+    expect(message(null)).toBe("resume_feed");
+    expect(message("HTTP 500")).toBe("HTTP 500");
+  });
+
   it("keeps a feed without records as one static stream that says what is known", () => {
     const [failing, empty] = siteStreams(
       "openconditions",

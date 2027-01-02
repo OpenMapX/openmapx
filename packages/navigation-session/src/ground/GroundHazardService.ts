@@ -17,6 +17,7 @@ import {
   fetchCountry,
   fetchRoadAlerts,
   fetchRoadConditionsWithStatus,
+  serverNow,
 } from "@openmapx/core/navigation/api";
 import { RemoteRequests } from "../remoteRequests";
 import {
@@ -80,11 +81,12 @@ export class GroundHazardService {
     const { startPackage, hazardsAsked } = session.payload;
     const { routeId } = startPackage;
     const route = startPackage.route as unknown as Route;
+    const { mode } = startPackage;
     const wanted = wantsIncidents(session.payload);
     const fromMeters = progressBucketStartMeters(hazardsAsked?.bucket ?? 0);
     const answer = await this.requests.run(async (signal) => {
       const [incidents, alerts] = await Promise.all([
-        wanted ? this.incidents(route, fromMeters, signal) : undefined,
+        wanted ? this.incidents(route, mode, fromMeters, signal) : undefined,
         this.alerts(route.geometry, fromMeters, signal),
       ]);
       const items = await this.withCountries(session, alerts.items, signal);
@@ -100,22 +102,43 @@ export class GroundHazardService {
   }
 
   /** A route across the date line has two boxes; both must answer for the absence of anything to count. */
-  private async incidents(route: Route, fromMeters: number, signal: AbortSignal) {
+  private async incidents(
+    route: Route,
+    mode: GroundMobileSession["payload"]["startPackage"]["mode"],
+    fromMeters: number,
+    signal: AbortSignal,
+  ) {
     const boxes = paddedRouteAheadBounds(route.geometry, fromMeters, INCIDENT_WINDOW_METERS) ?? [];
     const answers = await Promise.all(
       boxes.map(({ west, south, east, north }) =>
         fetchRoadConditionsWithStatus([west, south, east, north], {
+          // Every one of them may be spoken, shown as an alert or routed around.
+          use: "alerts",
           client: this.deps.client,
           signal,
         }),
       ),
     );
+    // A deadline is on the server's clock. The trip, which keeps it without asking
+    // again, only has this device's.
+    const clockMs = serverNow();
+    const aheadMs = clockMs - Date.now();
+    const items = projectEventsToRoute(
+      answers.flatMap(({ ok, events }) => (ok ? events : [])),
+      route.geometry,
+      0,
+      {
+        routeSteps: route.steps,
+        lookaheadMeters: Number.POSITIVE_INFINITY,
+        clock: new Date(clockMs),
+        mode,
+      },
+    );
     return {
-      items: projectEventsToRoute(
-        answers.flatMap(({ ok, events }) => (ok ? events : [])),
-        route.geometry,
-        0,
-        { routeSteps: route.steps, lookaheadMeters: Number.POSITIVE_INFINITY },
+      items: items.map((item) =>
+        item.expiresAtMs === undefined
+          ? item
+          : { ...item, expiresAtMs: item.expiresAtMs - aheadMs },
       ),
       complete: answers.every(({ ok, partial, truncated }) => ok && !partial && !truncated),
       noSource: answers.length > 0 && answers.every(({ noSource }) => noSource),

@@ -24,7 +24,9 @@ Choose a category in the bar above the map to search the visible area. Select a 
 
 An open panel uses the same [place information](./places.md) as other map results, with additional details for that category. Filters depend on the selected source; charging can expose connector, speed, or available-now filters, and parking can show only car parks open now, for example.
 
-A webcam can have several views. Stills refresh while the panel is open; external streams and players load only after you allow external media. Offline or outdated cameras appear dimmed. External media has a different privacy boundary from an image fetched through the OpenMapX API.
+A webcam can have several views. Offline or outdated cameras appear dimmed. With **Local queries only** on, the panel hides external stills and players. When the panel receives that setting, it closes any open player. You must allow the player again if the setting changes back.
+
+When external requests are allowed, OpenMapX fetches stills through its image proxy and refreshes them while the panel is open. If you choose **Load media**, your browser connects directly to the player or stream provider.
 
 ## Check rental areas
 

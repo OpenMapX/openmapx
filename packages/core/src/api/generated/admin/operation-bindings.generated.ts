@@ -3,6 +3,7 @@
 import {
   type AdminEventStreamTargetOptions,
   type AdminSdkRequestOptions,
+  bindAdminBinaryUploadOperation,
   bindAdminByteOperation,
   bindAdminOperation,
   bindAdminStreamOperation,
@@ -52,6 +53,20 @@ export async function applyAdminCredentialTransferRequest<T>(
 ): Promise<T> {
   return applyAdminCredentialTransferBound<T>(url, options);
 }
+const applyConditionsChangeBound = bindAdminOperation("applyConditionsChange");
+export async function applyConditionsChangeRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return applyConditionsChangeBound<T>(url, options);
+}
+const beginConditionsLoginBound = bindAdminOperation("beginConditionsLogin");
+export async function beginConditionsLoginRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return beginConditionsLoginBound<T>(url, options);
+}
 const cancelAdminActivityJobBound = bindAdminOperation("cancelAdminActivityJob");
 export async function cancelAdminActivityJobRequest<T>(
   url: string,
@@ -72,6 +87,13 @@ export async function changeAdminAccountRoleRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return changeAdminAccountRoleBound<T>(url, options);
+}
+const checkConditionsReleaseBound = bindAdminOperation("checkConditionsRelease");
+export async function checkConditionsReleaseRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return checkConditionsReleaseBound<T>(url, options);
 }
 const chooseAdminCredentialTransferFieldsBound = bindAdminOperation(
   "chooseAdminCredentialTransferFields",
@@ -95,6 +117,13 @@ export async function completeAdminReauthenticationRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return completeAdminReauthenticationBound<T>(url, options);
+}
+const completeConditionsLoginBound = bindAdminOperation("completeConditionsLogin");
+export async function completeConditionsLoginRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return completeConditionsLoginBound<T>(url, options);
 }
 const copyAdminServiceBackupBound = bindAdminOperation("copyAdminServiceBackup");
 export async function copyAdminServiceBackupRequest<T>(
@@ -156,6 +185,13 @@ export async function deleteApiDataManagerTransitSourcesSourceIdRequest<T>(
 ): Promise<T> {
   return deleteApiDataManagerTransitSourcesSourceIdBound<T>(url, options);
 }
+const denyConditionsFeedsBound = bindAdminOperation("denyConditionsFeeds");
+export async function denyConditionsFeedsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return denyConditionsFeedsBound<T>(url, options);
+}
 const disableAdminIntegrationBound = bindAdminOperation("disableAdminIntegration");
 export async function disableAdminIntegrationRequest<T>(
   url: string,
@@ -208,6 +244,13 @@ export async function exportAdminCredentialTransferRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return exportAdminCredentialTransferBound<T>(url, options);
+}
+const exportConditionsConfigurationBound = bindAdminOperation("exportConditionsConfiguration");
+export async function exportConditionsConfigurationRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return exportConditionsConfigurationBound<T>(url, options);
 }
 const exportPrivacyAdminCaseBound = bindAdminOperation("exportPrivacyAdminCase");
 export async function exportPrivacyAdminCaseRequest<T>(
@@ -545,12 +588,89 @@ export async function getApiDataManagerTransitStateRequest<T>(
 ): Promise<T> {
   return getApiDataManagerTransitStateBound<T>(url, options);
 }
+const getConditionsAdministrationBound = bindAdminOperation("getConditionsAdministration");
+export async function getConditionsAdministrationRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsAdministrationBound<T>(url, options);
+}
+const getConditionsAttemptBound = bindAdminOperation("getConditionsAttempt");
+export async function getConditionsAttemptRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsAttemptBound<T>(url, options);
+}
+const getConditionsCostsBound = bindAdminOperation("getConditionsCosts");
+export async function getConditionsCostsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsCostsBound<T>(url, options);
+}
+const getConditionsDecisionBound = bindAdminOperation("getConditionsDecision");
+export async function getConditionsDecisionRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsDecisionBound<T>(url, options);
+}
+const getConditionsFeedBound = bindAdminOperation("getConditionsFeed");
+export async function getConditionsFeedRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsFeedBound<T>(url, options);
+}
+const getConditionsFeedEndpointsBound = bindAdminOperation("getConditionsFeedEndpoints");
+export async function getConditionsFeedEndpointsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsFeedEndpointsBound<T>(url, options);
+}
+const getConditionsPresetBound = bindAdminOperation("getConditionsPreset");
+export async function getConditionsPresetRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsPresetBound<T>(url, options);
+}
+const getConditionsRollbackBound = bindAdminOperation("getConditionsRollback");
+export async function getConditionsRollbackRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsRollbackBound<T>(url, options);
+}
+const getConditionsStatusBound = bindAdminOperation("getConditionsStatus");
+export async function getConditionsStatusRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsStatusBound<T>(url, options);
+}
 const getPrivacyAdminCaseBound = bindAdminOperation("getPrivacyAdminCase");
 export async function getPrivacyAdminCaseRequest<T>(
   url: string,
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return getPrivacyAdminCaseBound<T>(url, options);
+}
+const importConditionsLoginBound = bindAdminOperation("importConditionsLogin");
+export async function importConditionsLoginRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return importConditionsLoginBound<T>(url, options);
+}
+const importConditionsReleaseBound = bindAdminBinaryUploadOperation("importConditionsRelease");
+export async function importConditionsReleaseRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return importConditionsReleaseBound<T>(url, options);
 }
 const inviteAdminAccountBound = bindAdminOperation("inviteAdminAccount");
 export async function inviteAdminAccountRequest<T>(
@@ -692,6 +812,27 @@ export async function listAdminStandaloneIntegrationsRequest<T>(
 ): Promise<T> {
   return listAdminStandaloneIntegrationsBound<T>(url, options);
 }
+const listConditionsAccountsBound = bindAdminOperation("listConditionsAccounts");
+export async function listConditionsAccountsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return listConditionsAccountsBound<T>(url, options);
+}
+const listConditionsDecisionsBound = bindAdminOperation("listConditionsDecisions");
+export async function listConditionsDecisionsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return listConditionsDecisionsBound<T>(url, options);
+}
+const listConditionsFeedsBound = bindAdminOperation("listConditionsFeeds");
+export async function listConditionsFeedsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return listConditionsFeedsBound<T>(url, options);
+}
 const listPrivacyAdminQueueBound = bindAdminOperation("listPrivacyAdminQueue");
 export async function listPrivacyAdminQueueRequest<T>(
   url: string,
@@ -705,6 +846,13 @@ export async function patchAdminIntegrationConfigRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return patchAdminIntegrationConfigBound<T>(url, options);
+}
+const pauseConditionsFeedsBound = bindAdminOperation("pauseConditionsFeeds");
+export async function pauseConditionsFeedsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return pauseConditionsFeedsBound<T>(url, options);
 }
 const postApiAdminAmbientPlacesBuildBound = bindAdminOperation("postApiAdminAmbientPlacesBuild");
 export async function postApiAdminAmbientPlacesBuildRequest<T>(
@@ -831,6 +979,13 @@ export async function previewAdminOperationRequest<T>(
 ): Promise<T> {
   return previewAdminOperationBound<T>(url, options);
 }
+const previewConditionsChangeBound = bindAdminOperation("previewConditionsChange");
+export async function previewConditionsChangeRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return previewConditionsChangeBound<T>(url, options);
+}
 const proposeAdminTransitPinsBound = bindAdminOperation("proposeAdminTransitPins");
 export async function proposeAdminTransitPinsRequest<T>(
   url: string,
@@ -866,6 +1021,13 @@ export async function removeAdminExtensionSourceRequest<T>(
 ): Promise<T> {
   return removeAdminExtensionSourceBound<T>(url, options);
 }
+const repairConditionsBound = bindAdminOperation("repairConditions");
+export async function repairConditionsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return repairConditionsBound<T>(url, options);
+}
 const resetAdminProviderHealthBound = bindAdminOperation("resetAdminProviderHealth");
 export async function resetAdminProviderHealthRequest<T>(
   url: string,
@@ -879,6 +1041,20 @@ export async function resolvePrivacyAdminTaskRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return resolvePrivacyAdminTaskBound<T>(url, options);
+}
+const resumeConditionsFeedsBound = bindAdminOperation("resumeConditionsFeeds");
+export async function resumeConditionsFeedsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return resumeConditionsFeedsBound<T>(url, options);
+}
+const revokeConditionsCredentialsBound = bindAdminOperation("revokeConditionsCredentials");
+export async function revokeConditionsCredentialsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return revokeConditionsCredentialsBound<T>(url, options);
 }
 const runAdminIntegrationHealthChecksBound = bindAdminOperation("runAdminIntegrationHealthChecks");
 export async function runAdminIntegrationHealthChecksRequest<T>(
@@ -951,6 +1127,13 @@ export async function setAdminIntegrationCredentialRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return setAdminIntegrationCredentialBound<T>(url, options);
+}
+const setConditionsCredentialsBound = bindAdminOperation("setConditionsCredentials");
+export async function setConditionsCredentialsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return setConditionsCredentialsBound<T>(url, options);
 }
 const startAdminReauthenticationBound = bindAdminOperation("startAdminReauthentication");
 export async function startAdminReauthenticationRequest<T>(

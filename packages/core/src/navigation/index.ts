@@ -137,6 +137,7 @@ export {
   incidentTypeLabelKey,
   labelledIncidentType,
 } from "./incidentAnnounce";
+export { type IncidentImpact, incidentAt } from "./incidentImpact";
 export {
   type IncidentAlert,
   type ProjectEventsOptions,

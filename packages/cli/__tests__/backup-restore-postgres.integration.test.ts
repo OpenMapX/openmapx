@@ -157,6 +157,8 @@ services:
   api:
     image: ${POSTGIS_IMAGE}
     entrypoint: ["sh", "/fixture-api-sentinel.sh"]
+    environment:
+      DATABASE_URL: postgresql://openmapx_api@openmapx-postgis:5432/${DATABASE}
     volumes:
       - ${JSON.stringify(`${sentinelRoot}:/fixture-sentinel`)}
       - ${JSON.stringify(`${sentinelScript}:/fixture-api-sentinel.sh:ro`)}
@@ -974,6 +976,48 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
         "openmapx_api",
       ),
     ).toBe("1");
+  }, 120_000);
+
+  it("has every schema told of the restore by its owner, before anything can connect", async () => {
+    await resetMigratedDatabase();
+    const tell = (body: string) =>
+      psql(
+        `CREATE OR REPLACE FUNCTION public.after_restore(backup text, taken_at timestamptz)
+         RETURNS text LANGUAGE plpgsql AS $$ BEGIN ${body} END $$;\n`,
+        DATABASE,
+        "openmapx_api",
+      );
+    await psql(
+      "CREATE TABLE public.held (backup text, taken_at timestamptz, by name, in_database name);\n",
+      DATABASE,
+      "openmapx_api",
+    );
+    await tell(`INSERT INTO public.held VALUES (backup, taken_at, current_user, current_database());
+      RETURN 'demo is held: repeat later denials';`);
+    await createDatabaseBackup("told");
+    await resetJournal(GOOD_KEY);
+    const said: string[] = [];
+    const spies = (["log", "warn", "error"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((line) => void said.push(String(line))),
+    );
+    const restore = (backupId: string) =>
+      restoreBackup(fixture.infra, { backupId, stopRunning: true, leaveStopped: false });
+    try {
+      await restore("told");
+      expect(said.join("\n")).toContain("demo is held: repeat later denials");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    const held = () => psql("SELECT backup, by, in_database FROM public.held;");
+    expect(await held()).toBe("told|openmapx_api|openmapx__restore");
+
+    // One that cannot hold its data keeps the live database in place.
+    await tell("RAISE EXCEPTION 'cannot hold this';");
+    await createDatabaseBackup("untold");
+    await resetJournal(GOOD_KEY);
+    await psql("UPDATE public.held SET backup = 'live';");
+    await expect(restore("untold")).rejects.toThrow(/cannot hold this/);
+    expect(await held()).toBe("live|openmapx_api|openmapx__restore");
   }, 120_000);
 
   it("refuses a backup taken under another journal key before restoring a backup with no users", async () => {

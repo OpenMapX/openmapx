@@ -1,6 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { TTL as TTL_POLICY } from "@openmapx/mobility-core/policy";
 import { redis } from "../redis.js";
+import { cacheInvalidation } from "../services/cache-invalidation";
 import { policyChanged, providerNamespace } from "../services/provider-access";
 
 // Types
@@ -24,10 +25,15 @@ export async function cacheGet<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function cacheSet(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-  if (!redis) return;
+/** Keeps a value unless the caches were cleared since `epoch`, which is from before it was asked for. */
+async function cacheSet(
+  key: string,
+  value: unknown,
+  ttlSeconds: number,
+  epoch: string | null,
+): Promise<void> {
   try {
-    await redis.set(key, JSON.stringify(value), "EX", ttlSeconds);
+    await cacheInvalidation.writeIfCurrent(key, JSON.stringify(value), ttlSeconds, epoch);
   } catch {
     // Redis unavailable: proceed without caching
   }
@@ -49,13 +55,15 @@ export async function withCacheStatus<T>(
 ): Promise<CacheResult<T>> {
   const revision = providerNamespace();
   key += revision;
+  const epoch = await cacheInvalidation.captureEpoch();
   const cached = await cacheGet<T>(key);
   if (cached !== null) {
     return { data: cached, status: "HIT" };
   }
 
-  // Coalesce concurrent misses for the same key
-  const existing = inflight.get(key) as Promise<T> | undefined;
+  // Coalesce concurrent misses for the same key, but not with one from before a clear
+  const flight = `${epoch ?? randomUUID()}:${key}`;
+  const existing = inflight.get(flight) as Promise<T> | undefined;
   if (existing) {
     try {
       return { data: await existing, status: "MISS" };
@@ -73,14 +81,14 @@ export async function withCacheStatus<T>(
     if (policyChanged() || revision !== providerNamespace())
       throw new Error("Provider policy changed");
     const ttl = opts?.ttlFor ? opts.ttlFor(result) : ttlSeconds;
-    await cacheSet(key, result, ttl);
+    await cacheSet(key, result, ttl, epoch);
     if (opts?.staleOnError && revision === providerNamespace() && !policyChanged()) {
-      await cacheSet(`stale:${key}`, result, ttl * 3);
+      await cacheSet(`stale:${key}`, result, ttl * 3, epoch);
     }
     return result;
   })();
 
-  inflight.set(key, promise);
+  inflight.set(flight, promise);
 
   try {
     const data = await promise;
@@ -94,7 +102,7 @@ export async function withCacheStatus<T>(
     }
     throw err;
   } finally {
-    inflight.delete(key);
+    inflight.delete(flight);
   }
 }
 
@@ -180,6 +188,8 @@ export const TTL = {
   },
   directions: 3600,
   isochrone: 3600,
+  /** One made with live traffic: what closes or slows a road can end or be withdrawn. */
+  isochroneLive: TTL_POLICY.REALTIME_HOT,
   category: TTL_POLICY.CATEGORY_SEARCH,
   dataSources: {
     filters: TTL_POLICY.CATALOG_REFRESH,

@@ -77,6 +77,9 @@ export function onlineAllowed() {
 export function sourceAllowed(source: string) {
   return onlineAllowed() && !current?.().denied.has(source);
 }
+export function deniedSources(): ReadonlySet<string> {
+  return current?.().denied ?? new Set();
+}
 /** A failed policy read must not look like a verified empty recipient list. */
 export function providerPolicyReady() {
   return !current || (current().ready && !policyChanged());

@@ -206,13 +206,10 @@ export function RoadConditionsLegend() {
   const sourcesLoading = useRoadConditionsStore((s) =>
     Object.values(s.sourceStatus).some((status) => status.state === "loading"),
   );
-  const fetchStatus = [viewportFetchStatus, routeFetchStatus].includes("loading")
-    ? "loading"
-    : [viewportFetchStatus, routeFetchStatus].includes("error")
-      ? "error"
-      : [viewportFetchStatus, routeFetchStatus].includes("stale")
-        ? "stale"
-        : "ready";
+  const fetchStatus =
+    (["loading", "error", "stale", "partial", "cut"] as const).find((status) =>
+      [viewportFetchStatus, routeFetchStatus].includes(status),
+    ) ?? "ready";
 
   return (
     <OverlayLegend
@@ -230,7 +227,9 @@ export function RoadConditionsLegend() {
           checked={showIncidents}
           onChange={toggleIncidents}
         >
-          {fetchStatus !== "ready" ? (
+          {fetchStatus === "cut" ? (
+            <LegendStatus state="partial">{t("moreHere")}</LegendStatus>
+          ) : fetchStatus !== "ready" ? (
             <LegendStatus state={fetchStatus === "error" ? "unavailable" : fetchStatus} />
           ) : null}
         </LegendSwitch>

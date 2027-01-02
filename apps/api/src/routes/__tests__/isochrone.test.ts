@@ -22,7 +22,7 @@ vi.mock("../../utils/cache.js", () => ({
     const f = 10 ** d;
     return Math.round(n * f) / f;
   }),
-  TTL: { isochrone: 3600 },
+  TTL: { isochrone: 3600, isochroneLive: 30 },
 }));
 
 // App setup
@@ -201,6 +201,15 @@ describe("GET /isochrone", () => {
     expect(keys).toHaveLength(2);
     expect(keys[0]).toContain("routing-acme");
     expect(keys[1]).toContain("routing-other");
+  });
+
+  it("keeps an area made with live traffic no longer than a route", async () => {
+    const { withCache } = await import("../../utils/cache.js");
+    mockIsochrone.mockResolvedValue(MOCK_ISOCHRONE_RESULT);
+    await app.inject({ method: "GET", url: `/isochrone?${qs(VALID_PARAMS)}` });
+    const [, kept, , options] = vi.mocked(withCache).mock.calls[0] ?? [];
+    expect(options?.ttlFor?.(MOCK_ISOCHRONE_RESULT) ?? kept).toBe(3600);
+    expect(options?.ttlFor?.({ ...MOCK_ISOCHRONE_RESULT, liveTraffic: true })).toBe(30);
   });
 
   it("accepts walking mode", async () => {

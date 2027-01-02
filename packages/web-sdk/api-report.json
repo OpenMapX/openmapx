@@ -552,6 +552,9 @@
           },
           "type": {
             "signature": "\"traffic_incident\""
+          },
+          "unconfirmed?": {
+            "signature": "true | undefined"
           }
         },
         "signature": "extends RoadAlert, ContributingRecord"

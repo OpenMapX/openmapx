@@ -65,7 +65,7 @@ export const isochroneRoute: FastifyPluginAsync = async (fastify) => {
       }
 
       // Keyed by engine, so a changed provider order never serves another engine's areas.
-      const key = hashKey("cache:isochrone:contributors-v3", {
+      const key = hashKey("cache:isochrone:live-v4", {
         engine: engine.integrationId,
         lat: round(lat, 3),
         lng: round(lng, 3),
@@ -74,8 +74,11 @@ export const isochroneRoute: FastifyPluginAsync = async (fastify) => {
       });
 
       try {
-        const result = await withCache(key, TTL.isochrone, () =>
-          engine.isochrone([lng, lat], mode, sorted),
+        const result = await withCache(
+          key,
+          TTL.isochrone,
+          () => engine.isochrone([lng, lat], mode, sorted),
+          { ttlFor: ({ liveTraffic }) => (liveTraffic ? TTL.isochroneLive : TTL.isochrone) },
         );
         reply.header("Cache-Control", "private, no-store");
         return result;

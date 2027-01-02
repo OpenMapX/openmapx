@@ -237,6 +237,7 @@ export {
   useShares,
 } from "./useShares";
 export { useTides } from "./useTides";
+export { useUnexpired } from "./useUnexpired";
 export {
   ALERT_DISPLAY_MAX_AGE_MS,
   type PlaceWeatherAlert,

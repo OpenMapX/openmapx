@@ -7,6 +7,7 @@ import {
   gapFillBranding,
   isSafeHttpUrl,
   type OsmIdentity,
+  validObservedAt,
   withBrandingContributors,
 } from "@openmapx/core";
 import { siteAttributions } from "@openmapx/integration-framework";
@@ -209,16 +210,6 @@ export function mapParkingSiteToResult(site: ParkingSite): DataSourceResult {
   return withBrandingContributors(result);
 }
 
-function formatTimestamp(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  const time = Date.parse(value);
-  if (!Number.isFinite(time)) return value;
-  return new Date(time)
-    .toISOString()
-    .replace("T", " ")
-    .replace(/\.\d{3}Z$/, " UTC");
-}
-
 /** A count against its capacity, as the place panel shows it. */
 function countOf(available: number, capacity: number | undefined): string {
   return capacity ? `${available} / ${capacity}` : `${available}`;
@@ -331,11 +322,16 @@ function availabilitySection(site: ParkingSite, areaLive: Row[]): DataSourceDeta
   const trend = site.trend && TREND_TOKEN[site.trend];
   if (trend) rows.push([token("row.trend"), trend]);
   if (site.stale) rows.push([token("row.dataFreshness"), sharedT.value.stale]);
-  const updatedAt = formatTimestamp(site.at);
-  if (updatedAt) rows.push([sharedT.row.lastUpdated, updatedAt]);
   rows.push(...areaLive);
   if (rows.length === 0) return null;
-  return { title: token("section.availability"), type: "table", rows, sectionIcon: "info" };
+  const updatedAt = validObservedAt(site.at);
+  return {
+    title: token("section.availability"),
+    ...(updatedAt ? { caption: sharedT.row.lastUpdated, captionTimestamp: updatedAt } : {}),
+    type: "table",
+    rows,
+    sectionIcon: "info",
+  };
 }
 
 function facilitySection(site: ParkingSite, areaFacility: Row[]): DataSourceDetailSection | null {

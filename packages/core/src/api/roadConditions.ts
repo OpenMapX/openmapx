@@ -11,6 +11,7 @@ import {
   type RoadConditionEvent,
   type RoadConditionRoadRef,
   type RoadConditionSeverityLabel,
+  type RoadConditionUse,
   type RouteFlowInput,
   type RouteFlowResponse,
   type RouteFlowSpan,
@@ -30,6 +31,8 @@ export interface FetchRoadConditionsOptions {
    * validity at the chosen travel time and must still see future closures.
    */
   horizonDays?: number;
+  /** What the conditions are read for; `display` by default. Only `alerts` may warn a traveller. */
+  use?: RoadConditionUse;
   /** Abort an obsolete viewport/route request without publishing stale data. */
   signal?: AbortSignal;
   /** Reaches a trip's own server; the page's by default. */
@@ -39,7 +42,7 @@ export interface FetchRoadConditionsOptions {
 export interface FetchRoadConditionsResult {
   events: RoadConditionEvent[];
   ok: boolean;
-  /** The server's reply cap left less severe situations out of `events`. */
+  /** The area holds more than `events`; what closes a road was kept first. */
   truncated?: true;
   /** Some provider observations could not be included. */
   partial?: true;
@@ -227,6 +230,7 @@ export async function fetchRoadConditionsWithStatus(
     if (opts?.minSeverity) params.minSeverity = opts.minSeverity;
     // `0` is a meaningful horizon ("active now"), so test for presence.
     if (opts?.horizonDays != null) params.horizonDays = String(opts.horizonDays);
+    if (opts?.use) params.use = opts.use;
     const client = opts?.client ?? apiClient;
     const raw = await client.get<unknown>(API_ENDPOINTS.roadConditions, params, {
       maxBytes: MAX_ROAD_CONDITIONS_REPLY_BYTES,

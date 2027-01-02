@@ -366,6 +366,7 @@ function nifcFeature(
     properties: {
       ...properties,
       sources: hazard.sources.slice(),
+      ...(hazard.expiresAt ? { expiresAt: hazard.expiresAt } : {}),
       ...(hazard.contributors === undefined ? {} : { contributors: snapshot(hazard.contributors) }),
     },
   };
@@ -397,6 +398,7 @@ function effisFeature(
     properties: {
       ...properties,
       sources: hazard.sources.slice(),
+      ...(hazard.expiresAt ? { expiresAt: hazard.expiresAt } : {}),
       ...(hazard.contributors === undefined ? {} : { contributors: snapshot(hazard.contributors) }),
     },
   };
@@ -427,6 +429,7 @@ function smokeFeature(
     properties: {
       ...properties,
       sources: hazard.sources.slice(),
+      ...(hazard.expiresAt ? { expiresAt: hazard.expiresAt } : {}),
       ...(hazard.contributors === undefined ? {} : { contributors: snapshot(hazard.contributors) }),
     },
   };

@@ -108,7 +108,9 @@ async function publish(
     last?.id !== session.sessionId ||
     last.routeId !== routeId ||
     last.limitCredit !== limitCredit;
-  const snapshot = fullNeeded ? groundFullSnapshot(session) : groundProgressSnapshot(session);
+  const snapshot = fullNeeded
+    ? groundFullSnapshot(session, false, now)
+    : groundProgressSnapshot(session, now);
   // The route is the stored trip's own, which every reader shares, so the credit goes on a copy.
   if (snapshot.type === "full")
     snapshot.route = { ...snapshot.route, carSpeedLimitContributors: badge };

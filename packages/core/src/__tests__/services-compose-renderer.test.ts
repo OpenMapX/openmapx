@@ -1862,6 +1862,24 @@ describe("extension networks and grants", () => {
   const regolUrl = "http://openmapx-regol-server:8080";
   const overpassUrl = "http://openmapx-overpass:80";
 
+  it("only sends the ordered grant to a worker that declares the list alone", () => {
+    const worker = community(
+      "openconditions-ingest",
+      {
+        requests: { platformServices: ["overpass"] },
+        configSchema: { type: "object", properties: { OVERPASS_URLS: { type: "string" } } },
+      },
+      { extension: { id: "openconditions", approvedGrants: ["platform-service:overpass"] } },
+    );
+    const doc = render([builtIn("data-manager"), builtIn("overpass"), worker]);
+    const env = doc.services["openconditions-ingest"]?.environment;
+    expect(env).toMatchObject({
+      OVERPASS_URLS: overpassUrl,
+      OPENMAPX_OSM_QUERY_ENGINE: "overpass",
+    });
+    expect(env).not.toHaveProperty("OVERPASS_URL");
+  });
+
   it.each([
     ["auto", false, ["overpass"], [overpassUrl]],
     ["overpass", true, ["regol-server"], [regolUrl]],

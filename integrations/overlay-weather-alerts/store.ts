@@ -14,10 +14,13 @@ export const useWeatherAlertStore = createOverlayStore({
     lastUpdated: null as number | null,
     /** The last refresh failed: no hazards source answered, which is not "no alerts". */
     unavailable: false,
+    /** The last answer says that something may be missing from it. */
+    partial: false,
   },
   actions: (set) => ({
     setLoading: (loading: boolean) => set({ loading }),
     setUnavailable: (unavailable: boolean) => set({ unavailable }),
+    setPartial: (partial: boolean) => set({ partial }),
     toggleSeverity: (severity: string) =>
       set((state) => {
         const next = new Set(state.activeSeverities);

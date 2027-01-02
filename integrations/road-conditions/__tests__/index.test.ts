@@ -9,7 +9,7 @@ import type {
   RoadConditionsQuery,
   RoadFlowSegment,
 } from "../types.js";
-import { situation } from "./fixtures.js";
+import { effect, situation } from "./fixtures.js";
 
 type Handler = (
   req: { query: Record<string, string | undefined>; body: unknown },
@@ -367,6 +367,115 @@ describe("GET /events failure semantics", () => {
     const body = res.body as { type: string; features: Array<{ properties: { id: string } }> };
     expect(body).toMatchObject({ type: "FeatureCollection", partial: true });
     expect(body.features.map((f) => f.properties.id)).toEqual(["ok:1"]);
+  });
+});
+
+describe("GET /events for a use", () => {
+  const BBOX = "13.39,52.49,13.41,52.51";
+  const shown = event({ id: "shown" });
+  const warned = event({ id: "warned" });
+
+  /** A provider whose sources permit one situation to be shown and another to be warned of. */
+  function byUse(
+    answer: NonNullable<RoadConditionsProvider["getEventsFor"]>,
+    getEvents: RoadConditionsProvider["getEvents"] = async () => {
+      throw new Error("asked without a use");
+    },
+  ): RoadConditionsProvider {
+    return { ...eventsProvider("by-use", getEvents), getEventsFor: answer };
+  }
+  const ids = (body: unknown) =>
+    (body as { features: { id: string }[] }).features.map((feature) => feature.id);
+
+  it("asks the provider for that use and never caches one use's answer for another", async () => {
+    const h = eventsHarness({
+      providers: [
+        byUse(async (use) => ({
+          events: use === "display" ? [shown] : use === "alerts" ? [warned] : [],
+        })),
+      ],
+    });
+    expect(ids((await h.get({ bbox: BBOX })).body)).toEqual(["shown"]);
+    expect(ids((await h.get({ bbox: BBOX, use: "display" })).body)).toEqual(["shown"]);
+    expect(ids((await h.get({ bbox: BBOX, use: "alerts" })).body)).toEqual(["warned"]);
+    const [unnamed, display, alerts] = h.cacheKeys;
+    expect(display).toBe(unnamed);
+    expect(alerts).not.toBe(display);
+  });
+
+  it("refuses a use it does not know rather than answer for display", async () => {
+    const h = eventsHarness({ providers: [byUse(async () => ({ events: [shown] }))] });
+    for (const use of ["navigation", "", "ALERTS"]) {
+      expect((await h.get({ bbox: BBOX, use })).status, use).toBe(400);
+    }
+    expect(h.cacheKeys).toEqual([]);
+  });
+
+  it("takes every situation of a provider that tells no uses apart", async () => {
+    const h = eventsHarness({ providers: [eventsProvider("direct", async () => [shown])] });
+    expect(ids((await h.get({ bbox: BBOX, use: "alerts" })).body)).toEqual(["shown"]);
+  });
+
+  it("says that an answer is partial, also when nothing but the gap is known", async () => {
+    const some = eventsHarness({
+      providers: [byUse(async () => ({ events: [shown], partial: "unavailable" }))],
+    });
+    expect(await some.get({ bbox: BBOX })).toMatchObject({
+      status: 200,
+      body: { partial: true, features: [{ id: "shown" }] },
+    });
+    const none = eventsHarness({
+      providers: [byUse(async () => ({ events: [], partial: "unavailable" }))],
+    });
+    // Nobody failed to answer: a trip may take what appears from now on for new.
+    expect(await none.get({ bbox: BBOX })).toMatchObject({
+      status: 200,
+      body: { features: [], partial: true },
+    });
+    const empty = eventsHarness({ providers: [byUse(async () => ({ events: [] }))] });
+    expect(await empty.get({ bbox: BBOX })).toMatchObject({
+      status: 200,
+      body: { type: "FeatureCollection", features: [] },
+    });
+  });
+});
+
+describe("GET /events of an area with more than an answer holds", () => {
+  const BBOX = "13.39,52.49,13.41,52.51";
+  const by = (
+    answer: Awaited<ReturnType<NonNullable<RoadConditionsProvider["getEventsFor"]>>>,
+  ) => ({
+    ...eventsProvider("p", async () => []),
+    getEventsFor: async () => answer,
+  });
+
+  it("says that a provider stopped early as it says that it stopped itself", async () => {
+    const h = eventsHarness({
+      providers: [by({ events: [event({ id: "a" })], partial: "area" })],
+    });
+    const { body } = await h.get({ bbox: BBOX });
+    expect(body).toMatchObject({ truncated: true, features: [{ id: "a" }] });
+    expect(body).not.toHaveProperty("partial");
+  });
+
+  it("leaves out no closure before anything else, however severe", async () => {
+    const at = (i: number) =>
+      ({ type: "Point", coordinates: [-170 + (i % 340), -80 + Math.floor(i / 340)] }) as const;
+    const critical = Array.from({ length: MAX_EVENTS_PER_REPLY }, (_, i) =>
+      event({ id: `c:${i}`, severity: { label: "critical" }, geometry: at(i) as never }),
+    );
+    const shut = event({
+      id: "shut",
+      severity: { label: "unknown" },
+      geometry: { type: "Point", coordinates: [175, 85] },
+      effects: [effect("x", "closure")],
+    });
+    const h = eventsHarness({ providers: [by({ events: [...critical, shut] })] });
+    const { body } = await h.get({ bbox: BBOX });
+    const ids = (body as { features: { id: string }[] }).features.map(({ id }) => id);
+    expect(ids).toHaveLength(MAX_EVENTS_PER_REPLY);
+    expect(ids).toContain("shut");
+    expect(body).toMatchObject({ truncated: true });
   });
 });
 

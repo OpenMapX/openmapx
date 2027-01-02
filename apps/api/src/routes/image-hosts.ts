@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isDisplayablePhoto, type PlacePhoto } from "@openmapx/core";
-import { matchesMediaHost } from "@openmapx/integration-framework";
+import { type CameraProvider, matchesMediaHost } from "@openmapx/integration-framework";
 import {
+  deniedSources,
   onlineAllowed,
   providerActive,
   providerNamespace,
@@ -51,6 +52,7 @@ function isImageUrl(url: URL): boolean {
 }
 
 export interface CameraMediaSource {
+  owner?: MediaHostDeclarer;
   sourceId: string;
   mediaHosts: readonly string[];
 }
@@ -64,12 +66,14 @@ let cameraMediaSources: readonly CameraMediaSource[] = [];
 
 export function setCameraMediaSources(sources: readonly CameraMediaSource[]): void {
   cameraMediaSources = sources.map((s) => ({
-    sourceId: s.sourceId,
+    ...s,
     mediaHosts: [...s.mediaHosts],
   }));
 }
 
 interface MediaHostDeclarer {
+  id: string;
+  providers: ReadonlyMap<string, unknown[]>;
   enabled: boolean;
   manifest: {
     dataSources?: ReadonlyArray<{ sourceId: string; mediaHosts?: readonly string[] }>;
@@ -84,10 +88,51 @@ export function cameraMediaSourcesOf(
   for (const integration of integrations) {
     if (!integration.enabled) continue;
     for (const { sourceId, mediaHosts } of integration.manifest.dataSources ?? []) {
-      if (mediaHosts && mediaHosts.length > 0) sources.push({ sourceId, mediaHosts });
+      if (mediaHosts && mediaHosts.length > 0)
+        sources.push({ sourceId, mediaHosts, owner: integration });
     }
   }
   return sources;
+}
+
+// A fragment is a lookup key, never permission to fetch. It stays off the publisher's URL.
+function admittedCameraSource(url: URL): CameraMediaSource | undefined {
+  const reference = new URLSearchParams(url.hash.slice(1));
+  return cameraMediaSources.find(
+    ({ sourceId, mediaHosts, owner }) =>
+      sourceAllowed(sourceId) &&
+      (owner
+        ? reference.get("source") === sourceId &&
+          reference.has("camera") &&
+          reference.has("view") &&
+          owner.enabled &&
+          providerActive(owner.id)
+        : !url.hash) &&
+      matchesMediaHost(url, mediaHosts),
+  );
+}
+
+/** Ask only the declaring integration, bypassing cached search and detail responses. */
+export async function currentCameraStill(url: URL): Promise<boolean> {
+  const source = admittedCameraSource(url);
+  const providers = source?.owner?.providers.get("cameras") as CameraProvider[] | undefined;
+  const reference = new URLSearchParams(url.hash.slice(1));
+  const id = reference.get("camera");
+  const key = reference.get("view");
+  if (!id || !key || !source || providers?.length !== 1 || !providers[0]) return false;
+  try {
+    const camera = await providers[0].getCamera(id, { excludedSourceIds: [...deniedSources()] });
+    if (camera?.id !== id || !camera.sources.includes(source.sourceId)) return false;
+    const view = camera.views.find((candidate) => candidate.key === key);
+    return (
+      view?.imageRedistribution === "allowed" &&
+      view.stale === false &&
+      (view.imageUrl ?? view.thumbnailUrl) === url.href &&
+      source === admittedCameraSource(url)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -95,19 +140,13 @@ export function cameraMediaSourcesOf(
  * hosts. Such a still changes every few minutes, so it is sent uncached.
  */
 export function isCameraHost(url: URL): boolean {
-  return cameraMediaSources.some(
-    (source) => sourceAllowed(source.sourceId) && matchesMediaHost(url, source.mediaHosts),
-  );
+  return admittedCameraSource(url) !== undefined;
 }
 
 /** A camera redirect must stay within one currently admitted source. */
 function cameraRedirectAllowed(from: URL, to: URL): boolean {
-  return cameraMediaSources.some(
-    (source) =>
-      sourceAllowed(source.sourceId) &&
-      matchesMediaHost(from, source.mediaHosts) &&
-      matchesMediaHost(to, source.mediaHosts),
-  );
+  const source = admittedCameraSource(from);
+  return !!source && !to.hash && matchesMediaHost(to, source.mediaHosts);
 }
 
 // The browser's proxy builder encodes the complete href. A fragment keeps

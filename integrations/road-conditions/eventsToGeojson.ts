@@ -10,7 +10,7 @@ interface RoadConditionFeature {
 export interface RoadConditionFeatureCollection {
   type: "FeatureCollection";
   features: RoadConditionFeature[];
-  /** Present when the reply cap left situations out. */
+  /** Present when the area holds more situations than the reply. */
   truncated?: true;
 }
 

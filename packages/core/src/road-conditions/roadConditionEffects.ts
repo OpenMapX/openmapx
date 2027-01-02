@@ -760,7 +760,7 @@ export function scheduleOccursAt(schedule: RoadConditionSchedule, at: Date): boo
  * is past, as OpenConditions decides), inside one of
  * its periods when it has any, and inside none of its exceptions.
  */
-export function validityWindowHoldsAt(validity: RoadConditionValidity, at: Date): boolean {
+export function validityWindowHoldsAt(validity: Partial<RoadConditionValidity>, at: Date): boolean {
   const t = at.getTime();
   if (validity.start && t < Date.parse(validity.start)) return false;
   if (validity.end && t >= Date.parse(validity.end)) return false;

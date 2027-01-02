@@ -145,7 +145,8 @@ function stream(
     attempt: {
       at: feed.lastAttemptAt,
       outcome: attemptOutcomeOf(feed.lastOutcome),
-      ...(feed.error ? { message: safeText(feed.error) } : {}),
+      // Without an error, what the provider says the feed waits for.
+      ...(feed.error || feed.action ? { message: safeText(feed.error ?? feed.action) } : {}),
     },
     lastSuccessfulCheckAt: checkedAt,
     lastSuccessfullyCheckedVersion: feed.publicationRevision,

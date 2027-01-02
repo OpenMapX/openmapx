@@ -2,7 +2,54 @@ import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, userEvent, within } from "@/test";
+import { DataSourceSections } from "../place/DataSourceSections";
 import { StructuredSections } from "./StructuredSections";
+
+const env = vi.hoisted(() => ({ localQueriesOnly: false }));
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useOptionalEnv: () => env }));
+vi.mock("@/lib/frameworkStringsContext", () => ({ useFrameworkStrings: () => ({}) }));
+afterEach(() => {
+  env.localQueriesOnly = false;
+});
+
+it.each(["iframe", "video"] as const)(
+  "removes an active %s and refreshing still and forgets consent on local-only changes",
+  (embedType) => {
+    const panel = () => (
+      <StructuredSections
+        sections={[
+          {
+            title: "View",
+            type: "image",
+            imageUrl: "https://camera.example.org/still.jpg",
+            refreshSec: 60,
+          },
+          {
+            title: "Player",
+            type: "embed",
+            embedType,
+            embedUrl: "https://camera.example.org/live",
+            collapsed: false,
+          },
+          { title: "Details", type: "text", content: "Local information" },
+        ]}
+      />
+    );
+    const view = render(panel());
+    fireEvent.click(screen.getByRole("button", { name: "Load media" }));
+    expect(view.container.querySelector(embedType)).not.toBeNull();
+    expect(screen.getByRole("img", { name: "View" })).toBeVisible();
+    env.localQueriesOnly = true;
+    view.rerender(panel());
+    expect(view.container.querySelector("iframe,video,img")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load media" })).toBeNull();
+    expect(screen.getByText("Local information")).toBeVisible();
+    env.localQueriesOnly = false;
+    view.rerender(panel());
+    expect(view.container.querySelector("iframe,video")).toBeNull();
+    expect(screen.getByRole("button", { name: "Load media" })).toBeVisible();
+  },
+);
 
 vi.mock("@/components/ui/HlsVideo", () => ({
   HlsVideo: ({ src }: { src: string }) => (
@@ -325,6 +372,120 @@ describe("StructuredSections refreshing stills", () => {
     vi.unstubAllGlobals();
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   });
+
+  const reference = `${STILL}#camera=station&view=north&source=road`;
+
+  it("removes a camera card when authority is denied without waiting for the publisher refresh", async () => {
+    const check = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 204 })
+      .mockResolvedValueOnce({ status: 403 });
+    vi.stubGlobal("fetch", check);
+    const { img, onScreen } = mountStill(600, reference);
+    onScreen(true);
+    fireEvent.load(img() as HTMLElement);
+    await advance(30);
+    expect(check).toHaveBeenCalledWith(
+      `http://localhost:3001/api/image-proxy?url=${encodeURIComponent(reference)}`,
+      expect.objectContaining({ method: "HEAD", cache: "no-store", redirect: "error" }),
+    );
+    expect(img()).toBeVisible();
+    await advance(30);
+    expect(img()).toBeNull();
+    expect(screen.queryByText("Helsinkiin")).toBeNull();
+  });
+
+  it("withholds the camera when verification fails, even without a refresh interval", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const { img } = mountStill(undefined, reference);
+    await advance(30);
+    expect(img()).toBeNull();
+  });
+
+  it("drops a still when hidden, starts a new load on return and cancels pending checks on local-only", async () => {
+    let pending: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url, options) => {
+        pending = options.signal;
+        return new Promise(() => {});
+      }),
+    );
+    const { img, showUrl } = mountStill(600, reference);
+    const original = img();
+    const visibility = (value: string) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value });
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+    };
+    visibility("hidden");
+    expect(img()).toBeNull();
+    await advance(90);
+    expect(pending).toBeUndefined();
+    visibility("visible");
+    expect(img()).toBeVisible();
+    expect(img()).not.toBe(original);
+    await advance(30);
+    expect(pending?.aborted).toBe(false);
+    env.localQueriesOnly = true;
+    showUrl(reference);
+    expect(img()).toBeNull();
+    expect(pending?.aborted).toBe(true);
+  });
+
+  it("does not restore the last loaded camera still when a refresh is refused", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 204 }));
+    const { img, onScreen } = mountStill(60, reference);
+    onScreen(true);
+    fireEvent.load(img() as HTMLElement);
+    await advance(60);
+    fireEvent.error(img() as HTMLElement);
+    expect(img()).toBeNull();
+  });
+
+  it.each([
+    { providerId: "webcam", domain: undefined },
+    { providerId: undefined, domain: "webcam" },
+  ])(
+    "withholds direct players and unbound stills from cached webcam details ($providerId, $domain)",
+    ({ providerId, domain }) => {
+      const { container } = render(
+        <DataSourceSections
+          domain={domain}
+          detail={{
+            id: "station",
+            coordinates: [0, 0],
+            name: "Station",
+            sources: ["road"],
+            providerId,
+            sections: [
+              {
+                title: { $t: "Video" },
+                type: "embed",
+                embedType: "video",
+                embedUrl: "https://camera.example.org/live",
+                collapsed: false,
+              },
+              {
+                title: { $t: "Player" },
+                type: "embed",
+                embedType: "iframe",
+                embedUrl: "https://camera.example.org/player",
+                collapsed: false,
+              },
+              { title: { $t: "Old still" }, type: "image", imageUrl: STILL },
+              { title: { $t: "Verified still" }, type: "image", imageUrl: reference },
+              { title: { $t: "Details" }, type: "text", content: "Road" },
+            ],
+          }}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Load media" })).toBeNull();
+      expect(container.querySelector("iframe,video")).toBeNull();
+      expect(screen.queryByRole("img", { name: "Old still" })).toBeNull();
+      expect(screen.getByRole("img", { name: "Verified still" })).toBeVisible();
+      expect(screen.getByText("Road")).toBeVisible();
+    },
+  );
 
   it("re-requests the still every refreshSec while the section is on screen", async () => {
     const { onScreen, src } = mountStill(60);

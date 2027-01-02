@@ -14,10 +14,14 @@ export const safeText = (value: string | null): string | null =>
         .replace(/(?:token|key|secret|password|authorization)\s*[=:]\s*\S+/gi, "[redacted]")
         .slice(0, 512);
 
+/** Outcomes of a turn in which the provider asked the publisher nothing: it had
+ * no room for the answer, or no credentials to ask with. */
+const NOT_ASKED = new Set(["held", "missing_configuration"]);
+
 /** The coverage outcome of the provider's poll outcome. */
 export function attemptOutcomeOf(lastOutcome: string | null): AttemptOutcome {
   const last = lastOutcome ?? "unknown";
-  return last.includes("skip")
+  return last.includes("skip") || NOT_ASKED.has(last)
     ? "skipped"
     : last.includes("partial")
       ? "partial"

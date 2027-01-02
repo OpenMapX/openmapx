@@ -18,6 +18,7 @@ import {
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
+import { useFeaturesUntilDeadline } from "@/integration-api/overlay/useFeaturesUntilDeadline";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
@@ -141,6 +142,7 @@ export function NaturalEventLayer() {
   const setEventCount = useNaturalEventStore((s) => s.setEventCount);
   const setLastUpdated = useNaturalEventStore((s) => s.setLastUpdated);
   const setUnavailable = useNaturalEventStore((s) => s.setUnavailable);
+  const setPartial = useNaturalEventStore((s) => s.setPartial);
 
   useOverlayExclusion("natural-events", layerVisible);
 
@@ -151,6 +153,18 @@ export function NaturalEventLayer() {
     styleVersion,
     visible: layerVisible,
   });
+
+  const showEvents = useFeaturesUntilDeadline(
+    layerVisible,
+    useCallback(
+      (data: GeoJSON.FeatureCollection) => {
+        setEventCount(data.features.length);
+        publishGeoJson([{ sourceId: SOURCE_ID, data }]);
+      },
+      [publishGeoJson, setEventCount],
+    ),
+    popup.close,
+  );
 
   const fetchEvents = useCallback(async () => {
     const map = mapRef.current;
@@ -173,13 +187,13 @@ export function NaturalEventLayer() {
       const data = await res.json();
       if (!request.isCurrent()) return;
       setUnavailable(false);
-      setEventCount(data.features?.length ?? 0);
+      setPartial((data as { partial?: unknown }).partial === true);
       setLastUpdated(Date.now());
 
       const captured = captureHazardFeatures(data, resolveContributors, (feature) =>
         Array.isArray(feature.properties?.sources) ? feature.properties.sources : [],
       );
-      publishGeoJson([{ sourceId: SOURCE_ID, data: captured }]);
+      showEvents(captured);
     } catch {
       // A network failure leaves the layer as it was; an aborted request says nothing.
       if (request.isCurrent()) setUnavailable(true);
@@ -193,11 +207,11 @@ export function NaturalEventLayer() {
     locale,
     mapRef,
     days,
-    publishGeoJson,
+    showEvents,
     setLoading,
-    setEventCount,
     setLastUpdated,
     setUnavailable,
+    setPartial,
   ]);
 
   useMapLayerGroup(

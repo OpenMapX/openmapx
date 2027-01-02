@@ -28,6 +28,7 @@ export { fetchNavigationLandmarks } from "../api/navigationLandmarks";
 export { fetchRoadAlerts, type RawRoadAlert } from "../api/roadAlerts";
 export { fetchRoadConditionsWithStatus } from "../api/roadConditions";
 export { fetchRouteMatchWindow } from "../api/routeAttributes";
+export { serverNow } from "../api/serverClock";
 export {
   fetchReferencedTransitPlan,
   fetchTransitPlan,

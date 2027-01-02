@@ -124,7 +124,11 @@ const roadHazardsSchema = z
     incidentsComplete: z.boolean(),
     /** Whether a source of incidents could not be asked the last time. */
     incidentsMissing: z.boolean(),
-    /** The situations of the first complete answer: what the route was planned with. */
+    /**
+     * What closed the road ahead in the first answer about this route, whatever
+     * that answer lacked: the route was planned around it, or through it for want
+     * of another way.
+     */
     knownIncidentIds: z.array(z.string()).optional(),
     /** Cameras, crossings and the like from the map. */
     alerts: z.array(

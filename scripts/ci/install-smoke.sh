@@ -25,7 +25,9 @@
 # lowercase SHA-256 of openmapx-acceptance.mjs.
 # INSTALL_SMOKE_STORE_EXTENSION_SETTINGS holds space-separated key=value
 # settings passed ahead of the acceptance program's --settings output
-# (dispatcher keys override matching keys printed by --settings).
+# (dispatcher keys override matching keys printed by --settings). Where the
+# acceptance lock names a configurationService, the program's --configuration
+# output is previewed and applied there before the first phase.
 # INSTALL_SMOKE_LIFECYCLE_EXTENSION names an extension to install on the first
 # project and take through disable, enable, uninstall and data removal; empty
 # or unset skips that case. packed-examples builds the examples from this checkout.
@@ -647,6 +649,78 @@ run_acceptance_phase() {
     --phase "$phase" || fail "acceptance program failed during phase $phase"
 }
 
+# Refuses before anything is installed when the pinned release of an extension is
+# older than the administration this checkout expects of it: its acceptance
+# program then knows no --configuration, and its service would take none. That is
+# so from the change that needs it until the lock names a newer release, and no
+# run can pass meanwhile.
+require_configurable_release() {
+  local program="$1" ext="$2" pinned output
+  pinned="$(node -e '
+    const pin = require(process.argv[2]).extensions[process.argv[1]];
+    if (pin?.configurationService) console.log(pin.version ?? "of an unknown version");
+  ' "$ext" "$root/scripts/ci/extension-acceptance.json")" ||
+    fail "the acceptance lock could not be read"
+  [[ -n "$pinned" ]] || return 0
+  output="$(node "$program" --configuration 2>&1)" && return 0
+  [[ "$output" == *"Unknown option '--configuration'"* ]] || return 0
+  fail "this cannot pass yet: scripts/ci/extension-acceptance.json pins $ext $pinned, which this checkout can no longer administer or check. Wait for the next release of $ext, then update its entry there and in the extension catalogue snapshot. Nothing in this run is broken"
+}
+
+# Some extensions decide what they fetch inside their own service, by a
+# configuration an operator previews and applies there, never by an extension
+# setting. The lock names that service as configurationService; the program
+# prints the configuration its checks need, with the reviews it accepts, for the
+# instanceId of INSTALL_SMOKE_STORE_EXTENSION_SETTINGS. It is applied once: a
+# reinstall that kept the data has to find it again.
+apply_extension_configuration() {
+  local program="$1" service container token="" output reviewed
+  local -a consent=()
+  local file="$work/acceptance/configuration.json" inside=/tmp/smoke-configuration.json
+  service="$(node -e '
+    const pin = require(process.argv[2]).extensions[process.argv[1]];
+    console.log(pin?.configurationService ?? "");
+  ' "$extension_id" "$root/scripts/ci/extension-acceptance.json")" ||
+    fail "the acceptance lock could not be read"
+  [[ -n "$service" ]] || return 0
+  step "Apply the configuration the acceptance program needs"
+  (umask 077 && node "$program" --configuration >"$file") ||
+    fail "acceptance program --configuration failed"
+  [[ -s "$file" ]] || fail "the acceptance program printed no configuration; name an instanceId setting"
+  container="$(service_containers "$service" | head -1)"
+  [[ -n "$container" ]] || fail "no $service container is running"
+  docker exec --interactive "$container" sh -c "cat >$inside" <"$file" ||
+    fail "could not copy the configuration into $service"
+  # A healthy first start can still be installing what its image carries.
+  local deadline=$((SECONDS + timeout_seconds))
+  until output="$(docker exec "$container" node dist/instance.js preview --file "$inside" --json)"; do
+    ((SECONDS < deadline)) || fail "the configuration cannot be applied: $output"
+    sleep 5
+  done
+  # Only this disposable installation accepts the exact costs reviewed in its lock.
+  # A new warning needs review even when the feed selection has not changed.
+  reviewed="$(node -e '
+    const pin = require(process.argv[2]).extensions[process.argv[1]];
+    const { token, capacity } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    if (!/^\d+\.[0-9a-f]{64}$/.test(token)) process.exit(1);
+    const costs = capacity?.uncertain ?? [];
+    if (!Array.isArray(costs) || (costs.length &&
+        JSON.stringify(costs) !== JSON.stringify(pin.acceptedUncertainCosts))) {
+      console.error("unreviewed cost in the test installation");
+      process.exit(1);
+    }
+    console.log(token, costs.length ? "accepted" : "none");
+  ' "$extension_id" "$root/scripts/ci/extension-acceptance.json" <<<"$output")" ||
+    fail "the configuration preview needs review"
+  token="${reviewed%% *}"
+  if [[ "${reviewed#* }" == accepted ]]; then
+    consent+=(--accept-uncertain-cost)
+  fi
+  docker exec "$container" node dist/instance.js apply --file "$inside" \
+    --preview "$token" --reason "install smoke" --actor install-smoke ${consent[@]+"${consent[@]}"} ||
+    fail "the previewed configuration was not applied"
+}
+
 # Fails unless the extension's volumes are the ones it had after its install.
 assert_extension_volumes_kept() {
   [[ "$(extension_volumes "$extension_id")" == "$extension_volumes_installed" ]] ||
@@ -1117,6 +1191,7 @@ case_store_extension() {
   step "Download the extension acceptance program"
   local acceptance_script="$work/acceptance/openmapx-acceptance.mjs"
   download_acceptance_program "$ext" "$acceptance_script"
+  require_configurable_release "$acceptance_script" "$ext"
 
   step "Collect store extension settings"
   local settings_pairs=() input_pairs=() program_settings line
@@ -1164,6 +1239,7 @@ case_store_extension() {
   store_extension_setting_args=(${setting_args[@]+"${setting_args[@]}"})
 
   install_case_extension --allow-stateless "$ext" ${setting_args[@]+"${setting_args[@]}"}
+  apply_extension_configuration "$acceptance_script"
   run_acceptance_phase "$acceptance_script" install
   if [[ "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" == "$ext" ]]; then
     check_disable_enable

@@ -10,6 +10,7 @@ import {
   ALERT_DISPLAY_MAX_AGE_MS,
   type PlaceWeatherAlert,
   safeHref,
+  serverNow,
   timeZoneAt,
   tzOffsetLabel,
   useCapabilities,
@@ -41,10 +42,14 @@ const SEVERITY_ORDER = Object.keys(SEVERITIES);
 
 const startOf = (alert: PlaceWeatherAlert) => alert.onset ?? alert.effective ?? alert.sent;
 
+/** When an alert leaves: it is over, or may not be shown any longer without a newer answer. */
+const endOf = ({ expires, expiresAt }: PlaceWeatherAlert) =>
+  Math.min(...[expires, expiresAt].map((end) => (end && Date.parse(end)) || Infinity));
+
 /** The alerts in force or ahead at `now`: the strongest first, then the earliest. */
 function alertsToShow(alerts: readonly PlaceWeatherAlert[], now: number): PlaceWeatherAlert[] {
   return alerts
-    .filter(({ expires }) => !expires || !(Date.parse(expires) <= now))
+    .filter((alert) => endOf(alert) > now)
     .sort(
       (a, b) =>
         SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) ||
@@ -59,8 +64,7 @@ function nextRefresh(alerts: readonly PlaceWeatherAlert[], now: number, staleAt:
   for (const alert of alerts) {
     const start = Date.parse(startOf(alert));
     if (start > now && start < next) next = start;
-    const end = alert.expires && Date.parse(alert.expires);
-    if (end && end < next) next = end;
+    next = Math.min(next, endOf(alert));
   }
   return next;
 }
@@ -79,10 +83,13 @@ export function PlaceWeatherAlerts({ lat, lng }: { lat: number; lng: number }) {
   const available = capabilities?.services["overlay-weather-alerts"]?.available ?? false;
   const { data, dataUpdatedAt } = useWeatherAlertsAt(lat, lng, locale, available);
   const [showAll, setShowAll] = useState(false);
-  const now = Date.now();
-  const staleAt = dataUpdatedAt + ALERT_DISPLAY_MAX_AGE_MS;
+  // The alerts go by the server's clock, the time of the last load by this device's.
+  const now = serverNow();
+  const ahead = now - Date.now();
+  const staleAt = dataUpdatedAt + ahead + ALERT_DISPLAY_MAX_AGE_MS;
   const alerts = data && now < staleAt ? alertsToShow(data, now) : [];
-  useDeadlineRefresh(nextRefresh(alerts, now, staleAt));
+  const next = nextRefresh(alerts, now, staleAt);
+  useDeadlineRefresh(next && next - ahead);
   if (alerts.length === 0) return null;
   const shown = showAll ? alerts : alerts.slice(0, SHOWN_FIRST);
   const notices = [...new Set(shown.flatMap((alert) => alert.notices))];

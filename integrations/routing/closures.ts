@@ -11,6 +11,7 @@ import {
   collectOrderedProviders,
   type HostIntegrationContext,
   type RoadConditionsProvider,
+  roadConditionsFor,
 } from "@openmapx/integration-framework";
 import { assessRoadConditionForRoute } from "./road-condition-routing.js";
 import { rightsPolicyOf } from "./traffic-application.js";
@@ -102,25 +103,24 @@ export async function activeClosuresForBbox(
   at?: Date,
   mode: TravelMode = "driving",
 ): Promise<ClosureExclusions> {
-  const refTime = at ?? new Date();
-  const evaluatedAt = new Date();
-  const unavailable = (reason: string): ClosureExclusions => ({
-    points: [],
-    polygons: [],
-    localAccessLines: [],
-    hardLines: [],
-    roadConditionImpact: {
-      availability: "unavailable",
-      evaluatedAt: evaluatedAt.toISOString(),
-      validUntil: null,
-      reasons: [reason],
-    },
-  });
   // In the operator's order, the order the road-conditions merge uses.
   const providers = collectOrderedProviders<RoadConditionsProvider>(ctx, "road-conditions").map(
     ({ provider }) => provider,
   );
-  if (providers.length === 0) return unavailable("no_road_condition_provider");
+  if (providers.length === 0) {
+    return {
+      points: [],
+      polygons: [],
+      localAccessLines: [],
+      hardLines: [],
+      roadConditionImpact: {
+        availability: "unavailable",
+        evaluatedAt: new Date().toISOString(),
+        validUntil: null,
+        reasons: ["no_road_condition_provider"],
+      },
+    };
+  }
 
   // Load every kind: graph-bound speed caps also need application
   // assessment.
@@ -130,9 +130,18 @@ export async function activeClosuresForBbox(
   );
   const settled = await Promise.allSettled(
     providers.map((p) =>
-      p.getEvents(bbox, disallowed.size ? { excludedSourceIds: [...disallowed] } : {}),
+      roadConditionsFor(
+        p,
+        "routing",
+        bbox,
+        disallowed.size ? { excludedSourceIds: [...disallowed] } : {},
+      ),
     ),
   );
+  // One moment for the whole assessment: a trip that leaves now travels at the
+  // very moment it is judged, and no source was checked after it.
+  const evaluatedAt = new Date();
+  const travelAt = (at ?? evaluatedAt).getTime();
   // Only an authoritative policy may admit unclear or non-commercial rights.
   const rightsPolicy = rightsPolicyOf(policy?.authoritative ? policy : undefined);
   const localAccessLines: LngLat[][] = [];
@@ -153,13 +162,14 @@ export async function activeClosuresForBbox(
       );
       continue;
     }
-    for (const event of result.value) {
+    if (result.value.partial) providerFailed = true;
+    for (const event of result.value.events) {
       if (disallowed.has(event.source)) continue;
       if (event.routingEvidence) sawRoutingEvidence = true;
       for (const effect of event.effects ?? []) {
         const routeDecision = assessRoadConditionForRoute(event, effect, {
           evaluatedAt: evaluatedAt.getTime(),
-          travelAt: refTime.getTime(),
+          travelAt,
           mode,
           // This planning stage runs before any engine request. Request-bound
           // application is assessed against the actual returned route later.
@@ -178,7 +188,7 @@ export async function activeClosuresForBbox(
           closesRoadForCars(effect) &&
           assessRoadConditionForRoute(event, effect, {
             evaluatedAt: evaluatedAt.getTime(),
-            travelAt: refTime.getTime(),
+            travelAt,
             mode,
             sharedTrafficApplied: true,
             disallowedSources: disallowed,

@@ -4,6 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createQueryWrapper, createTestQueryClient, render, screen } from "@/test";
 import { PlaceWeatherAlerts } from "./PlaceWeatherAlerts";
 
+/** How far the server's clock is ahead of this device's. */
+const clock = vi.hoisted(() => ({ ahead: 0 }));
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  serverNow: () => Date.now() + clock.ahead,
+}));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 vi.mock("@/components/ui/SectionAttribution", () => ({
   SectionAttribution: ({ attributions }: { attributions: { name: string }[] }) => (
@@ -44,6 +50,7 @@ let available: boolean;
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
   asked = [];
+  clock.ahead = 0;
   available = true;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
@@ -162,6 +169,18 @@ describe("PlaceWeatherAlerts", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(90_000));
     expect(titles()).toHaveLength(1);
+  });
+
+  it("goes by the server's clock, and by the time an alert may be shown", async () => {
+    clock.ahead = 3_600_000;
+    show([
+      alert({ id: "over", headline: "WARNUNG vorbei", expires: "2026-12-25T10:59:00Z" }),
+      alert({ headline: "WARNUNG noch", expiresAt: "2026-12-25T11:00:20Z" }),
+    ]);
+    await screen.findByText("WARNUNG noch");
+    expect(titles()).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(screen.queryByText("WARNUNG noch")).not.toBeInTheDocument();
   });
 
   it("keeps a cached warning until its original deadline while a refresh fails", async () => {

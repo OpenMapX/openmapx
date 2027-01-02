@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { GroundHazardService, type HazardOutcome } from "./GroundHazardService";
 import { type DriveOptions, drivingAt, pointAt, routeIdOf } from "./testing/straightRoad";
 
+const serverClock = vi.hoisted(() => ({ aheadMs: 0 }));
+vi.mock("@openmapx/core/navigation/api", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  serverNow: () => Date.now() + serverClock.aheadMs,
+}));
+
 const EVENTS = "/api/integrations/road-conditions/events";
 const ALERTS = "/api/integrations/routing/navigation/alerts";
 const COUNTRY = "/api/integrations/geocoding/geocode/country";
@@ -98,6 +104,53 @@ describe("GroundHazardService", () => {
     expect(east).toBeGreaterThan(pointAt(40_000)[0]);
     const boxes = to(ALERTS).map(({ params }) => (params.bbox ?? "").split(",").map(Number));
     expect(Math.max(...boxes.map(([, , , e = 0]) => e))).toBeGreaterThan(pointAt(15_500)[0]);
+  });
+
+  it("asks for what the driver may be warned of, not for what the map may show", async () => {
+    const shownOnly = (params: { use?: string }) => ({
+      features: params.use === "alerts" ? [closure(9_000)] : [closure(6_000), closure(9_000)],
+    });
+    const { outcome, to } = await ask({ [EVENTS]: shownOnly, [ALERTS]: {} });
+    expect(to(EVENTS).map(({ params }) => params.use)).toEqual(["alerts"]);
+    expect(answered(outcome).incidents?.items.map(({ id }) => id)).toEqual(["closure-9000"]);
+  });
+
+  it("keeps a closure announced for later with its hour, and what binds the driver alone", async () => {
+    const feature = closure(9_000);
+    const start = new Date(Date.now() + 3_600_000).toISOString();
+    const shut = (applicability: object) => ({
+      ...{ id: "c", kind: "closure", v: 1, scope: "road", applicability },
+      ...{ compliance: "mandatory", normalization: "complete" },
+    });
+    const planned = { validity: { status: "planned", start }, effects: [shut({ kind: "all" })] };
+    const lorries = { kind: "classes", include: [{ class: "hgv" }] };
+    const of = async (over: object) => {
+      const features = [{ ...feature, properties: { ...feature.properties, ...over } }];
+      const { outcome } = await ask({ [EVENTS]: { features }, [ALERTS]: {} });
+      return answered(outcome).incidents?.items[0]?.impacts;
+    };
+    expect(await of(planned)).toEqual([{ validity: { start }, closesRoad: true }]);
+    expect(await of({ kind: "closure", effects: [shut(lorries)] })).toEqual([]);
+  });
+
+  it("keeps the server's deadline of an incident by this device's clock", async () => {
+    const ends = (expiresAt: number) => {
+      const feature = closure(9_000);
+      const properties = { ...feature.properties, expiresAt: new Date(expiresAt).toISOString() };
+      return { features: [{ ...feature, properties }] };
+    };
+    const now = 1_800_000_000_000;
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    try {
+      serverClock.aheadMs = 600_000;
+      const { outcome } = await ask({ [EVENTS]: ends(now + 660_000), [ALERTS]: {} });
+      expect(answered(outcome).incidents?.items[0]?.expiresAtMs).toBe(now + 60_000);
+      const late = await ask({ [EVENTS]: ends(now + 590_000), [ALERTS]: {} });
+      expect(answered(late.outcome).incidents).toMatchObject({ items: [], complete: true });
+    } finally {
+      serverClock.aheadMs = 0;
+      vi.useRealTimers();
+    }
   });
 
   it("asks for no incidents that the driver does not want", async () => {

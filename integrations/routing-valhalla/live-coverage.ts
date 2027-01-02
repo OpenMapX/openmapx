@@ -104,7 +104,7 @@ export async function traceRouteCoverage(
           encoded_polyline: encodePolyline(leg.geometry, 6),
           shape_match: "edge_walk",
           costing,
-          costing_options: { [costing]: costingOptions },
+          costing_options: { [costing]: { ...costingOptions, speed_types: ["current"] } },
           date_time: { type: 0 },
           filters: { attributes: [...COVERAGE_TRACE_ATTRIBUTES], action: "include" },
           openmapx_request_id: requestId,

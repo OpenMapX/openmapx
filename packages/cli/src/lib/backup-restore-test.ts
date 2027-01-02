@@ -14,7 +14,7 @@ import {
   readFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Readable, Transform } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { services as coreServices } from "@openmapx/core/server";
@@ -60,6 +60,8 @@ export type DockerRunner = (
 /** A live restore or a restore test holds the lock. */
 export class RestoreTestBusyError extends Error {}
 
+/** No session of the superuser searches a schema whose owner could name its own code there. */
+const CATALOGS_ONLY = `PGOPTIONS=${coreServices.SUPERUSER_PGOPTIONS}`;
 const READY_TIMEOUT_MS = 2 * 60_000;
 const STEP_TIMEOUT_MS = 60_000;
 const NONCE = /^[a-f0-9]{16}$/;
@@ -330,6 +332,7 @@ async function loadIntoThrowaway(input: {
   nonce: string;
   image: string;
   dump: Readable;
+  backup: { backup: string; takenAt: string };
   signal: AbortSignal;
   log: (line: string) => void;
 }): Promise<LoadOutcome> {
@@ -413,13 +416,34 @@ async function loadIntoThrowaway(input: {
     ],
     { signal, stdin: input.dump },
   );
-  if (restored.exitCode === 0) return { ok: true, message: null };
-  for (const line of restoreErrorLines(restored.stderr)) input.log(line);
-  return {
-    ok: false,
-    message: `pg_restore exited with code ${restored.exitCode}`,
-    reason: "restore_failed",
-  };
+  if (restored.exitCode !== 0) {
+    for (const line of restoreErrorLines(restored.stderr)) input.log(line);
+    return {
+      ok: false,
+      message: `pg_restore exited with code ${restored.exitCode}`,
+      reason: "restore_failed",
+    };
+  }
+  // A restore tells each schema that it is one, and fails where a schema cannot take it.
+  try {
+    await coreServices.announceRestore(
+      {
+        run: (command, stdin) =>
+          runDocker(["exec", "-i", "-e", CATALOGS_ONLY, name, ...command], {
+            ...step,
+            ...(stdin && "input" in stdin ? { stdin: Readable.from([stdin.input]) } : {}),
+          }),
+      },
+      { superuser: "postgres", database: "verify", ...input.backup },
+    );
+  } catch {
+    return {
+      ok: false,
+      message: "A schema of the restored database could not be told of the restore",
+      reason: "restore_failed",
+    };
+  }
+  return { ok: true, message: null };
 }
 
 export interface RestoreTestInput {
@@ -568,6 +592,7 @@ export async function restoreTestUnderLock(
         nonce,
         image,
         dump: digest.stream,
+        backup: { backup: backupId, takenAt: manifest.createdAt },
         signal,
         log,
       });

@@ -314,7 +314,7 @@ describe("GET /earthquakes", () => {
       lang: "en",
     });
     expect(sent.status).toBe(200);
-    expect(sent.headers["Cache-Control"]).toBe("public, max-age=120");
+    expect(sent.headers["Cache-Control"]).toBe("private, no-cache");
     expect((sent.body as EnrichedBody).features).toHaveLength(0);
   });
 
@@ -333,7 +333,7 @@ describe("GET /earthquakes", () => {
     expect(body.features).toHaveLength(1);
     expect(nth(body.features, 0).geometry.coordinates[2]).toBe(-1.5);
     expect(nth(body.features, 0).properties.depth).toBe(-1.5);
-    expect(sent.headers["Cache-Control"]).toBe("public, max-age=300");
+    expect(sent.headers["Cache-Control"]).toBe("private, no-cache");
   });
 
   it("rejects an unknown range and a malformed or out-of-range magnitude", async () => {
@@ -389,4 +389,18 @@ describe("GET /earthquakes", () => {
     expect(sent.status).toBe(503);
     expect(sent.headers["Cache-Control"]).toBe("no-store");
   });
+});
+
+it("says that something may be missing from an answer, and when it may no longer be shown", async () => {
+  const expiresAt = "2030-01-01T00:00:00Z";
+  const answer = (partial?: "area") =>
+    provider({
+      getNaturalHazards: async () => ({
+        hazards: [quake({ expiresAt })],
+        ...(partial ? { partial } : {}),
+      }),
+    });
+  const cut = (await callEarthquakes([answer("area")])).body;
+  expect(cut).toMatchObject({ partial: true, features: [{ properties: { expiresAt } }] });
+  expect((await callEarthquakes([answer()])).body).not.toHaveProperty("partial");
 });

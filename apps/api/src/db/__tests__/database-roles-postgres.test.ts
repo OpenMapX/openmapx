@@ -38,7 +38,15 @@ const integration = describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "
 const FLOW_PROVIDER = join(import.meta.dirname, "fixtures", "flow-tile-provider.sql");
 /** What `flow_provider.grant_consumer_roles()` grants the tile function's role:
  * the tables `flow_provider.segment_flow` reads, and nothing else. */
-const TILE_CONTRACT_TABLES = ["public_license_policy", "road_segment", "segment_speed", "source"];
+const TILE_CONTRACT_TABLES = [
+  "instance_identity",
+  "instance_recovery",
+  "public_license_policy",
+  "road_segment",
+  "segment_speed",
+  "segment_speed_publication",
+  "source",
+];
 const passwords = productionPostgisPasswords();
 
 let container: StartedPostgreSqlContainer;
@@ -1399,19 +1407,26 @@ integration("code planted for another role", () => {
       await provider.unsafe("CREATE SCHEMA flow_provider");
       await provider.unsafe(readFileSync(FLOW_PROVIDER, "utf8"));
       await provider.unsafe(`
+        INSERT INTO flow_provider.road_graph_state
+          (generation, regions, highway_classes, pbf_provenance, imported_at, activated_at)
+        VALUES ('graph-one', '[]', '[]', '{}', now(), now());
         INSERT INTO flow_provider.road_segment
           (segment_id, way_id, dir, geom, highway, length_m, min_zoom, computed_at)
         VALUES ('s1', 1, 'f', ST_SetSRID(ST_MakeLine(ST_MakePoint(-1, -1), ST_MakePoint(1, 1)), 4326),
           'primary', 300, 0, now());
         INSERT INTO flow_provider.source
           (id, domain, format, product, access_mode, tier, operator, license, attribution,
-           cadence_sec, freshness_window_sec)
+           cadence_sec, freshness_window_sec, effective_policy)
         VALUES ('open', 'traffic', 'json', 'flow', 'bulk', 'authoritative', 'Fixture', 'ODbL-1.0',
-          'Fixture', 60, 600);
+          'Fixture', 60, 600, '{"permissions":{"display":"yes","redistribute":"yes","derive":"yes"}}');
         INSERT INTO flow_provider.segment_speed
-          (segment_id, current_kph, free_flow_kph, speed_ratio, los, confidence, contributing,
-           permission_licenses, updated_at)
-        VALUES ('s1', 30, 50, 0.6, 'heavy', 'measured', ARRAY['open'], ARRAY['ODbL-1.0'], now());
+          (segment_id, from_fraction, to_fraction, current_kph, free_flow_kph, speed_ratio, los,
+           confidence, contributing, permission_licenses, expires_at)
+        VALUES
+          ('s1', 0, 0.5, 30, 50, 0.6, 'heavy', 'measured', ARRAY['open'], ARRAY['ODbL-1.0'], now() + interval '10 minutes'),
+          ('s1', 0.5, 1, 50, 50, 1, 'free_flow', 'measured', ARRAY['open'], ARRAY['ODbL-1.0'], now() + interval '10 minutes');
+        INSERT INTO flow_provider.segment_speed_publication (published_at, travel_times_ready, graph_generation)
+          VALUES (now(), true, 'graph-one');
         INSERT INTO flow_provider.public_license_policy VALUES ('ODbL-1.0');
         CREATE TABLE flow_provider.oauth_grant (
           source_id text PRIMARY KEY, refresh_token text NOT NULL, access_token text,
@@ -1425,7 +1440,49 @@ integration("code planted for another role", () => {
     const served = await tile();
     expect(served?.length).toBeGreaterThan(0);
     expect(served?.includes("speed_ratio")).toBe(true);
+    expect(served?.includes("from_fraction")).toBe(true);
     expect(served).toEqual(await directTile());
+  });
+
+  it("withholds expired measurements, superseded graphs and pending removals from the tile", async () => {
+    const db = roles.superuser;
+    const set = (statement: string) => db.unsafe(statement);
+    expect((await tile())?.includes("heavy")).toBe(true);
+    for (const [table, changed, reset] of [
+      ["segment_speed", "expires_at = now()", "expires_at = now() + interval '10 minutes'"],
+      ["road_graph_state", "generation = 'other'", "generation = 'graph-one'"],
+      ["source", "pending_removal = '{}'::jsonb", "pending_removal = NULL"],
+    ] as const) {
+      await set(`UPDATE flow_provider.${table} SET ${changed}`);
+      try {
+        const result = await tile();
+        expect(result?.length).toBeGreaterThan(0);
+        expect(result?.includes("heavy")).toBe(false);
+      } finally {
+        await set(`UPDATE flow_provider.${table} SET ${reset}`);
+      }
+      expect((await tile())?.includes("heavy")).toBe(true);
+    }
+    const columns = await db`
+      SELECT attname FROM pg_attribute WHERE attrelid = 'flow_provider.road_graph_state'::regclass
+      AND attnum > 0 AND has_column_privilege('openmapx_tiles_owner', attrelid, attnum, 'SELECT')
+      ORDER BY attname`;
+    expect(columns.map(({ attname }) => attname)).toEqual(["generation", "singleton", "status"]);
+  });
+
+  it("shows no speed of a provider whose database was restored and that is still held", async () => {
+    const held = (statement: string) => roles.superuser.unsafe(statement);
+    await held(`INSERT INTO flow_provider.instance_recovery (origin, exported_at, exported_revision)
+      VALUES ('database', now(), 3)`);
+    try {
+      const served = await tile();
+      // The street stays. What was measured on it may have been taken back since.
+      expect(served?.length).toBeGreaterThan(0);
+      expect(served?.includes("heavy")).toBe(false);
+    } finally {
+      await held("DELETE FROM flow_provider.instance_recovery");
+    }
+    expect((await tile())?.includes("heavy")).toBe(true);
   });
 
   it("answers from the alphabetically first schema when two providers are granted", async () => {

@@ -563,6 +563,7 @@ describe("Gate C: host authority", () => {
           bindMounts: [
             secret("data-manager-host-cli-token"),
             secret("data-manager-unknown-token"),
+            secret("conditions-administration-token"),
             secret("postgres-api-password"),
           ],
         },
@@ -573,8 +574,10 @@ describe("Gate C: host authority", () => {
           [
             'service "web" mounts data-manager-host-cli-token (@infra:secrets/data-manager-host-cli-token)',
             'service "web" mounts an unknown data-manager token (@infra:secrets/data-manager-unknown-token)',
+            'service "web" mounts conditions-administration-token (@infra:secrets/conditions-administration-token)',
             'service "web" mounts postgres-api-password (@infra:secrets/postgres-api-password)',
             ...[
+              "conditions-administration-token",
               "data-manager-api-token",
               "data-manager-host-cli-token",
               "postgres-api-password",

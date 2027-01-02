@@ -302,3 +302,17 @@ describe("GET /at", () => {
     }
   });
 });
+
+it("says that something may be missing from an answer, and when it may no longer be shown", async () => {
+  const expiresAt = "2030-01-01T00:00:00Z";
+  const answer = (partial?: "area") =>
+    provider({
+      getAlerts: async () => ({
+        alerts: [alert({ expiresAt })],
+        ...(partial ? { partial } : {}),
+      }),
+    });
+  const cut = (await callEvents([answer("area")])).body;
+  expect(cut).toMatchObject({ partial: true, features: [{ properties: { expiresAt } }] });
+  expect((await callEvents([answer()])).body).not.toHaveProperty("partial");
+});

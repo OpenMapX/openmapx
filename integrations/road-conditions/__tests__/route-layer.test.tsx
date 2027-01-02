@@ -92,7 +92,7 @@ function ok<T>(roadEvents: T) {
   return { ok: true as const, events: roadEvents };
 }
 
-const popupState = vi.hoisted(() => ({ html: "" }));
+const popupState = vi.hoisted(() => ({ html: "", removed: 0 }));
 vi.mock("maplibre-gl", () => ({
   Popup: class FakePopup {
     setLngLat() {
@@ -106,6 +106,7 @@ vi.mock("maplibre-gl", () => ({
       return this;
     }
     remove() {
+      popupState.removed++;
       return this;
     }
   },
@@ -139,6 +140,7 @@ beforeEach(() => {
   fetchMock.mockResolvedValue(ok(events));
   useRoadConditionsStore.setState({ routeFetchStatus: "idle" });
   popupState.html = "";
+  popupState.removed = 0;
   useMapAttributionStore.setState({ byLayer: {} });
   INTERACTIVE_LAYER_IDS.delete("omx-road-conditions-route-markers");
   INTERACTIVE_LAYER_IDS.delete("omx-road-conditions-route-line");
@@ -477,6 +479,13 @@ describe("RouteConditionsLayer", () => {
     expect(sourceFeatures("Point")).toHaveLength(1);
   });
 
+  it("says that an answer lacks a source", async () => {
+    fetchMock.mockResolvedValue({ ...ok(events), partial: true });
+    render(<RouteConditionsLayer />);
+    await waitFor(() => expect(sourceFeatures("Point")).toHaveLength(1));
+    expect(useRoadConditionsStore.getState().routeFetchStatus).toBe("partial");
+  });
+
   it("labels an open popup as needing refresh while a route refresh hangs", async () => {
     vi.useFakeTimers();
     let unmount: (() => void) | undefined;
@@ -530,23 +539,106 @@ describe("RouteConditionsLayer", () => {
     }
   });
 
+  it("drops a situation at its deadline, with its popup and credit, while no refresh answers", async () => {
+    vi.useFakeTimers();
+    let unmount: (() => void) | undefined;
+    try {
+      const inMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+      const member = (id: string, expiresAt: string) => ({
+        ...nth(events, 0),
+        id,
+        groupId: "g",
+        contributors: [{ sourceId: id, name: `Publisher ${id}` }],
+        expiresAt,
+      });
+      fetchMock.mockResolvedValueOnce(
+        ok([member("short", inMs(5_000)), member("long", inMs(125_000))]),
+      );
+      fetchMock.mockResolvedValue({ ok: false, events: [] });
+      ({ unmount } = render(<RouteConditionsLayer />));
+      const flush = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      const drawn = () =>
+        JSON.stringify([...sourceFeatures("Point"), ...sourceFeatures("LineString")]);
+      await flush(0);
+      expect(drawn()).toContain("Publisher short");
+      const marker = nth(sourceFeatures("Point"), 0);
+      fake.setRenderedFeatures("omx-road-conditions-route-markers", [
+        {
+          ...marker,
+          layer: { id: "omx-road-conditions-route-markers", type: "symbol" },
+          source: SOURCE,
+          state: {},
+        } as never,
+      ]);
+      await act(async () => {
+        fake.emit("click", { point: { x: 10, y: 10 }, lngLat: { lng: 8, lat: 50.005 } });
+      });
+      expect(popupState.html).toContain("Publisher short");
+
+      await flush(5_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(drawn()).toContain("Publisher long");
+      expect(drawn()).not.toContain("Publisher short");
+      expect(popupState.removed).toBe(1);
+
+      await flush(115_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(drawn()).toContain("Publisher long");
+      expect(useRoadConditionsStore.getState().routeFetchStatus).toBe("stale");
+      await flush(5_000);
+      expect(drawn()).toBe("[]");
+      expect(useRoadConditionsStore.getState().routeFetchStatus).toBe("error");
+    } finally {
+      unmount?.();
+      vi.useRealTimers();
+    }
+  });
+
   it("coalesces a refresh while the route request is still in flight", async () => {
-    let resolve: ((value: ReturnType<typeof ok<typeof events>>) => void) | undefined;
-    const pending = new Promise<ReturnType<typeof ok<typeof events>>>((done) => {
-      resolve = done;
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const { unmount } = render(<RouteConditionsLayer />);
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  const zoomTo = (zoom: number) =>
+    act(async () => {
+      fake.state.zoom = zoom;
+      fake.emit("zoomend");
     });
-    fetchMock.mockImplementationOnce(() => pending);
+  const status = () => useRoadConditionsStore.getState().routeFetchStatus;
+
+  it("says nothing more about its last answer once the area overlay takes over", async () => {
+    fetchMock.mockResolvedValue({ ok: false, events: [] });
+    render(<RouteConditionsLayer />);
+    await waitFor(() => expect(status()).toBe("error"));
+    await zoomTo(9);
+    expect(status()).toBe("idle");
+  });
+
+  it("drops a request under way when it stops, and asks anew when it goes on", async () => {
+    let answer!: (value: ReturnType<typeof ok<typeof events>> & { partial: true }) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((done) => (answer = done)));
     render(<RouteConditionsLayer />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-
-    fake.state.zoom = 9;
-    fake.emit("zoomend");
-    fake.state.zoom = 5;
-    fake.emit("zoomend");
-    await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    resolve?.(ok(events));
+    expect(status()).toBe("loading");
+    await zoomTo(9);
+    expect(status()).toBe("idle");
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await zoomTo(5);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(status()).toBe("ready"));
+    await act(async () => answer({ ...ok(events), partial: true }));
+    expect(status()).toBe("ready");
   });
 
   it("places one marker per MultiPoint endpoint rather than their centroid", async () => {

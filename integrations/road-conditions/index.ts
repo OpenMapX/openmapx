@@ -1,4 +1,10 @@
-import type { BBox, RoadConditionBindingDetail } from "@openmapx/core";
+import {
+  type BBox,
+  closesRoadForCars,
+  ROAD_CONDITION_USES,
+  type RoadConditionBindingDetail,
+  type RoadConditionUse,
+} from "@openmapx/core";
 import {
   type HostIntegrationContext,
   parseWgs84Point,
@@ -42,24 +48,22 @@ async function assertCurrent(ctx: HostIntegrationContext, revision: string) {
 const BINDABLE_SITUATION_ID = /^[a-z0-9][a-z0-9-]*:situation:[^/\\?#]+$/;
 
 /**
- * The most situations one `/events` reply carries. A single provider's display
- * read stops after 2,000 situations, so this cap binds only when further
- * providers add to it; the browser's reply ceiling is derived from it. A
- * reply the cap shortened says so with `truncated: true`.
+ * The most situations one `/events` reply carries; the browser's reply ceiling
+ * is derived from it. A reply that it shortened, or a provider that stopped
+ * before the end of the area, says so with `truncated: true`.
  */
 export const MAX_EVENTS_PER_REPLY = 3000;
 
 /**
- * At most `max` situations, keeping the most severe ones in their original
- * order when there are more.
+ * At most `max` situations in their original order: when there are more, those
+ * that close the road to cars and then the most severe ones. Whether a road can
+ * be driven at all matters to a trip more than any rating.
  */
-function mostSevere(events: RoadConditionEvent[], max: number): RoadConditionEvent[] {
+function mostImportant(events: RoadConditionEvent[], max: number): RoadConditionEvent[] {
   if (events.length <= max) return events;
-  const kept = new Set(
-    [...events]
-      .sort((a, b) => SEVERITY_RANK[b.severity.label] - SEVERITY_RANK[a.severity.label])
-      .slice(0, max),
-  );
+  const rank = ({ effects, severity }: RoadConditionEvent) =>
+    SEVERITY_RANK[severity.label] + (effects.some(closesRoadForCars) ? 100 : 0);
+  const kept = new Set([...events].sort((a, b) => rank(b) - rank(a)).slice(0, max));
   return events.filter((event) => kept.has(event));
 }
 
@@ -108,6 +112,15 @@ function parseHorizonDays(raw: string | undefined): number | undefined {
   return Number.isSafeInteger(n) ? n : undefined;
 }
 
+/**
+ * What the reader does with the conditions, display unless it says otherwise.
+ * Undefined for a use this host does not know: an answer for display would then
+ * pass for a permission that nobody gave.
+ */
+function parseUse(raw: string | undefined): RoadConditionUse | undefined {
+  return raw === undefined ? "display" : ROAD_CONDITION_USES.find((use) => use === raw);
+}
+
 export function setup(ctx: HostIntegrationContext): void {
   // The layer shows incidents and, beside them, the road's own data sources.
   ctx.registerHealthCheck(async () =>
@@ -121,18 +134,24 @@ export function setup(ctx: HostIntegrationContext): void {
     ),
   );
 
-  // GET /events?bbox=west,south,east,north[&kinds=&excludeKinds=&types=&minSeverity=&horizonDays=]
+  // GET /events?bbox=west,south,east,north[&use=&kinds=&excludeKinds=&types=&minSeverity=&horizonDays=]
   // Aggregates every enabled road-conditions provider into one GeoJSON
   // FeatureCollection: consumed by both the map overlay and navigation.
   // `kinds` are registry kinds to keep, `excludeKinds` registry kinds to leave
   // out and `types` bare registry type codes, AND-ed as the provider
   // filters them; `minSeverity` is a severity label, and an unknown label
-  // reads as no threshold.
+  // reads as no threshold. `use` is what the situations are read for: a source
+  // can let them be shown (`display`) and not be warned of (`alerts`).
   ctx.registerRoute("GET", "/events", async (req, reply) => {
     const query = scalarQueries(req.query);
     const bbox = parseBbox(query.bbox);
     if (!bbox) {
       reply.status(400).send({ error: "bbox required: west,south,east,north" });
+      return;
+    }
+    const use = parseUse(query.use);
+    if (!use) {
+      reply.status(400).send({ error: `use must be one of ${ROAD_CONDITION_USES.join(", ")}` });
       return;
     }
 
@@ -155,7 +174,7 @@ export function setup(ctx: HostIntegrationContext): void {
 
     try {
       const policy = await roadConditionsPolicy(ctx);
-      const key = `conditions:query:roads:situations-contributors-v4:${policy.revision}:${bboxKey(bbox)}:${kinds.join("+")}:${excludeKinds.join("+")}:${types.join("+")}:${minSeverity ?? ""}:${horizonDays ?? ""}`;
+      const key = `conditions:query:roads:situations-contributors-v4:${policy.revision}:${use}:${bboxKey(bbox)}:${kinds.join("+")}:${excludeKinds.join("+")}:${types.join("+")}:${minSeverity ?? ""}:${horizonDays ?? ""}`;
       const fc = await ctx.cache.withCache(key, ROAD_EVENT_CACHE_MAX_AGE_S, async () => {
         const result = await roadConditionResult(
           ctx,
@@ -168,15 +187,16 @@ export function setup(ctx: HostIntegrationContext): void {
             ...(horizonDays !== undefined ? { horizonDays } : {}),
           },
           policy.excluded,
+          use,
         );
         requireAnswer(result.outcome);
         const events = result.items;
-        const kept = mostSevere(events, MAX_EVENTS_PER_REPLY);
+        const kept = mostImportant(events, MAX_EVENTS_PER_REPLY);
         const fc = eventsToFeatureCollection(kept);
         return {
           ...fc,
           ...(result.outcome === "partial" ? { partial: true } : {}),
-          ...(kept.length < events.length ? { truncated: true } : {}),
+          ...(result.cut || kept.length < events.length ? { truncated: true } : {}),
         };
       });
       await assertCurrent(ctx, policy.revision);

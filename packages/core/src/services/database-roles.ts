@@ -414,3 +414,57 @@ export async function restoreIntoScratchDatabase(
   );
   return true;
 }
+
+/**
+ * What a schema may have for its data to be told of a restore: a function
+ * `after_restore(backup text, taken_at timestamptz)` that returns what the
+ * operator has to do, or null. A service that decides what may be fetched or
+ * shown has to know that its database is of an earlier day, since everything
+ * it was denied since is gone from it.
+ */
+const AFTER_RESTORE_QUERY = `SELECT json_build_object('schema', n.nspname, 'role', r.rolname)
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  JOIN pg_roles r ON r.oid = p.proowner
+ WHERE p.proname = 'after_restore' AND p.prokind = 'f'
+   AND p.proargtypes = '25 1184'::oidvector AND p.prorettype = 25
+ ORDER BY n.nspname`;
+
+const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
+
+/**
+ * Tells every schema of the restored `database` that it was restored, before
+ * a service connects to it, each by its own function and in a session of that
+ * function's owner. A function that fails fails the restore: its service
+ * would otherwise go on with what was taken back since. Resolves with what
+ * the operator has to do for each.
+ */
+export async function announceRestore(
+  container: RestoreContainer,
+  options: { superuser: string; database: string; backup: string; takenAt: string },
+): Promise<{ schema: string; notice: string }[]> {
+  const { superuser, database, backup, takenAt } = options;
+  const read = (role: string) => psql(role, database, "--no-align", "--tuples-only");
+  const functions = (
+    await step(container, "looking for schemas to tell of the restore", read(superuser), {
+      input: `${AFTER_RESTORE_QUERY};\n`,
+    })
+  )
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { schema: string; role: string });
+  const notices: { schema: string; notice: string }[] = [];
+  for (const { schema, role } of functions) {
+    const notice = await step(
+      container,
+      `telling the schema ${schema} of the restore`,
+      read(role),
+      {
+        input: `SELECT ${identifier(schema)}.after_restore(${literal(backup)}, ${literal(takenAt)}::timestamptz);\n`,
+      },
+    );
+    if (notice.trim()) notices.push({ schema, notice: notice.trim() });
+  }
+  return notices;
+}

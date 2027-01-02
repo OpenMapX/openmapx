@@ -18,6 +18,7 @@ import {
 } from "@/integration-api/map/useMapOverlayInteraction";
 import { repeatInForeground } from "@/integration-api/overlay/repeatInForeground";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
+import { useFeaturesUntilDeadline } from "@/integration-api/overlay/useFeaturesUntilDeadline";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import {
@@ -271,6 +272,7 @@ export function EarthquakeLayer() {
   const setLoading = useEarthquakeStore((s) => s.setLoading);
   const setLastUpdated = useEarthquakeStore((s) => s.setLastUpdated);
   const setUnavailable = useEarthquakeStore((s) => s.setUnavailable);
+  const setPartial = useEarthquakeStore((s) => s.setPartial);
   useOverlayExclusion("earthquakes", layerVisible);
   const t = useTranslations("earthquakes");
   const popup = useMapOverlayPopup(layerVisible);
@@ -281,6 +283,15 @@ export function EarthquakeLayer() {
     styleVersion,
     visible: layerVisible,
   });
+
+  const showEarthquakes = useFeaturesUntilDeadline(
+    layerVisible,
+    useCallback(
+      (data: GeoJSON.FeatureCollection) => publishGeoJson([{ sourceId: SOURCE_ID, data }]),
+      [publishGeoJson],
+    ),
+    popup.close,
+  );
 
   const fetchEarthquakes = useCallback(async () => {
     const map = mapRef.current;
@@ -304,11 +315,12 @@ export function EarthquakeLayer() {
       const captured = captureHazardFeatures(data, resolveContributors, (feature) =>
         Array.isArray(feature.properties?.sources) ? feature.properties.sources : [],
       );
-      publishGeoJson([{ sourceId: SOURCE_ID, data: captured }]);
+      showEarthquakes(captured);
       setHasRecentEvent(
         captured.features.some((feature) => Number(feature.properties?.ageMs) < PULSE_MAX_AGE_MS),
       );
       setUnavailable(false);
+      setPartial((data as { partial?: unknown }).partial === true);
       setLastUpdated(Date.now());
     } catch {
       // A network failure leaves the layer as it was; an aborted request says nothing.
@@ -324,10 +336,11 @@ export function EarthquakeLayer() {
     mapRef,
     timeRange,
     minMagnitude,
-    publishGeoJson,
+    showEarthquakes,
     setLoading,
     setLastUpdated,
     setUnavailable,
+    setPartial,
   ]);
 
   useMapLayerGroup(

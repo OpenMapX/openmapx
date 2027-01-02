@@ -1,12 +1,16 @@
 "use client";
 
 import {
+  atNextDeadline,
   isLiveNavigationStatus,
   isNearRoute,
   type PreparedRouteMatcher,
   prepareRouteMatcher,
   type RoadConditionEvent,
+  roadConditionDeadline,
+  roadConditionExpired,
   roadConditionFeatureToEvent,
+  serverNow,
   useNavigationStore,
   useOverlayExclusion,
 } from "@openmapx/core";
@@ -100,6 +104,8 @@ export interface RoadConditionDisplaySources {
   data: GeoJsonData;
   /** In-memory child records used to resolve a grouped marker's popup. */
   eventsByDisplayId: Map<string, RoadConditionEvent[]>;
+  /** When each situation that still holds runs out, on the server's clock; also of those not drawn. */
+  deadlinesMs: (number | undefined)[];
 }
 
 /**
@@ -110,19 +116,21 @@ export interface RoadConditionDisplaySources {
  * an in-memory lookup for popup resolution, and full child payloads are never
  * placed in MapLibre feature properties. This layer fetches GeoJSON directly,
  * so it reads each feature through the same validating reader the core
- * client uses.
+ * client uses. A situation whose deadline has passed at `atMs` is left out,
+ * also of a group that others keep.
  */
 export function buildSources(
   features: RawFeature[],
   locale = "en",
-  atMs: number = Date.now(),
+  atMs: number = serverNow(),
   /** While navigating: only events near this route (see `isNearRoute`). */
   route: PreparedRouteMatcher | null = null,
 ): RoadConditionDisplaySources {
-  const events = features
+  const held = features
     .map(roadConditionFeatureToEvent)
     .filter((event): event is RoadConditionEvent => event !== null)
-    .filter((event) => !route || isNearRoute(event.geometry, route));
+    .filter((event) => !roadConditionExpired(event, atMs));
+  const events = held.filter((event) => !route || isNearRoute(event.geometry, route));
   const groups = buildRoadConditionDisplayGroups(events);
   const eventsByDisplayId = new Map(
     groups.map((group) => [group.displayId, group.events] as const),
@@ -135,6 +143,7 @@ export function buildSources(
       ),
     } as GeoJsonData,
     eventsByDisplayId,
+    deadlinesMs: held.map(roadConditionDeadline),
   };
 }
 
@@ -166,7 +175,8 @@ export function RoadConditionsLayer() {
     styleVersion,
     visible: layerVisible,
   });
-  const hasViewportDataRef = useRef(false);
+  /** How many situations of the last answer still hold. */
+  const heldRef = useRef(0);
   // While a ground trip runs, the overlay shows what is along and beside the route,
   // not the whole area; outside navigation it stays complete. Shared by the phone and
   // the Android Auto car map, which both mount this layer.
@@ -179,6 +189,7 @@ export function RoadConditionsLayer() {
   );
   const corridorRef = useRef(corridor);
   const lastFeaturesRef = useRef<RawFeature[] | null>(null);
+  const stopWaitingRef = useRef(() => {});
   // Created once (lazy ref init, same pattern as the GeoJSON bridge below) so
   // it exists before any effect runs, including the mount-time fetch, which
   // must be able to record its bbox into the scheduler no matter which effect
@@ -227,7 +238,7 @@ export function RoadConditionsLayer() {
         creditOptions: creditOptionsRef.current,
         translate: (key, values) => tRef.current(key, values),
         locale: localeRef.current,
-        atMs: Date.now(),
+        atMs: serverNow(),
         needsRefresh,
       });
       if (content.groupCount === 0) {
@@ -240,20 +251,28 @@ export function RoadConditionsLayer() {
   );
 
   // Builds the area sources from the last response, narrowed to the route corridor
-  // while navigating; re-run when navigation starts, reroutes or ends.
+  // while navigating; re-run when navigation starts, reroutes or ends, and when
+  // a situation drawn runs out. That needs no answer: the refresh may be failing.
   const publishFeatures = useCallback(() => {
     const features = lastFeaturesRef.current;
     if (!features) return;
-    const { data, eventsByDisplayId } = buildSources(
+    const { data, eventsByDisplayId, deadlinesMs } = buildSources(
       features,
       localeRef.current,
-      Date.now(),
+      serverNow(),
       corridorRef.current,
     );
     eventsByDisplayIdRef.current = eventsByDisplayId;
-    refreshPopup(false);
+    heldRef.current = deadlinesMs.length;
+    // The last of what a failed refresh left has run out: an empty map is not an old one.
+    if (heldRef.current === 0 && useRoadConditionsStore.getState().viewportFetchStatus === "stale")
+      setViewportFetchStatus("error");
+    refreshPopup(viewNeedsRefreshRef.current);
     publishGeoJson([{ sourceId: AREA_LAYERS.source, data }]);
-  }, [publishGeoJson, refreshPopup]);
+    stopWaitingRef.current();
+    stopWaitingRef.current = atNextDeadline(deadlinesMs, serverNow, publishFeatures);
+  }, [publishGeoJson, refreshPopup, setViewportFetchStatus]);
+  useEffect(() => () => stopWaitingRef.current(), []);
   useEffect(() => {
     corridorRef.current = corridor;
     publishFeatures();
@@ -301,13 +320,12 @@ export function RoadConditionsLayer() {
       lastFeaturesRef.current = Array.isArray(fc.features) ? fc.features : [];
       viewNeedsRefreshRef.current = false;
       publishFeatures();
-      hasViewportDataRef.current = true;
-      setViewportFetchStatus(fc.partial || fc.truncated ? "stale" : "ready");
+      setViewportFetchStatus(fc.partial ? "partial" : fc.truncated ? "cut" : "ready");
     } catch {
       if (!request.isCurrent()) return;
       // Keep the last good source data visible while making the degraded state
-      // explicit to the legend. A first-load failure has no stale data to keep.
-      setViewportFetchStatus(hasViewportDataRef.current ? "stale" : "error");
+      // explicit to the legend. Without any there is nothing that could be stale.
+      setViewportFetchStatus(heldRef.current > 0 ? "stale" : "error");
       viewNeedsRefreshRef.current = true;
       refreshPopup(true);
     }
@@ -415,7 +433,7 @@ export function RoadConditionsLayer() {
       enabled: layerVisible,
       deps: [fetchData],
       onInactive: () => {
-        hasViewportDataRef.current = false;
+        heldRef.current = 0;
         eventsByDisplayIdRef.current = new Map();
         setViewportFetchStatus("idle");
       },
@@ -443,7 +461,7 @@ export function RoadConditionsLayer() {
           popupSelectionRef.current = selection;
           openIncidentPopup(map, popupRef, {
             ...selection,
-            atMs: Date.now(),
+            atMs: serverNow(),
             needsRefresh: viewNeedsRefreshRef.current,
             eventsByDisplayId: eventsByDisplayIdRef.current,
             formatDateTime: dtfRef.current.dateTime,

@@ -150,30 +150,62 @@ describe("image-proxy camera media hosts", () => {
   });
 
   it("collects media hosts from the enabled integrations' live data sources only", () => {
-    const sources = cameraMediaSourcesOf([
-      {
-        enabled: true,
-        manifest: {
-          dataSources: [
-            { sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
-            { sourceId: "de-osm-cameras" },
-            { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
-            { sourceId: "xx-empty-cameras", mediaHosts: [] },
-          ],
-        },
+    const owner = {
+      id: "catalogue",
+      providers: new Map(),
+      enabled: true,
+      manifest: {
+        dataSources: [
+          { sourceId: CAMERA_SOURCE, mediaHosts: ["weathercam.digitraffic.fi"] },
+          { sourceId: "de-osm-cameras" },
+          { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
+          { sourceId: "xx-empty-cameras", mediaHosts: [] },
+        ],
       },
+    };
+    const sources = cameraMediaSourcesOf([
+      owner,
       {
+        ...owner,
         enabled: false,
         manifest: {
           dataSources: [{ sourceId: "xx-off-cameras", mediaHosts: ["cams.example.org"] }],
         },
       },
-      { enabled: true, manifest: {} },
+      { ...owner, manifest: {} },
     ]);
     expect(sources).toEqual([
-      { sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
-      { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
+      { owner, sourceId: CAMERA_SOURCE, mediaHosts: ["weathercam.digitraffic.fi"] },
+      { owner, sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
     ]);
+  });
+
+  it("asks an integration's camera for one named view, and only while the integration is on", () => {
+    const owner = {
+      id: "catalogue",
+      providers: new Map(),
+      enabled: true,
+      manifest: {
+        dataSources: [
+          {
+            sourceId: CAMERA_SOURCE,
+            mediaHosts: ["weathercam.digitraffic.fi", "images.example.org"],
+          },
+        ],
+      },
+    };
+    setCameraMediaSources(cameraMediaSourcesOf([owner]));
+    const policy = installPolicy({ enabled: ["catalogue"] });
+    const named = (source: string) =>
+      new URL(`${DIGITRAFFIC_STILL}#camera=station&view=north&source=${source}`);
+    const moved = new URL("https://images.example.org/image.jpg");
+    expect(isAllowedImage(new URL(DIGITRAFFIC_STILL))).toBe(false);
+    expect(isAllowedImage(named("another-source"))).toBe(false);
+    expect(isAllowedImage(named(CAMERA_SOURCE))).toBe(true);
+    expect(imageRedirectAllowed(named(CAMERA_SOURCE), moved)).toBe(true);
+    policy.enabled.clear();
+    expect(isAllowedImage(named(CAMERA_SOURCE))).toBe(false);
+    expect(imageRedirectAllowed(named(CAMERA_SOURCE), moved)).toBe(false);
   });
 
   it("follows the licence settings for the still and each redirect", () => {
@@ -653,6 +685,14 @@ describe("image-proxy route", () => {
     const after = await inject({ referer: ALLOWED_REFERER, url: DIGITRAFFIC_STILL });
     expect(after.statusCode).toBe(200);
     expect(after.headers["cache-control"]).toBe("private, no-store");
+  });
+
+  it("asks no camera while only local queries are allowed", async () => {
+    declareCameraHosts(CAMERA_HOSTS);
+    installPolicy({ localOnly: true });
+    const res = await inject({ referer: ALLOWED_REFERER, url: DIGITRAFFIC_STILL });
+    expect(res.statusCode).toBe(403);
+    expect(mockFetchWithRedirects).not.toHaveBeenCalled();
   });
 
   it("refuses a camera still whose source the data-use policy disallows", async () => {
