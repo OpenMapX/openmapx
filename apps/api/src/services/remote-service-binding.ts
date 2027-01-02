@@ -232,7 +232,8 @@ function accepts(type: z.infer<typeof parameter>, value: string): boolean {
     case "stored":
       return value === "stored";
     case "cursor":
-      return /^[\w.+/=-]{1,2048}$/.test(value);
+      // The server that gave it out reads it, and may change its form. Only the whole address is bounded.
+      return value.length > 0;
     case "time":
       return (
         value.length <= 40 && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value))

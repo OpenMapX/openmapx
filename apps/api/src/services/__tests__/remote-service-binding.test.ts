@@ -65,6 +65,18 @@ describe("verified remote service", () => {
       expect(match("?acquisition=stored&acquireSource=xx")).toBeNull();
       expect(match("?acquisition=stored&acquisition=interactive")).toBeNull();
     }
+    // A cursor is the publisher's own, whatever it holds. Each is passed on as it came.
+    for (const cursor of [
+      "oc:feature:xx:1",
+      "closures:received:12",
+      `sealed:${"Ab9_-".repeat(700)}`,
+      "a later form|{}~",
+    ]) {
+      const url = new URL(`${base}/features?${new URLSearchParams({ cursor })}`);
+      const facts = { method: "GET", headers: new Headers() };
+      expect(remoteOperation(binding, url, facts), cursor).toBe("query");
+      expect(url.searchParams.get("cursor")).toBe(cursor);
+    }
   });
 
   it("only binds a static source to its own installed version and reviewed GET operations", () => {
