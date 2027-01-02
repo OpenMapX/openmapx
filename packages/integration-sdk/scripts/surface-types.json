@@ -196,6 +196,7 @@
     "RoadConditionEvent",
     "RoadConditionRoadRef",
     "RoadConditionRoutingEvidence",
+    "RoadConditionUse",
     "RoadConditionValidity",
     "RoadConditionsProvider",
     "RoadConditionsQuery",
