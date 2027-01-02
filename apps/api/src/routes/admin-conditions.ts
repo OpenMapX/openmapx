@@ -30,6 +30,7 @@ const CHANGE_BYTES = 4 * 1024 * 1024;
 const CREDENTIALS_BYTES = 512 * 1024;
 /** Releases are far smaller. A larger bundle is imported on the host. */
 const BUNDLE_BYTES = 128 * 1024 * 1024;
+const TOO_LARGE = "The release bundle is too large";
 /** Every process at work tries new importers before a change is in force. */
 const SLOW_MS = 170_000;
 /** How the service records who acted: it puts this before the name it was given. */
@@ -87,18 +88,22 @@ function sendFailure(reply: FastifyReply, error: Failure, decides: boolean) {
   }
 }
 
-/** Ends a body that goes on past the limit, whatever length it announced. */
+/** Ends a body that goes on past the limit, whatever length it announced. What ends it says so. */
 function bounded(body: Readable, limit: number): Readable {
   let received = 0;
-  return body.pipe(
+  const passed = body.pipe(
     new Transform({
       transform(chunk: Buffer, _encoding, done) {
         received += chunk.byteLength;
-        if (received > limit) done(new RangeError("The bundle is too large"));
+        if (received > limit)
+          done(new ConditionsAdministrationError("refused", TOO_LARGE, 413, "too_large"));
         else done(null, chunk);
       },
     }),
   );
+  // The rest is read and dropped: a sender looks at the answer once it has sent all.
+  passed.once("error", () => body.resume());
+  return passed;
 }
 
 /** Names the administrators this host still knows. An account that was erased stays an id. */
@@ -338,25 +343,32 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
           .code(400)
           .send({ error: "Send the release bundle as the body", code: "CONDITIONS_REFUSED" });
       if (Number(request.headers["content-length"] ?? 0) > BUNDLE_BYTES)
-        return reply
-          .code(413)
-          .send({ error: "The release bundle is too large", code: "CONDITIONS_TOO_LARGE" });
+        return reply.code(413).send({ error: TOO_LARGE, code: "CONDITIONS_TOO_LARGE" });
       return change<ConditionsIntake>(
         request,
         reply,
         { action: "conditions.release.import", ...intakeAudit },
-        (options, who) =>
-          conditions.conditionsAdministrationRequest(
-            conditions.getImportReleaseUrl({ ...request.query, ...who }),
-            {
-              ...options,
-              method: "POST",
-              headers: { "content-type": "application/octet-stream" },
-              body: Readable.toWeb(bounded(body, BUNDLE_BYTES)) as ReadableStream,
-              schema: conditionsIntakeSchema,
-              timeoutMs: SLOW_MS,
-            },
-          ),
+        (options, who) => {
+          const bundle = bounded(body, BUNDLE_BYTES);
+          return conditions
+            .conditionsAdministrationRequest<ConditionsIntake>(
+              conditions.getImportReleaseUrl({ ...request.query, ...who }),
+              {
+                ...options,
+                method: "POST",
+                headers: { "content-type": "application/octet-stream" },
+                body: Readable.toWeb(bundle) as ReadableStream,
+                schema: conditionsIntakeSchema,
+                timeoutMs: SLOW_MS,
+              },
+            )
+            .catch((error: unknown) => {
+              // The service never had the whole of it, so it decided nothing.
+              throw bundle.errored instanceof ConditionsAdministrationError
+                ? bundle.errored
+                : error;
+            });
+        },
       );
     },
     { bodyLimit: BUNDLE_BYTES },

@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { conditionsAdminOperations } from "@openmapx/core/api-contracts";
 import type { ConditionsAdministrationTarget } from "@openmapx/core/conditions-administration";
 import * as sample from "@openmapx/core/conditions-administration/testing";
@@ -825,8 +826,44 @@ describe("changes", () => {
       },
     });
     expect(announced.statusCode).toBe(413);
+    expect(announced.json()).toMatchObject({ code: "CONDITIONS_TOO_LARGE" });
     expect(received).toHaveLength(0);
   });
+
+  it("refuses a bundle that turns out too large, with no doubt about what became of it", async () => {
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    // A bare socket sends on while it is answered, as a browser or proxy does.
+    const socket = connect((app.server.address() as AddressInfo).port, "127.0.0.1");
+    let heard = "";
+    socket.on("data", (chunk) => {
+      heard += String(chunk);
+    });
+    const part = Buffer.concat([
+      Buffer.from("100000\r\n"),
+      Buffer.alloc(0x100000),
+      Buffer.from("\r\n"),
+    ]);
+    try {
+      await pipeline(
+        function* () {
+          yield `POST ${at("importConditionsRelease").url} HTTP/1.1\r\nhost: maps.example.org\r\n`;
+          yield `cookie: session=1\r\norigin: ${ORIGIN}\r\ncontent-type: application/octet-stream\r\n`;
+          // No length is announced.
+          yield "transfer-encoding: chunked\r\n\r\n";
+          for (let sent = 0; sent < 160; sent += 1) yield part;
+          yield "0\r\n\r\n";
+        },
+        socket,
+        { end: false },
+      );
+      await vi.waitFor(() => expect(heard).toContain("CONDITIONS_TOO_LARGE"));
+      expect(heard).toMatch(/^HTTP\/1\.1 413 /);
+    } finally {
+      socket.destroy();
+    }
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(received).toHaveLength(0);
+  }, 5_000);
 });
 
 describe("a service that is not there", () => {
