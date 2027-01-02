@@ -146,7 +146,6 @@ export function RouteConditionsLayer() {
     if (!box || !map || !mapReady) return;
 
     let cancelled = false;
-    let inFlight = false;
     let activeRequest: ReturnType<typeof beginRequest> | null = null;
     let stopRefreshing: (() => void) | undefined;
     const refreshOpenPopup = (needsRefresh: boolean) => {
@@ -167,8 +166,7 @@ export function RouteConditionsLayer() {
     setRouteFetchStatus("idle");
 
     const load = async () => {
-      if (cancelled || inFlight) return;
-      inFlight = true;
+      if (cancelled || activeRequest) return;
       const request = beginRequest();
       activeRequest = request;
       setRouteFetchStatus("loading");
@@ -193,7 +191,7 @@ export function RouteConditionsLayer() {
           setRouteFetchStatus(heldRef.current > 0 ? "stale" : "error");
         }
       } finally {
-        inFlight = false;
+        if (activeRequest === request) activeRequest = null;
       }
     };
     const stopPolling = () => {
@@ -206,7 +204,8 @@ export function RouteConditionsLayer() {
     // already running its own, viewport-scoped fetch for the same events up
     // there. Pausing rather than clearing `events` keeps the last known
     // result ready the instant the user zooms back below the threshold,
-    // with a fresh fetch firing immediately then.
+    // with a fresh fetch firing immediately then. Its status goes, though:
+    // the legend speaks for the layer that draws.
     const syncPolling = () => {
       if (map.getZoom() < minZoom) {
         if (!stopRefreshing) {
@@ -215,6 +214,9 @@ export function RouteConditionsLayer() {
         }
       } else {
         stopPolling();
+        activeRequest?.cancel();
+        activeRequest = null;
+        setRouteFetchStatus("idle");
         closeIncidentPopup(map, popupRef);
       }
     };

@@ -598,22 +598,47 @@ describe("RouteConditionsLayer", () => {
   });
 
   it("coalesces a refresh while the route request is still in flight", async () => {
-    let resolve: ((value: ReturnType<typeof ok<typeof events>>) => void) | undefined;
-    const pending = new Promise<ReturnType<typeof ok<typeof events>>>((done) => {
-      resolve = done;
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const { unmount } = render(<RouteConditionsLayer />);
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  const zoomTo = (zoom: number) =>
+    act(async () => {
+      fake.state.zoom = zoom;
+      fake.emit("zoomend");
     });
-    fetchMock.mockImplementationOnce(() => pending);
+  const status = () => useRoadConditionsStore.getState().routeFetchStatus;
+
+  it("says nothing more about its last answer once the area overlay takes over", async () => {
+    fetchMock.mockResolvedValue({ ok: false, events: [] });
+    render(<RouteConditionsLayer />);
+    await waitFor(() => expect(status()).toBe("error"));
+    await zoomTo(9);
+    expect(status()).toBe("idle");
+  });
+
+  it("drops a request under way when it stops, and asks anew when it goes on", async () => {
+    let answer!: (value: ReturnType<typeof ok<typeof events>> & { partial: true }) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((done) => (answer = done)));
     render(<RouteConditionsLayer />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-
-    fake.state.zoom = 9;
-    fake.emit("zoomend");
-    fake.state.zoom = 5;
-    fake.emit("zoomend");
-    await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    resolve?.(ok(events));
+    expect(status()).toBe("loading");
+    await zoomTo(9);
+    expect(status()).toBe("idle");
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await zoomTo(5);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(status()).toBe("ready"));
+    await act(async () => answer({ ...ok(events), partial: true }));
+    expect(status()).toBe("ready");
   });
 
   it("places one marker per MultiPoint endpoint rather than their centroid", async () => {
