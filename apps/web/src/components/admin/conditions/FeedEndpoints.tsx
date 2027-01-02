@@ -34,7 +34,9 @@ export function FeedEndpoints({ endpoints }: { endpoints: ConditionsFeedEndpoint
       >
         {endpoints.map(({ endpoint, acceptedAt, standsUntil, nextRequestAt }) => (
           <TableRow key={endpoint} role="row">
-            <TableCell role="cell">{endpoint}</TableCell>
+            <TableCell role="cell" sx={{ minWidth: 96 }}>
+              {endpoint}
+            </TableCell>
             <TableCell role="cell" data-label={t("endpoints.accepted")}>
               <span>{acceptedAt ? when(acceptedAt) : t("endpoints.notAccepted")}</span>
             </TableCell>

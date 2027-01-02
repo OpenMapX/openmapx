@@ -1,6 +1,7 @@
 "use client";
 
 import Alert from "@mui/material/Alert";
+import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
@@ -33,6 +34,7 @@ import { FeedStateChip } from "./FeedStateChip";
 import { isHeld, passesByItself } from "./feedStanding";
 import { HeldFeed } from "./HeldFeed";
 import { HeldUses } from "./HeldUses";
+import { ServiceDetails } from "./ServiceDetails";
 import { OverLimit, TrialState } from "./TrialState";
 import { useAmounts } from "./useAmounts";
 
@@ -373,23 +375,23 @@ export function FeedDialog({
                   />
                 </>
               )}
-              {!!parts?.endpoints.length && (
-                <MetaRow
-                  label={t("endpoints.label")}
-                  value={<FeedEndpoints endpoints={parts.endpoints} />}
-                />
-              )}
               <MetaRow label={t("account")} value={feed.accounts.join(", ") || undefined} />
+              {!!parts?.endpoints.length && <FeedEndpoints endpoints={parts.endpoints} />}
             </Stack>
             {standing?.denied && <Alert severity="info">{t("waiting.denied")}</Alert>}
             {standing && isHeld(standing) && (
               <Alert severity={passesByItself(standing) ? "info" : "warning"}>
-                <HeldFeed held={held} />
-                {measured && (
-                  <Box sx={{ mt: 1 }}>
-                    <TrialState feed={measured} />
-                    {measured.overLimit && <OverLimit over={measured.overLimit} />}
-                  </Box>
+                {measured?.overLimit && held ? (
+                  <>
+                    <AlertTitle>{t("costs.stopped", { feed: id })}</AlertTitle>
+                    <OverLimit over={measured.overLimit} />
+                    <ServiceDetails message={held.message} />
+                  </>
+                ) : (
+                  <>
+                    <HeldFeed held={held} />
+                    {measured && <TrialState feed={measured} />}
+                  </>
                 )}
               </Alert>
             )}

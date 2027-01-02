@@ -6025,7 +6025,7 @@
     "endpoints": {
       "label": "Adressen des Herausgebers",
       "address": "Adresse",
-      "summary": "{count, plural, one {# Adresse} other {# Adressen}}{late, plural, =0 {} other {, # veraltet}}",
+      "summary": "Adressen des Herausgebers: {count, number}{late, plural, =0 {} one {, davon # veraltet} other {, davon # veraltet}}",
       "accepted": "Zuletzt übernommen",
       "notAccepted": "Noch nicht, oder bei einer anderen Adresse mitgezählt",
       "noDeadline": "Keine eigene Frist",

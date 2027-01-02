@@ -70,7 +70,9 @@ export function conditionsFixture(
     return { body: trouble?.endpoints ?? { endpoints: [], leftOut: [] } };
   const detail = /^GET \/feeds\/([a-z0-9-]+)$/.exec(route)?.[1];
   if (detail) {
-    const feed = sample.feedDetail(detail);
+    const known = sample.feedDetail(detail);
+    const standing = trouble?.status.feeds.find(({ id }) => id === detail);
+    const feed = known && standing ? { ...known, ...trouble?.stands(standing) } : known;
     return feed
       ? { body: feed }
       : { status: 404, body: { error: "there is no such feed", code: "CONDITIONS_NOT_FOUND" } };
@@ -111,7 +113,12 @@ export function conditionsFixture(
         },
       };
     case "GET /feeds":
-      return { body: sample.manyFeeds(260) };
+      return {
+        body: sample.manyFeeds(260).map((feed) => {
+          const standing = trouble?.status.feeds.find(({ id }) => id === feed.id);
+          return standing ? { ...feed, ...trouble?.stands(standing) } : feed;
+        }),
+      };
     case "GET /configuration":
       return {
         body: {

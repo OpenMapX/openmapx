@@ -591,7 +591,14 @@ export function troubled(now: number) {
       { source: "laden-example" },
     ],
   };
-  return { status: trouble, capacity: costs, preview: move, endpoints };
+  /** What the catalogue says of a feed that the status lists this way. */
+  const stands = ({ approved, role }: InstanceStatus["feeds"][number]) => ({
+    state: approved ? "approved" : "review_required",
+    selected: true,
+    blocked: undefined,
+    role,
+  });
+  return { status: trouble, capacity: costs, preview: move, endpoints, stands };
 }
 
 export const accounts: readonly Account[] = [

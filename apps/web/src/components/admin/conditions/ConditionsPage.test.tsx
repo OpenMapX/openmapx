@@ -775,7 +775,7 @@ describe("one feed and its publisher", () => {
     const { endpoints } = sample.troubled(Date.now());
     replies["GET /feeds/fi-digitraffic-events/endpoints"] = () => Response.json(endpoints);
     const dialog = await openFeed("fi-digitraffic-events");
-    await user.click(await dialog.findByText("3 addresses, 1 out of date"));
+    await user.click(await dialog.findByText("Publisher addresses: 3, of which 1 is out of date"));
     const table = within(dialog.getByRole("table", { name: "Publisher addresses" }));
     expect(table.getByRole("row", { name: /^main 2 minutes ago/ })).toHaveTextContent(
       "With the next poll",
@@ -811,7 +811,8 @@ describe("one feed and its publisher", () => {
     replies["GET /costs"] = () => Response.json({ capacity });
     const dialog = await openFeed("fi-fintraffic-flow", "de");
     expect(await dialog.findByText(/das sind 2 GB zu viel/)).toBeVisible();
-    expect(dialog.getByText(/Eine Tagesgrenze ist ausgeschöpft/)).toBeVisible();
+    // The general text would only repeat it.
+    expect(dialog.queryByText(/Eine Tagesgrenze ist ausgeschöpft/)).toBeNull();
   });
 
   it("says of a denied feed that an administrator did it, in the list as well", async () => {

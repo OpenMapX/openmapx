@@ -6025,7 +6025,7 @@
     "endpoints": {
       "label": "Publisher addresses",
       "address": "Address",
-      "summary": "{count, plural, one {# address} other {# addresses}}{late, plural, =0 {} other {, # out of date}}",
+      "summary": "Publisher addresses: {count, number}{late, plural, =0 {} one {, of which # is out of date} other {, of which # are out of date}}",
       "accepted": "Last accepted",
       "notAccepted": "Not yet, or counted with another address",
       "noDeadline": "No deadline of its own",

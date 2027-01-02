@@ -41,7 +41,7 @@ export function TrialState({ feed: { qualification, retry } }: { feed: Feed }) {
   const when = useWhen();
   if (!qualification) return null;
   return (
-    <Typography component="div" variant="caption">
+    <Typography component="div" variant="caption" sx={{ maxWidth: "36ch" }}>
       <div>{t("costs.trial", { status: qualification })}</div>
       {qualification === "failed" && (
         <div>
