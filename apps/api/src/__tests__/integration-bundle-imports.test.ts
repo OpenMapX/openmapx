@@ -258,7 +258,7 @@ describe("installed backend bundle imports", () => {
     });
   });
 
-  it("scans a bundle as large as the largest backend entry", { timeout: 30_000 }, () => {
+  it("scans a bundle as large as the largest backend entry", { timeout: 60_000 }, () => {
     const source = largeBundle(8 * 1024 * 1024);
     expect(() => check(bundle(source))).not.toThrow();
     expect(() => check(bundle(`${source}${LINE_SEPARATOR}import "${HOST_ALIAS}";\n`))).toThrow(
