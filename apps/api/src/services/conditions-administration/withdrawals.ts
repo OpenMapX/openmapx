@@ -27,21 +27,37 @@ async function currentState(): Promise<string | null> {
 
 let seen: string | null = null;
 let looking: Promise<void> | undefined;
+let lookingAgain: Promise<void> | undefined;
 
-/** Looks once. A service that does not answer leaves things as they are: nothing new is kept of it. */
-export function clearWithdrawn(): Promise<void> {
-  looking ??= (async () => {
-    const state = await currentState();
-    if (state === null || state === seen) return;
-    if (seen === null && (await redis?.get(SEEN_KEY)) === state) {
-      seen = state;
-      return;
-    }
-    await clearCaches(APP_CACHE_GLOBS);
-    await redis?.set(SEEN_KEY, state);
-    // Only now: a clear that failed is tried again.
+async function look(): Promise<void> {
+  const state = await currentState();
+  if (state === null || state === seen) return;
+  if (seen === null && (await redis?.get(SEEN_KEY)) === state) {
     seen = state;
-  })().finally(() => {
+    return;
+  }
+  await clearCaches(APP_CACHE_GLOBS);
+  await redis?.set(SEEN_KEY, state);
+  // Only now: a clear that failed is tried again.
+  seen = state;
+}
+
+/**
+ * Looks once. A service that does not answer leaves things as they are: nothing
+ * new is kept of it. A look under way may have read the state from before the
+ * caller's decision, so the caller then waits for one that starts after it.
+ */
+export function clearWithdrawn(): Promise<void> {
+  if (looking) {
+    lookingAgain ??= looking
+      .catch(() => {})
+      .then(() => {
+        lookingAgain = undefined;
+        return clearWithdrawn();
+      });
+    return lookingAgain;
+  }
+  looking = look().finally(() => {
     looking = undefined;
   });
   return looking;
@@ -50,8 +66,8 @@ export function clearWithdrawn(): Promise<void> {
 /** Looks every few seconds until the returned function is called. */
 export function watchWithdrawals(onError: (error: unknown) => void): () => void {
   let failed = false;
-  const look = () =>
-    clearWithdrawn().then(
+  const lookNow = () =>
+    (looking ?? clearWithdrawn()).then(
       () => {
         failed = false;
       },
@@ -61,8 +77,8 @@ export function watchWithdrawals(onError: (error: unknown) => void): () => void 
         failed = true;
       },
     );
-  void look();
-  const timer = setInterval(() => void look(), INTERVAL_MS);
+  void lookNow();
+  const timer = setInterval(() => void lookNow(), INTERVAL_MS);
   timer.unref();
   return () => clearInterval(timer);
 }

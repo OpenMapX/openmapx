@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   target: {} as object | null,
   status: {} as { restricted: number; adopted: number } | Error,
+  /** Holds the answer of the service back, after it was made. */
+  hold: undefined as Promise<void> | undefined,
+  asked: 0,
   kept: new Map<string, string>(),
   clear: vi.fn(async (_patterns: readonly string[]) => ({ deleted: 0, patterns: [] })),
 }));
@@ -14,6 +17,8 @@ vi.mock("@openmapx/core/conditions-administration", () => ({
   getStatus: async () => {
     if (mocks.status instanceof Error) throw mocks.status;
     const { restricted, adopted } = mocks.status;
+    mocks.asked++;
+    await mocks.hold;
     const [primary, ...others] = sample.status.roles;
     return {
       ...sample.status,
@@ -34,10 +39,11 @@ vi.mock("../clear-caches", () => ({
 }));
 
 /** As a process that has just started. */
-const started = async () => {
+const startedModule = () => {
   vi.resetModules();
-  return (await import("./withdrawals")).clearWithdrawn;
+  return import("./withdrawals");
 };
+const started = async () => (await startedModule()).clearWithdrawn;
 
 describe("answers made of data that was withdrawn", () => {
   beforeEach(() => {
@@ -45,6 +51,8 @@ describe("answers made of data that was withdrawn", () => {
     mocks.clear.mockClear();
     mocks.target = {};
     mocks.status = { restricted: 11, adopted: 12 };
+    mocks.hold = undefined;
+    mocks.asked = 0;
   });
 
   it("are all dropped once the service took a use back, and again once its process follows", async () => {
@@ -75,6 +83,43 @@ describe("answers made of data that was withdrawn", () => {
     mocks.status = { restricted: 12, adopted: 12 };
     await (await started())();
     expect(mocks.clear).toHaveBeenCalledOnce();
+  });
+
+  it("are dropped without delay when it happens while a look is under way", async () => {
+    const look = await started();
+    await look();
+    mocks.clear.mockClear();
+    mocks.asked = 0;
+    let release!: () => void;
+    mocks.hold = new Promise((done) => (release = done));
+    const early = look();
+    await vi.waitFor(() => expect(mocks.asked).toBe(1));
+    mocks.status = { restricted: 13, adopted: 13 };
+    const denied = [look(), look()];
+    release();
+    await early;
+    expect(mocks.clear).not.toHaveBeenCalled();
+    await Promise.all(denied);
+    expect(mocks.clear).toHaveBeenCalledOnce();
+    // One look more serves everybody who asked meanwhile.
+    expect(mocks.asked).toBe(2);
+  });
+
+  it("are not looked for without a pause while the service is slow", async () => {
+    vi.useFakeTimers();
+    const { watchWithdrawals } = await startedModule();
+    let release!: () => void;
+    mocks.hold = new Promise((done) => (release = done));
+    const stop = watchWithdrawals(vi.fn());
+    try {
+      await vi.advanceTimersByTimeAsync(12_000);
+      release();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(mocks.asked).toBe(1);
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
   });
 
   it("are tried again after a clear that failed, and left alone without a local service", async () => {
