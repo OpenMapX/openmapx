@@ -1657,6 +1657,22 @@ describe("an answer that is lost", () => {
     },
   );
 
+  it("leaves no doubt about a bundle the host found too large", async () => {
+    const user = userEvent.setup();
+    replies["POST /release/import"] = () => failure(413, "CONDITIONS_TOO_LARGE");
+    open("?tab=importers");
+    await screen.findByRole("button", { name: "Upload a bundle" });
+    await user.upload(
+      document.querySelector("input[type=file]") as HTMLInputElement,
+      new File(["bundle"], "release.bundle"),
+    );
+    await withReason(user, "Upload a bundle");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByText("This is larger than the service accepts.")).toBeVisible();
+    expect(dialog.queryByText("The outcome is unknown")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Upload a bundle" })).toBeEnabled();
+  });
+
   it("keeps an unresolved attempt in sight and blocks a second write after closing", async () => {
     const user = userEvent.setup();
     const dialog = await reviewFeed(user);
