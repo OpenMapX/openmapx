@@ -331,9 +331,9 @@ describe("activeClosuresForBbox", () => {
       vi.stubGlobal(
         "Date",
         class extends Frozen {
-          constructor(...args: [] | [number]) {
-            super(...(args.length ? args : [Frozen.now()]));
-            if (!args.length) vi.setSystemTime(Frozen.now() + 1);
+          constructor(at?: number) {
+            super(at ?? Frozen.now());
+            if (at === undefined) vi.setSystemTime(Frozen.now() + 1);
           }
         },
       );
