@@ -107,15 +107,11 @@ afterEach(() => vi.useRealTimers());
 
 describe("integration cache single-flight", () => {
   it.each([
-    "data-source",
-    "overlay-earthquakes",
-    "overlay-natural-events",
-    "overlay-wildfires",
-    "road-conditions",
-    "overlay-traffic-flow",
-    "routing",
-  ])("never reuses revocable results from %s before or during a clear", async (prefix) => {
-    const cache = createCacheClient(prefix);
+    ["data-source", false],
+    ["routing", false],
+    ["overlay-weather-alerts", true],
+  ])("never reuses revocable results from %s before or during a clear", async (prefix, reads) => {
+    const cache = createCacheClient(prefix, () => reads);
     const key = `int:${prefix}:result`;
     sharedValues.set(key, JSON.stringify("revoked"));
     const fetch = vi.fn(async () => "current");
@@ -140,8 +136,19 @@ describe("integration cache single-flight", () => {
     }
   });
 
+  it("keeps nothing of the request in which an integration first reads revocable data", async () => {
+    let reads = false;
+    const cache = createCacheClient("overlay-weather-alerts", () => reads);
+    const load = async () => {
+      reads = true;
+      return "alerts";
+    };
+    await expect(cache.withCache("map", 60, load)).resolves.toBe("alerts");
+    expect(await cache.get("map")).toBeNull();
+  });
+
   it("rejects a late conditions result across withdrawal and never shares the old request", async () => {
-    const cache = createCacheClient("overlay-earthquakes");
+    const cache = createCacheClient("overlay-earthquakes", () => true);
     const started = deferred();
     const release = deferred();
     const first = cache.withCache("map", 60, async () => {

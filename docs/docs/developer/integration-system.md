@@ -108,6 +108,8 @@ A request of a built-in integration to a hosted service also needs a rule in [`p
 
 Use `ctx.cache.withCache` for one TTL. If the TTL depends on the reply, capture a writer before starting the request so an administrator's cache clear also invalidates the pending write. `pnpm check-integration-cache-writes` checks this pattern. Include source, region, account boundary and policy in the cache design where relevant. Keep sensitive data out of shared caches. Forward `ProviderCallContext.signal` through calls and refreshes.
 
+An integration that asks for the providers of a domain served by an integration with `runtimeDataSources` can receive data whose permission is taken back at any moment. From then on its `withCache` calls neither read, keep nor share an answer, and a cache clear refuses the answer of a request under way. You declare nothing for this.
+
 ### Shared request admission
 
 `upstreamRuntime.admitSharedRequest?({ scope, key, policy?, signal? })` is a separate opt-in capability for upstream identities shared across integrations. `scope` and `key` are nonempty strings supplied by the consumer; the host hashes them into `upstream-shared:` keys outside integration cache scopes. Choose the identity from the upstream's actual quota boundary. Do not include integration IDs, result receipts, bounding boxes or reload generations when those do not change that boundary. Result-cache identity may need those values even though admission identity must omit them.

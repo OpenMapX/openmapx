@@ -489,7 +489,8 @@ export function buildIntegrationContext(args: {
   const resolvers = snapshotPlaceResolvers();
   const declaredDataSources = manifest.dataSources;
   const requiresMap = args.services.resolve(integration);
-  const cache = createCacheClient(id);
+  let readsRevocable = false;
+  const cache = createCacheClient(id, () => readsRevocable);
   const scope: IntegrationScope = {
     integrationId: id,
     isBuiltIn: integration.isBuiltIn,
@@ -725,7 +726,10 @@ export function buildIntegrationContext(args: {
       nothing,
     ),
     getIntegrationsByDomain(domain: string) {
-      return integrationsByDomain(domain);
+      const serving = integrationsByDomain(domain);
+      // Every read of a provider starts here, so nobody has to remember to say it.
+      readsRevocable ||= serving.some(({ manifest }) => manifest.runtimeDataSources);
+      return serving;
     },
     getProviderOrder(domain: string) {
       const orchestrator = orchestratorOf(domain);

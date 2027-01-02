@@ -9,7 +9,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { IntegrationContext, IntegrationDataSource } from "@openmapx/integration-framework";
+import type {
+  HostIntegrationContext,
+  IntegrationContext,
+  IntegrationDataSource,
+} from "@openmapx/integration-framework";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { integrationsRoute } from "./routes/integrations";
@@ -98,6 +102,7 @@ import {
   setIntegrationSourcesChangedHook,
   shutdownIntegrations,
 } from "./integration-host.js";
+import { cacheInvalidation } from "./services/cache-invalidation.js";
 import {
   getGatedIntegrationIdsSync,
   getGatedSourceIdsSync,
@@ -206,6 +211,30 @@ afterEach(async () => {
   probe.__runtimeSources = undefined;
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+});
+
+describe("answers made of data that can be taken back while nothing is configured", () => {
+  const across = async (ctx: HostIntegrationContext, domain: string) => {
+    const answer = ctx.cache.withCache(domain, 60, async () => {
+      const serving = ctx.getIntegrationsByDomain(domain).map(({ id }) => id);
+      await cacheInvalidation.invalidate(["int:*"], async () => {});
+      return serving;
+    });
+    return answer.catch((error: Error) => error.message);
+  };
+
+  it("are refused after a withdrawal and never reused, whoever asks for them", async () => {
+    const ctx = probe.__staticCtx as HostIntegrationContext;
+    expect(await across(ctx, "weather")).toEqual([]);
+    // Nobody lists this integration as one that reads such data. Its question says so.
+    expect(await across(ctx, "fuel-stations")).toBe("Provider policy changed");
+    const fetch = vi.fn(async () => "answer");
+    await Promise.all([
+      ctx.cache.withCache("map", 60, fetch),
+      ctx.cache.withCache("map", 60, fetch),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("ctx.setDataSources", () => {

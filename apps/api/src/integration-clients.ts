@@ -520,21 +520,20 @@ export function createHttpClient(
   };
 }
 
-// These aggregators can combine records whose display permission, source or
-// routing graph changes without a host configuration change. There is no
-// permission receipt to validate on a hit, even for a request already in flight.
-const revocableAnswers = new Set([
-  "data-source",
-  "overlay-earthquakes",
-  "overlay-natural-events",
-  "overlay-traffic-flow",
-  "overlay-wildfires",
-  "road-conditions",
-  "routing",
-]);
+// What these answer with is revocable, though others read it: the data sources
+// of other integrations, and a routing graph that is replaced in place.
+const ANSWERS_FOR_OTHERS = new Set(["data-source", "routing"]);
 
-export function createCacheClient(prefix: string): CacheClient {
-  const revocable = revocableAnswers.has(prefix);
+/**
+ * `readsRevocable` says whether the integration has read data that can be taken
+ * back while the host's configuration stays as it is. Its answers carry no
+ * permission that a later hit could check, so none is kept or shared.
+ */
+export function createCacheClient(
+  prefix: string,
+  readsRevocable: () => boolean = () => false,
+): CacheClient {
+  const revocable = () => ANSWERS_FOR_OTHERS.has(prefix) || readsRevocable();
   const write = async (
     epoch: string | null,
     key: string,
@@ -583,27 +582,26 @@ export function createCacheClient(prefix: string): CacheClient {
       shouldCache?: (value: T) => boolean,
     ): Promise<T> {
       const revision = providerNamespace();
-      if (revocable) {
-        // Do not join an earlier request or read or populate its shared entry.
-        // Leave explicit operational keys (such as a routing provider's pause)
-        // alone. A clear crossing a fresh request also invalidates its answer.
-        callerSignal?.throwIfAborted();
-        const epoch = await cacheInvalidation.captureEpoch();
-        callerSignal?.throwIfAborted();
-        const value = await fn(callerSignal ?? new AbortController().signal);
-        const current = await cacheInvalidation.captureEpoch();
-        callerSignal?.throwIfAborted();
+      const k = `int:${prefix}:${revision}${key}`;
+      const epoch = await cacheInvalidation.captureEpoch();
+      // A clear crossing a fresh request also invalidates its answer.
+      const assertCurrent = async () => {
         if (
-          epoch === null ||
-          epoch !== current ||
           policyChanged() ||
-          revision !== providerNamespace()
+          revision !== providerNamespace() ||
+          (revocable() && ((await cacheInvalidation.captureEpoch()) !== epoch || epoch === null))
         )
           throw new Error("Provider policy changed");
+      };
+      if (revocable()) {
+        // Do not join an earlier request or read or populate its shared entry.
+        // Leave explicit operational keys (such as a routing provider's pause) alone.
+        callerSignal?.throwIfAborted();
+        const value = await fn(callerSignal ?? new AbortController().signal);
+        await assertCurrent();
+        callerSignal?.throwIfAborted();
         return value;
       }
-      const k = `int:${prefix}:${providerNamespace()}${key}`;
-      const epoch = await cacheInvalidation.captureEpoch();
       if (redis) {
         try {
           const cached = await withDeadline(redis.get(k));
@@ -620,9 +618,14 @@ export function createCacheClient(prefix: string): CacheClient {
         `cache:${epoch ?? randomUUID()}:${k}:${ttlSeconds}`,
         async (operationSignal) => {
           const result = await fn(operationSignal);
-          if (policyChanged() || revision !== providerNamespace())
-            throw new Error("Provider policy changed");
-          if (redis && !operationSignal.aborted && (shouldCache?.(result) ?? true)) {
+          await assertCurrent();
+          // This very request can be the integration's first read of such data.
+          if (
+            redis &&
+            !revocable() &&
+            !operationSignal.aborted &&
+            (shouldCache?.(result) ?? true)
+          ) {
             await cacheInvalidation
               .writeIfCurrent(k, JSON.stringify(result), cacheTtlWithJitter(ttlSeconds), epoch)
               .catch(() => {});
