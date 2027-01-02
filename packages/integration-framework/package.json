@@ -112,6 +112,10 @@
       "types": "./src/contracts/gtfs-catalog-provider.ts",
       "default": "./src/contracts/gtfs-catalog-provider.ts"
     },
+    "./contracts/tides-provider": {
+      "types": "./src/contracts/tides-provider.ts",
+      "default": "./src/contracts/tides-provider.ts"
+    },
     "./contracts/hazards-provider": {
       "types": "./src/contracts/hazards-provider.ts",
       "default": "./src/contracts/hazards-provider.ts"

@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ScopedRequestPurpose } from "@openmapx/core/http/fetchJson";
 import {
   type Logger,
   PROVIDER_SHAPES,
@@ -14,7 +13,7 @@ import {
  */
 export interface IntegrationScope {
   readonly integrationId: string;
-  allowRequest?: (url: URL, method: string, purpose?: ScopedRequestPurpose) => boolean;
+  allowRequest?: (url: URL) => boolean;
   readonly isBuiltIn: boolean;
   /** Set once the integration was left out or its generation retired. */
   revoked: boolean;
@@ -134,6 +133,8 @@ export const PROVIDER_CALL_DEADLINE_MS: Readonly<Record<ProviderDomain, number>>
   // Mapillary nearest image: three widening 10 s searches.
   "street-level-imagery": 45_000,
   knowledge: 30_000,
+  // A station list, then predictions and two live readings, 20 s each at most.
+  tides: 65_000,
   // Mobility Database: token, 100 pages and one token refresh, 15 s each.
   "gtfs-catalog": 2_320_000,
   // GOFS quote: discovery, static files, realtime booking, wait times, 15 s each.

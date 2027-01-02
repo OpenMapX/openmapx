@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dataSourceToAttribution, type IntegrationContext } from "@openmapx/integration-framework";
+import {
+  dataSourceToAttribution,
+  type IntegrationContext,
+  type RouteHandler,
+} from "@openmapx/integration-framework";
 import {
   snapshotContributors,
   withFeatureContributors,
@@ -43,7 +47,7 @@ export function setup(ctx: IntegrationContext): void {
     return cachedPayload;
   }
 
-  ctx.registerRoute("GET", "/timezones", (req, reply) => {
+  const timezones: RouteHandler = (req, reply) => {
     const { raw, etag } = getPayload();
     reply.header("ETag", etag);
     reply.header("Cache-Control", CACHE_CONTROL);
@@ -55,5 +59,6 @@ export function setup(ctx: IntegrationContext): void {
 
     reply.type("application/json");
     reply.send(raw);
-  });
+  };
+  ctx.registerRoute("GET", "/timezones", timezones, { browserCache: true });
 }

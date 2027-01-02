@@ -4,7 +4,6 @@ import { USER_AGENT_TRANSIT } from "@openmapx/core";
 import {
   type ActivationTransactionScope,
   type CustomHealthCheckFn,
-  GEORS_URL,
   type HostIntegrationContext,
   type IntegrationContext,
   type IntegrationDataSource,
@@ -56,16 +55,11 @@ import {
   registerBackupTargetProvider,
   unregisterBackupTargetProvider,
 } from "./services/backup-targets/registry";
-import { captureRemoteOwner } from "./services/installed-remote";
 import { getMetricsRecorder } from "./services/metrics/recorder";
 import { cursorCodecFromEnvironment } from "./services/opaque-cursor";
 import {
-  acceptRemoteCatalogue,
-  admitRemote,
   allowProviderRequest,
-  completeDiscovery,
-  hostedSourceAllowed,
-  remoteCatalogueIdentity,
+  onlineAllowed,
   revalidateProviderAccess,
 } from "./services/provider-access";
 import { admitTransitousRequest } from "./services/provider-daily-budget";
@@ -74,7 +68,6 @@ import {
   ProviderHealth,
   setProviderHealth,
 } from "./services/provider-health/registry";
-import { authenticatedRemote, retireRemoteSession } from "./services/remote-sessions";
 import { getSecret } from "./services/secrets";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
 import {
@@ -258,7 +251,6 @@ function setRuntimeDataSources(
   integration: LoadedIntegration,
   log: Logger,
   list: IntegrationDataSource[],
-  previousIdentity: string | undefined,
   liveIntegrations: ReadonlyMap<string, LoadedIntegration>,
   fastifyLog?: FastifyInstance["log"],
   incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>,
@@ -299,16 +291,8 @@ function setRuntimeDataSources(
     seen.add(result.dataSource.sourceId);
     accepted.push(result.dataSource);
   }
-  // A repeated publication shouldn't invalidate grants or abort unrelated
-  // readers. A new endpoint or credential must still establish its catalogue.
-  const remote = authenticatedRemote(integration);
-  remote?.report(accepted.length === list.length ? undefined : "response");
-  if (
-    previousIdentity !== undefined &&
-    previousIdentity === remoteCatalogueIdentity(integration) &&
-    isDeepStrictEqual(manifest.dataSources, accepted)
-  )
-    return [...accepted];
+  // A repeated publication changes nothing for caches and readers.
+  if (isDeepStrictEqual(manifest.dataSources, accepted)) return [...accepted];
   manifest.dataSources = accepted;
   if (liveIntegrations.get(integration.id) === integration) {
     void refreshAttributionFromRegistry(liveIntegrations, fastifyLog);
@@ -507,47 +491,27 @@ export function buildIntegrationContext(args: {
     policy.allowDestination = (url) =>
       !scope.revoked && (!!hosted || !isTransitousDestination(url, hostedOrigin));
   }
-  captureRemoteOwner(integration, args.extensionId);
-  policy.rejectAmbiguousUrls = !integration.isBuiltIn;
-  if (!integration.isBuiltIn && manifest.runtimeDataSources) {
-    policy.completed = (url) => completeDiscovery(integration, url);
-    policy.authenticated = () => authenticatedRemote(integration);
-    shutdownHandlers.push(async () => retireRemoteSession(integration));
-  }
   const endpointAllowed = policy.allowDestination;
-  policy.allowDestination = (url, request) => {
-    if (scope.revoked || endpointAllowed?.(url, request) === false) return false;
+  policy.allowDestination = (url) => {
+    if (scope.revoked || endpointAllowed?.(url) === false) return false;
     const managed =
       isBackupDestination(integration, url) ||
       [...requiresMap.values()].some(
         (service) => service.enabled && URL.parse(service.url)?.origin === url.origin,
       ) ||
-      (integration.isBuiltIn &&
-        policy.engineOrigins?.includes(url.origin) &&
-        ((integration.config.controlledEndpoint &&
-          URL.parse(String(integration.config.controlledEndpoint))?.origin === url.origin) ||
-          url.origin === GEORS_URL));
-    if (!integration.isBuiltIn && (manifest.runtimeDataSources || !managed)) {
-      const remote = admitRemote(integration, url, request);
-      if (remote !== undefined)
-        return remote && !managed && !policy.allowPrivateHosts?.includes(url.hostname);
-      // Neither a static credit nor a runtime catalogue can borrow a built-in grant.
-      if (!managed) return false;
-    }
-    return allowProviderRequest(id, url, declaredDataSources ?? [], !!managed, request);
+      policy.managedOrigins?.includes(url.origin) === true;
+    return allowProviderRequest(id, url, declaredDataSources ?? [], managed);
   };
   policy.admit = async (url, headers, signal) => {
+    // Everyone asking Transitous names the same contact and shares one budget.
     if (url.origin === "https://api.transitous.org") {
-      if (!integration.isBuiltIn || !endpointKeys(integration).has("motis"))
-        throw new Error("Hosted transit is not available");
       headers.set("user-agent", USER_AGENT_TRANSIT);
       await admitTransitousRequest(signal);
     }
     await revalidateProviderAccess();
   };
   policy.revalidate = revalidateProviderAccess;
-  scope.allowRequest = (url, method, purpose) =>
-    policy.allowDestination?.(url, { method, scoped: true, purpose }) === true;
+  scope.allowRequest = (url) => policy.allowDestination?.(url) === true;
   const http = createHttpClient(log, policy);
   shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
@@ -653,18 +617,10 @@ export function buildIntegrationContext(args: {
     setDataSources: live(
       "setDataSources",
       (list) => {
-        const previousIdentity = remoteCatalogueIdentity(integration);
-        if (
-          !integration.isBuiltIn &&
-          manifest.runtimeDataSources &&
-          !acceptRemoteCatalogue(integration)
-        )
-          return [];
         return setRuntimeDataSources(
           integration,
           log,
           list,
-          previousIdentity,
           liveIntegrations,
           fastifyLog,
           args.incoming,
@@ -741,8 +697,8 @@ export function buildIntegrationContext(args: {
       if (id === "search-nlp") await revalidateProviderAccess();
       const denied = (await disallowedSourceResolver?.()) ?? new Set<string>();
       // SDK-based cloud inference bypasses ctx.http. Keep local models and
-      // deterministic parsing usable when this particular operation is refused.
-      if (id === "search-nlp" && (scope.revoked || !hostedSourceAllowed("search-nlp-cloud", true)))
+      // deterministic parsing usable with Local queries only.
+      if (id === "search-nlp" && (scope.revoked || !onlineAllowed()))
         return new Set([...denied, "search-nlp-cloud"]);
       return denied;
     },

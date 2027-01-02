@@ -5,7 +5,7 @@ import { readBoundedResponseText } from "../../http/fetchJson";
 import { USER_AGENT } from "../../http/userAgent";
 import type { BoundingBox } from "../../types/geometry";
 import { getOsmQueryEngineState, type OsmQueryEngineState } from "../../utils/osm-query-state";
-import { isDemoEngineUrl, resolvePlatformEndpoint } from "../../utils/platform-endpoints";
+import { resolvePlatformEndpoint } from "../../utils/platform-endpoints";
 import { overpassContributors } from "./contributors";
 import {
   isOsmQueryEngineCoolingDown,
@@ -326,7 +326,6 @@ function overpassChain(
 
 /** Recheck the resolved recipient after reporting, before each dispatch and before returning. */
 function stillSelected(hop: OverpassHop): boolean {
-  if (isDemoEngineUrl(hop.url)) return false;
   const state = getOsmQueryEngineState();
   if (hop.local)
     return state.engines.some((engine) => engine.serviceId === hop.id && engine.url === hop.url);

@@ -84,7 +84,6 @@ import {
   withAdministrativeConfigurationReadScope,
 } from "./services/administrative-configuration-context.js";
 import { getAttributionIndex } from "./services/attribution/index.js";
-import { installProviderAccess } from "./services/provider-access.js";
 import { secretsKeyProblem } from "./services/secrets.js";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry.js";
 import { RateLimiter } from "./utils/rate-limit.js";
@@ -192,7 +191,7 @@ describe("integration route rate tiers", () => {
 });
 
 it.each([true, false])(
-  "keeps the Valhalla probe template for unresolved and declared engines (enabled=%s)",
+  "keeps the Valhalla probe template without a usable engine and for an entered one (enabled=%s)",
   async (enabled) => {
     const parent = mkdtempSync(join(tmpdir(), "valhalla-health-"));
     try {
@@ -208,7 +207,6 @@ it.each([true, false])(
       });
       writeFileSync(join(directory, "index.js"), "export function setup() {}");
       vi.stubEnv("VALHALLA_URL", "https://api.stadiamaps.com");
-      vi.stubEnv("INTEGRATION_ROUTING_VALHALLA_API_KEY", "synthetic-key");
       vi.stubEnv("INTEGRATION_ROUTING_VALHALLA_ENABLED", String(enabled));
       await initIntegrations(makeApp(), [{ directory: parent, isBuiltIn: true }]);
       expect(getIntegration(manifest.id)?.loadState).toBe("loaded");
@@ -230,7 +228,6 @@ it.each([true, false])(
           [manifest.id]: {
             enabled: { value: enabled, source: "database" },
             endpoint: { value: "https://router.example", source: "database" },
-            controlledEndpoint: { value: "https://router.example", source: "database" },
           },
         },
       });
@@ -2421,55 +2418,6 @@ describe("initIntegrations: loader", () => {
         expect((await app.inject("/api/integrations/demo/scope")).json()).toEqual({
           scope: "demo",
         });
-      });
-
-      it("hands the purpose of a place website read to the provider rules, for built-ins only", async () => {
-        g.__omxInstalledScope = currentIntegrationScope;
-        const source = (id: string) =>
-          [
-            `// hands the purpose of a place website read to the provider rules: ${id}`,
-            "export function setup(ctx) {",
-            '  ctx.registerRoute("GET", "/check", (_request, reply) => {',
-            "    const { allowRequest } = globalThis.__omxInstalledScope();",
-            '    const website = new URL("https://www.trattoria.example/");',
-            '    reply.send([allowRequest(website, "GET", "venue-website"), allowRequest(website, "GET")]);',
-            "  });",
-            "}",
-          ].join("\n");
-        const dataSources = [
-          {
-            sourceId: "venue-website",
-            name: "Website",
-            url: "https://example.test/data",
-            licensing: licensingFromDeclaration("Test", undefined, "Website"),
-            providerCountry: "US",
-            providerPrivacyUrl: "https://example.test/privacy",
-          },
-        ];
-        writeBuiltIn("restaurants", source("restaurants"), {
-          backend: { routes: true },
-          dataSources,
-        });
-        writeInstalled("demo", source("demo"), { manifest: { dataSources } });
-        const dispose = installProviderAccess(() => ({
-          ready: true,
-          revision: "venue",
-          enabled: new Set(["restaurants", "demo"]),
-          approved: new Set(["venue-website"]),
-          localOnly: false,
-          denied: new Set(),
-          blocked: new Set(),
-        }));
-        try {
-          const app = makeApp();
-          await initIntegrations(app, [builtIn(), installed()]);
-          const check = async (id: string) =>
-            (await app.inject(`/api/integrations/${id}/check`)).json();
-          expect(await check("restaurants")).toEqual([true, false]);
-          expect(await check("demo")).toEqual([false, false]);
-        } finally {
-          dispose();
-        }
       });
 
       it("returns the bound provider from the registry", async () => {

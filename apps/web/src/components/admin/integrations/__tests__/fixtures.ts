@@ -17,6 +17,7 @@ export const summary: AdminIntegrationSummary = {
   dependencies: [],
   requires: [],
   infrastructure: null,
+  recipients: [],
 };
 export const detail: AdminIntegrationDetail = {
   ...summary,
@@ -31,6 +32,7 @@ export const detail: AdminIntegrationDetail = {
   configurationRevision: "a".repeat(64),
   dependencyStatus: [],
   secretsConfigured: true,
+  recipientDetails: [],
   credentialStatus: [
     {
       key: "token",

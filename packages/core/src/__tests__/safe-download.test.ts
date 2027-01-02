@@ -45,6 +45,7 @@ vi.mock("undici", async (importOriginal) => {
 // mocked module to drive the mock.
 import { lookup as dnsLookup } from "node:dns/promises";
 import { Agent, fetch as undiciFetch } from "undici";
+import { installScopedRequestGuard } from "../http/fetchJson";
 import { createPinnedFetchTransport } from "../http/pinned-fetch";
 import {
   assertResolvesToPublicIp,
@@ -106,6 +107,34 @@ afterEach(() => {
   renameMock.mockImplementation(actualRename);
   rmMock.mockReset();
   rmMock.mockImplementation(actualRm);
+});
+
+describe("a request the host refuses", () => {
+  const refuse = () => installScopedRequestGuard(() => false);
+
+  it.each([
+    ["a feed", () => safeFetchJson("https://refused.example/feed.json")],
+    [
+      "a download",
+      () =>
+        safeDownload({
+          url: new URL("https://refused.example/data.zip"),
+          destination: join(tmpdir(), "openmapx-refused-download"),
+          allowedContentTypes: ["application/zip"],
+          credentialPolicy: "none",
+          maxBytes: 10,
+          timeoutMs: 1_000,
+        }),
+    ],
+  ])("does not look up the name for %s", async (_name, request) => {
+    const release = refuse();
+    try {
+      await expect(request()).rejects.toThrow("not authorized");
+      expect(lookupMock).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+  });
 });
 
 describe("createPinnedFetchTransport cleanup deadlines", () => {

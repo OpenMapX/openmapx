@@ -52,7 +52,7 @@ If your instance also offers cloud AI, the app asks before sending your full sea
 
 Choose **No thanks** to keep using search without cloud AI. To change your choice, open **Settings → Search → Cloud AI search** on the map. Turning it off stops future cloud requests. This browser remembers the choice for the current account or signed-out visitor and the listed providers. A different account, provider list or cloud policy requires a new choice.
 
-The default cloud policy requires you to sign in first. An open policy also lets signed-out visitors opt in. With a strict policy or without operator approval, cloud AI is unavailable.
+The default cloud policy requires you to sign in first. An open policy also lets signed-out visitors opt in. With a strict policy or without a configured cloud provider, cloud AI is unavailable.
 
 <span id="provider-architecture" />Even a locally parsed query can go to a hosted [geocoder](../guides/geocoders.md) or [place source](../guides/osm-data-queries.md) for results. Your browser reads coordinates, Plus Codes and map links itself and does not contact the linked site. Opening the pin can request an address and photos from the server, and a link to an OpenStreetMap object is looked up there by its ID. See the instance's privacy page or the [parser and consent reference](../developer/natural-language-search.md#provider-architecture).
 

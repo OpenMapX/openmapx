@@ -35,7 +35,7 @@ If the primary is missing, check its settings and the services applied to the AP
 <details>
 <summary>Use a separate server or a chain of local engines</summary>
 
-For your own Photon, Pelias or Nominatim server, [set the endpoint](../install/configuration.md#backend-endpoint-overrides). Repeat the exact base URL, including any path, in **Operator-controlled endpoint**, even for an environment override. Use **Endpoint authorization** for the complete Authorization header. Keep credentials out of URLs.
+For your own Photon, Pelias or Nominatim server, [set the endpoint](../install/configuration.md#backend-endpoint-overrides). Use **Endpoint authorization** for the complete Authorization header. Keep credentials out of URLs.
 
 A remote primary receives the request alone. Only managed engines can follow a local primary. For example, to try Tachyon and then geors, select **Photon Geocoding** followed by **Nominatim and geors Geocoding**. The equivalent host override is `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon,geocoding-nominatim`. [Apply the API environment](../install/configuration.md#deployment-settings).
 
@@ -46,23 +46,23 @@ Search and reverse lookup can try the next local engine after a miss or temporar
 <details>
 <summary>Address search works but place details are missing</summary>
 
-OpenStreetMap references, place details and country lookups use [geors](#geors), local Nominatim or the separately confirmed **Nominatim lookup URL** in Geocoding. Check [OSM queries](./osm-data-queries.md) for place matching. When selected, `geocoding-motis` uses local MOTIS unless you select and approve [Transitous](./transit-engines.md#hosted-transit) as primary.
+OpenStreetMap references, place details and country lookups use [geors](#geors), local Nominatim or the separate **Nominatim lookup URL** in Geocoding. Check [OSM queries](./osm-data-queries.md) for place matching. When selected, `geocoding-motis` uses local MOTIS unless you select [Transitous](./transit-engines.md#hosted-transit) as primary.
 
 </details>
 
 ## Hosted search
 
-A map key alone cannot enable hosted search. The public Nominatim and Komoot demo servers are unavailable. Keep **Local queries only** on if queries must stay local.
+A map key alone cannot enable hosted search. The public Nominatim and Komoot demo servers are never used on their own. Their operators do not allow them as the backend of a public map. Keep **Local queries only** on if queries must stay local.
 
 1. Check that the agreement covers forwarding queries from your server, public API clients and processing personal data. Choose a provider below. Save secrets under **Credentials**.
-2. After saving the configuration, [review the account](../administration/integrations-administration.md#data-use-policy) in **Admin → Settings → Data use → Approved source IDs**. Approve `overpass-ch-geocoding` for Photon, `maptiler` for MapTiler or `entur-geocoder` for Entur.
-3. [Select the provider first](#pointing-the-app-at-your-geocoder). Search for a public landmark and check the provider's usage dashboard. If it fails, check approval, credentials and quota.
+2. Enable the integration. Its **Overview** lists under **Who receives requests** what the provider is sent.
+3. [Select the provider first](#pointing-the-app-at-your-geocoder). Search for a public landmark and check the provider's usage dashboard. If it fails, check credentials, quota and **Local queries only**.
 
 ### Photon through overpass.ch
 
 Choosing `hosted` for search during [setup](../install/configuration.md#initial-provider-choices) sets the provider order to Photon Geocoding alone and **Hosted Photon search** to `primary`. [Change these host overrides](../install/configuration.md#per-integration-and-per-service-overrides) before switching to local search or adding another provider.
 
-In **Photon Geocoding**, set **overpass.ch geocoding plan** to `paid-approved` with a [qualifying plan](https://overpass.ch/geocoding), enter a dedicated **overpass.ch geocoding key** and choose **Hosted Photon search**.
+With a [qualifying paid plan](https://overpass.ch/geocoding), enter a dedicated **overpass.ch geocoding key** in **Photon Geocoding** and choose **Hosted Photon search**.
 
 | Mode            | When a query goes to overpass.ch                                                                         |
 | --------------- | -------------------------------------------------------------------------------------------------------- |
@@ -75,11 +75,11 @@ For `manual` and `outage`, keep local Photon or Tachyon running. A one-time sear
 
 Automatic backup requires **Photon Geocoding** alone in the order. Every local engine must have recent readiness evidence and return HTTP 502, 503 or 504 without a retry delay. A timeout, refusal, cancellation, missing service, incomplete import or empty result cannot trigger it. A map centre affects ranking, never permission to send a search online.
 
-Hosted requests can include text, language and map location. Enable **Hosted reverse geocoding** separately to send precise coordinates. The provider can log metadata including query hashes. Autocomplete starts at three characters and costs one request per query. All API replicas share 300 attempts per minute and 100,000 per 31 days, at least 200 ms apart. Routing and OSM lookups need separate approvals.
+Hosted requests can include text, language and map location. Enable **Hosted reverse geocoding** separately to send precise coordinates. The provider can log metadata including query hashes. Autocomplete starts at three characters and costs one request per query. All API replicas share 300 attempts per minute and 100,000 per 31 days, at least 200 ms apart. Routing and OSM lookups have separate settings and keys.
 
 ### MapTiler
 
-In **MapTiler Geocoding**, confirm **MapTiler geocoding agreement** only if a written agreement covers server requests and forwarding results to your application. Review [terms](https://www.maptiler.com/terms/cloud/) and quota. Supply a [geocoding key](https://cloud.maptiler.com/account/keys/) or use `MAPTILER_API_KEY`. The provider receives text or coordinates, language and result limits. The optional `MAPTILER_DAILY_REQUEST_LIMIT` covers requests using the shared key, including satellite tiles.
+Enable **MapTiler Geocoding** only if your agreement covers server requests and forwarding results to your application. Review [terms](https://www.maptiler.com/terms/cloud/) and quota. Supply a [geocoding key](https://cloud.maptiler.com/account/keys/) or use `MAPTILER_API_KEY`. The provider receives text or coordinates, language and result limits. The optional `MAPTILER_DAILY_REQUEST_LIMIT` covers requests using the shared key, including satellite tiles.
 
 OpenMapX skips shared geocoding result caches for remote primary providers, one-time online searches and searches eligible for outage backup.
 
@@ -87,9 +87,8 @@ OpenMapX skips shared geocoding result caches for remote primary providers, one-
 
 Entur serves addresses, places and public transport stops in Norway without an account or fee. It receives the text people type, or the point they look up, and the language.
 
-1. In **Entur Geocoding**, set **ET-Client-Name** to a name for your organization and installation, such as `example-maps`. Entur [requires every application to identify itself](https://developer.entur.no/terms-of-service) and counts its limits per name.
-2. Under **Data use**, approve `entur-geocoder`. This covers the suppliers whose records it returns: the National Stop Register, OpenStreetMap and Kartverket. Their credits appear with the results.
-3. [Select the provider first](#pointing-the-app-at-your-geocoder) and search for `Karl Johans gate 1`.
+1. Enable **Entur Geocoding** and set **ET-Client-Name** to a name for your organization and installation, such as `example-maps`. Entur [requires every application to identify itself](https://developer.entur.no/terms-of-service) and counts its limits per name.
+2. [Select the provider first](#pointing-the-app-at-your-geocoder) and search for `Karl Johans gate 1`. The credits also name the suppliers of the records: the National Stop Register, OpenStreetMap and Kartverket.
 
 Results cover Norway. Leave **Boundary country** at `no` unless you need another area. **Entur Transit** searches for stops with its own **ET-Client-Name**.
 
@@ -97,7 +96,7 @@ Results cover Norway. Leave **Boundary country** at `no` unless you need another
 
 Both use one [Photon Geocoding](./integration-directory.mdx#geocoding-photon) entry. Set **Hosted Photon search** to `off` for local use. A single managed engine handles search, suggestions and reverse lookup. With both, **Preferred local geocoder** defaults to Tachyon. The other engine gets a turn on a miss or server error within the same four-second deadline.
 
-Test [Photon](#photon) and [Tachyon](#start-and-test-tachyon) separately if you run both. Before removing either, check the saved order and clear unused approvals. With neither installed and hosting off, a confirmed **Photon endpoint URL** takes precedence over `PHOTON_URL`. The `manual` and `outage` modes require a managed engine.
+Test [Photon](#photon) and [Tachyon](#start-and-test-tachyon) separately if you run both. Before removing either, check the saved order. With neither installed and hosting off, the **Photon endpoint URL** takes precedence over `PHOTON_URL`. The `manual` and `outage` modes require a managed engine.
 
 ## Photon
 
@@ -343,7 +342,7 @@ If `openmapx check` reports stale data, check both services' logs, file permissi
 
 After a restart, `Reopened geors with` means the saved indexes and their original regol database are still available. They can serve stale results until the refresh succeeds. If the database is gone, the indexes are incomplete or the engine or country setting has changed, geors remains unavailable until it can build a matching pair.
 
-Before switching back, check the Nominatim endpoint and provider order. A previously confirmed operator endpoint may receive coordinates and searches again. Stop geors while it is still selected, then run `openmapx services disable geors` and `openmapx services start api`. Keep regol-server explicitly selected if you use it independently.
+Before switching back, check the Nominatim endpoint and provider order. An endpoint entered earlier may receive coordinates and searches again. Stop geors while it is still selected, then run `openmapx services disable geors` and `openmapx services start api`. Keep regol-server explicitly selected if you use it independently.
 
 ## Nominatim
 

@@ -50,6 +50,7 @@
       "providerCountry": "UK",
       "providerPrivacyUrl": "https://tfl.gov.uk/corporate/privacy-and-cookies/privacy-and-data-protection-policy",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["apiKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

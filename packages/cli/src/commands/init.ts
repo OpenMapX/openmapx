@@ -224,6 +224,10 @@ export function registerInitCommand(program: Command): void {
       "Download famous places from Wikidata through qlever.dev after startup and monthly, so search ranks landmarks. Provider setup does so unless only local queries are allowed.",
     )
     .option("--no-notable-places", "Leave famous places out of provider setup")
+    .option(
+      "--online <choice>",
+      "recommended switches on weather, photos, reviews and other online services that need no account, none leaves them off. Omit to choose later in Admin.",
+    )
     .action(async (dir: string, options: SetupOptions & { env: boolean }) => {
       try {
         const instance = initDirectory(dir);
@@ -234,6 +238,7 @@ export function registerInitCommand(program: Command): void {
           options.routing !== undefined ||
           options.region !== undefined ||
           options.notablePlaces !== undefined ||
+          options.online !== undefined ||
           options.downloadTachyon;
         if (setup && !options.env) throw Error("Provider setup requires a new .env");
         if (setup || options.dryRun) initInstance(instance, { env: options.env, dryRun: true });

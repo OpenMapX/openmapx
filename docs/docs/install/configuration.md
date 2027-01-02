@@ -60,8 +60,9 @@ Use `openmapx init . --guided` during [installation](./getting-started.md#2-conf
 - **Search**. A two-letter country code asks GitHub Container Registry for catalogue metadata. GitHub sees the host IP and which indexes you download. Check the initial space and update estimate. If you accept the download, setup installs the country's addresses and worldwide towns and selects Tachyon. If you decline, [add the indexes later](../guides/geocoders.md#prepare-a-country-index).
 - **Routing**. `local` selects Valhalla. Enter a region such as `europe/andorra` to authorize that extract and set the default. [Build the graph](../guides/routing-engines.md#valhalla) after startup.
 - **Famous places**. Answer `y` to [download landmark names](#notable-places-for-search) from Wikidata through `qlever.dev` at startup and monthly. The service sees your server's IP and domain, never search terms. The default is yes unless local queries are required.
+- **Online services**. Press Enter to switch on a recommended set of free services that need no account, such as weather, photos, reviews and tides. Your server asks them, so they never see visitors' addresses. The wizard lists who receives what. Answer `choose` to decide one by one or `none` to leave them off. Each has its own switch in **Admin → Integrations** afterwards. The choice is stored in `OPENMAPX_ONLINE_INTEGRATIONS`, and a switch in Admin wins over it.
 
-For either search or routing, `hosted` selects `api.overpass.ch`. [Photon](../guides/geocoders.md#hosted-search) sends text and location bias. [Valhalla](../guides/routing-engines.md#engine-request-budgets) sends waypoints and route options. Each requires a paid plan, a separate server credential and [approval of the saved account](../administration/integrations-administration.md#data-use-policy) in Admin. Keep keys out of command arguments. Neither option works with **Local queries only**.
+For either search or routing, `hosted` selects `api.overpass.ch`. [Photon](../guides/geocoders.md#hosted-search) sends text and location bias. [Valhalla](../guides/routing-engines.md#engine-request-budgets) sends waypoints and route options. Each requires a paid plan and a separate key, which you save in Admin. Keep keys out of command arguments. Neither option works with **Local queries only**.
 
 Check the [regional permissions](#regional-defaults) before importing. Provider setup through the launcher leaves both allowlists empty unless you entered a routing region, which fills only `OPENMAPX_ALLOWED_REGIONS`. Choosing a search country grants no import permissions. When you run the CLI directly from source, existing lists in its environment limit the choices and carry over to `.env`.
 
@@ -222,7 +223,7 @@ OSM_DISCOVERY_URL=https://master.apis.dev.openstreetmap.org/.well-known/openid-c
 
 ### Map style and tiles {/* #map-style--tiles */}
 
-For hosted vectors set `BASEMAP_PROVIDER` to `openfreemap` and `BASEMAP_ONLINE_APPROVED` to `true`, or make both choices in Admin. OpenFreeMap receives the visitor’s IP address and viewed area. Local tiles take priority. Select imagery separately with `BASEMAP_IMAGERY` (`off`, `operator` or `maptiler`). Configure `OPERATOR_IMAGERY` for local files. MapTiler requires both `MAPTILER_API_KEY` and `MAPTILER_SATELLITE_PROXY_APPROVED` after written approval. See [map tiles and attribution](../guides/map-tiles.md).
+For hosted vectors set `BASEMAP_PROVIDER` to `openfreemap` or choose it in Admin. OpenFreeMap receives the visitor’s IP address and viewed area. Local tiles take priority. Select imagery separately with `BASEMAP_IMAGERY` (`off`, `operator` or `maptiler`). Configure `OPERATOR_IMAGERY` for local files. MapTiler also requires `MAPTILER_API_KEY` and a written agreement, because your server forwards the images. See [map tiles and attribution](../guides/map-tiles.md).
 
 ### Use an engine on another machine {/* #backend-endpoint-overrides */}
 
@@ -230,7 +231,7 @@ For example, you can run Photon on the OpenMapX host and send driving directions
 
 1. Make the engine reachable from the API container. Use HTTPS with a certificate the API trusts. Plain HTTP is accepted only for `localhost`, loopback addresses and literal private IP addresses (RFC 1918 or IPv6 unique local). Use HTTPS even on a LAN to protect queries and credentials. A DNS name such as `router.lan` requires HTTPS.
 2. [Remove the local selection and apply the change](../administration/integrations-administration.md#the-config-cascade) for that engine. An enabled local service takes priority. For Photon, also check [Tachyon and the preferred local geocoder](../guides/geocoders.md#choosing-between-photon-and-tachyon).
-3. In **Admin → Integrations**, open **OSRM Routing → Configuration** and enter the base URL, for example `https://router.example.org`. Where **Operator-controlled endpoint** appears, confirm control by entering the same base URL there, including its path. Repeat this confirmation if the destination changes. Leave credentials out of the URL. If the server requires authentication, open **Credentials → Endpoint authorization** and enter the full header value, for example `Bearer YOUR_TOKEN`. Use a separate token for each integration. Remove the old credential before changing servers.
+3. In **Admin → Integrations**, open **OSRM Routing → Configuration** and enter the base URL, for example `https://router.example.org`. Leave credentials out of the URL. If the server requires authentication, open **Credentials → Endpoint authorization** and enter the full header value, for example `Bearer YOUR_TOKEN`. Use a separate token for each integration. Remove the old credential before changing servers.
 4. Open **Health** and check the endpoint source. A local service wins over the integration setting, then the operator environment and finally the default where one exists. Choose **Run check** if available to replace the last scheduled result with a new one. Include the integration in the provider order and try a real query in its region. If it fails, verify the certificate, proxy path and token from the API network.
 
 The same steps apply to Valhalla, BRouter, OpenTripPlanner, Nominatim, Photon and Pelias. Configure each integration separately, including the Geocoding integration’s Nominatim place lookup. Geocoding has no health probe for its Nominatim credential. Verify it by opening a place that needs a Nominatim lookup.
@@ -249,7 +250,7 @@ Check these destinations separately when restricting outgoing requests.
 
 ### OSM query engines
 
-`OSM_QUERY_PRIMARY_ENGINE` accepts `auto`, `regol-server` or `overpass`. Public demo servers remain disabled regardless of the previous `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` value. Confirm the controlled endpoint with `OVERPASS_CONTROLLED_ENDPOINT` when you set `OVERPASS_URL`. Height queries require `VALHALLA_HEIGHT_CONTROLLED_ENDPOINT` for a remote Valhalla endpoint.
+`OSM_QUERY_PRIMARY_ENGINE` accepts `auto`, `regol-server` or `overpass`. Set `OVERPASS_URL` to use [your own Overpass server](../guides/osm-data-queries.md#engine-order-and-public-requests) without a local engine. `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` has no effect. Height queries require `VALHALLA_HEIGHT_CONTROLLED_ENDPOINT` for a remote Valhalla endpoint.
 
 ### Overture Maps POIs
 
@@ -274,7 +275,9 @@ Configure `search-nlp` under **Integrations**. The default order is local Ollama
 
 ## Data-use policy
 
-`DATA_USE_ALLOW_NON_COMMERCIAL` and `DATA_USE_ALLOW_GREY_AREA` default to `false`. Review the [data-use policy](../administration/integrations-administration.md#data-use-policy) before enabling either. To override saved approvals, copy the current review codes from **Approved source IDs** into `DATA_USE_APPROVED_SOURCES`, separated by commas. Recheck the codes after changing provider or account settings. `DATA_USE_LOCAL_QUERIES_ONLY` blocks third-party provider access through the host even when preferences remain stored. Downloads and updates have separate controls.
+`DATA_USE_ALLOW_NON_COMMERCIAL` and `DATA_USE_ALLOW_GREY_AREA` default to `true`. Set one to `false` to leave out sources by their [terms](../administration/integrations-administration.md#data-use-policy). `DATA_USE_LOCAL_QUERIES_ONLY` blocks third-party providers through the host when set to `true`, whatever is switched on. Downloads and updates have separate controls.
+
+`OPENMAPX_ONLINE_INTEGRATIONS` lists integrations that are on by default although they ask third parties, for example `weather-bright-sky,photos-wikimedia`. Use `<integration>.<option>` for an option, such as `photos.osmImages`. A switch saved in Admin and `INTEGRATION_<ID>_ENABLED` win over this list.
 
 ### Privacy and retention
 

@@ -136,6 +136,7 @@ describe("integration scope", () => {
       "poi-search": 105_000,
       "search-suggestions": 15_000,
       knowledge: 30_000,
+      tides: 65_000,
       "gtfs-catalog": 2_320_000,
     });
   });

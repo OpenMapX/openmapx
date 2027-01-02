@@ -32,6 +32,7 @@ interface CachedMenu {
  *   GET /menu?website=<url>  → { menuUrl, source, format } or 204 if none found
  */
 export function setup(ctx: IntegrationContext): void {
+  const readsWebsites = ctx.config.onlineLookup === true;
   ctx.registerRoute(
     "GET",
     "/menu",
@@ -40,6 +41,11 @@ export function setup(ctx: IntegrationContext): void {
       const normalized = normalizeWebsite(websiteRaw);
       if (!normalized) {
         reply.status(400).send({ error: "'website' must be a valid URL" });
+        return;
+      }
+      if (!readsWebsites) {
+        reply.header("Cache-Control", "no-cache");
+        reply.status(204).send({});
         return;
       }
 

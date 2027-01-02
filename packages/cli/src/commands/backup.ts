@@ -1731,8 +1731,7 @@ export function registerBackupCommands(program: Command): void {
           yes?: boolean;
         },
       ) => {
-        const warning =
-          "Restoring the OpenMapX database resets sharing and stored provider approvals. Check environment overrides first.";
+        const warning = "Restoring the OpenMapX database resets sharing.";
         if (
           !(await confirmDeletion(`${warning} Replace live data with backup ${name}?`, options.yes))
         )

@@ -295,10 +295,10 @@ Use an existing private directory owned by the non-root deployment account. Choo
 
 `init` creates `state`, `data`, `secrets`, `backups`, `overrides` and `catalog-pins` under `infra/docker/`. It restricts `state` and `secrets` to mode `0700` and creates `.env` with mode `0600`. It sets `OPENMAPX_HOST_DIR`, `UID`, and `GID` from the directory. It refuses to overwrite an existing `.env`. [Configure the secrets](../install/getting-started.md#2-configure-the-instance) before rendering.
 
-Use `--guided` at a terminal to [choose providers](../install/configuration.md#initial-provider-choices). For a script, pass the choices directly. The following example previews a map with online tiles and no search, routing or monthly landmark download.
+Use `--guided` at a terminal to [choose providers](../install/configuration.md#initial-provider-choices). For a script, pass the choices directly. The following example previews a map with online tiles and the recommended online services, without search, routing or the monthly landmark download. Use `--online none` to leave these services off. Without `--online` nothing is switched on and you can choose later in Admin.
 
 ```bash
-openmapx init . --map openfreemap --search later --routing later --no-notable-places --dry-run
+openmapx init . --map openfreemap --search later --routing later --online recommended --no-notable-places --dry-run
 ```
 
 Remove `--dry-run` to create the instance. Provider setup requires a fresh directory without `infra/docker`. A plain `init .` skips provider setup.

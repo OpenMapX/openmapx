@@ -1,4 +1,9 @@
-import { OverpassRateLimitError, OverpassTimeoutError } from "@openmapx/core";
+import { projectPhotos } from "@integrations/photos/media";
+import {
+  type NeighborhoodCard,
+  OverpassRateLimitError,
+  OverpassTimeoutError,
+} from "@openmapx/core";
 import { normalizeViewportBoundingBox } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
 import { getIntegration } from "../integration-host";
@@ -11,6 +16,14 @@ import { declareRouteAuth } from "../utils/route-auth.js";
  * unbounded region (which would time out anyway).
  */
 const MAX_BBOX_SPAN = 1.5;
+
+/** The card with a current image reference: cards are cached longer than one lasts. */
+function withCurrentPhoto({ photo, photoUrl: _photoUrl, ...card }: NeighborhoodCard) {
+  const current = photo && projectPhotos([photo])[0];
+  return current
+    ? { ...card, photo: current, photoUrl: current.thumbnailUrl ?? current.url }
+    : card;
+}
 
 export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
@@ -69,7 +82,7 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
         );
         reply.header("Cache-Control", "private, no-store");
         reply.header("X-Cache", status);
-        return data;
+        return { neighborhoods: data.neighborhoods.map(withCurrentPhoto) };
       } catch (error) {
         if (error === ownerDisabled) return reply.status(404).send({ error: "Not found" });
         // Overpass hiccups shouldn't surface as a panel error: degrade to empty.

@@ -3,8 +3,11 @@ import {
   capabilitiesResponseSchema,
 } from "@openmapx/core/api-contracts";
 import {
+  asksProvider,
+  type LoadedIntegration,
   photonSearchInfo,
   type RoutingProvider,
+  sourceConfigured,
   toIntegrationMeta,
 } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
@@ -12,11 +15,10 @@ import { configuredSignInProviders } from "../account/sign-in-providers.js";
 import { getAllIntegrations, getProviderOrder } from "../integration-host.js";
 import { hasUnprobedChecks, isIntegrationHealthy } from "../services/integration-health.js";
 import {
-  hostedSourceAllowed,
   integrationBlocked,
+  onlineAllowed,
   providerPolicyInstalled,
 } from "../services/provider-access";
-import { paidOperation } from "../services/provider-policy";
 import { osmContributionsPubliclyEnabled } from "../utils/osm-config.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { valhallaEndpoint } from "../utils/valhalla-endpoint.js";
@@ -48,6 +50,23 @@ function routingCapability(
       ),
     ],
   };
+}
+
+/**
+ * Whether one of the integration's hosted sources has the account it needs.
+ * The host never probes such a provider, so a failed check of a local engine
+ * says nothing about it.
+ */
+function usesAccount(integration: LoadedIntegration): boolean {
+  return (
+    onlineAllowed() &&
+    (integration.manifest.dataSources ?? []).some(
+      (source) =>
+        !!source.requiredConfigKeys &&
+        asksProvider(source) &&
+        sourceConfigured(source, integration.config ?? {}),
+    )
+  );
 }
 
 export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
@@ -87,18 +106,10 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
             search = {
               tachyon: info.tachyon,
               ...(info.countries && { countries: info.countries, towns: info.towns }),
-              ...(info.online &&
-                hostedSourceAllowed("overpass-ch-geocoding") && { online: info.online }),
+              ...(info.online && onlineAllowed() && { online: info.online }),
             };
         }
         const healthy = isIntegrationHealthy(integration.id, !!integration.manifest.healthCheck);
-        const hostedSource = paidOperation(integration.id)?.source;
-        const account =
-          hostedSource &&
-          integration.config?.overpassChMode === "primary" &&
-          integration.config.overpassChPlan === "paid-approved" &&
-          !!integration.config.overpassChKey &&
-          hostedSourceAllowed(hostedSource);
         const provides = OFFERED_KINDS.filter((kind) => integration.providers.has(kind));
         services[integration.id] = {
           enabled: meta.enabled,
@@ -106,7 +117,7 @@ export const capabilitiesRoute: FastifyPluginAsync = async (fastify) => {
           available:
             meta.enabled &&
             (!providerPolicyInstalled() || !integrationBlocked(integration.id)) &&
-            (healthy || hasUnprobedChecks(integration) || !!account),
+            (healthy || hasUnprobedChecks(integration) || usesAccount(integration)),
           domains: meta.domains,
           ...(provides.length > 0 && { provides }),
           ...routingCapability(

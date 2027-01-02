@@ -1,5 +1,4 @@
 import { installScopedRequestGuard } from "@openmapx/core/http/fetchJson";
-import { providerHostname } from "@openmapx/core/utils/platform-endpoints";
 import { currentIntegrationScope } from "./integration-scope";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
@@ -7,7 +6,7 @@ import { join } from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import { installPhotoProjection } from "@integrations/photos/media";
-import { installMangrovePreview } from "@integrations/reviews-mangrove/media";
+import { installReviewImageSigner } from "@integrations/reviews-mangrove/media";
 import { assertNoPendingRestoreReplay, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { integrationIncompatibility } from "@openmapx/extension-contracts/platform";
@@ -56,10 +55,9 @@ import { openRedisClient, redis } from "./redis";
 import { controlRedis } from "./redis-control";
 import {
   cameraMediaSourcesOf,
-  mangrovePreview,
   projectPhoto,
   setCameraMediaSources,
-  setGatedImageSourceResolver,
+  signImage,
 } from "./routes/image-hosts";
 import { registerCoreRoutes } from "./routes/index";
 import {
@@ -129,7 +127,6 @@ import {
 } from "./services/extension-compatibility";
 import {
   canLoadHostExtension,
-  hostDecision,
   reportMissingExtensionParents,
 } from "./services/extension-host-decision";
 import {
@@ -138,7 +135,6 @@ import {
 } from "./services/extension-revocation-check";
 import { heldBackIntegrations } from "./services/extension-state";
 import { pruneOldRecords } from "./services/health-history";
-import { setRemoteOwnerResolver } from "./services/installed-remote";
 import { pruneIntegrationTaskRuns } from "./services/integration-task-runs";
 import {
   startAdminJobReconciliation,
@@ -385,7 +381,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // data the response filter would only have to strip. The integration-keyed
   // variant serves transit / knowledge, whose items aren't tagged with a `source`.
   installPhotoProjection(projectPhoto);
-  installMangrovePreview(mangrovePreview);
+  installReviewImageSigner(signImage);
   // A serve-only replica can miss a notification, or run without Redis.
   // Compare committed row identities, without reading any credential values.
   // A save during reload is observed again on the next policy read.
@@ -421,18 +417,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
           return false;
         },
   );
-  const unbindGuard = installScopedRequestGuard((url, method, purpose) => {
+  const unbindGuard = installScopedRequestGuard((url) => {
     const scope = currentIntegrationScope();
-    if (!scope) return undefined;
-    const hostname = providerHostname(url);
-    // Metered products may only travel via the host HTTP client.
-    return (
-      !scope.revoked &&
-      !["transitous.org", "overpass.ch", "maptiler.com"].some(
-        (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
-      ) &&
-      scope.allowRequest?.(url, method, purpose) === true
-    );
+    return scope ? !scope.revoked && scope.allowRequest?.(url) === true : undefined;
   }, refreshDataUsePolicy);
   server.addHook("onClose", async () => unbindGuard());
   let firstSubscription = true;
@@ -451,7 +438,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   server.addHook("onClose", async () => unbindProviderAccess());
   server.addHook("onRequest", (request, _reply, done) => {
     if (
-      !/^\/api\/(integrations\/|places|traffic|image-proxy|street-level-imagery|elevation|isochrone|winter-sports|neighborhoods|capabilities)/.test(
+      !/^\/api\/(integrations\/|places|traffic|image-proxy|street-level-imagery|elevation|isochrone|winter-sports|neighborhoods|tides|capabilities)/.test(
         request.routeOptions.url ?? request.url,
       )
     )
@@ -497,7 +484,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // The image proxy refuses a camera host whose only declaring sources the
   // policy disallows. It reads the last refreshed set on every request, so a
   // policy change reaches it with the same refresh as the response filter.
-  setGatedImageSourceResolver(getGatedSourceIdsSync);
   // Apply the current policy synchronously at publication, then reread settings.
   setIntegrationSourcesChangedHook(() => {
     // The image proxy admits a camera host only while a live source declares it.
@@ -586,15 +572,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     server.log.warn(
       "Installed integrations are loaded from the checkout as they are, without the operations agent's records",
     );
-  setRemoteOwnerResolver((extensionId, integrationId) => {
-    try {
-      const { next } = hostDecision(extensionId);
-      if (next.state !== "enabled" || !Object.hasOwn(next.integrations, integrationId)) return null;
-      return { version: next.manifest.version, revision: next.transactionId };
-    } catch {
-      return null;
-    }
-  });
   setInstalledIntegrationResolver(
     () => readLoadableIntegrations(installedTrust),
     canLoadHostExtension,

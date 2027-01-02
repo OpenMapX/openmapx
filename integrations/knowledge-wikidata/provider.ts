@@ -149,6 +149,7 @@ function formatMeasurement(value: QuantityValue, lang: string): string | undefin
 
 export const wikidataSource: KnowledgeProvider = {
   name: "wikidata",
+  cardPhotos: true,
 
   async lookup(osmTags, lang?, context?) {
     const qid = osmTags.wikidata;

@@ -320,7 +320,6 @@ export type {
   TideDatum,
   TideEvent,
   TideHeightSource,
-  TideProvider,
   TideResponseStation,
   TidesPayload,
   TidesResponse,

@@ -5,13 +5,7 @@ import { USER_AGENT } from "./userAgent";
 
 export { FetchJsonHttpError } from "./fetch-json-error";
 
-/** An operation the host authorizes by what it does, because its host is not known in advance. */
-export type ScopedRequestPurpose = "venue-website";
-type ScopedRequestCheck = (
-  url: URL,
-  method: string,
-  purpose?: ScopedRequestPurpose,
-) => boolean | undefined;
+type ScopedRequestCheck = (url: URL) => boolean | undefined;
 
 // API-hosted integrations can also reach the fixed-host helpers. The API
 // supplies the active integration scope without importing server code here.
@@ -30,16 +24,16 @@ export function installScopedRequestGuard(
     }
   };
 }
-export function checkScopedRequest(url: URL, method = "GET", purpose?: ScopedRequestPurpose) {
-  const allowed = requestGuard?.(url, method.toUpperCase(), purpose);
+export function checkScopedRequest(url: URL) {
+  const allowed = requestGuard?.(url);
   if (allowed === false) throw new Error("Provider request is not authorized");
   return allowed === true;
 }
 
-export async function admitScopedRequest(url: URL, method = "GET", purpose?: ScopedRequestPurpose) {
-  if (!checkScopedRequest(url, method, purpose)) return false;
+export async function admitScopedRequest(url: URL) {
+  if (!checkScopedRequest(url)) return false;
   await refreshGuard?.();
-  return checkScopedRequest(url, method, purpose);
+  return checkScopedRequest(url);
 }
 
 /** Default HTTP timeout for upstream JSON APIs. */
@@ -400,7 +394,7 @@ async function request<T>(url: string, options: FetchJsonOptions): Promise<T> {
     : timeoutController.signal;
   try {
     signal.throwIfAborted();
-    const scoped = requestGuard && (await admitScopedRequest(new URL(url), init?.method));
+    const scoped = requestGuard && (await admitScopedRequest(new URL(url)));
     signal.throwIfAborted();
     const fetchPromise = fetch(url, {
       ...init,

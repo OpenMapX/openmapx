@@ -20,7 +20,7 @@ function getKnowledgeSources(disallowedIntegrations: Set<string>) {
   for (const integration of getIntegrationsByDomain("knowledge")) {
     if (disallowedIntegrations.has(integration.id)) continue;
     for (const e of (integration.providers.get("knowledge") ?? []) as KnowledgeProvider[]) {
-      sources.push({ source: e, owner: integration.isBuiltIn ? integration.id : "" });
+      sources.push({ source: e, owner: integration.id });
     }
   }
   return sources;
@@ -47,8 +47,7 @@ export async function getPlaceKnowledge(
   if (!place.osmTags && !place.coordinates) return {};
 
   const sources = getKnowledgeSources(await getGatedIntegrationIds()).filter(
-    ({ source }) =>
-      !options?.cardPhoto || source.name === "wikidata" || source.name === "wikipedia",
+    ({ source }) => !options?.cardPhoto || source.cardPhotos === true,
   );
 
   const settled = await Promise.allSettled(

@@ -20,7 +20,7 @@
     "domains": [
       "air-quality"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -49,7 +49,7 @@
     "domains": [
       "air-quality"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -113,7 +113,7 @@
     "domains": [
       "data-source"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "data-source"
     ],
@@ -315,7 +315,7 @@
     "domains": [
       "data-source"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "data-source"
     ],
@@ -1214,7 +1214,7 @@
       "geocoding",
       "search-suggestions"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "geocoding"
     ],
@@ -1320,7 +1320,7 @@
     "domains": [
       "geocoding"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "geocoding"
     ],
@@ -1777,7 +1777,7 @@
     "domains": [
       "knowledge"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -1834,9 +1834,10 @@
     "name": "NOAA Tides",
     "description": "Today's astronomical high/low tide predictions for places near US-jurisdiction tide-prediction stations (NOAA CO-OPS).",
     "domains": [
-      "knowledge"
+      "knowledge",
+      "tides"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -1866,7 +1867,7 @@
       "knowledge",
       "search-suggestions"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2062,9 +2063,10 @@
     "name": "DFO/CHS Canadian Tides",
     "description": "Tide predictions and water-level observations for Canadian coastal waters and the Great Lakes from the Canadian Hydrographic Service Integrated Water Level System (IWLS). Surfaces in the place panel for coastal Canadian places.",
     "domains": [
-      "knowledge"
+      "knowledge",
+      "tides"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2091,9 +2093,10 @@
     "name": "IOC Sea Level (global)",
     "description": "Real-time water-level observations from ~700 stations worldwide, run by the IOC Sea Level Station Monitoring Facility (UNESCO). Surfaces in the place panel for coastal places where no national prediction network is in range.",
     "domains": [
-      "knowledge"
+      "knowledge",
+      "tides"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2120,9 +2123,10 @@
     "name": "Kartverket Sehavnivå (Norway)",
     "description": "Norwegian tide predictions and water-level observations from Kartverket Sehavnivå. Surfaces in the place panel for coastal Norwegian places and Svalbard.",
     "domains": [
-      "knowledge"
+      "knowledge",
+      "tides"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2149,9 +2153,10 @@
     "name": "WSV Pegelonline (Germany)",
     "description": "Water-level observations for German coastal and estuarine gauges from the Federal Waterways and Shipping Administration (WSV). Surfaces in the place panel for German North Sea and Baltic places.",
     "domains": [
-      "knowledge"
+      "knowledge",
+      "tides"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2180,7 +2185,7 @@
     "domains": [
       "knowledge"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2239,7 +2244,7 @@
     "domains": [
       "knowledge"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2297,7 +2302,7 @@
     "domains": [
       "landmark-models"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2341,7 +2346,7 @@
     "domains": [
       "landmark-models"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2458,7 +2463,7 @@
     "domains": [
       "live-transit"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2557,7 +2562,7 @@
     "domains": [
       "live-transit"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "transit-opentransportdata-ch"
     ],
@@ -2885,7 +2890,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -2929,7 +2934,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [
       {
@@ -3050,7 +3055,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [
       {
@@ -3219,7 +3224,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -3248,7 +3253,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -3277,7 +3282,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -3384,7 +3389,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [
@@ -3434,7 +3439,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [
@@ -3512,7 +3517,7 @@
     "domains": [
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [
       {
@@ -3751,7 +3756,7 @@
     "domains": [
       "photos"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "photos"
     ],
@@ -3782,7 +3787,7 @@
     "domains": [
       "photos"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "photos"
     ],
@@ -4184,7 +4189,7 @@
     "domains": [
       "reviews"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "reviews"
     ],
@@ -4319,7 +4324,7 @@
     "domains": [
       "ride-hailing"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [
@@ -4793,7 +4798,7 @@
     "domains": [
       "data-source"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "data-source"
     ],
@@ -5084,7 +5089,7 @@
       "street-level-imagery",
       "map-overlay"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],
@@ -5167,7 +5172,7 @@
     "domains": [
       "transit"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "transit"
     ],
@@ -5289,7 +5294,7 @@
     "domains": [
       "transit"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "transit"
     ],
@@ -5380,7 +5385,7 @@
     "domains": [
       "transit"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "transit"
     ],
@@ -5978,7 +5983,7 @@
     "domains": [
       "weather"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "weather"
     ],
@@ -6009,7 +6014,7 @@
     "domains": [
       "weather"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "weather"
     ],
@@ -6040,7 +6045,7 @@
     "domains": [
       "weather"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [
       "weather"
     ],
@@ -6071,7 +6076,7 @@
     "domains": [
       "air-quality"
     ],
-    "enabled": true,
+    "enabled": false,
     "dependencies": [],
     "requires": [],
     "credentials": [],

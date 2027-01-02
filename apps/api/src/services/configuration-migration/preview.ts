@@ -150,9 +150,6 @@ export async function prepareMigrationPlan(
         !def ||
         def.secret ||
         def.envOnly ||
-        key === "dataUse.approvedSources" ||
-        key === "dataUse.remoteBindings" ||
-        (key === "dataUse.localQueriesOnly" && value === false) ||
         isSetInEnvironment(def, read.env) ||
         !matchesDeclaredType(def, value)
       )

@@ -16,7 +16,6 @@ import {
 } from "@openmapx/core";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import { getIntegrationsByDomain, getProviderOrder } from "../../integration-host.js";
-import { isStaticImageHost } from "../../routes/image-hosts.js";
 import { BoundedWorkQueue } from "../../utils/bounded-work-queue.js";
 import { cacheGet, hashKey, TTL, withCache } from "../../utils/cache.js";
 import { getPlaceKnowledge } from "../knowledge/index";
@@ -232,16 +231,15 @@ function validHttpUrl(raw: string): boolean {
   }
 }
 
+/** The image proxy serves HTTPS on the default port only. */
+function proxyableUrl(raw: string): boolean {
+  const url = URL.parse(raw);
+  return url?.protocol === "https:" && !url.port && !url.username && !url.password;
+}
+
 function proxyablePhoto(photo: PlacePhoto): boolean {
   const urls = [photo.url, photo.thumbnailUrl].filter((url): url is string => Boolean(url));
-  return (
-    Boolean(photo.source) &&
-    isDisplayablePhoto(photo) &&
-    urls.every((raw) => {
-      if (!validHttpUrl(raw)) return false;
-      return isStaticImageHost(new URL(raw).hostname);
-    })
-  );
+  return Boolean(photo.source) && isDisplayablePhoto(photo) && urls.every(proxyableUrl);
 }
 
 /** Provider work that kept running after every caller of its card job left. */

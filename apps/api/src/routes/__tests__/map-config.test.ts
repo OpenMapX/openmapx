@@ -2,7 +2,6 @@ import { mapConfigSchema } from "@openmapx/core/map-config";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as serving from "../../services/osm-query-engine-state";
-import { satelliteIdentity } from "../../services/provider-policy";
 import { SETTING_DEFS } from "../../services/setting-defs.js";
 
 const state = vi.hoisted(() => ({
@@ -78,10 +77,7 @@ async function request(path = "/map-config") {
 }
 
 describe("public map configuration", () => {
-  const approved = [
-    { key: "basemap.provider", value: "openfreemap" },
-    { key: "basemap.onlineApproved", value: true },
-  ];
+  const openFreeMap = [{ key: "basemap.provider", value: "openfreemap" }];
   const ring = (w: number, e: number): [number, number][] => [
     [w, 47],
     [e, 47],
@@ -108,7 +104,7 @@ describe("public map configuration", () => {
   it("keeps worldwide tiles local through regional coverage and outages", async () => {
     vi.stubEnv("TILESERVER_BASEMAP", "openfreemap");
     vi.stubEnv("MAPTILER_API_KEY", "secret");
-    state.rows = [...approved, { key: "basemap.hostedFallback", value: true }];
+    state.rows = [...openFreeMap, { key: "basemap.hostedFallback", value: true }];
     await localExtract();
     for (const local of [true, false]) {
       state.local = local;
@@ -133,7 +129,7 @@ describe("public map configuration", () => {
     });
   }
   it("never promotes a downloaded extract, failed probe or regional outage into online access", async () => {
-    state.rows = [...approved, { key: "basemap.hostedFallback", value: true }];
+    state.rows = [...openFreeMap, { key: "basemap.hostedFallback", value: true }];
     await localExtract();
     expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
     const probe = loaded();
@@ -144,7 +140,7 @@ describe("public map configuration", () => {
     expect((await request()).json().onlineVectors).toBe(false);
   });
   it("serves an opaque no-store revision and server-relative expiry, withdrawn with permission or generation", async () => {
-    state.rows = [...approved, { key: "basemap.hostedFallback", value: true }];
+    state.rows = [...openFreeMap, { key: "basemap.hostedFallback", value: true }];
     await localExtract();
     const probe = loaded();
     const config = (await request()).json();
@@ -166,7 +162,7 @@ describe("public map configuration", () => {
     expect((await request("/map-config/revision")).json().revision).not.toBe(
       config.fallbackRevision,
     );
-    state.rows = approved;
+    state.rows = openFreeMap;
     expect((await request("/map-config/revision")).json().revision).toBeNull();
   });
   it("keeps local tiles private by default and when settings are unavailable", async () => {
@@ -180,7 +176,7 @@ describe("public map configuration", () => {
     expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
   });
   it("only publishes the boundary and hosted choice for opted-in managed tiles with known coverage", async () => {
-    state.rows = [{ key: "basemap.hostedFallback", value: true }, ...approved];
+    state.rows = [{ key: "basemap.hostedFallback", value: true }, ...openFreeMap];
     state.secrets = { "maptiler.apiKey": "private-key" };
     state.local = true;
     expect((await request()).json()).not.toHaveProperty("fallbackCoverage");
@@ -210,21 +206,14 @@ describe("public map configuration", () => {
     });
     expect(res.headers["cache-control"]).toBe("no-store");
   });
-  it("separates imagery authorization from vector and terrain access", async () => {
+  it("separates imagery from vector and terrain access", async () => {
     state.local = true;
-    state.secrets = { "maptiler.apiKey": "private-db-key" };
     state.rows = [{ key: "basemap.imagery", value: "maptiler" }];
     expect((await request()).json().imagery).toMatchObject({
       available: false,
-      reason: "unqualified",
+      reason: "unconfigured",
     });
-    state.rows.push(
-      { key: "maptiler.satelliteProxyApproved", value: true },
-      {
-        key: "dataUse.approvedSources",
-        value: satelliteIdentity("private-db-key").approval,
-      },
-    );
+    state.secrets = { "maptiler.apiKey": "private-db-key" };
     const response = await request();
     expect(mapConfigSchema.parse(response.json())).toMatchObject({
       imagery: { available: true, endpoint: "maptiler" },
@@ -233,14 +222,14 @@ describe("public map configuration", () => {
       onlineVectors: false,
     });
     expect(response.body).not.toContain("private-db-key");
-    state.rows.push(...approved, { key: "dataUse.localQueriesOnly", value: true });
+    state.rows.push(...openFreeMap, { key: "dataUse.localQueriesOnly", value: true });
     expect((await request()).json()).toMatchObject({
       onlineVectors: false,
       imagery: { available: false, reason: "local-only" },
     });
   });
   it("uses admin selection and key but never exposes the credential", async () => {
-    state.rows = approved;
+    state.rows = openFreeMap;
     state.secrets = { "maptiler.apiKey": "private-db-key" };
     const res = await request();
     expect(res.json()).toMatchObject({
@@ -250,7 +239,7 @@ describe("public map configuration", () => {
     expect(res.body).not.toContain("private-db-key");
   });
   it("lets the environment selection win over the admin selection", async () => {
-    state.rows = approved;
+    state.rows = openFreeMap;
     vi.stubEnv("BASEMAP_PROVIDER", "maptiler");
     expect((await request()).json().onlineVectors).toBe(false);
   });
@@ -281,7 +270,7 @@ describe("public map configuration", () => {
     vi.stubEnv("TILESERVER_BASEMAP", "hosted");
     state.local = true;
     state.datasets = { basemap: false, streetDetail: true };
-    state.rows = approved;
+    state.rows = openFreeMap;
     const res = await request();
     expect(res.json()).toMatchObject({
       hostedBasemapProvider: "openfreemap",

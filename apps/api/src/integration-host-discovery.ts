@@ -11,6 +11,7 @@ import type { FastifyInstance } from "fastify";
 import { readIntegrationFile, setVerifiedIntegrationFiles } from "./integration-files";
 import { processLogger } from "./process-logger";
 import type { ManifestDataSource } from "./services/attribution/types";
+import { isAddressField } from "./utils/integration-http-policy";
 import { getSecretFields } from "./utils/validate-config-body";
 
 export type IntegrationDirectoryInput = string | { directory: string; isBuiltIn: boolean };
@@ -79,6 +80,38 @@ function parseManifest(bytes: Buffer | null): Record<string, unknown> | null {
   }
 }
 
+/**
+ * An installed integration with one address setting gets the credential field
+ * the built-in engines have, so an administrator can protect that server with
+ * a token without the extension having to support it. The host alone sends
+ * the value, and only to the address entered.
+ */
+function withEndpointAuthorization(manifest: Record<string, unknown>): Record<string, unknown> {
+  const configSchema = manifest.configSchema as
+    | { properties?: Record<string, Record<string, unknown> | undefined> }
+    | undefined;
+  const properties = configSchema?.properties;
+  if (!properties || typeof properties !== "object" || "endpointAuthorization" in properties)
+    return manifest;
+  const addresses = Object.values(properties).filter((field) => isAddressField(field));
+  if (addresses.length !== 1) return manifest;
+  return {
+    ...manifest,
+    configSchema: {
+      ...configSchema,
+      properties: {
+        ...properties,
+        endpointAuthorization: {
+          type: "string",
+          title: "Endpoint authorization",
+          description: `Optional. The complete Authorization header value, for example Bearer followed by the token. Sent only to the address in ${typeof addresses[0]?.title === "string" ? addresses[0].title : "the address setting"}.`,
+          "x-openmapx-secret": true,
+        },
+      },
+    },
+  };
+}
+
 export type DiscoveredManifest = {
   manifest: Record<string, unknown>;
   directory: string;
@@ -118,7 +151,12 @@ export async function discoverManifests(
           );
           continue;
         }
-        results.push({ manifest, directory, isBuiltIn, extensionId });
+        results.push({
+          manifest: withEndpointAuthorization(manifest),
+          directory,
+          isBuiltIn,
+          extensionId,
+        });
       }
       continue;
     }
@@ -134,7 +172,7 @@ export async function discoverManifests(
       try {
         const raw = JSON.parse(readFileSync(manifestPath, "utf-8")) as Record<string, unknown>;
         results.push({
-          manifest: raw,
+          manifest: isBuiltIn ? raw : withEndpointAuthorization(raw),
           directory: resolve(baseDir, entry.name),
           isBuiltIn,
         });

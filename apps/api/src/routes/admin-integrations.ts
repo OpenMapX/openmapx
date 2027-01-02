@@ -30,11 +30,13 @@ import {
   isIntegrationProbed,
   UNPROBED_MESSAGE,
 } from "../services/integration-health";
+import { integrationRecipients, recipientState, sentTo } from "../services/integration-recipients";
 import {
   INTEGRATION_SETTINGS_NOT_ACTIVE,
   INTEGRATION_SETTINGS_NOT_APPLIED,
 } from "../services/integration-settings-result";
 import { jobRunner } from "../services/job-runner";
+import { revalidateProviderAccess } from "../services/provider-access";
 import { isSecretsConfigured } from "../services/secrets";
 import { writeAuditLog } from "../utils/audit-log";
 import {
@@ -148,6 +150,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
         dependencies: integration.manifest.dependencies ?? [],
         requires: integration.manifest.requires ?? [],
         infrastructure: integration.manifest.infrastructure ?? null,
+        recipients: integrationRecipients(integration).map((source) => source.name),
       };
     });
   });
@@ -221,6 +224,8 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       ? { status: cached.status, responseTime: cached.responseTime, error: cached.error }
       : null;
 
+    const recipients = integrationRecipients(integration);
+    await revalidateProviderAccess();
     return {
       id: integration.id,
       name: getIntegrationDisplayName(integration),
@@ -243,6 +248,16 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       dependencies: integration.manifest.dependencies ?? [],
       requires: integration.manifest.requires ?? [],
       infrastructure: integration.manifest.infrastructure ?? null,
+      recipients: recipients.map((source) => source.name),
+      recipientDetails: recipients.map((source) => ({
+        sourceId: source.sourceId,
+        name: source.name,
+        url: source.url,
+        commercialUse: source.commercialUse,
+        requests: source.requests === "fixed" ? ("fixed" as const) : ("query" as const),
+        state: recipientState(integration, source),
+        dataSent: sentTo(integration, source.sourceId),
+      })),
       manifest: integration.manifest,
       endpointSources: endpointSources(integration),
       resolvedConfig,

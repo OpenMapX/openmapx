@@ -7,21 +7,21 @@ description: Select a hosted or local routing provider, prepare Valhalla, OSRM o
 
 Choose a provider for the travel modes you need. Run the examples from the instance directory as its owner.
 
-| Provider                                     | What it can plan                                                 | Setup                              |
-| -------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------- |
-| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | Build and activate a graph         |
-| [OSRM](#osrm)                                | Regional driving                                                 | Build a regional graph             |
-| [BRouter](#optional-brouter-bicycle-routing) | Cycling with bicycle-specific preferences                        | Download prebuilt segments         |
-| [Hosted Valhalla](#engine-request-budgets)   | Basic driving, cycling and walking                               | Approve a paid overpass.ch account |
+| Provider                                     | What it can plan                                                 | Setup                          |
+| -------------------------------------------- | ---------------------------------------------------------------- | ------------------------------ |
+| [Valhalla](#valhalla)                        | Driving, motorcycle, cycling and walking, including timed routes | Build and activate a graph     |
+| [OSRM](#osrm)                                | Regional driving                                                 | Build a regional graph         |
+| [BRouter](#optional-brouter-bicycle-routing) | Cycling with bicycle-specific preferences                        | Download prebuilt segments     |
+| [Hosted Valhalla](#engine-request-budgets)   | Basic driving, cycling and walking                               | Use a paid overpass.ch account |
 
-In **Admin → Integrations**, enable the matching provider. Under **Routing → Configuration → Provider order**, keep only engines you trust with coordinates and route preferences. The default order is BRouter, Valhalla, OSRM. An empty list disables routing. The OSRM public demo is unavailable.
+In **Admin → Integrations**, enable the matching provider. Under **Routing → Configuration → Provider order**, keep only engines you trust with coordinates and route preferences. The default order is BRouter, Valhalla, OSRM. An empty list disables routing. The OSRM public demo is never used on its own. It is not meant as the backend of a map.
 
 Choosing `local` or `hosted` for routing during [setup](../install/configuration.md#initial-provider-choices) sets the order to Valhalla alone. The hosted option also sets **Hosted basic directions** to `primary`. [Change these host overrides](../install/configuration.md#per-integration-and-per-service-overrides) before switching to local routing or adding another provider.
 
 <details>
 <summary>Connect an engine you run on another server</summary>
 
-Open `routing-valhalla`, `routing-osrm` or `routing-brouter`. Remove saved credentials before changing the address. [Enter the base URL](../install/configuration.md#backend-endpoint-overrides) and confirm the exact address, including any path, in **Operator-controlled endpoint**. [Test a route](#verifying-the-engine).
+Open `routing-valhalla`, `routing-osrm` or `routing-brouter`. Remove saved credentials before changing the address. [Enter the base URL](../install/configuration.md#backend-endpoint-overrides), including any path. [Test a route](#verifying-the-engine).
 
 </details>
 
@@ -30,8 +30,8 @@ Open `routing-valhalla`, `routing-osrm` or `routing-brouter`. Remove saved crede
 A hosted request sends waypoints, language and route options to overpass.ch. During navigation it may include direction of travel. The provider can log metadata including query hashes. Keep OpenStreetMap credits visible.
 
 1. Check that the [paid routing plan](https://overpass.ch/docs) covers your deployment, client access and personal data processing.
-2. In **Valhalla Routing → Configuration**, set **overpass.ch service agreement** to `paid-approved`. Save a dedicated **overpass.ch server key** under **Credentials**. Choose **Hosted basic directions** below and save.
-3. [Approve](../administration/integrations-administration.md#data-use-policy) `overpass-ch-routing` under **Admin → Settings → Data use → Approved source IDs**. Keep Valhalla in the provider order and [test directions](#verifying-the-engine).
+2. In **Valhalla Routing**, save a dedicated **overpass.ch server key** under **Credentials**. Choose **Hosted basic directions** under **Configuration** and save.
+3. Keep Valhalla in the provider order and [test directions](#verifying-the-engine).
 
 | Mode                  | When a request goes online                                            |
 | --------------------- | --------------------------------------------------------------------- |

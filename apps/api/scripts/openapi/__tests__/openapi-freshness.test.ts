@@ -352,8 +352,6 @@ const inventory = [
   ["getAdminPlatformConfiguration", "GET", "/platform/configuration"],
   ["getAdminSettings", "GET", "/settings"],
   ["updateAdminSettings", "PATCH", "/settings"],
-  ["putAdminRemoteCredential", "PUT", "/settings/remote-bindings/{bindingKey}/credential"],
-  ["deleteAdminRemoteCredential", "DELETE", "/settings/remote-bindings/{bindingKey}/credential"],
   ["sendAdminTestEmail", "POST", "/settings/test-email"],
   ["listAdminLogs", "GET", "/logs"],
   ["listAdminAuditLog", "GET", "/audit"],

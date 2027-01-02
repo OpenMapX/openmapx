@@ -8,6 +8,11 @@ vi.mock("../../integration-host.js", () => ({
   getAllIntegrations: vi.fn(() => []),
   getIntegrationProviders: vi.fn(() => []),
 }));
+const gated = vi.hoisted(() => ({ integrations: new Set<string>(), sources: new Set<string>() }));
+vi.mock("../../services/data-use-policy", () => ({
+  getGatedIntegrationIds: async () => gated.integrations,
+  getGatedSourceIds: async () => gated.sources,
+}));
 
 import { orderProviders } from "../street-level-imagery";
 
@@ -140,12 +145,11 @@ describe("coverage capabilities acquisition", () => {
 
 import Fastify from "fastify";
 import { getAllIntegrations, getIntegrationProviders } from "../../integration-host.js";
-import { allowProviderRequest, installProviderAccess } from "../../services/provider-access";
 import { streetLevelRoute } from "../street-level-imagery";
 
 it("serves captured per-layer credits through Fastify's actual providers response", async () => {
   vi.mocked(getAllIntegrations).mockReturnValue([
-    { id: "fixture", manifest: { dataSources: [source("a"), source("b")] } },
+    { id: "fixture", enabled: true, manifest: { dataSources: [source("a"), source("b")] } },
   ] as never);
   vi.mocked(getIntegrationProviders).mockReturnValue([
     { capabilities: () => coverageCaps },
@@ -161,26 +165,18 @@ it("serves captured per-layer credits through Fastify's actual providers respons
   await app.close();
 });
 
-it("publishes only approved street imagery and admits only the reviewed tile operation", async () => {
-  const id = "street-level-imagery-mapillary";
-  const dataSources = [source("mapillary")];
-  const config = { accessToken: "test-token" };
-  vi.mocked(getAllIntegrations).mockReturnValue([
-    { id, config, manifest: { dataSources } },
-  ] as never);
-  vi.mocked(getIntegrationProviders).mockReturnValue([
-    { id: "mapillary", capabilities: () => coverageCaps },
-  ] as never);
-  const state = {
-    ready: true,
-    revision: "v1",
-    localOnly: false,
-    approved: new Set<string>(),
-    enabled: new Set([id]),
-    denied: new Set<string>(),
-    blocked: new Set<string>(),
+it("publishes the imagery of every integration the settings allow, installed ones included", async () => {
+  const integration = {
+    id: "community-views",
+    isBuiltIn: false,
+    enabled: true,
+    config: {},
+    manifest: { dataSources: [source("views-api")] },
   };
-  const dispose = installProviderAccess(() => state);
+  vi.mocked(getAllIntegrations).mockReturnValue([integration] as never);
+  vi.mocked(getIntegrationProviders).mockReturnValue([
+    { id: "views", capabilities: () => coverageCaps },
+  ] as never);
   const app = Fastify();
   await app.register(streetLevelRoute, { prefix: "/api" });
   const providers = async () => {
@@ -188,23 +184,20 @@ it("publishes only approved street imagery and admits only the reviewed tile ope
     expect(res.headers["cache-control"]).toContain("no-store");
     return res.json();
   };
-  const tile = (path = "/maps/vtp/mly1_public/2/5/1/1") =>
-    allowProviderRequest(id, new URL(`https://tiles.mapillary.com${path}`), dataSources, false);
   try {
-    expect(await providers()).toEqual([]);
-    expect(tile()).toBe(false);
-    state.approved.add("mapillary");
     expect(await providers()).toHaveLength(1);
-    expect(tile()).toBe(true);
-    expect(tile("/other")).toBe(false);
-    config.accessToken = "";
+    // Without its access token, or a remote service under Local queries only.
+    gated.integrations.add("community-views");
     expect(await providers()).toEqual([]);
-    config.accessToken = "test-token";
-    state.localOnly = true;
+    gated.integrations.clear();
+    gated.sources.add("views-api");
     expect(await providers()).toEqual([]);
-    expect(tile()).toBe(false);
+    gated.sources.clear();
+    integration.enabled = false;
+    expect(await providers()).toEqual([]);
   } finally {
-    dispose();
+    gated.integrations.clear();
+    gated.sources.clear();
     await app.close();
   }
 });

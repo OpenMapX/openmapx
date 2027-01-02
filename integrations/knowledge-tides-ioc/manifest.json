@@ -4,7 +4,7 @@
   "author": "OpenMapX",
   "license": "MIT",
   "documentation": "https://www.ioc-sealevelmonitoring.org/service.php",
-  "domains": ["knowledge"],
+  "domains": ["knowledge", "tides"],
   "frontend": {
     "mapLayer": false,
     "legend": false
@@ -17,7 +17,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       }
     }
   },

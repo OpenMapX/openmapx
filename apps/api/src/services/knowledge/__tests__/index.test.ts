@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Mock knowledge sources
 const mockWikidataSource: KnowledgeProvider = {
   name: "wikidata",
+  cardPhotos: true,
   lookup: vi.fn(),
 };
 const mockWikipediaSource: KnowledgeProvider = {
   name: "wikipedia",
+  cardPhotos: true,
   lookup: vi.fn(),
 };
 

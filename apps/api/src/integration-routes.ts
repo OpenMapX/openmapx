@@ -11,7 +11,6 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { RateLimitTiers } from "./server-wiring";
 import { policyChanged, providerPolicyInstalled } from "./services/provider-access";
-import { browserMayCache } from "./services/provider-policy";
 import { requestNetworkKey } from "./utils/rate-limit";
 import { requireAuth } from "./utils/require-auth";
 
@@ -525,8 +524,7 @@ export function registerIntegrationRouteDispatcher(
     if (!admission) return reply.status(404).send({ error: "Not found" });
     const { integrationId: id, route, routePath, userId } = admission;
     const routeParams = decodeParams(admission.params);
-    const owner = integrations.get(id);
-    const cacheable = owner !== undefined && browserMayCache(owner, route.path);
+    const cacheable = route.options?.browserCache === true;
 
     let didSend = false;
     function send(data: unknown, code?: number) {

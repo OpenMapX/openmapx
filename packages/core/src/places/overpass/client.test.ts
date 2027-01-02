@@ -383,9 +383,8 @@ describe("the engine chain", () => {
     expect(urls).toEqual([]);
   });
 
-  it("uses a separately declared operator URL as primary", async () => {
+  it("uses the operator's URL, except for queries that must stay local", async () => {
     vi.stubEnv("OVERPASS_URL", "https://maps.example.test");
-    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", "https://maps.example.test");
     setOsmQueryEngineState({
       selectionVerified: true,
       engines: [],
@@ -395,19 +394,11 @@ describe("the engine chain", () => {
     const urls = dispatch(answered);
     await overpassQuery(QUERY);
     expect(urls).toEqual(["https://maps.example.test/api/interpreter"]);
+    await expect(overpassQuery(QUERY, { localOnly: true })).rejects.toBeInstanceOf(
+      OverpassUnavailableError,
+    );
+    expect(urls).toHaveLength(1);
   });
-
-  it.each([true, false])(
-    "blocks a public host labelled local (localOnly %s)",
-    async (localOnly) => {
-      setOverpass("http://overpass.kumi.systems:80", localOnly);
-      const urls = dispatch(answered);
-      await expect(overpassQuery(QUERY, { localOnly })).rejects.toBeInstanceOf(
-        OverpassUnavailableError,
-      );
-      expect(urls).toEqual([]);
-    },
-  );
 
   it.each([
     [true, false, [REGOL, OVERPASS]],

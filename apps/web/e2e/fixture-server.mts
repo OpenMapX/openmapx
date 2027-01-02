@@ -600,7 +600,10 @@ function resolve(url: URL, request: IncomingMessage): Answer | undefined {
       freshness: { fetchedAt: new Date().toISOString(), hasRealtimeData: false, isStale: false },
     });
   }
-  if (/^\/api\/integrations\/knowledge-[a-z-]+\/(tides|marine)$/.test(url.pathname)) {
+  if (
+    url.pathname === "/api/tides" ||
+    /^\/api\/integrations\/knowledge-[a-z-]+\/marine$/.test(url.pathname)
+  ) {
     // No station or marine grid near the fixture place.
     return { status: 204, body: "" };
   }

@@ -12,7 +12,6 @@ function hosted(options: Record<string, unknown> = {}) {
     config: {
       overpassChMode: "primary",
       overpassChKey: "provider-key",
-      overpassChPlan: "paid-approved",
       ...options,
     },
   });
@@ -36,8 +35,8 @@ const points: [number, number][] = [
   [13.4, 52.5],
   [13.41, 52.51],
 ];
-it.each([{ overpassChKey: "" }, { overpassChPlan: "off" }, { overpassChMode: "off" }])(
-  "requires all hosted grants %j",
+it.each([{ overpassChKey: "" }, { overpassChMode: "off" }])(
+  "stays away from the hosted service without its key and mode %j",
   (options) => {
     const { provider, post } = hosted(options);
     expect(provider).toBeUndefined();

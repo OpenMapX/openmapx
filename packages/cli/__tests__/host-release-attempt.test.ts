@@ -892,7 +892,7 @@ describe("the in-process host attempt", () => {
     expect(confirm).toHaveBeenCalledWith(
       expect.arrayContaining([
         "This returns the instance to v1.0.1.",
-        "The database returns to 2026-12-01T10:00:00.000Z. Later changes are lost. Everyone must sign in again. Share links, invitations, shared list access and stored provider approvals are cleared. Check environment overrides first.",
+        "The database returns to 2026-12-01T10:00:00.000Z. Later changes are lost. Everyone must sign in again. Share links, invitations and shared list access are cleared.",
       ]),
     );
     expect(attemptFiles()).toEqual(["attempt-1.json"]);

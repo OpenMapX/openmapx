@@ -4209,6 +4209,7 @@
       "reviews": "Bewertungen",
       "routing": "Routenplanung",
       "street-level-imagery": "Straßenansichten",
+      "tides": "Gezeiten",
       "transit": "Öffentlicher Verkehr",
       "weather": "Wetter"
     }
@@ -7012,6 +7013,7 @@
     "domainAirQuality": "Luftqualität",
     "domainLandmarkModels": "Wahrzeichen-Modelle",
     "domainHazards": "Gefahren",
+    "domainTides": "Gezeiten",
     "domainGtfsCatalog": "GTFS-Katalog",
     "statusHealthy": "Fehlerfrei",
     "statusUnhealthy": "Gestört",
@@ -7054,7 +7056,19 @@
     "bindingUnresolved": "nicht aufgelöst",
     "window24h": "24 Std.",
     "window7d": "7 Tage",
-    "catalogActions": "Weitere Integrationsaktionen"
+    "catalogActions": "Weitere Integrationsaktionen",
+    "recipientsTitle": "Wer Anfragen erhält",
+    "recipientsOn": "Diese Integration ist eingeschaltet und fragt diese Dienste.",
+    "recipientsNone": "Diese Integration ist eingeschaltet, fragt aber keinen dieser Dienste.",
+    "recipientsOff": "Diese Integration ist ausgeschaltet. Wenn du sie aktivierst, fragt sie diese Dienste.",
+    "recipientQuery": "Anfragen können enthalten, was jemand sucht oder ansieht, etwa eine Position oder einen Suchtext.",
+    "recipientFixed": "Für alle dieselben Anfragen, etwa ein ganzer Datensatz. Nichts über Besucher.",
+    "recipientUnconfigured": "Wird noch nicht gefragt: Eine Option ist ausgeschaltet oder ein Schlüssel fehlt.",
+    "recipientExcluded": "Wird nicht gefragt: unter Einstellungen → Datennutzung ausgeschlossen.",
+    "recipientNonCommercial": "Die Lizenz erlaubt nur nichtkommerzielle Nutzung.",
+    "recipientUnclearTerms": "Die Nutzungsbedingungen sind unklar oder nicht dokumentiert.",
+    "asks": "Fragt {names}",
+    "asksMore": "Fragt {names} und {count, plural, one {# weiteren Dienst} other {# weitere Dienste}}"
   },
   "adminOverview": {
     "allSystemsOperational": "Keine offenen Warnungen",
@@ -7359,7 +7373,7 @@
     "expiredBackupCannotBeRestored": "Abgelaufene Sicherung kann nicht wiederhergestellt werden",
     "restoreBackup": "Anleitung zur Wiederherstellung",
     "restoreBackupTitle": "Auf dem Host wiederherstellen",
-    "restoringOverwritesCurrentServiceData": "Die Wiederherstellung überschreibt die Daten der ausgewählten Dienste. Änderungen seit der Sicherung gehen verloren. Wer die OpenMapX-Datenbank wiederherstellt, meldet außerdem alle ab und löscht Freigabelinks, Einladungen, Zugriffsrechte auf geteilte Listen und gespeicherte Anbietergenehmigungen. Prüfe vorher die Umgebungsvariablen.",
+    "restoringOverwritesCurrentServiceData": "Die Wiederherstellung überschreibt die Daten der ausgewählten Dienste. Änderungen seit der Sicherung gehen verloren. Wer die OpenMapX-Datenbank wiederherstellt, meldet außerdem alle ab und löscht Freigabelinks, Einladungen und Zugriffsrechte auf geteilte Listen.",
     "restoreTarget": "Sicherung: <samp>{name}</samp>",
     "backupsPage": {
       "hostCommands": "Lokale Sicherungen erstellst, testest, löschst und bereinigst du auf dem Host mit <code>openmapx backup</code>.",
@@ -7889,68 +7903,6 @@
     "noHealthResult": "Kein Prüfergebnis"
   },
   "adminSettings": {
-    "remoteCredential": {
-      "heading": "Proxy-Zugang für {extension} {version}",
-      "operations": "Vorgänge für {integration} prüfen",
-      "description": "Der Proxy prüft das Token. Prüfe nach dem Speichern oder Ersetzen die einzelnen Vorgänge unter „Freigegebene Quellen-IDs“.",
-      "addresses": "Private Adressen: {addresses}",
-      "public": "Öffentlicher HTTPS-Endpunkt",
-      "input": "Proxy-Token",
-      "empty": "Kein Token gespeichert",
-      "stored": "Token gespeichert",
-      "save": "Token speichern",
-      "replace": "Token ersetzen",
-      "remove": "Token entfernen",
-      "confirm": "Entfernen bestätigen",
-      "cancel": "Abbrechen",
-      "clear": "Eingabe leeren",
-      "question": "Token für {endpoint} entfernen? Dadurch werden die Abrufe gestoppt.",
-      "dirty": "Speichere oder verwirf deine Änderungen, bevor du das Token bearbeitest.",
-      "error": "Das Token konnte nicht geändert werden. Prüfe die aktuellen Einstellungen und versuche es erneut.",
-      "unreadable": "Der Tresor kann das Token nicht entschlüsseln. Prüfe den Schlüssel oder ersetze das Token.",
-      "rejected": "Der Proxy hat das Token abgelehnt. Prüfe den Proxy und seine Zugangsdaten.",
-      "destination": "Der Endpunkt oder eine DNS-Adresse liegt außerhalb des freigegebenen Netzes.",
-      "connection": "Verbindung fehlgeschlagen. Prüfe Zertifikat, Netzwerk und Schlüssel.",
-      "response": "Der Proxy hat unerwartete Daten geliefert. Prüfe, ob er auf eine andere Seite oder zur Anmeldung weiterleitet."
-    },
-    "providerCodes": "Prüfcodes für Umgebungsvariablen",
-    "codeHelp": "Trage die aktuellen Codes der freigegebenen Dienste durch Kommas getrennt in DATA_USE_APPROVED_SOURCES ein. Prüfe neue Konten und geänderte Konfigurationen erneut.",
-    "providerReview": {
-      "catalogue": "Warten auf einen genehmigten Quellenkatalog",
-      "unsupported": "Vorgang für diese Integration nicht verfügbar",
-      "unavailable": "Zugriff konnte nicht geprüft werden",
-      "stale": "Einstellungen geändert. Erneut prüfen.",
-      "policy": "Durch Einstellungen zur Datennutzung eingeschränkt",
-      "unqualified": "Bis zur Prüfung nicht verfügbar",
-      "nonCommercial": "Nur bei zulässiger nichtkommerzieller Nutzung",
-      "unclear": "Unklare Bedingungen müssen akzeptiert werden",
-      "contact": "Prüfe Hauptdienst, Profil und Kontakt",
-      "account": "Konfiguriere das kostenpflichtige Konto und den Modus",
-      "agreement": "Proxy-Vereinbarung und Produktauswahl erforderlich",
-      "localOnly": "Durch lokale Abfragen gesperrt",
-      "approval": "Prüfe diesen Empfänger vor der Freigabe",
-      "permitted": "Mit gespeicherten Einstellungen freigegeben",
-      "disabled": "Integration deaktiviert"
-    },
-    "providerMode": {
-      "primary": "Hauptanbieter.",
-      "manual": "Auf Anfrage.",
-      "coverage": "Außerhalb der bestätigten Abdeckung.",
-      "outage": "Bei Ausfall.",
-      "coverage-and-outage": "Bei Abdeckungslücken und Ausfällen.",
-      "off": "Aus."
-    },
-    "disclosure": {
-      "transitous": "Fahrten, Haltestellen und Leihangebote.",
-      "overpass-ch-geocoding": "Suchtext und Standort.",
-      "overpass-ch-routing": "Routenpunkte und Verkehrsart. Die Ausweichsuche bei fehlender Abdeckung setzt eine bestätigte Lücke bei allen geeigneten Diensten voraus. OSRM kann seinen Graphen nicht bestätigen und verhindert diese Ausweichsuche für die unterstützten Verkehrsarten.",
-      "overpass-ch-poi": "Suchgebiet und Filter. Regol und Overpass können die aktiven Gebietsgrenzen nicht bestätigen. Übertragungen sind nur an den Hauptanbieter und bei genehmigter Ausfallsicherung möglich.",
-      "maptiler-satellite": "Sichtbare Satellitenkacheln.",
-      "maptiler": "Ortsanfragen und Standort.",
-      "search-nlp-cloud": "Suchtext zur Interpretation."
-    },
-    "resumeReview": "Speichere andere Änderungen separat. Prüfe, welche Quellen bei deaktivierter lokaler Abfrage Suchbegriffe, Koordinaten oder Kartenanfragen erhalten können. Konto-, Einwilligungs- und Nutzungsbedingungen gelten weiterhin.",
-    "confirmResume": "Zugriff auf diese Quellen wieder zulassen",
     "title": "Einstellungen",
     "subtitle": "Betreiberkonfiguration",
     "reload": "Neu laden",
@@ -8190,7 +8142,7 @@
       "basemap": {
         "provider": {
           "label": "Gehostete Vektorkarte",
-          "description": "Lokale Kacheln haben Vorrang. Wähle OpenFreeMap und erlaube den Onlinezugriff. Ein Schlüssel allein wählt keinen Anbieter aus.",
+          "description": "Lokale Kacheln haben Vorrang. Mit OpenFreeMap senden Besucher für Kacheln und Schriften ihre IP-Adresse und den Kartenausschnitt an OpenFreeMap.",
           "options": {
             "auto": "Nur lokal (Automatisch)",
             "openfreemap": "OpenFreeMap",
@@ -8199,15 +8151,11 @@
         },
         "hostedFallback": {
           "label": "Externe Kacheln außerhalb der lokalen Abdeckung verwenden",
-          "description": "Kacheln am Rand und außerhalb der Region kommen vom freigegebenen Anbieter. Bei kleinen Regionen kann das die meisten Kacheln betreffen."
-        },
-        "onlineApproved": {
-          "label": "Onlinekarten von OpenFreeMap erlauben",
-          "description": "OpenFreeMap erhält für Kacheln und Schriften die IP-Adresse und den Kartenausschnitt. Lade die Karte nach dem Speichern neu."
+          "description": "Kacheln am Rand und außerhalb der Region kommen von OpenFreeMap, wenn es oben ausgewählt ist. Bei kleinen Regionen kann das die meisten Kacheln betreffen."
         },
         "imagery": {
           "label": "Satellitenbilder",
-          "description": "Lokale Bilder erfordern ein konfiguriertes Archiv. Für MapTiler ist eine schriftliche Proxy-Erlaubnis erforderlich.",
+          "description": "Lokale Bilder erfordern ein konfiguriertes Archiv. MapTiler braucht den API-Schlüssel. Dieser Server ruft die Kacheln für deine Besucher ab. Prüfe, ob dein MapTiler-Tarif das abdeckt.",
           "options": {
             "off": "Aus",
             "operator": "Lokale Bilder",
@@ -8218,11 +8166,7 @@
       "maptiler": {
         "apiKey": {
           "label": "MapTiler-API-Schlüssel",
-          "description": "Serverschlüssel für freigegebene Nutzung. Der Schlüssel gewährt keine Proxy-Rechte."
-        },
-        "satelliteProxyApproved": {
-          "label": "Schriftliche Erlaubnis für den MapTiler-Satellitenproxy",
-          "description": "Bestätige, dass dein Vertrag die Weiterleitung von Satellitenanfragen erlaubt. Kein gemeinsamer Cache."
+          "description": "Für Satellitenbilder, wenn dort MapTiler gewählt ist, und für die MapTiler-Adresssuche ohne eigenen Schlüssel."
         }
       },
       "osmQuery": {
@@ -8238,23 +8182,15 @@
       "dataUse": {
         "allowNonCommercial": {
           "label": "Quellen für nichtkommerzielle Nutzung",
-          "description": "Nur bei zulässiger nichtkommerzieller Nutzung aktivieren. Gib die einzelnen Quellen unten frei."
+          "description": "Standardmäßig an. Schalte dies bei kommerziellem Betrieb aus, um Quellen wegzulassen, deren Lizenz kommerzielle Nutzung verbietet, etwa Open-Meteo oder RainViewer."
         },
         "allowGreyArea": {
           "label": "Unklare oder undokumentierte Bedingungen",
-          "description": "Verbleibende Unsicherheit für einzeln freigegebene Quellen akzeptieren. Verbote und fehlende Rechte gelten weiterhin."
+          "description": "Standardmäßig an. Schalte dies aus, um Quellen mit unklaren oder undokumentierten Bedingungen wegzulassen."
         },
         "localQueriesOnly": {
           "label": "Nur lokale Anfragen",
-          "description": "Karten, Suche und Ausweichdienste Dritter sperren. Eigene Dienste können auf anderen Rechnern laufen. Importe und Systemupdates sind unabhängig. Beim Ausschalten werden freigegebene Anbieter wieder aktiv."
-        },
-        "remoteBindings": {
-          "label": "Zugriffe externer Erweiterungen",
-          "description": "Speichere zuerst die Deklaration. Prüfe jedes Ziel und jeden Zweck. Prüfe und genehmige die Zugriffe nach einer Aktualisierung oder Konfigurationsänderung erneut."
-        },
-        "approvedSources": {
-          "label": "Freigegebene Quellen-IDs",
-          "description": "Prüfe Rechte, Limits, Namensnennung und Speicherung. Entferne eine Quelle, um die Freigabe zurückzunehmen. Geänderte Konten oder Konfigurationen erfordern eine neue Prüfung."
+          "description": "Alle Anfragen an Dritte für Karten, Suche und Ortsdetails stoppen, egal was eingeschaltet ist. Dienste unter einer von dir eingetragenen Adresse bleiben in Betrieb, auch auf anderen Rechnern. Importe und Systemupdates sind unabhängig."
         }
       },
       "legal": {
@@ -8400,14 +8336,12 @@
     },
     "providerOrder": "OpenMapX prüft zuerst EmailLabs, dann Lettermint und zuletzt SMTP und verwendet den ersten eingerichteten Anbieter.",
     "checkProvider": "Einstellungen prüfen",
-    "tilesPrivacy": "Bei Freigabe erhält OpenFreeMap die IP-Adresse der Besucher und den Kartenausschnitt. Für Satellitenbilder gelten separate Einstellungen.",
+    "tilesPrivacy": "OpenFreeMap erhält die IP-Adresse der Besucher und den Kartenausschnitt. Für Satellitenbilder gelten separate Einstellungen.",
     "tilesAttribution": "Bei sichtbaren externen Kacheln nennt die Karte neben OpenStreetMap und OpenMapTiles auch den jeweiligen Anbieter.",
     "tilesGuide": "Kachelabdeckung, Datenschutz und Quellenangaben",
     "mapProvider": "Beim Laden der Seite: {provider, select, unavailable {Keine Vektorkarte verfügbar} selfhosted {Lokale Kacheln} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
     "mapFallback": "Außerhalb der Abdeckung: {provider, select, maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
     "mapReload": "Lade die Karte nach dem Speichern neu.",
-    "allowSources": "Erlauben",
-    "excludeSources": "Ausschließen (Standard)",
     "policyLimits": "Prüfe die Bedingungen jedes Anbieters und behalte erforderliche Quellenangaben bei. Auch ausgeschlossene Quellen bleiben aufgeführt. Die Einstellungen garantieren weder Nutzungsrechte noch die Sperrung aller externen Anfragen.",
     "policySources": "Quellen und Bedingungen",
     "policyGuide": "Leitfaden zur Datennutzung"
@@ -8834,8 +8768,8 @@
       "finishOnHost": "Auf dem Host <code>openmapx update finish</code> ausführen.",
       "returnTo": "Zu {release} zurückkehren",
       "revertBackup": "Dabei wird die Sicherung {backup} von vor der Aktualisierung wiederhergestellt.",
-      "revertConfirmation": "Die Datenbank kehrt zum Stand vom {createdAt} zurück. Spätere Änderungen gehen verloren. Alle müssen sich neu anmelden. Freigabelinks, Einladungen, Zugriffsrechte auf geteilte Listen und gespeicherte Anbietergenehmigungen werden gelöscht. Prüfe vorher die Umgebungsvariablen.",
-      "revertConfirmationNoTime": "Die Datenbank kehrt zum Stand der Sicherung {backup} zurück. Spätere Änderungen gehen verloren. Alle müssen sich neu anmelden. Freigabelinks, Einladungen, Zugriffsrechte auf geteilte Listen und gespeicherte Anbietergenehmigungen werden gelöscht. Prüfe vorher die Umgebungsvariablen.",
+      "revertConfirmation": "Die Datenbank kehrt zum Stand vom {createdAt} zurück. Spätere Änderungen gehen verloren. Alle müssen sich neu anmelden. Freigabelinks, Einladungen und Zugriffsrechte auf geteilte Listen werden gelöscht.",
+      "revertConfirmationNoTime": "Die Datenbank kehrt zum Stand der Sicherung {backup} zurück. Spätere Änderungen gehen verloren. Alle müssen sich neu anmelden. Freigabelinks, Einladungen und Zugriffsrechte auf geteilte Listen werden gelöscht.",
       "revertOnHost": "Führe <code>openmapx update revert</code> aus und bestätige die Rückfrage.",
       "revertEnvironmentTitle": ".env wurde geändert",
       "variablesAdded": "Hinzugefügt: {names}",

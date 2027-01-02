@@ -270,7 +270,6 @@ describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
       id: "geocoding-photon",
       config: {
         overpassChMode: "manual",
-        overpassChPlan: "paid-approved",
         overpassChKey: "private-sdk-key",
       },
     });

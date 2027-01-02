@@ -2,24 +2,28 @@ import { parsePrivacyNotice } from "@openmapx/core/legal";
 import type { PublicLegalConfig } from "@openmapx/core/server-api";
 import {
   getOsmQueryEngineState,
-  isControlledEngineUrl,
   resolvePlatformEndpoint,
 } from "@openmapx/core/utils/platform-endpoints";
+import { asksProvider, type IntegrationDataSource } from "@openmapx/integration-framework";
 import {
   type EngineIntegration,
   endpointKeys,
   engineUrlError,
   resolveEngine,
 } from "../utils/engine-endpoints";
-import { hasOwnedService } from "../utils/integration-http-policy";
-import { hostedSourceAllowed, providerActive, remoteQueryRecipient } from "./provider-access";
-import { localOrLink } from "./provider-policy";
+import { hasEnteredAddress, hasOwnedService } from "../utils/integration-http-policy";
+import { asksWithCurrentSettings } from "./integration-recipients";
+import { onlineAllowed, providerActive, sourceAllowed } from "./provider-access";
 
 interface Owner extends EngineIntegration {
   enabled: boolean;
   strings?: Record<string, Record<string, unknown>>;
   manifest: EngineIntegration["manifest"] & {
-    dataSources?: readonly { sourceId: string; endUserExposure?: string }[];
+    dataSources?: readonly Pick<
+      IntegrationDataSource,
+      "sourceId" | "endUserExposure" | "requests" | "requiredConfigKeys"
+    >[];
+    runtimeDataSources?: boolean;
   };
   resolvedServices?: Record<string, { enabled: boolean; url: string }>;
   disclosures?: readonly { type: string; localActive?: boolean }[];
@@ -61,93 +65,6 @@ const engineNames = new Map([
   ["otp", "OpenTripPlanner"],
 ]);
 
-// Reviewed acquisitions with fixed parameters, credits for an upstream's own
-// suppliers, and products with no outbound operation. Do not infer this from
-// personalData=false or server-only: a proxy can still send a route or query.
-const independentOfUser = new Set([
-  "uk-air-current-site-levels",
-  "nextbike",
-  "db-bike",
-  "gbfs",
-  "de-stadtteilauto",
-  "de-nw-bielefeld",
-  "de-nw-wuppertal",
-  "be-coopstroom",
-  "be-degage",
-  "de-nw-mobidrom-scooter",
-  "ourairports",
-  "timezone-boundary-builder",
-  "db-ris-maps",
-  "delfi-siri-et-rhein-ruhr",
-  "entur-live-situations",
-  "entur-geocoder-nsr",
-  "entur-geocoder-osm",
-  "entur-geocoder-kartverket-addresses",
-  "entur-geocoder-kartverket-place-names",
-  "entur-geocoder-custom-poi",
-  "osm-street-detail",
-  "gofs-registry",
-  "jsdelivr",
-  "github",
-  "mobilitydatabase",
-  "stadia-maps",
-  "yango",
-  "karhoo",
-  "open-meteo-marine-mfwam",
-  "open-meteo-marine-smoc",
-  "opentransportdata-ch-ojp-geometry-osm",
-  "opentransportdata-ch-gtfs-static",
-  "opentransportdata-ch-gtfs-sa",
-  "opentransportdata-ch-gtfs-rt",
-  "opentransportdata-ch-siri-sx",
-  "opentransportdata-ch-occupancy-forecast",
-  "opentransportdata-ch-go-realtime",
-  "opentransportdata-ch-go-siri-sx",
-  "opentransportdata-ch-master-data",
-]);
-
-// Credentials that are necessary for the actual operation (not merely a
-// health check). Never expose a configuration object or credential value.
-const required = new Map<string, string[]>([
-  ["db-ris-stations", ["clientId", "apiKey"]],
-  ["db-ris-routing", ["clientId", "apiKey"]],
-  ["openweathermap", ["apiKey"]],
-  ["flickr", ["apiKey"]],
-  ["mapillary", ["accessToken"]],
-  ["maptiler", ["apiKey"]],
-  ["openaq", ["openAqApiKey"]],
-  ["liteapi", ["liteApiKey"]],
-  ["mangrove-signer", ["signerClientId", "signerRedirectUri"]],
-  ["ca-taxi-montreal", ["caTaxiMontrealApiKey"]],
-  ["digitransit", ["digitransitApiKey"]],
-  ["mbta", ["apiKey"]],
-  ["tfl", ["apiKey"]],
-  ["transitland", ["apiKey"]],
-]);
-
-function configured(owner: Owner, sourceId: string) {
-  if (sourceId === "tomtom") return !!process.env.TOMTOM_TRAFFIC_KEY;
-  if (sourceId === "maptiler" && process.env.MAPTILER_API_KEY?.trim()) return true;
-  if (owner.id === "ride-gofs") {
-    const feeds = Array.isArray(owner.config.feeds) ? owner.config.feeds : [];
-    if (sourceId === "gofs") return owner.config.useUpstreamCatalog !== false || feeds.length > 0;
-    if (sourceId.startsWith("gofs-custom-")) {
-      const slot = Number(sourceId.slice(-1));
-      return (
-        !!owner.config[`gofsCustom${slot}ApiKey`] &&
-        feeds.some((feed) => feed?.credentialSlot === slot)
-      );
-    }
-  }
-  const keys =
-    owner.id === "overlay-weather" && sourceId === "openweathermap"
-      ? ["owmApiKey"]
-      : owner.id === "transit-opentransportdata-ch"
-        ? ["apiKey"]
-        : (required.get(sourceId) ?? []);
-  return keys.every((key) => typeof owner.config[key] === "string" && owner.config[key].trim());
-}
-
 type Snapshot = NonNullable<PublicLegalConfig["runtime"]>;
 
 export function privacyRecipients(
@@ -163,17 +80,17 @@ export function privacyRecipients(
 > {
   const recipients: Snapshot["recipients"] = [];
   const disabledNotices: Snapshot["disabledNotices"] = [];
-  const controlledEngines = new Set<string>();
+  const separateEngines = new Set<string>();
   const remoteQueryIntegrations: string[] = [];
   let separateLocalAi = false;
   // Elevation and OSM queries have their own endpoint selections, independent
   // of routing and place search integrations. Managed services take priority.
-  if (externalElevation) controlledEngines.add("Valhalla");
+  if (externalElevation) separateEngines.add("Valhalla");
   const osm = getOsmQueryEngineState();
   if (osm.selectionVerified && osm.dispatch && !osm.engines.length) {
     const engine = resolvePlatformEndpoint("overpass");
     if (engine?.source === "operator" && !engineUrlError(engine.url))
-      controlledEngines.add("Overpass");
+      separateEngines.add("Overpass");
   }
   for (const owner of owners) {
     if (!owner.enabled) {
@@ -189,7 +106,7 @@ export function privacyRecipients(
       continue;
     }
     if (hasSeparateLocalAi(owner)) separateLocalAi = true;
-    if (owner.isBuiltIn && owner.config.controlledEndpoint) {
+    if (owner.isBuiltIn) {
       for (const key of endpointKeys(owner).keys()) {
         const name = engineNames.get(key);
         if (!name) continue;
@@ -197,32 +114,37 @@ export function privacyRecipients(
         if (
           engine &&
           (engine.source === "setting" || engine.source === "operator") &&
-          isControlledEngineUrl(engine.url, owner.config.controlledEndpoint) &&
           !engineUrlError(engine.url)
         ) {
-          controlledEngines.add(name);
+          separateEngines.add(name);
         }
       }
     }
-    // A runtime catalogue describes suppliers. Its query recipient is the
-    // approved extension server. Static grants identify a single declared source.
-    const remote = owner.isBuiltIn ? undefined : remoteQueryRecipient(owner);
-    if (remote && !remote.sourceId) remoteQueryIntegrations.push(owner.id);
+    const ownService = !owner.isBuiltIn && hasOwnedService(owner);
+    // The suppliers of a runtime catalogue are credits. The recipient of the
+    // queries is the server the administrator entered for the extension.
+    if (
+      !owner.isBuiltIn &&
+      owner.manifest.runtimeDataSources &&
+      !ownService &&
+      hasEnteredAddress(owner) &&
+      onlineAllowed()
+    )
+      remoteQueryIntegrations.push(owner.id);
     const active = providerActive(owner.id);
     const sources = (owner.manifest.dataSources ?? [])
       .filter((source) => {
-        const id = source.sourceId;
         const exposure = source.endUserExposure;
         if (exposure === "build-time") return false;
         // An installed extension runs in the browser too. Server transport
         // restrictions, including local-only mode, cannot rule out these requests.
         if (!owner.isBuiltIn && (exposure === "direct" || exposure === "mixed")) return true;
+        if ((source.requests ?? "query") !== "query" || !asksProvider(source)) return false;
         // An extension can forward queries through its own service. Only
-        // the first hop is subject to this host's transport policy.
-        if (!owner.isBuiltIn && exposure === "proxied" && hasOwnedService(owner)) return true;
-        if (!owner.isBuiltIn) return remote?.sourceId === id;
-        if (!active || !hostedSourceAllowed(id, true)) return false;
-        return !localOrLink(owner, source) && !independentOfUser.has(id) && configured(owner, id);
+        // the first hop is subject to this host's settings.
+        if (ownService) return exposure === "proxied";
+        if (!owner.isBuiltIn && owner.manifest.runtimeDataSources) return false;
+        return active && sourceAllowed(source.sourceId) && asksWithCurrentSettings(owner, source);
       })
       .map((s) => s.sourceId);
     if (sources.length) recipients.push({ id: owner.id, sources });
@@ -230,7 +152,7 @@ export function privacyRecipients(
   return {
     recipients,
     disabledNotices,
-    ...(controlledEngines.size ? { controlledEngines: [...controlledEngines].sort() } : {}),
+    ...(separateEngines.size ? { controlledEngines: [...separateEngines].sort() } : {}),
     ...(separateLocalAi ? { separateLocalAi } : {}),
     ...(remoteQueryIntegrations.length ? { remoteQueryIntegrations } : {}),
   };

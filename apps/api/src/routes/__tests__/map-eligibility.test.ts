@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { satelliteIdentity } from "../../services/provider-policy";
 import { loadMapSettings } from "../../utils/map-settings.js";
 import { mapterhornRoute } from "../mapterhorn.js";
 import { maptilerRoute } from "../maptiler.js";
@@ -13,8 +12,6 @@ import { tilesRoute } from "../tiles.js";
 const settings = vi.hoisted(() => ({
   "dataUse.localQueriesOnly": false,
   "basemap.imagery": "off",
-  "dataUse.approvedSources": "",
-  "maptiler.satelliteProxyApproved": false,
 }));
 vi.mock("../../services/settings.js", () => ({
   resolveSettingValues: async () => settings,
@@ -25,7 +22,6 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   settings["dataUse.localQueriesOnly"] = false;
   settings["basemap.imagery"] = "off";
-  settings["maptiler.satelliteProxyApproved"] = false;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -59,11 +55,9 @@ it("refuses legacy URLs before dispatch or budget admission, even with credentia
   await app.close();
 });
 
-it("permits only the current signed-off product and drops a late response", async () => {
+it("permits only the selected product and drops a late response", async () => {
   const app = Fastify();
   settings["basemap.imagery"] = "maptiler";
-  settings["maptiler.satelliteProxyApproved"] = true;
-  settings["dataUse.approvedSources"] = satelliteIdentity("test-key").approval;
   await app.register(maptilerRoute, { budget: null });
   const { imagery } = await loadMapSettings();
   if (!imagery.available) throw new Error("Missing imagery");

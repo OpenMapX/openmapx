@@ -4209,6 +4209,7 @@
       "reviews": "Reviews",
       "routing": "Routing",
       "street-level-imagery": "Street-level imagery",
+      "tides": "Tides",
       "transit": "Transit",
       "weather": "Weather"
     }
@@ -7012,6 +7013,7 @@
     "domainAirQuality": "Air quality",
     "domainLandmarkModels": "Landmark models",
     "domainHazards": "Hazards",
+    "domainTides": "Tides",
     "domainGtfsCatalog": "GTFS catalogue",
     "statusHealthy": "Healthy",
     "statusUnhealthy": "Unhealthy",
@@ -7054,7 +7056,19 @@
     "bindingUnresolved": "unresolved",
     "window24h": "24h",
     "window7d": "7d",
-    "catalogActions": "More integration actions"
+    "catalogActions": "More integration actions",
+    "recipientsTitle": "Who receives requests",
+    "recipientsOn": "This integration is on and asks these services.",
+    "recipientsNone": "This integration is on, but asks none of these services.",
+    "recipientsOff": "This integration is off. Once you enable it, it asks these services.",
+    "recipientQuery": "Requests can contain what a visitor asks for, such as a position or a search text.",
+    "recipientFixed": "The same requests for everyone, such as a whole data feed. Nothing about visitors.",
+    "recipientUnconfigured": "Not asked yet: an option is off or a key is missing.",
+    "recipientExcluded": "Not asked: left out under Settings → Data use.",
+    "recipientNonCommercial": "The license allows non-commercial use only.",
+    "recipientUnclearTerms": "The terms of use are unclear or undocumented.",
+    "asks": "Asks {names}",
+    "asksMore": "Asks {names} and {count, plural, one {# more} other {# more}}"
   },
   "adminOverview": {
     "allSystemsOperational": "No open warnings",
@@ -7359,7 +7373,7 @@
     "expiredBackupCannotBeRestored": "Cannot restore an expired backup",
     "restoreBackup": "Restore instructions",
     "restoreBackupTitle": "Restore on the host",
-    "restoringOverwritesCurrentServiceData": "Restoring overwrites the selected services’ data. Changes since the backup are lost. Restoring the OpenMapX database also signs everyone out, ends link and list sharing, cancels invitations and clears stored provider approvals. Check environment overrides first.",
+    "restoringOverwritesCurrentServiceData": "Restoring overwrites the selected services’ data. Changes since the backup are lost. Restoring the OpenMapX database also signs everyone out, ends link and list sharing, and cancels invitations.",
     "restoreTarget": "Backup: <samp>{name}</samp>",
     "backupsPage": {
       "hostCommands": "Create, test, delete and prune local backups on the host with <code>openmapx backup</code>.",
@@ -7889,68 +7903,6 @@
     "noHealthResult": "No check result"
   },
   "adminSettings": {
-    "remoteCredential": {
-      "heading": "Proxy access for {extension} {version}",
-      "operations": "Review operations for {integration}",
-      "description": "The proxy checks the token. After saving or replacing it, review each operation under Approved source IDs.",
-      "addresses": "Private addresses: {addresses}",
-      "public": "Public HTTPS endpoint",
-      "input": "Proxy token",
-      "empty": "No token saved",
-      "stored": "Token saved",
-      "save": "Save token",
-      "replace": "Replace token",
-      "remove": "Remove token",
-      "confirm": "Confirm removal",
-      "cancel": "Cancel",
-      "clear": "Clear input",
-      "question": "Remove the token for {endpoint}? Remote reads will stop.",
-      "dirty": "Save or discard your settings changes before editing the token.",
-      "error": "Could not update the token. Review the latest settings and try again.",
-      "unreadable": "The vault cannot open the token. Check the secrets key or replace the token.",
-      "rejected": "The proxy rejected the token. Check the proxy and its credential.",
-      "destination": "The endpoint or a DNS address is outside the approved network.",
-      "connection": "Connection failed. Check the certificate, network and vault.",
-      "response": "The proxy did not return the expected data. Check for redirects or a sign-in page."
-    },
-    "providerCodes": "Review codes for environment overrides",
-    "codeHelp": "Use the current codes for the approved services in DATA_USE_APPROVED_SOURCES, separated by commas. A changed account or configuration needs a new review.",
-    "providerReview": {
-      "catalogue": "Waiting for an approved source catalogue",
-      "unsupported": "Operation unavailable for this integration",
-      "unavailable": "Could not verify access",
-      "stale": "Settings changed. Check again.",
-      "policy": "Restricted by data use settings",
-      "unqualified": "Unavailable pending verification",
-      "nonCommercial": "Requires eligible non-commercial use",
-      "unclear": "Requires acceptance of unclear terms",
-      "contact": "Check hosted primary, profile and contact",
-      "account": "Configure the paid account and mode",
-      "agreement": "Requires a proxy agreement and product selection",
-      "localOnly": "Suspended by Local queries",
-      "approval": "Review and approve this recipient",
-      "permitted": "Approved under saved settings",
-      "disabled": "Integration disabled"
-    },
-    "providerMode": {
-      "primary": "Primary provider.",
-      "manual": "On request.",
-      "coverage": "Outside confirmed coverage.",
-      "outage": "During an outage.",
-      "coverage-and-outage": "Coverage gaps and outages.",
-      "off": "Off."
-    },
-    "disclosure": {
-      "transitous": "Trip, stop and rental queries.",
-      "overpass-ch-geocoding": "Search text and location.",
-      "overpass-ch-routing": "Route points and travel mode. Coverage backup needs a verified gap on every eligible engine. OSRM cannot confirm its graph, so it blocks this backup for modes it serves.",
-      "overpass-ch-poi": "Search area and filters. Regol and Overpass cannot confirm active boundaries. Only primary and approved outage transfers are available.",
-      "maptiler-satellite": "Visible satellite tiles.",
-      "maptiler": "Place queries and location.",
-      "search-nlp-cloud": "Search text for interpretation."
-    },
-    "resumeReview": "Save other edits separately. Review the sources that may receive searches, coordinates or map requests when Local queries is off. Account, consent and usage restrictions still apply.",
-    "confirmResume": "Allow these sources to resume",
     "title": "Settings",
     "subtitle": "Operator configuration",
     "reload": "Reload",
@@ -8190,7 +8142,7 @@
       "basemap": {
         "provider": {
           "label": "Hosted vector basemap",
-          "description": "Local tiles take priority. Select OpenFreeMap and approve online access. A key alone never selects a provider.",
+          "description": "Local tiles take priority. With OpenFreeMap, visitors send their IP address and the area they view to OpenFreeMap for tiles and fonts.",
           "options": {
             "auto": "Local only (Auto)",
             "openfreemap": "OpenFreeMap",
@@ -8199,15 +8151,11 @@
         },
         "hostedFallback": {
           "label": "Use hosted tiles outside local coverage",
-          "description": "Tiles outside and crossing the local boundary go to the approved provider. Small regions can cause most tiles to be hosted."
-        },
-        "onlineApproved": {
-          "label": "Allow OpenFreeMap online maps",
-          "description": "OpenFreeMap receives the visitor’s IP address and viewed area for tiles and fonts. Reload the map after saving."
+          "description": "Tiles outside and crossing the local boundary come from OpenFreeMap when it is selected above. Small regions can cause most tiles to be hosted."
         },
         "imagery": {
           "label": "Satellite imagery",
-          "description": "Local imagery requires a configured archive. MapTiler requires written proxy permission.",
+          "description": "Local imagery requires a configured archive. MapTiler needs the API key. This server fetches the tiles for your visitors, so check that your MapTiler plan covers that.",
           "options": {
             "off": "Off",
             "operator": "Local imagery",
@@ -8218,11 +8166,7 @@
       "maptiler": {
         "apiKey": {
           "label": "MapTiler API key",
-          "description": "Server credential for approved use. A key does not grant proxy rights."
-        },
-        "satelliteProxyApproved": {
-          "label": "Written approval for the MapTiler satellite proxy",
-          "description": "Confirm that your agreement permits forwarding satellite requests. No shared cache."
+          "description": "Used for satellite imagery when it is set to MapTiler, and by MapTiler geocoding without a key of its own."
         }
       },
       "osmQuery": {
@@ -8238,23 +8182,15 @@
       "dataUse": {
         "allowNonCommercial": {
           "label": "Non-commercial sources",
-          "description": "Only enable for eligible non-commercial use. Approve the individual sources below."
+          "description": "On by default. Turn this off for a commercial deployment to leave out sources whose license forbids commercial use, such as Open-Meteo or RainViewer."
         },
         "allowGreyArea": {
           "label": "Unclear or undocumented terms",
-          "description": "Accept remaining uncertainty for individually approved sources. This cannot override prohibited uses or missing permissions."
+          "description": "On by default. Turn this off to leave out sources whose terms are unclear or undocumented."
         },
         "localQueriesOnly": {
           "label": "Local queries only",
-          "description": "Block third-party maps, searches and fallback. Operator-controlled services can be remote. Imports and system updates are separate. Turning this off resumes approved providers."
-        },
-        "remoteBindings": {
-          "label": "Remote extension operations",
-          "description": "Save the declaration first, then review each destination and purpose. After an update or configuration change, review and approve the new operations again."
-        },
-        "approvedSources": {
-          "label": "Approved source IDs",
-          "description": "Check permissions, limits, attribution and storage. Remove a source to withdraw approval. Review changes to accounts or configurations again."
+          "description": "Stop every request to third parties for maps, searches and place details, whatever is switched on. Engines at an address you entered stay in use, even remote ones. Imports and system updates are separate."
         }
       },
       "legal": {
@@ -8400,14 +8336,12 @@
     },
     "providerOrder": "OpenMapX uses the first configured provider, checking EmailLabs first, then Lettermint, then SMTP.",
     "checkProvider": "Check settings",
-    "tilesPrivacy": "When you approve OpenFreeMap, it receives the visitor’s IP address and the area viewed. Satellite imagery has separate settings.",
+    "tilesPrivacy": "OpenFreeMap receives the visitor’s IP address and the area viewed. Satellite imagery has separate settings.",
     "tilesAttribution": "The map credits the hosted provider alongside OpenStreetMap and OpenMapTiles when its tiles are visible.",
     "tilesGuide": "Tile coverage, privacy and attribution",
     "mapProvider": "At page load: {provider, select, unavailable {No vector basemap available} selfhosted {Local tiles} maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
     "mapFallback": "Outside coverage: {provider, select, maptiler {MapTiler} openfreemap {OpenFreeMap} other {{provider}}}",
     "mapReload": "Reload the map after saving.",
-    "allowSources": "Allow",
-    "excludeSources": "Exclude (default)",
     "policyLimits": "Check each supplier’s terms and keep required credits. Disclosures include excluded sources. These settings cannot certify licensing or block all external traffic.",
     "policySources": "Sources and terms",
     "policyGuide": "Data-use policy guide"
@@ -8834,8 +8768,8 @@
       "finishOnHost": "Run <code>openmapx update finish</code> on the host.",
       "returnTo": "Return to {release}",
       "revertBackup": "This restores the pre-update backup {backup}.",
-      "revertConfirmation": "The database returns to {createdAt}. Later changes are lost. Everyone must sign in again. Share links, invitations, shared list access and stored provider approvals are cleared. Check environment overrides first.",
-      "revertConfirmationNoTime": "The database returns to the state of the backup {backup}. Later changes are lost. Everyone must sign in again. Share links, invitations, shared list access and stored provider approvals are cleared. Check environment overrides first.",
+      "revertConfirmation": "The database returns to {createdAt}. Later changes are lost. Everyone must sign in again. Share links, invitations and shared list access are cleared.",
+      "revertConfirmationNoTime": "The database returns to the state of the backup {backup}. Later changes are lost. Everyone must sign in again. Share links, invitations and shared list access are cleared.",
       "revertOnHost": "Run <code>openmapx update revert</code> and confirm when it asks.",
       "revertEnvironmentTitle": ".env changed",
       "variablesAdded": "Added: {names}",

@@ -28,7 +28,7 @@ Schedule downtime. Check disk and inode space for Docker, data and state. Allow 
 
 :::warning[Protect data before updating]
 
-Keep the pre-update backup enabled. It covers **only the OpenMapX database**. Reverting discards later database changes, signs everyone out and [resets sharing and stored provider approvals](../administration/backup-and-restore.md#check-sharing-and-providers-after-recovery). Check provider overrides in `infra/docker/.env` before confirming a revert. Other volumes, including managed Dawarich history, stay as they are. [Create and verify an instance backup](../administration/backup-and-restore.md#creating-a-backup) for full recovery. Protect the current erasure journal and keys.
+Keep the pre-update backup enabled. It covers **only the OpenMapX database**. Reverting discards later database changes, signs everyone out and [resets sharing](../administration/backup-and-restore.md#check-sharing-and-providers-after-recovery). Other volumes, including managed Dawarich history, stay as they are. [Create and verify an instance backup](../administration/backup-and-restore.md#creating-a-backup) for full recovery. Protect the current erasure journal and keys.
 
 :::
 

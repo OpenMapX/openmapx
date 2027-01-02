@@ -4,7 +4,9 @@
   "author": "OpenMapX",
   "license": "MIT",
   "domains": ["data-source"],
-  "backend": { "routes": true },
+  "backend": {
+    "routes": true
+  },
   "quality": "built-in",
   "requires": [
     {
@@ -22,6 +24,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -55,6 +58,7 @@
       "providerCountry": "AT",
       "providerPrivacyUrl": "https://kumi.systems/en/legal/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

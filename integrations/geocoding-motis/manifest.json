@@ -33,7 +33,7 @@
       "transitousUrl": {
         "type": "string",
         "title": "Transitous endpoint URL",
-        "description": "Transitous instance for authorized hosted search when no local MOTIS is configured.",
+        "description": "Transitous instance for hosted search while transit uses Transitous instead of a local MOTIS.",
         "format": "url"
       }
     }
@@ -109,6 +109,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "-",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

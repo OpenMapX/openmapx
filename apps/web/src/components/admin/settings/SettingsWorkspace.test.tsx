@@ -288,57 +288,7 @@ it("distinguishes an unavailable map from a legacy hosted preference", async () 
   expect(screen.queryByRole("switch")).toBeNull();
 });
 
-it("submits only the reviewed account and leaves unqualified services unavailable", async () => {
-  const writes: unknown[] = [];
-  const settings = [
-    {
-      ...groups[0]?.settings[0],
-      group: "policy",
-      key: "dataUse.approvedSources",
-      value: "",
-      type: "string",
-      options: ["bright-sky", "met-norway"],
-      providerChoices: [
-        {
-          id: "bright-sky",
-          name: "Bright Sky",
-          code: "bright-sky.v1-example",
-          reason: "approval",
-          mode: "",
-        },
-        {
-          id: "met-norway",
-          name: "MET Norway",
-          code: "met-norway.v1-example",
-          reason: "unqualified",
-          mode: "",
-        },
-      ],
-    },
-  ];
-  vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
-    if (init?.method === "PATCH") writes.push(JSON.parse(String(init.body)));
-    return Response.json({
-      ...(init?.method === "PATCH" ? { ok: true } : {}),
-      groups: [{ id: "policy", label: "policy", settings }],
-    });
-  });
-  renderWorkspace("data-use");
-  const user = userEvent.setup();
-  await user.click(await screen.findByRole("combobox"));
-  expect(await screen.findByRole("option", { name: /MET Norway/ })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
-  await user.click(screen.getByRole("option", { name: /Bright Sky/ }));
-  await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: "Save changes" }));
-  await waitFor(() =>
-    expect(writes).toEqual([{ "dataUse.approvedSources": "bright-sky.v1-example" }]),
-  );
-});
-
-it("requires a review before allowing hosted queries again", async () => {
+it("allows external services again without a further confirmation", async () => {
   const writes: unknown[] = [];
   const settings = [
     {
@@ -347,7 +297,6 @@ it("requires a review before allowing hosted queries again", async () => {
       key: "dataUse.localQueriesOnly",
       value: true,
       type: "boolean",
-      options: ["bright-sky"],
     },
   ];
   vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
@@ -360,57 +309,6 @@ it("requires a review before allowing hosted queries again", async () => {
   renderWorkspace("data-use");
   const user = userEvent.setup();
   await user.click(await screen.findByRole("switch"));
-  expect(await screen.findByText(/bright-sky/)).toBeVisible();
-  const save = screen.getByRole("button", { name: "Save changes" });
-  expect(save).toBeDisabled();
-  await user.click(screen.getByRole("checkbox"));
-  expect(save).toBeEnabled();
-  await user.click(screen.getByRole("button", { name: "Discard" }));
-  await user.click(screen.getByRole("switch"));
-  expect(screen.getByRole("checkbox")).not.toBeChecked();
-  expect(save).toBeDisabled();
-  await user.click(screen.getByRole("checkbox"));
-  await user.click(save);
-  await waitFor(() =>
-    expect(writes).toEqual([
-      { "dataUse.localQueriesOnly": false, confirmHostedRecipients: ["bright-sky"] },
-    ]),
-  );
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(writes).toEqual([{ "dataUse.localQueriesOnly": false }]));
 });
-
-it.each([
-  ["en", "Unclear or undocumented terms", "Non-commercial sources", "Allow", "Exclude (default)"],
-  [
-    "de",
-    "Unklare oder undokumentierte Bedingungen",
-    "Quellen für nichtkommerzielle Nutzung",
-    "Erlauben",
-    "Ausschließen (Standard)",
-  ],
-] as const)(
-  "keeps the two source restrictions independent in %s",
-  async (locale, greyLabel, nonCommercialLabel, allow, exclude) => {
-    const settings = ["dataUse.allowGreyArea", "dataUse.allowNonCommercial"].map((key) => ({
-      group: "policy",
-      key,
-      label: key,
-      value: false,
-      type: "boolean",
-      secret: false,
-      source: "default",
-      envOverride: false,
-    }));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json({ groups: [{ id: "policy", label: "Policy", settings }] })),
-    );
-    renderWorkspace("data-use", locale);
-    const grey = await screen.findByRole("radiogroup", { name: greyLabel });
-    expect(within(grey).getByRole("radio", { name: exclude })).toBeChecked();
-    await userEvent.click(within(grey).getByRole("radio", { name: allow }));
-    expect(within(grey).getByRole("radio", { name: allow })).toBeChecked();
-    const commercial = screen.getByRole("radiogroup", { name: nonCommercialLabel });
-    expect(within(commercial).getByRole("radio", { name: exclude })).toBeChecked();
-    if (locale === "en") expect(screen.getByText("1 setting to save")).toBeVisible();
-  },
-);

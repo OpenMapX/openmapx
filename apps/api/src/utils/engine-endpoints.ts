@@ -1,7 +1,6 @@
 import { isIP } from "node:net";
 import { engineAddressClass } from "@openmapx/core/http/safe-download";
 import {
-  isControlledEngineUrl,
   isDemoEngineUrl,
   isPlatformEndpointId,
   providerHostname,
@@ -15,7 +14,6 @@ import {
 
 // Only literal LAN addresses can opt out of TLS. Never infer trust from a DNS suffix.
 export function engineUrlError(value: string): string | null {
-  if (isDemoEngineUrl(value)) return "Public demo engines are unavailable.";
   const url = URL.parse(value);
   if (!url || url.username || url.password || url.hostname.includes("*") || /[?#\\]/.test(value))
     return "Invalid engine endpoint. Remove URL credentials and use Endpoint authorization.";
@@ -106,11 +104,6 @@ export function resolveEngine(
   const local = service(id);
   if (local?.enabled) return { url: local.url, source: "service" as const };
   const url = integration.config.endpoint;
-  if (
-    (id === "brouter" || id === "otp") &&
-    (typeof url !== "string" || !isControlledEngineUrl(url, integration.config.controlledEndpoint))
-  )
-    return null;
   if (typeof url === "string" && url.trim()) return { url: url.trim(), source: "setting" as const };
   return null;
 }
@@ -138,14 +131,10 @@ export function requiredCredentials<T extends { key: string }>(
   integration: ActiveIntegration,
   credentials: T[],
 ) {
-  if (!integration.isBuiltIn) return credentials;
   return credentials.filter(({ key }) => {
     if (key === "endpointAuthorization") return false;
-    if (key === "overpassChKey")
-      return (
-        integration.config.overpassChMode === "primary" &&
-        integration.config.overpassChPlan === "paid-approved"
-      );
+    if (!integration.isBuiltIn) return true;
+    if (key === "overpassChKey") return integration.config.overpassChMode === "primary";
     if (key === "apiKey" && integration.id === "routing-valhalla") {
       // Inspect the selected URL before the runtime filters out keyless Stadia.
       const service = integration.resolvedServices?.valhalla;

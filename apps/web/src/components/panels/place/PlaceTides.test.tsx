@@ -27,10 +27,6 @@ const baseResponse: TidesResponse = {
   datum: "MLLW",
   units: "english",
   heightSource: "prediction",
-  provider: {
-    integrationId: "knowledge-tides-ioc",
-    sourceId: "ioc-sealevel-monitoring",
-  },
 };
 
 describe("PlaceTidesContent", () => {

@@ -15,6 +15,7 @@ const WIKIPEDIA_LANGUAGE_RE = /^[a-z]{2,12}(?:-[a-z0-9]{1,12})*$/i;
 
 export const wikipediaSource: KnowledgeProvider = {
   name: "wikipedia",
+  cardPhotos: true,
 
   async lookup(osmTags, lang?, context?) {
     const wiki = osmTags.wikipedia;

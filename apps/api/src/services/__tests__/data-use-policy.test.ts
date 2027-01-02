@@ -1,5 +1,3 @@
-import type { LoadedIntegration } from "@openmapx/integration-framework";
-import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The policy module pulls in the DB pool and the integration host at import
@@ -7,16 +5,21 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 // system_setting rows are made controllable so the gating resolvers can be
 // driven directly.
 type SettingRows = Array<{ key: string; value: unknown }>;
-type FakeSource = { sourceId: string; commercialUse?: string };
+type FakeSource = {
+  sourceId: string;
+  commercialUse?: string;
+  url?: string;
+  requests?: string;
+  requiredConfigKeys?: string[];
+};
 type FakeIntegration = { id: string; manifest: { dataSources?: FakeSource[] } };
 
-const { getAllIntegrationsMock, dbRowsMock, cached } = vi.hoisted(() => ({
-  cached: new Map<string, string>(),
+const { getAllIntegrationsMock, dbRowsMock } = vi.hoisted(() => ({
   getAllIntegrationsMock: vi.fn<() => FakeIntegration[]>(() => []),
   dbRowsMock: vi.fn<() => SettingRows | Promise<SettingRows>>(() => []),
 }));
 
-vi.mock("../../redis", () => ({ redis: { get: async (key: string) => cached.get(key) ?? null } }));
+vi.mock("../../redis", () => ({ redis: null }));
 vi.mock("../../db", () => ({
   db: { select: () => ({ from: () => ({ where: () => Promise.resolve(dbRowsMock()) }) }) },
 }));
@@ -26,11 +29,9 @@ vi.mock("../../integration-host.js", () => ({
 }));
 
 const {
-  providerSettingsPreview,
   getRoadConditionsPolicySnapshot,
   filterGatedSources,
   getGatedSourceIds,
-  getGatedRequestIds,
   getProviderSourceExclusions,
   getGatedSourceIdsSync,
   getGatedIntegrationIds,
@@ -46,353 +47,181 @@ beforeEach(() => {
   // from "unset" (empty string reads as undefined); tests opt in via stubEnv.
   vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "");
   vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "");
-  vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
+  vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "");
   invalidateDataUsePolicy();
   getAllIntegrationsMock.mockReturnValue([]);
   dbRowsMock.mockReturnValue([]);
 });
 
-it("reports effective feed permission separately from a saved approval", async () => {
-  const integration = {
-    id: "bike-sharing",
-    enabled: true,
-    manifest: { dataSources: [{ sourceId: "nextbike", commercialUse: "unknown" }] },
-  };
-  getAllIntegrationsMock.mockReturnValue([integration]);
-  const approved = providerSettingsPreview({}).choices[0]?.code;
-  const settings = { "dataUse.approvedSources": approved, "dataUse.allowGreyArea": true };
+/** Runs `body` with the policy bound to the request check, as the application does. */
+async function withRequestCheck(
+  body: (
+    allow: (owner: FakeIntegration, url: string, managed?: boolean) => boolean,
+  ) => Promise<void>,
+) {
   const { bindProviderAccess } = await import("../data-use-policy");
   const { allowProviderRequest } = await import("../provider-access");
   const unbind = bindProviderAccess();
   try {
-    for (const localOnly of [false, true]) {
-      const values = { ...settings, "dataUse.localQueriesOnly": localOnly };
-      dbRowsMock.mockReturnValue(Object.entries(values).map(([key, value]) => ({ key, value })));
-      const preview = providerSettingsPreview(values);
-      await refreshDataUsePolicy();
-      const dispatch = allowProviderRequest(
-        integration.id,
-        new URL("https://maps.nextbike.net/maps/nextbike-live.json"),
-        integration.manifest.dataSources,
-        false,
-        { method: "GET" },
-      );
-      expect(dispatch).toBe(!localOnly);
-      expect(preview.choices[0]?.effective).toBe(dispatch);
-      expect(preview.recipients).toContain("nextbike");
-    }
+    await body((owner, url, managed = false) =>
+      allowProviderRequest(owner.id, new URL(url), owner.manifest.dataSources ?? [], managed),
+    );
   } finally {
     unbind();
   }
+}
+
+it("lets an enabled integration reach any address without a review", async () => {
+  const owners = [true, false].map((isBuiltIn) => ({
+    id: isBuiltIn ? "built-in" : "installed",
+    isBuiltIn,
+    enabled: true,
+    manifest: { dataSources: [{ sourceId: "api", url: "https://api.example.org" }] },
+  }));
+  getAllIntegrationsMock.mockReturnValue(owners);
+  await withRequestCheck(async (allow) => {
+    await refreshDataUsePolicy();
+    for (const owner of owners) {
+      expect(allow(owner, "https://api.example.org/points/38.9,-77.0?q=M%C3%BCnster")).toBe(true);
+      expect(allow(owner, "https://tiles.other.example/1/2/3.png")).toBe(true);
+    }
+    expect((await getGatedIntegrationIds()).size).toBe(0);
+  });
 });
 
-it("lets a supplier follow the approval of the service that returns its data", async () => {
-  const owner = {
-    id: "geocoding-entur",
+it("stops everything but the instance's own services with Local queries only", async () => {
+  const provider = {
+    id: "weather",
     isBuiltIn: true,
+    enabled: true,
+    manifest: { dataSources: [{ sourceId: "remote-weather" }] },
+  };
+  const engine = {
+    id: "routing",
+    isBuiltIn: true,
+    enabled: true,
+    manifest: { dataSources: [{ sourceId: "engine", requests: "none" }] },
+  };
+  const links = {
+    id: "links",
+    isBuiltIn: true,
+    enabled: true,
+    manifest: { dataSources: [{ sourceId: "shop", endUserExposure: "direct" }] },
+  };
+  getAllIntegrationsMock.mockReturnValue([provider, engine, links]);
+  dbRowsMock.mockReturnValue([{ key: "dataUse.localQueriesOnly", value: true }]);
+  await withRequestCheck(async (allow) => {
+    await refreshDataUsePolicy();
+    expect(allow(provider, "https://weather.example")).toBe(false);
+    expect(allow(engine, "http://valhalla:8002/route", true)).toBe(true);
+    expect(await getGatedIntegrationIds()).toEqual(new Set(["weather"]));
+    expect(await getProviderSourceExclusions()).toEqual(new Set(["remote-weather"]));
+    // What was stored before stays visible.
+    expect((await getGatedSourceIds()).size).toBe(0);
+  });
+});
+
+it("leaves out the hosts of a source whose licence the administrator excluded", async () => {
+  const owner = {
+    id: "overlay",
     enabled: true,
     manifest: {
       dataSources: [
-        { sourceId: "entur-geocoder", commercialUse: "yes" },
-        { sourceId: "entur-geocoder-nsr", commercialUse: "yes" },
-        { sourceId: "entur-geocoder-osm", commercialUse: "yes" },
+        { sourceId: "radar", commercialUse: "no", url: "https://www.radar.example" },
+        {
+          sourceId: "satellite",
+          commercialUse: "yes",
+          url: "https://satellite.example",
+          apiHosts: ["tiles.example"],
+        },
       ],
     },
   };
   getAllIntegrationsMock.mockReturnValue([owner]);
-  const { choices } = providerSettingsPreview({});
-  expect(choices.map(({ id }) => id)).toEqual(["entur-geocoder"]);
-  dbRowsMock.mockReturnValue([{ key: "dataUse.localQueriesOnly", value: false }]);
-  await refreshDataUsePolicy();
-  expect([...(await getProviderSourceExclusions())].sort()).toEqual([
-    "entur-geocoder",
-    "entur-geocoder-nsr",
-    "entur-geocoder-osm",
-  ]);
-  dbRowsMock.mockReturnValue([
-    { key: "dataUse.localQueriesOnly", value: false },
-    { key: "dataUse.approvedSources", value: choices[0]?.code },
-  ]);
-  invalidateDataUsePolicy();
-  await refreshDataUsePolicy();
-  expect((await getProviderSourceExclusions()).size).toBe(0);
-  expect((await getGatedIntegrationIds()).size).toBe(0);
-});
-
-it("does not offer an unreviewed host as an effective recipient", async () => {
-  const owner = {
-    id: "unknown-client",
-    isBuiltIn: true,
-    enabled: true,
-    manifest: {
-      dataSources: [{ sourceId: "unknown", commercialUse: "yes", url: "https://example.org" }],
-    },
-  };
-  getAllIntegrationsMock.mockReturnValue([owner]);
-  const approval = providerSettingsPreview({}).choices[0]?.code;
-  const preview = providerSettingsPreview({
-    "dataUse.approvedSources": approval,
-    "dataUse.localQueriesOnly": false,
+  dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: false }]);
+  await withRequestCheck(async (allow) => {
+    await refreshDataUsePolicy();
+    expect(allow(owner, "https://api.radar.example/maps.json")).toBe(false);
+    expect(allow(owner, "https://notradar.example/maps.json")).toBe(true);
+    expect(allow(owner, "https://a.tiles.example/1/2/3")).toBe(true);
   });
-  expect(preview.choices[0]).toMatchObject({ effective: false, effectiveReason: "unsupported" });
-  expect(preview.recipients).toEqual([]);
-  dbRowsMock.mockReturnValue([
-    { key: "dataUse.localQueriesOnly", value: false },
-    { key: "dataUse.approvedSources", value: approval },
-  ]);
-  await refreshDataUsePolicy();
-  expect(await getGatedIntegrationIds()).toContain(owner.id);
-  expect(await getGatedRequestIds()).toContain("unknown");
-  expect(await getProviderSourceExclusions()).toContain("unknown");
-  expect(await getGatedSourceIds()).not.toContain("unknown");
 });
 
-it("allows managed service results only from publishers permitted by the licence policy", async () => {
+it("refuses outside requests while the settings cannot be read", async () => {
+  const owner = { id: "weather", enabled: true, manifest: { dataSources: [{ sourceId: "a" }] } };
+  getAllIntegrationsMock.mockReturnValue([owner]);
+  await withRequestCheck(async (allow) => {
+    await refreshDataUsePolicy();
+    expect(allow(owner, "https://weather.example")).toBe(true);
+    dbRowsMock.mockRejectedValue(new Error("settings unavailable"));
+    await refreshDataUsePolicy();
+    expect(allow(owner, "https://weather.example")).toBe(false);
+    expect(allow(owner, "http://engine:8002", true)).toBe(true);
+  });
+});
+
+it("lets an extension's own service answer, whatever it credits", async () => {
+  const { integrationHttpPolicy } = await import("../../utils/integration-http-policy");
   const owner = {
     id: "local-service",
-    resolvedServices: {
-      ingest: { serviceId: "ingest", url: "http://ingest:3001", enabled: true },
-    },
     isBuiltIn: false,
     enabled: true,
+    config: {},
     manifest: {
-      runtimeDataSources: true,
       dataSources: [
         { sourceId: "allowed", commercialUse: "yes" },
         { sourceId: "restricted", commercialUse: "no" },
       ],
     },
   };
+  integrationHttpPolicy(
+    owner as unknown as Parameters<typeof integrationHttpPolicy>[0],
+    new Map([["ingest", { serviceId: "ingest", url: "http://ingest:3001", enabled: true }]]),
+    {},
+    { extensionId: "pack", serviceExtensionId: () => "pack" },
+  );
   getAllIntegrationsMock.mockReturnValue([owner]);
-  dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: false }]);
-  expect(await getProviderSourceExclusions()).toEqual(new Set(["restricted"]));
-  expect(await getGatedRequestIds()).toEqual(new Set(["allowed", "restricted"]));
-});
-
-function runtimeCatalogue(ingestEnabled: boolean) {
-  const id = "catalogue";
-  return {
-    id,
-    directory: "/installed/catalogue",
-    isBuiltIn: false,
-    enabled: true,
-    config: { endpoint: "https://sites.example.org" },
-    resolvedServices: {
-      ingest: { serviceId: "ingest", url: "http://ingest:3001", enabled: ingestEnabled },
-    },
-    manifest: {
-      id,
-      domains: ["charging-sites"],
-      runtimeDataSources: true,
-      configSchema: { properties: { endpoint: { format: "url" } } },
-      dataSources: [
-        {
-          sourceId: "publisher",
-          name: "Publisher",
-          url: "https://publisher.example.org",
-          providerCountry: "DE",
-          providerPrivacyUrl: "https://publisher.example.org/privacy",
-          commercialUse: "yes",
-          licensing: licensingFromDeclaration("CC0-1.0"),
-        },
-      ],
-    },
-    providers: new Map(),
-    strings: {},
-    loadState: "loaded",
-    shutdownHandlers: [],
-  } satisfies LoadedIntegration;
-}
-
-it("keeps runtime publishers excluded without a verified service or policy", async () => {
-  const owner = runtimeCatalogue(false);
-  getAllIntegrationsMock.mockReturnValue([owner]);
-  expect(await getProviderSourceExclusions()).toContain("publisher");
-  owner.resolvedServices.ingest.enabled = true;
-  await refreshDataUsePolicy();
-  expect(await getProviderSourceExclusions()).not.toContain("publisher");
-  dbRowsMock.mockRejectedValue(new Error("settings unavailable"));
-  await refreshDataUsePolicy();
-  expect(await getProviderSourceExclusions()).toContain("publisher");
-  expect(await getGatedRequestIds()).toContain("publisher");
-});
-
-describe("remote catalogue with a local service also enabled", () => {
-  const installation = { extensionId: "sites", integrationId: "catalogue", version: "1.0.0" };
-  let owner: ReturnType<typeof runtimeCatalogue>;
-  beforeEach(async () => {
-    const { setVerifiedIntegrationFiles } = await import("../../integration-files");
-    const { bindProviderAccess } = await import("../data-use-policy");
-    const { captureRemoteOwner, setRemoteOwnerResolver } = await import("../installed-remote");
-    vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "");
-    owner = runtimeCatalogue(true);
-    getAllIntegrationsMock.mockReturnValue([owner]);
-    const files = [{ path: "manifest.json", sha256: "a".repeat(64) }];
-    setVerifiedIntegrationFiles(["/installed"], new Map([[owner.directory, files]]));
-    setRemoteOwnerResolver(() => ({ version: installation.version, revision: "install-1" }));
-    captureRemoteOwner(owner, installation.extensionId);
-    const unbind = bindProviderAccess();
-    return () => {
-      unbind();
-      setRemoteOwnerResolver(undefined);
-      setVerifiedIntegrationFiles([], new Map());
-    };
-  });
-
-  const configure = async (path: string | null, allowDiscovery = true) => {
-    const operations = [
-      { purpose: "discover", path: "/sources", query: {} },
-      { purpose: "query", path, query: {} },
-    ];
-    const bindings = path
-      ? [{ ...installation, schemaVersion: 1, setting: "endpoint", operations }]
-      : [];
-    const approvals = providerSettingsPreview({ "dataUse.remoteBindings": bindings })
-      .choices.filter(({ id }) => allowDiscovery || id.endsWith(".query"))
-      .map(({ code }) => code);
-    dbRowsMock.mockReturnValue([
-      { key: "dataUse.remoteBindings", value: bindings },
-      { key: "dataUse.approvedSources", value: approvals.join(",") },
-    ]);
-    await refreshDataUsePolicy();
-  };
-  const discover = async () => {
-    const { acceptRemoteCatalogue, completeDiscovery } = await import("../provider-access");
-    completeDiscovery(owner, new URL("/sources", owner.config.endpoint));
-    expect(acceptRemoteCatalogue(owner)).toBe(true);
-    await refreshDataUsePolicy();
-  };
-
-  it("excludes unverified or revoked publishers and recovers after a settings outage", async () => {
-    const { providerNamespace } = await import("../provider-access");
-    await configure("/sites");
-    expect(await getProviderSourceExclusions()).toContain("publisher");
-    await discover();
-    expect(await getProviderSourceExclusions()).not.toContain("publisher");
-    await configure("/sites", false);
-    expect(await getProviderSourceExclusions()).toContain("publisher");
-    await configure(null);
-    expect(await getProviderSourceExclusions()).toContain("publisher");
-    await configure("/sites");
-    expect(await getProviderSourceExclusions()).not.toContain("publisher");
-    dbRowsMock.mockRejectedValueOnce(new Error("settings unavailable"));
-    await refreshDataUsePolicy();
-    expect(await getProviderSourceExclusions()).toContain("publisher");
-    expect(providerNamespace()).toBe("closed:");
-    await refreshDataUsePolicy();
-    expect(await getProviderSourceExclusions()).not.toContain("publisher");
-  });
-
-  it("drops a cached empty search after rediscovering the same publishers for a changed binding", async ({
-    onTestFinished,
-  }) => {
-    const { createCacheClient } = await import("../../integration-clients");
-    const { cacheInvalidation } = await import("../cache-invalidation");
-    const { providerNamespace } = await import("../provider-access");
-    const writer = vi
-      .spyOn(cacheInvalidation, "writeIfCurrent")
-      .mockImplementation(async (key, value) => {
-        cached.set(key, value);
-      });
-    onTestFinished(() => {
-      writer.mockRestore();
-      cached.clear();
-    });
-
-    await configure("/sites");
-    await discover();
-    expect(await getProviderSourceExclusions()).not.toContain("publisher");
-    await configure("/nearby");
-    expect(await getProviderSourceExclusions()).toContain("publisher");
-    const waiting = providerNamespace();
-    const cache = createCacheClient("charging");
-    const search = () =>
-      cache.withCache("nearby", 60, async () =>
-        (await getProviderSourceExclusions()).has("publisher") ? [] : ["charger"],
-      );
-    expect(await search()).toEqual([]);
-    expect(await cache.get("nearby")).toEqual([]);
-    await discover();
-    expect(await getProviderSourceExclusions()).not.toContain("publisher");
-    expect(await getGatedRequestIds()).toContain("publisher");
-    expect(await search()).toEqual(["charger"]);
-    expect(providerNamespace()).not.toBe(waiting);
-  });
-});
-
-it("isolates credentials between the two consumers of a shared weather source", async () => {
-  const sources = [{ sourceId: "openweathermap", commercialUse: "yes" }];
-  const owners = [
-    {
-      id: "weather-openweathermap",
-      enabled: true,
-      isBuiltIn: true,
-      config: { apiKey: "weather-key" },
-      manifest: { dataSources: sources },
-    },
-    {
-      id: "overlay-weather",
-      enabled: true,
-      isBuiltIn: true,
-      config: { owmApiKey: "" },
-      manifest: { dataSources: sources },
-    },
-  ];
-  getAllIntegrationsMock.mockReturnValue(owners);
-  const approved = providerSettingsPreview({}).choices[0]?.code;
   dbRowsMock.mockReturnValue([
-    { key: "dataUse.approvedSources", value: approved },
-    { key: "dataUse.localQueriesOnly", value: false },
+    { key: "dataUse.allowNonCommercial", value: false },
+    { key: "dataUse.localQueriesOnly", value: true },
   ]);
+  expect(await getProviderSourceExclusions()).toEqual(new Set(["restricted"]));
+  expect((await getGatedIntegrationIds()).size).toBe(0);
+});
+
+it("skips an integration until the settings its sources need have a value", async () => {
+  const source = (key: string) => ({ sourceId: "shared", requiredConfigKeys: [key] });
+  const weather = {
+    id: "weather-openweathermap",
+    enabled: true,
+    config: { apiKey: "weather-key" },
+    manifest: { dataSources: [source("apiKey")] },
+  };
+  const overlay = {
+    id: "overlay-weather",
+    enabled: true,
+    config: { owmApiKey: " " },
+    manifest: { dataSources: [source("owmApiKey")] },
+  };
+  getAllIntegrationsMock.mockReturnValue([weather, overlay]);
   await refreshDataUsePolicy();
   expect(await getGatedIntegrationIds()).toEqual(new Set(["overlay-weather"]));
-  expect(await getGatedRequestIds()).not.toContain("openweathermap");
-});
-
-it("keeps an unconfigured account inactive in both Admin and the transport", async () => {
-  const owner = {
-    id: "photos-flickr",
-    enabled: true,
-    config: { apiKey: "" },
-    manifest: { dataSources: [{ sourceId: "flickr", commercialUse: "yes" }] },
-  };
-  getAllIntegrationsMock.mockReturnValue([owner]);
-  const { bindProviderAccess } = await import("../data-use-policy");
-  const { allowProviderRequest } = await import("../provider-access");
-  const unbind = bindProviderAccess();
-  try {
-    for (const key of ["", "fixture-key"]) {
-      owner.config.apiKey = key;
-      const values = {
-        "dataUse.approvedSources": providerSettingsPreview({}).choices[0]?.code,
-        "dataUse.localQueriesOnly": false,
-      };
-      dbRowsMock.mockReturnValue(Object.entries(values).map(([key, value]) => ({ key, value })));
-      await refreshDataUsePolicy();
-      const preview = providerSettingsPreview(values);
-      const request = (path: string) =>
-        allowProviderRequest(
-          owner.id,
-          new URL(`https://api.flickr.com${path}`),
-          owner.manifest.dataSources,
-          false,
-        );
-      expect(preview.choices[0]?.effectiveReason).toBe(key ? "permitted" : "account");
-      expect(preview.recipients.includes("flickr")).toBe(!!key);
-      expect((await getGatedIntegrationIds()).has(owner.id)).toBe(!key);
-      expect((await getGatedRequestIds()).has("flickr")).toBe(!key);
-      expect(request("/services/rest/")).toBe(!!key);
-      expect(request("/services/upload/")).toBe(false);
-    }
-  } finally {
-    unbind();
+  // The key of one integration still opens the source they share.
+  expect((await getProviderSourceExclusions()).size).toBe(0);
+  for (const unset of ["", "off", false, []]) {
+    weather.config.apiKey = unset as string;
+    await refreshDataUsePolicy();
+    expect(await getGatedIntegrationIds()).toEqual(
+      new Set(["weather-openweathermap", "overlay-weather"]),
+    );
   }
+  expect(await getProviderSourceExclusions()).toEqual(new Set(["shared"]));
 });
 
 describe("getDataUsePolicy", () => {
   it("changes cache identity on account or origin rotation and closes immediately on invalidation", async () => {
     const { bindProviderAccess } = await import("../data-use-policy.js");
-    const { providerNamespace, hostedSourceAllowed } = await import("../provider-access.js");
+    const { providerNamespace, sourceAllowed } = await import("../provider-access.js");
     const entry = {
       id: "provider",
       enabled: true,
@@ -413,28 +242,25 @@ describe("getDataUsePolicy", () => {
       entry.resolvedServices.engine.url = "http://engine-b";
       await refreshDataUsePolicy();
       expect(providerNamespace()).not.toBe(rotated);
-      expect(hostedSourceAllowed("sample")).toBe(true);
+      expect(sourceAllowed("sample")).toBe(true);
       invalidateDataUsePolicy();
-      expect(hostedSourceAllowed("sample")).toBe(false);
+      expect(sourceAllowed("sample")).toBe(false);
     } finally {
       dispose();
     }
   });
-  it("defaults to excluding both when nothing is configured", async () => {
-    expect(await getDataUsePolicy()).toMatchObject({
-      allowNonCommercial: false,
-      allowGreyArea: false,
-    });
+  it("allows both when nothing is configured", async () => {
+    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: true, allowGreyArea: true });
   });
 
   it("an env var overrides the default", async () => {
     vi.stubEnv("DATA_USE_ALLOW_NON_COMMERCIAL", "false");
-    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: false, allowGreyArea: false });
+    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: false, allowGreyArea: true });
   });
 
   it("falls back to the system_setting row when no env var pins the key", async () => {
     dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: false }]);
-    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: false, allowGreyArea: false });
+    expect(await getDataUsePolicy()).toEqual({ allowNonCommercial: true, allowGreyArea: false });
   });
 
   it("an env var wins over the DB row for the same key", async () => {
@@ -468,47 +294,53 @@ describe("getDataUsePolicy", () => {
   });
 });
 
-it("binds TomTom approval to both the configured endpoint and traffic account", () => {
+it("keeps local data visible while its provider may not be asked", async () => {
   getAllIntegrationsMock.mockReturnValue([
     {
-      id: "overlay-traffic-tomtom",
-      manifest: { dataSources: [{ sourceId: "tomtom", commercialUse: "yes" }] },
+      id: "search-notable-places",
+      manifest: { dataSources: [{ sourceId: "wikidata", requests: "none" }] },
     },
+    { id: "knowledge-wikidata", manifest: { dataSources: [{ sourceId: "wikidata" }] } },
   ]);
-  const code = () => providerSettingsPreview({}).choices[0]?.code;
-  vi.stubEnv("TOMTOM_TRAFFIC_KEY", "old-account");
-  const original = code();
-  vi.stubEnv("TOMTOM_TRAFFIC_KEY", "new-account");
-  const changed = code();
-  expect(changed).not.toBe(original);
-  vi.stubEnv("TOMTOM_TRAFFIC_URL", "https://traffic.example");
-  expect(code()).not.toBe(changed);
-});
-
-it("keeps local data visible while gating hosted capabilities and road acquisitions", async () => {
-  const dataSources = [{ sourceId: "wikidata", commercialUse: "yes" }];
-  getAllIntegrationsMock.mockReturnValue([
-    { id: "search-notable-places", manifest: { dataSources } },
-    { id: "knowledge-wikidata", manifest: { dataSources } },
-  ]);
-  expect(await getGatedSourceIds()).toEqual(new Set());
-  expect(await getGatedRequestIds()).toEqual(new Set(["wikidata"]));
-  expect(await getGatedIntegrationIds()).toEqual(new Set(["knowledge-wikidata"]));
   const before = await getRoadConditionsPolicySnapshot();
-  expect(before.disallowedSourceIds).toEqual(["wikidata"]);
+  expect(before.disallowedSourceIds).toEqual([]);
   expect(before).not.toHaveProperty("disallowedDataSourceIds");
-  expect(await getRoadConditionsPolicySnapshot(true)).toMatchObject({
-    revision: before.revision,
+  vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "true");
+  await refreshDataUsePolicy();
+  expect(await getGatedSourceIds()).toEqual(new Set());
+  expect(await getGatedIntegrationIds()).toEqual(new Set(["knowledge-wikidata"]));
+  const after = await getRoadConditionsPolicySnapshot(true);
+  expect(after).toMatchObject({
     disallowedSourceIds: ["wikidata"],
     disallowedDataSourceIds: [],
   });
-  vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
-  await refreshDataUsePolicy();
-  expect(await getGatedIntegrationIds()).toEqual(new Set());
-  expect((await getRoadConditionsPolicySnapshot()).revision).not.toBe(before.revision);
-  vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "true");
-  await refreshDataUsePolicy();
-  expect((await getRoadConditionsPolicySnapshot()).disallowedSourceIds).toEqual(["wikidata"]);
+  expect(after.revision).not.toBe(before.revision);
+});
+
+describe("the background refresh", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("keeps the settings readable while the next read is on its way", async () => {
+    const { bindProviderAccess, startDataUsePolicyRefresh, stopDataUsePolicyRefresh } =
+      await import("../data-use-policy");
+    const { providerPolicyReady } = await import("../provider-access");
+    vi.useFakeTimers();
+    const unbind = bindProviderAccess();
+    try {
+      await startDataUsePolicyRefresh();
+      // Each read takes two seconds from here on.
+      dbRowsMock.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve([]), 2_000)),
+      );
+      for (let second = 0; second < 90; second++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(providerPolicyReady(), `after ${second + 1} s`).toBe(true);
+      }
+    } finally {
+      stopDataUsePolicyRefresh();
+      unbind();
+    }
+  });
 });
 
 describe("getGatedSourceIds", () => {
@@ -521,12 +353,6 @@ describe("getGatedSourceIds", () => {
       },
       { id: "i-ok", manifest: { dataSources: [{ sourceId: "ok-src", commercialUse: "yes" }] } },
     ]);
-    vi.stubEnv(
-      "DATA_USE_APPROVED_SOURCES",
-      providerSettingsPreview({})
-        .choices.map((c) => c.code)
-        .join(","),
-    );
   });
 
   it("gates nothing when the policy permits both", async () => {
@@ -579,12 +405,6 @@ describe("getGatedIntegrationIds", () => {
       { id: "none", manifest: { dataSources: [{ sourceId: "e", commercialUse: "yes" }] } },
       { id: "empty", manifest: { dataSources: [] } },
     ]);
-    vi.stubEnv(
-      "DATA_USE_APPROVED_SOURCES",
-      providerSettingsPreview({})
-        .choices.map((c) => c.code)
-        .join(","),
-    );
     expect([...(await getGatedIntegrationIds())]).toEqual(["fully"]);
   });
 
@@ -593,12 +413,6 @@ describe("getGatedIntegrationIds", () => {
     getAllIntegrationsMock.mockReturnValue([
       { id: "x", manifest: { dataSources: [{ sourceId: "a", commercialUse: "no" }] } },
     ]);
-    vi.stubEnv(
-      "DATA_USE_APPROVED_SOURCES",
-      providerSettingsPreview({})
-        .choices.map((c) => c.code)
-        .join(","),
-    );
     expect((await getGatedIntegrationIds()).size).toBe(0);
   });
 });
@@ -606,22 +420,16 @@ describe("getGatedIntegrationIds", () => {
 describe("reusing a derived policy", () => {
   const grey = { sourceId: "grey", commercialUse: "unknown" };
   const denied = { sourceId: "denied", commercialUse: "no" };
-
-  it("closes a source whose approval is withdrawn", async () => {
-    getAllIntegrationsMock.mockReturnValue([{ id: "a", manifest: { dataSources: [grey] } }]);
-    vi.stubEnv("DATA_USE_ALLOW_GREY_AREA", "true");
-    vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
-    expect(await getGatedSourceIds()).toEqual(new Set());
-    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
-    await refreshDataUsePolicy();
-    expect(await getGatedSourceIds()).toEqual(new Set(["grey"]));
-  });
+  const excluded = [
+    { key: "dataUse.allowGreyArea", value: false },
+    { key: "dataUse.allowNonCommercial", value: false },
+  ];
 
   it("keeps the derived sets while a refresh reads the same settings and registry", async () => {
     getAllIntegrationsMock.mockReturnValue([{ id: "a", manifest: { dataSources: [grey] } }]);
+    dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: false }]);
     const first = await getGatedSourceIds();
     dbRowsMock.mockClear();
-    dbRowsMock.mockReturnValue([{ key: "dataUse.allowGreyArea", value: false }]);
     await refreshDataUsePolicy();
     expect(dbRowsMock).toHaveBeenCalled();
     expect(await getGatedSourceIds()).toBe(first);
@@ -657,7 +465,7 @@ describe("reusing a derived policy", () => {
   ])("derives the sets again after %s", async (_change, apply, expected) => {
     const owner: FakeIntegration = { id: "a", manifest: { dataSources: [grey] } };
     getAllIntegrationsMock.mockReturnValue([owner]);
-    vi.stubEnv("DATA_USE_APPROVED_SOURCES", providerSettingsPreview({}).choices[0]?.code);
+    dbRowsMock.mockReturnValue(excluded);
     expect(await getGatedSourceIds()).toEqual(new Set(["grey"]));
     apply(owner);
     await refreshDataUsePolicy();
@@ -690,12 +498,6 @@ describe("synchronous gated getters (preSerialization hook path)", () => {
     getAllIntegrationsMock.mockReturnValue([
       { id: "i-nc", manifest: { dataSources: [{ sourceId: "nc-src", commercialUse: "no" }] } },
     ]);
-    vi.stubEnv(
-      "DATA_USE_APPROVED_SOURCES",
-      providerSettingsPreview({})
-        .choices.map((c) => c.code)
-        .join(","),
-    );
   });
 
   it("mirrors the async set after a refresh", async () => {
@@ -1040,12 +842,6 @@ describe("a failed policy refresh", () => {
         manifest: { dataSources: [{ sourceId: "grey-src", commercialUse: "unknown" }] },
       },
     ]);
-    vi.stubEnv(
-      "DATA_USE_APPROVED_SOURCES",
-      providerSettingsPreview({})
-        .choices.map((c) => c.code)
-        .join(","),
-    );
   });
 
   afterEach(() => {
@@ -1085,12 +881,12 @@ describe("a failed policy refresh", () => {
     await refreshDataUsePolicy();
     outage();
     await refreshDataUsePolicy();
-    expect([...getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
+    expect([...getGatedSourceIdsSync()]).toEqual(["nc-src"]);
 
     dbRowsMock.mockReset();
     dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: true }]);
     await refreshDataUsePolicy();
-    expect([...getGatedSourceIdsSync()]).toEqual(["grey-src"]);
+    expect([...getGatedSourceIdsSync()]).toEqual([]);
     expect((await getRoadConditionsPolicySnapshot()).authoritative).toBe(true);
   });
 
@@ -1101,7 +897,7 @@ describe("a failed policy refresh", () => {
     outage();
     await refreshDataUsePolicy();
     expect((await getDataUsePolicy()).allowNonCommercial).toBe(true);
-    expect([...getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
+    expect([...getGatedSourceIdsSync()]).toEqual([]);
   });
 
   it("excludes both restricted classes, and logs it, when the very first load fails", async () => {
@@ -1132,7 +928,7 @@ describe("a failed policy refresh", () => {
     dbRowsMock.mockReset();
     dbRowsMock.mockReturnValue([{ key: "dataUse.allowNonCommercial", value: false }]);
     await fresh.refreshDataUsePolicy();
-    expect([...fresh.getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
+    expect([...fresh.getGatedSourceIdsSync()]).toEqual(["nc-src"]);
     expect((await fresh.getRoadConditionsPolicySnapshot()).authoritative).toBe(true);
   });
 
@@ -1148,6 +944,6 @@ describe("a failed policy refresh", () => {
       allowNonCommercial: true,
       allowGreyArea: false,
     });
-    expect([...fresh.getGatedSourceIdsSync()].sort()).toEqual(["grey-src", "nc-src"]);
+    expect([...fresh.getGatedSourceIdsSync()]).toEqual(["grey-src"]);
   });
 });

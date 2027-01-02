@@ -165,12 +165,12 @@ describe("homepage parsing", () => {
 });
 
 describe("menu route caching", () => {
-  async function menuRoute() {
+  async function menuRoute(config = { onlineLookup: true }) {
     const { createMockIntegrationContext, createFencedMemoryCache, createRecordingReply } =
       await import("@openmapx/integration-framework/testing");
     const { setup } = await import("./index.js");
     const cache = createFencedMemoryCache();
-    const ctx = createMockIntegrationContext({ cache });
+    const ctx = createMockIntegrationContext({ cache, config });
     setup(ctx);
     const route = ctx.registered.routes.find((candidate) => candidate.path === "/menu");
     if (!route) throw new Error("no /menu route");
@@ -205,5 +205,11 @@ describe("menu route caching", () => {
     const { cache, call } = await menuRoute();
     expect((await call()).status).toBe(204);
     expect(cache.ttls.get("menu:https://restaurant.example/")).toBe(24 * 60 * 60);
+  });
+
+  it("reads no website while the lookup is switched off", async () => {
+    const { call } = await menuRoute({ onlineLookup: false });
+    expect((await call()).status).toBe(204);
+    expect(serverMocks.readVenueWebsite).not.toHaveBeenCalled();
   });
 });

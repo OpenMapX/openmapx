@@ -1,10 +1,10 @@
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 
-// Fresh-install baseline with host-managed remote credentials. Release
+// Fresh-install baseline. Release
 // manifests and backup receipts use the journal's millisecond timestamp.
 // The update ordering floor cannot protect restores or older binaries.
-export const PROVIDER_POLICY_BASELINE = 1798543952379;
+export const PROVIDER_POLICY_BASELINE = 1798851008629;
 
 export function providerBaselineRefusal(
   ...heads: (number | null | undefined)[]

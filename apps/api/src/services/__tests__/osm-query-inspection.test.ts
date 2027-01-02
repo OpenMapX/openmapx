@@ -44,29 +44,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([true, false])("keeps public access off through recovery (enabled %s)", async (enabled) => {
-  const registry = await import("../service-registry");
-  const { getOsmQueryEngineState, overpassQuery, OverpassUnavailableError } = await import(
-    "@openmapx/core"
-  );
-  const urls: string[] = [];
-  vi.stubGlobal("fetch", async (url: string) => {
-    urls.push(url);
-    return Response.json({ elements: [] });
-  });
-  const query = () => overpassQuery("[out:json];node(1);out;");
-  await registry.initServiceRegistryAtBoot(log);
-  await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
-  await retry();
-  expect(getOsmQueryEngineState().selectionVerified).toBe(false);
-  await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
-  inspect.mockReturnValue(committed(enabled ? ["api", "overpass"] : ["api"]));
-  await retry();
-  expect(getOsmQueryEngineState().selectionVerified).toBe(true);
-  if (enabled) await query();
-  else await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
-  expect(urls).toEqual(enabled ? ["http://openmapx-overpass:80/api/interpreter"] : []);
-});
+it.each([true, false])(
+  "waits for a verified selection before asking the entered server (enabled %s)",
+  async (enabled) => {
+    const registry = await import("../service-registry");
+    const { getOsmQueryEngineState, overpassQuery, OverpassUnavailableError } = await import(
+      "@openmapx/core"
+    );
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      return Response.json({ elements: [] });
+    });
+    const query = () => overpassQuery("[out:json];node(1);out;");
+    await registry.initServiceRegistryAtBoot(log);
+    await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
+    await retry();
+    expect(getOsmQueryEngineState().selectionVerified).toBe(false);
+    await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
+    inspect.mockReturnValue(committed(enabled ? ["api", "overpass"] : ["api"]));
+    await retry();
+    expect(getOsmQueryEngineState().selectionVerified).toBe(true);
+    await query();
+    expect(urls).toEqual([
+      enabled
+        ? "http://openmapx-overpass:80/api/interpreter"
+        : "https://overpass-api.de/api/interpreter",
+    ]);
+  },
+);
 
 it.each([true, false])("recovers a failed load with a missing registry %s", async (missing) => {
   const { services } = await import("@openmapx/core/server");

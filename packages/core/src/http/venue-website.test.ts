@@ -10,8 +10,6 @@ vi.mock("undici", async (importOriginal) => ({
   fetch: mocks.fetch,
 }));
 
-import { installScopedRequestGuard } from "./fetchJson";
-import { safeFetchText } from "./safe-download";
 import { readVenueWebsite, venueWebsiteUrl } from "./venue-website";
 
 type Answer = { status?: number; type?: string; location?: string; body?: string } | Error;
@@ -122,25 +120,5 @@ describe("readVenueWebsite", () => {
     const signal = AbortSignal.abort(new Error("left"));
     await expect(readVenueWebsite("restaurant.example", { signal })).rejects.toThrow("left");
     expect(mocks.fetch).not.toHaveBeenCalled();
-  });
-
-  it("names its purpose to the host for every request, which other reads cannot borrow", async () => {
-    const seen: unknown[] = [];
-    const release = installScopedRequestGuard((url, method, purpose) => {
-      seen.push([url.href, method, purpose]);
-      return purpose === "venue-website";
-    });
-    try {
-      site["https://restaurant.example/"] = {
-        status: 301,
-        location: "https://www.restaurant.example/",
-      };
-      site["https://www.restaurant.example/"] = { body: "home" };
-      await expect(readVenueWebsite("restaurant.example")).resolves.toMatchObject({ html: "home" });
-      for (const url of requested()) expect(seen).toContainEqual([url, "GET", "venue-website"]);
-      await expect(safeFetchText("https://restaurant.example/")).rejects.toThrow("not authorized");
-    } finally {
-      release();
-    }
   });
 });

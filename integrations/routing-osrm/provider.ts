@@ -11,7 +11,6 @@ import {
   USER_AGENT,
 } from "@openmapx/core";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
-import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 // biome-ignore lint/style/noRestrictedImports: backend routing provider; never bundled for the browser
 import { createTranslator } from "@openmapx/i18n";
 import type { HttpClient } from "@openmapx/integration-framework";
@@ -474,8 +473,7 @@ function visitOrderFromTripWaypoints(
 }
 
 export function createOsrmService(http: HttpClient, OSRM_URL: string): RoutingProvider {
-  if (!URL.parse(OSRM_URL) || isDemoEngineUrl(OSRM_URL))
-    throw new Error("OSRM endpoint unavailable");
+  if (!URL.parse(OSRM_URL)) throw new Error("OSRM endpoint unavailable");
   return {
     id: "osrm",
     priority: 20,

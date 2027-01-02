@@ -6,12 +6,15 @@ import {
   registerIntegrationRouteDispatcher,
   resetIntegrationRoutes,
 } from "../../integration-routes.js";
-import { enterProviderRequest, installProviderAccess } from "../../services/provider-access.js";
-import type { ProviderSnapshot } from "../../services/provider-operations.js";
+import {
+  enterProviderRequest,
+  installProviderAccess,
+  type ProviderSnapshot,
+} from "../../services/provider-access.js";
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const NO_STORE = "private, no-store";
-const MODEL = "/models/:provider/:sha256.glb" as const;
+const CACHEABLE = { browserCache: true };
 
 let app: FastifyInstance;
 let revision: string;
@@ -22,7 +25,6 @@ const snapshot = (): ProviderSnapshot => ({
   localOnly: false,
   denied: new Set(),
   blocked: new Set(),
-  approved: new Set(),
   enabled: new Set(),
 });
 
@@ -58,51 +60,55 @@ afterEach(async () => {
 });
 
 describe("integration route browser caching", () => {
-  it("keeps the header of a reviewed route that answers from local data", async () => {
-    registerIntegrationRoute("landmark-models", "GET", MODEL, (_req, reply) => {
-      reply.header("Cache-Control", IMMUTABLE);
-      reply.send(Buffer.from("glb"));
-    });
-    await serve({ "landmark-models": { isBuiltIn: true } });
-    expect(await cacheHeader("landmark-models/models/a/00.glb")).toBe(IMMUTABLE);
-  });
+  it.each([true, false])(
+    "keeps the header of a route that says its answer may stay (built-in %s)",
+    async (isBuiltIn) => {
+      registerIntegrationRoute(
+        "models",
+        "GET",
+        "/models/:sha256",
+        (_req, reply) => {
+          reply.header("Cache-Control", IMMUTABLE);
+          reply.send(Buffer.from("glb"));
+        },
+        CACHEABLE,
+      );
+      await serve({ models: { isBuiltIn } });
+      expect(await cacheHeader("models/models/00")).toBe(IMMUTABLE);
+    },
+  );
 
   it("keeps every other answer out of browser caches", async () => {
-    for (const [id, path] of [
-      ["landmark-models", "/other"],
-      ["weather", "/forecast"],
-    ] as const)
-      registerIntegrationRoute(id, "GET", path, (_req, reply) => {
-        reply.header("Cache-Control", "public, max-age=600");
+    registerIntegrationRoute("weather", "GET", "/forecast", (_req, reply) => {
+      reply.header("Cache-Control", "public, max-age=600");
+      reply.send({ ok: true });
+    });
+    registerIntegrationRoute(
+      "weather",
+      "GET",
+      "/without-header",
+      (_req, reply) => {
         reply.send({ ok: true });
-      });
-    await serve({ "landmark-models": { isBuiltIn: true }, weather: { isBuiltIn: true } });
-    expect(await cacheHeader("landmark-models/other")).toBe(NO_STORE);
+      },
+      CACHEABLE,
+    );
+    await serve({ weather: { isBuiltIn: true } });
     expect(await cacheHeader("weather/forecast")).toBe(NO_STORE);
-  });
-
-  it("does not extend the exception to an installed integration or a missing header", async () => {
-    registerIntegrationRoute("landmark-models", "GET", "/coverage", (_req, reply) => {
-      reply.header("Cache-Control", "public, max-age=300");
-      reply.send({ ok: true });
-    });
-    registerIntegrationRoute("overlay-sun-time", "GET", "/timezones", (_req, reply) => {
-      reply.send({ ok: true });
-    });
-    await serve({
-      "landmark-models": { isBuiltIn: false },
-      "overlay-sun-time": { isBuiltIn: true },
-    });
-    expect(await cacheHeader("landmark-models/coverage")).toBe(NO_STORE);
-    expect(await cacheHeader("overlay-sun-time/timezones")).toBe(NO_STORE);
+    expect(await cacheHeader("weather/without-header")).toBe(NO_STORE);
   });
 
   it("never lets the answer to a request the policy overtook be stored", async () => {
-    registerIntegrationRoute("landmark-models", "GET", "/coverage", (_req, reply) => {
-      reply.header("Cache-Control", "public, max-age=300");
-      revision = "second:";
-      reply.send({ ok: true });
-    });
+    registerIntegrationRoute(
+      "landmark-models",
+      "GET",
+      "/coverage",
+      (_req, reply) => {
+        reply.header("Cache-Control", "public, max-age=300");
+        revision = "second:";
+        reply.send({ ok: true });
+      },
+      CACHEABLE,
+    );
     await serve({ "landmark-models": { isBuiltIn: true } });
     const response = await app.inject({ url: "/api/integrations/landmark-models/coverage" });
     expect(response.statusCode).toBe(503);

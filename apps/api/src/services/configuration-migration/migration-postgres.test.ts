@@ -315,13 +315,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         integrations: [],
         settings: {
           "basemap.provider": "openfreemap",
-          "basemap.onlineApproved": true,
           "dataUse.allowGreyArea": true,
           "dataUse.allowNonCommercial": false,
         },
       });
       expect((await loadMapSettings()).hostedBasemapProvider).toBe("auto");
-      expect((await getDataUsePolicy()).allowGreyArea).toBe(false);
+      expect((await getDataUsePolicy()).allowNonCommercial).toBe(true);
       expect((await jobRunner.runImmediateConfigurationMigration(input)).outcome).toBe("applied");
       expect((await loadMapSettings()).hostedBasemapProvider).toBe("openfreemap");
       expect(await getDataUsePolicy()).toEqual({ allowGreyArea: true, allowNonCommercial: false });
@@ -392,14 +391,16 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       ).toHaveLength(1);
     });
 
-    it("cannot lift the receiving installation's Local queries restriction by import", async () => {
+    it("accepts Local queries only as the imported document states it", async () => {
       const { jobRunner } = await import("../job-runner");
-      const denied = await jobRunner.runImmediateConfigurationMigrationPreview({
+      const preview = await jobRunner.runImmediateConfigurationMigrationPreview({
         actorId: "migration-admin",
         operationKey: createDurableOpsKey("migration.test.local", randomUUID()),
         document: { ...document("not-written"), settings: { "dataUse.localQueriesOnly": false } },
       });
-      expect(denied.denials).toContain("account:settings:dataUse.localQueriesOnly:not_portable");
+      expect(preview.denials).not.toContain(
+        "account:settings:dataUse.localQueriesOnly:not_portable",
+      );
     });
     it("refuses imported backup schedules and copy limits even without host overrides", async () => {
       const { jobRunner } = await import("../job-runner");

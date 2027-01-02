@@ -25,7 +25,9 @@ installed integrations import only `@openmapx/integration-sdk` and `@openmapx/we
   data or configuration when its feed-specific policy or download helpers are needed.
   `ctx.http` also blocks non-public addresses and pins DNS on every hop; only the
   installed integration's resolved services from the same extension package and
-  explicit built-in operator endpoints are exempt by default. An administrator may also bind an installed runtime provider to specific authenticated HTTPS operations and private addresses. Built-ins retain resolved-service access.
+  addresses an administrator entered in a URL setting are exempt. Built-ins retain
+  resolved-service access. Switching an integration on is the consent to its requests:
+  never add a list of providers, an approval or a built-in's ID to host code.
   Raw `fetch` is refused by `pnpm check-provider-http`.
 - Keep integrations' web-host imports within the focused `@/integration-api/...` surface.
 - A change to anything the SDK packages export changes their API report: run

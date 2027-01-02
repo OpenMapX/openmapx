@@ -75,6 +75,8 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://developers.deutschebahn.com/db-api-marketplace/apis/privacypolicy",
       "endUserExposure": "server-only",
+      "requests": "fixed",
+      "requiredConfigKeys": ["clientId", "apiKey"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,
