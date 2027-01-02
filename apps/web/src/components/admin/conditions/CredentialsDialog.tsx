@@ -69,6 +69,7 @@ export function CredentialsDialog({
     (!conflict &&
       account.fields.every(({ field, optional }) => optional || (values[field] ?? "").trim()) &&
       account.fields.some(({ field }) => (values[field] ?? "").trim()));
+  const ready = complete && !pending && !open && !!reason.trim() && (!asksAccess || !!access);
   const close = () => {
     leave(title, lost);
     onClose();
@@ -84,7 +85,7 @@ export function CredentialsDialog({
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!complete || pending || open || !reason.trim() || (asksAccess && !access)) return;
+    if (!ready) return;
     const given = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
     setValues({});
     settle(
@@ -201,7 +202,7 @@ export function CredentialsDialog({
           <Button
             type="submit"
             variant="contained"
-            disabled={pending || open || !complete || !reason.trim() || (asksAccess && !access)}
+            disabled={!ready}
             startIcon={pending ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             {deployed ? t("accounts.recordAccess") : t("accounts.save")}

@@ -86,6 +86,7 @@ function LimitsForm({ capacity }: { capacity: Capacity }) {
   const valid = AMOUNTS.every(positive) && boxFits;
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!valid) return;
     const next: NonNullable<ConditionsChange["capacity"]> = {
       ...Object.fromEntries(
         SIZES.map((name) => {

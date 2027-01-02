@@ -57,6 +57,9 @@ export function LoginDialog({
   const [reason, setReason] = useState("");
   const asksAccess = account.accessRequired;
   const address = start ? safeHref(start.url) : undefined;
+  const entering = (withToken || !!start) && !open;
+  const ready =
+    entering && !pending && !!secret.trim() && !!reason.trim() && (!asksAccess || !!access);
 
   const begin = async () => {
     setWithToken(false);
@@ -77,6 +80,7 @@ export function LoginDialog({
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!ready) return;
     const given = secret.trim();
     setSecret("");
     const done = await run(async (request) => {
@@ -110,7 +114,6 @@ export function LoginDialog({
     if (!done) setStart(null);
     settle(done);
   };
-  const entering = (withToken || !!start) && !open;
   return (
     <Dialog open onClose={close} busy={pending} maxWidth="sm" fullWidth>
       <form onSubmit={(event) => void submit(event)} autoComplete="off">
@@ -208,7 +211,7 @@ export function LoginDialog({
             <Button
               type="submit"
               variant="contained"
-              disabled={pending || !secret.trim() || !reason.trim() || (asksAccess && !access)}
+              disabled={!ready}
               startIcon={pending ? <CircularProgress size={16} color="inherit" /> : undefined}
             >
               {t("login.finish")}

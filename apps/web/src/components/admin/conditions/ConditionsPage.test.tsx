@@ -8,6 +8,7 @@ import {
   act,
   cleanup,
   createTestQueryClient,
+  fireEvent,
   render,
   screen,
   userEvent,
@@ -1858,6 +1859,31 @@ describe("credentials", () => {
     expect(button("Revoke credentials of sg-lta")).toBeVisible();
   });
 
+  it("keeps the code and sends nothing while the login is not complete, however it is sent", async () => {
+    const user = userEvent.setup();
+    accountWith("eumetsat", { accessRequired: true });
+    open("?tab=accounts");
+    await user.click(await screen.findByRole("button", { name: "Log in to eumetsat" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(button(/refresh token instead/, within(dialog)));
+    const token = within(dialog).getByLabelText(/^Refresh token/);
+    const reason = within(dialog).getByRole("textbox", { name: /Reason/ });
+    await user.type(token, SECRET);
+    await user.type(reason, "  ");
+    const submit = () => fireEvent.submit(token.closest("form") as HTMLFormElement);
+    submit();
+    await user.type(reason, "fires");
+    submit();
+    expect(token).toHaveValue(SECRET);
+    expect(requests("POST", "/accounts/eumetsat/login/import")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("radio", { name: /same account with the same/ }));
+    submit();
+    submit();
+    await waitFor(() =>
+      expect(requests("POST", "/accounts/eumetsat/login/import")).toHaveLength(1),
+    );
+  });
+
   it("logs in at the provider and opens only a web address", async () => {
     const user = userEvent.setup();
     replies["POST /accounts/eumetsat/login"] = () =>
@@ -1987,6 +2013,8 @@ describe("limits, costs and decisions", () => {
     for (const [side, value] of Object.entries(sides))
       await user.type(await screen.findByRole("textbox", { name: side }), value);
     expect(button("Review limits")).toBeDisabled();
+    fireEvent.submit(screen.getByRole("textbox", { name: "West" }).closest("form") as Element);
+    expect(screen.queryByRole("dialog")).toBeNull();
     await user.clear(screen.getByRole("textbox", { name: "West" }));
     await user.type(screen.getByRole("textbox", { name: "West" }), "4.1");
     expect(button("Review limits")).toBeEnabled();
