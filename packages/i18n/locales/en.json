@@ -961,7 +961,7 @@
     "freshness": {
       "needsRefresh": "Couldn't refresh; this information may be out of date"
     },
-    "moreHere": "There is more here than the map shows. Zoom in to see all",
+    "moreHere": "There is more here than the map shows. Zoom in to see all.",
     "report": {
       "unconfirmed": "Unconfirmed user report"
     },

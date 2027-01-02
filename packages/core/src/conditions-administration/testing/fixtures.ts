@@ -761,6 +761,8 @@ export function troubled(now: number) {
     return {
       ...capacity,
       limits: { databaseBytes: 2e11, downloadPerDay: 5e9 },
+      // As late as the status says.
+      headroom: { ...capacity.headroom, rollupLagSec: 190 * 60 },
       feeds,
       totals: together(feeds),
       memory: [

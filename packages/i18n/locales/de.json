@@ -961,7 +961,7 @@
     "freshness": {
       "needsRefresh": "Aktualisierung fehlgeschlagen; diese Angaben sind möglicherweise nicht mehr aktuell"
     },
-    "moreHere": "Hier gibt es mehr Meldungen, als die Karte zeigt. Zoome hinein, um alle zu sehen",
+    "moreHere": "Hier gibt es mehr Meldungen, als die Karte zeigt. Zoome hinein, um alle zu sehen.",
     "report": {
       "unconfirmed": "Unbestätigte Nutzermeldung"
     },
@@ -5926,7 +5926,7 @@
       "title": "Grenzen",
       "about": "Die Tageswerte sind Schätzungen. Sie begrenzen nicht alle Downloads und Schreibvorgänge. Lege Datenbankgröße und Reserve fest. Große Feeds brauchen Platz für einen Probelauf und können pausieren, wenn die gemessene Last einen Grenzwert überschreitet.",
       "review": "Grenzen prüfen",
-      "name": "{limit, select, databaseBytes {Datenbankgröße (GB)} reserveBytes {Reserve (GB)} databaseWritesPerDay {Datenbankschreiblast pro Tag (GB)} deviceWritesPerDay {Datenträgerschreiblast pro Tag (GB)} downloadPerDay {Downloads pro Tag (GB)} deviceWriteFactor {Schreibfaktor des Datenträgers} west {West} south {Süd} east {Ost} north {Nord} cpuMsPerDay {CPU-Zeit pro Tag (ms)} peakMemoryBytes {Maximaler Arbeitsspeicher (GB)} peerEgressPerDay {Daten an andere Instanzen pro Tag (GB)} maintenanceBytes {Platz für Wartung (GB)} other {{limit}}}",
+      "name": "{limit, select, databaseBytes {Datenbankgröße (GB)} reserveBytes {Reserve (GB)} databaseWritesPerDay {Datenbankschreiblast pro Tag (GB)} deviceWritesPerDay {Datenträgerschreiblast pro Tag (GB)} downloadPerDay {Downloads pro Tag (GB)} deviceWriteFactor {Schreibfaktor des Datenträgers} west {West} south {Süd} east {Ost} north {Nord} cpuMsPerDay {CPU-Zeit pro Tag (ms)} peakMemoryBytes {Maximaler Arbeitsspeicher (GB)} peerEgressPerDay {An andere Instanzen pro Tag (GB)} maintenanceBytes {Platz für Wartung (GB)} other {{limit}}}",
       "help": "{limit, select, databaseBytes {Lass auf dem Datenträger Platz für Protokolle und temporäre Dateien.} reserveBytes {Bleibt für Steuerung und Reparatur frei. Ohne Angabe ist es ein Zehntel.} databaseWritesPerDay {Ohne Angabe gilt keine Grenze} deviceWritesPerDay {Setzt den Schreibfaktor des Datenträgers voraus} downloadPerDay {Ohne Angabe gilt keine Grenze} deviceWriteFactor {So viele Bytes schreibt der Datenträger je Byte des Datenbankprotokolls, nach deiner Messung} cpuMsPerDay {Ganze Millisekunden für alle Importprozesse} peakMemoryBytes {Spitzenbedarf aller Importprozesse zusammen} maintenanceBytes {Standardmäßig 5 % des Datenbanklimits} peerEgressPerDay {Zählt auch Wiederholungen. Ab 00 Uhr UTC zählt der neue Tag.} other {}}",
       "area": "Benötigtes Gebiet",
       "areaHelp": "In Grad. Daran erkennst du Feeds, die mehr als dieses Gebiet abrufen. Gefiltert wird dadurch nichts."
