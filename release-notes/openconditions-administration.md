@@ -14,7 +14,7 @@ OpenConditions releases after 0.12.0 poll no feed until you approve it. Keys no 
 
 `openmapx backup restore` stops database clients identified in the Compose configuration, including those of extensions and your own overrides, and `--leave-stopped` keeps all of them stopped. OpenConditions holds itself after a restore until you confirm that later denials, revocations and erasures have been repeated.
 
-Martin disables caching for traffic tiles. New OpenConditions lookups bypass the shared answer cache. Already displayed maps, images and directions can persist after a withdrawal. Refresh the map and request a new route before checking the result.
+Martin disables caching for traffic tiles. New OpenConditions lookups bypass the shared answer cache. Travel-time areas made with live traffic are kept for 30 seconds instead of an hour. Already displayed maps, images and directions can persist after a withdrawal. Refresh the map and request a new route before checking the result.
 
 The audit log has new actions for these changes. They are part of the two baseline migrations, which were generated again.
 
