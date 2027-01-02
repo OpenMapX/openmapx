@@ -1,6 +1,6 @@
 -- OpenConditions' traffic-flow tile function, everything it calls and the
 -- function that grants its consumers' roles, copied from OpenConditions'
--- migrations (packages/core/drizzle at 28ea5f52f). The tables it reads
+-- migrations (packages/core/drizzle at 1ef478325). The tables it reads
 -- and their indexes come from 0000_baseline.sql; the functions
 -- come from 0001_database_objects.sql, with the REVOKE that follows it there, without
 -- their comments, and with their schema renamed from conditions to
@@ -11,6 +11,7 @@ CREATE TABLE "flow_provider"."public_license_policy" (
 );
 CREATE TABLE "flow_provider"."road_graph_state" (
 	"singleton" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"profile_generation" text,
 	"generation" text NOT NULL,
 	"status" text DEFAULT 'ready' NOT NULL,
 	"regions" jsonb NOT NULL,
@@ -92,6 +93,8 @@ CREATE TABLE "flow_provider"."source" (
 	"fusion_withheld" text[],
 	"fusion_tier" text,
 	"fusion_licenses" text,
+	"fusion_stale" boolean,
+	"fusion_fresh_since" timestamp with time zone,
 	"cadence_sec" integer NOT NULL,
 	"freshness_window_sec" integer NOT NULL,
 	"raw_retention" text,
@@ -220,7 +223,7 @@ BEGIN
       "flow_provider"."source_poll_attempt", "flow_provider"."event_publication",
       "flow_provider"."secrets_key_check", "flow_provider"."instance_identity",
       "flow_provider"."instance_recovery", "flow_provider"."federation_tombstone", "flow_provider"."source_authority",
-      "flow_provider"."source_evidence" TO openconditions_contributions;
+      "flow_provider"."source_endpoint", "flow_provider"."source_evidence" TO openconditions_contributions;
     GRANT INSERT ON "flow_provider"."situation_revision" TO openconditions_contributions;
     GRANT SELECT, INSERT ON "flow_provider"."issuer_key", "flow_provider"."spent_token",
       "flow_provider"."report_evidence", "flow_provider"."sub_claim", "flow_provider"."contributor_receipt",
@@ -235,20 +238,23 @@ BEGIN
       "flow_provider"."observation_latest" TO openconditions_contributions;
   END IF;
   IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'openconditions_federation') THEN
-    GRANT USAGE ON SCHEMA conditions TO openconditions_federation;
+    GRANT USAGE ON SCHEMA flow_provider TO openconditions_federation;
     GRANT SELECT ON flow_provider.__drizzle_migrations, flow_provider.instance_identity,
       flow_provider.secrets_key_check, flow_provider.archive_file, flow_provider.source,
       flow_provider.source_status, flow_provider.source_poll_attempt, flow_provider.observation_rollup_progress,
-      flow_provider.event_publication, flow_provider.instance_recovery, flow_provider.source_evidence
+      flow_provider.event_publication, flow_provider.instance_recovery, flow_provider.source_endpoint,
+      flow_provider.source_evidence TO openconditions_federation;
+    GRANT INSERT (namespace, target) ON flow_provider.archive_withdrawal TO openconditions_federation;
+    GRANT EXECUTE ON FUNCTION flow_provider.request_raw_purges(text[]) TO openconditions_federation;
+    GRANT SELECT (source_id, role, active, include_cache) ON flow_provider.raw_purge
       TO openconditions_federation;
     GRANT SELECT, INSERT, DELETE, TRUNCATE ON flow_provider.federation_outbox,
       flow_provider.federation_erasure TO openconditions_federation;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_journal,
-      flow_provider.federation_subscription, flow_provider.federation_blocklist TO openconditions_federation;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_journal, flow_provider.federation_blocklist TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE ON flow_provider.federation_instance_key,
-      flow_provider.federation_peer_capabilities, flow_provider.federation_peer_health,
+      flow_provider.federation_peer_capabilities,
       flow_provider.federation_tombstone, flow_provider.source_authority, flow_provider.peer_history,
-      flow_provider.federation_settings TO openconditions_federation;
+      flow_provider.federation_settings, flow_provider.federation_egress TO openconditions_federation;
     GRANT SELECT, INSERT, DELETE ON flow_provider.federation_peer_key, flow_provider.federation_nonce
       TO openconditions_federation;
     GRANT SELECT (source_id, review, blocked, generation), UPDATE (blocked, generation, updated_at) ON flow_provider.source_approval
@@ -256,7 +262,7 @@ BEGIN
     GRANT UPDATE (outcome, finished_at, error) ON flow_provider.source_poll_attempt
       TO openconditions_federation;
     GRANT SELECT, INSERT, UPDATE, DELETE ON flow_provider.federation_grant, flow_provider.peer_grant,
-      flow_provider.peer_member, flow_provider.peer_mark, flow_provider.peer_record, flow_provider.peer_series,
+      flow_provider.peer_erasure, flow_provider.peer_member, flow_provider.peer_mark, flow_provider.peer_record, flow_provider.peer_series,
       flow_provider.peer_reading, flow_provider.peer_event, flow_provider.peer_event_gap
       TO openconditions_federation;
     GRANT SELECT ON flow_provider.situation_position_seq, flow_provider.feature_position_seq,
