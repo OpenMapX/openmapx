@@ -210,7 +210,15 @@ export function AccountsTab() {
                 </Box>
               }
               trailing={
-                <Stack direction="row" sx={{ gap: 0.5, justifyContent: "flex-end" }}>
+                <Stack
+                  direction="row"
+                  sx={{
+                    gap: 0.5,
+                    justifyContent: "flex-end",
+                    // Where the row is a grid, its actions would take the width before the name.
+                    "@container (max-width: 44rem)": { flexWrap: "wrap", maxWidth: "45cqw" },
+                  }}
+                >
                   {account.fields.length > 0 && (
                     <Button
                       size="small"

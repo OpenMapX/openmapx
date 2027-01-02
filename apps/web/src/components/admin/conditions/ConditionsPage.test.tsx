@@ -1884,6 +1884,17 @@ describe("credentials", () => {
     );
   });
 
+  it("lets the actions wrap beside the name on a phone", async () => {
+    open("?tab=accounts");
+    const actions = (await screen.findByRole("button", { name: "Log in to eumetsat" }))
+      .parentElement as HTMLElement;
+    const css = document.head.textContent ?? "";
+    const rules = [...actions.classList].flatMap((name) =>
+      css.split("@container (max-width: 44rem)").filter((rule) => rule.startsWith(`{.${name}{`)),
+    );
+    expect(rules.join()).toMatch(/^[^}]*flex-wrap:wrap/);
+  });
+
   it("logs in at the provider and opens only a web address", async () => {
     const user = userEvent.setup();
     replies["POST /accounts/eumetsat/login"] = () =>
