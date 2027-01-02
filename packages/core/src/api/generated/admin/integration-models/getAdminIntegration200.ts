@@ -11,6 +11,7 @@ import type { GetAdminIntegration200LoadState } from "./getAdminIntegration200Lo
 import type { GetAdminIntegration200Manifest } from "./getAdminIntegration200Manifest";
 import type { GetAdminIntegration200Ownership } from "./getAdminIntegration200Ownership";
 import type { GetAdminIntegration200Quality } from "./getAdminIntegration200Quality";
+import type { GetAdminIntegration200RecipientDetailsItem } from "./getAdminIntegration200RecipientDetailsItem";
 import type { GetAdminIntegration200RequiresItem } from "./getAdminIntegration200RequiresItem";
 import type { GetAdminIntegration200ResolvedConfig } from "./getAdminIntegration200ResolvedConfig";
 import type { GetAdminIntegration200Runtime } from "./getAdminIntegration200Runtime";
@@ -36,7 +37,9 @@ export type GetAdminIntegration200 = {
   dependencies: string[];
   requires: GetAdminIntegration200RequiresItem[];
   infrastructure: GetAdminIntegration200Infrastructure;
+  recipients: string[];
   endpointSources?: GetAdminIntegration200EndpointSources;
+  recipientDetails: GetAdminIntegration200RecipientDetailsItem[];
   author?: string;
   license?: string;
   documentation?: string;

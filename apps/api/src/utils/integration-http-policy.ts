@@ -1,4 +1,8 @@
+import { isIP } from "node:net";
+import { engineAddressClass } from "@openmapx/core/http/safe-download";
 import { services as coreServices } from "@openmapx/core/server";
+import { platformEndpointServiceId } from "@openmapx/core/utils/platform-endpoints";
+import { PLATFORM_ENDPOINT_IDS } from "@openmapx/extension-contracts";
 import { GEORS_URL, resolvePhotonEndpoints } from "@openmapx/integration-framework";
 import {
   type EngineIntegration,
@@ -13,6 +17,9 @@ import {
 import type { IntegrationHttpPolicy } from "./integration-http-transport";
 
 const coreServiceIds: ReadonlySet<string> = new Set(Object.values(coreServices.CORE_SERVICE_ID));
+const platformEngineIds: ReadonlySet<string> = new Set(
+  PLATFORM_ENDPOINT_IDS.flatMap((id) => platformEndpointServiceId(id) ?? []),
+);
 
 interface HttpServiceOwnership {
   extensionId?: string | null;
@@ -62,6 +69,53 @@ export function isBackupDestination(integration: EngineIntegration, url: URL) {
   );
 }
 
+/** Whether a `configSchema` field holds the address of a server. */
+export function isAddressField(field: Record<string, unknown> | undefined): boolean {
+  return (
+    field?.["x-openmapx-secret"] !== true &&
+    (field?.["x-openmapx-private-endpoint"] === true ||
+      field?.format === "url" ||
+      field?.format === "uri")
+  );
+}
+
+/**
+ * The addresses the administrator entered in URL settings. A value that still
+ * equals the manifest's default was not entered, so it gets no exemption from
+ * the public-address rule. Engine endpoints have their own resolution below,
+ * in which a managed service takes precedence over an entered address.
+ */
+function enteredUrls(integration: EngineIntegration): URL[] {
+  const fields = integration.manifest?.configSchema?.properties as
+    | Record<string, Record<string, unknown> | undefined>
+    | undefined;
+  const engines = new Set(integration.isBuiltIn ? endpointKeys(integration).values() : []);
+  return Object.entries(fields ?? {}).flatMap(([key, field]) => {
+    if (engines.has(key)) return [];
+    const value = integration.config[key];
+    if (!isAddressField(field) || typeof value !== "string" || value === field?.default) return [];
+    const url = URL.parse(value.trim());
+    return url &&
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username &&
+      !url.password &&
+      !url.hostname.includes("*")
+      ? [url]
+      : [];
+  });
+}
+
+/** Whether the administrator gave this integration the address of a server. */
+export function hasEnteredAddress(integration: EngineIntegration): boolean {
+  return enteredUrls(integration).length > 0;
+}
+
+/** A literal address in the administrator's own network, such as `192.168.1.20`. */
+function isLocalAddress(url: URL): boolean {
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  return host === "localhost" || (isIP(host) !== 0 && engineAddressClass(host) === "lan");
+}
+
 /** A generation's exact hosts, never wildcard patterns or an extension-supplied request bypass. */
 export function integrationHttpPolicy(
   integration: EngineIntegration,
@@ -97,9 +151,16 @@ export function integrationHttpPolicy(
       !!ownership.extensionId &&
       ownership.serviceExtensionId?.(service.serviceId) === ownership.extensionId;
     if (ownService) owned.set(service.serviceId, service.url);
-    if (integration.isBuiltIn || ownService) add(service.url);
+    // An extension may also ask the data engines its manifest requires, such as
+    // MOTIS, but neither the core services nor those of another extension.
+    if (integration.isBuiltIn || ownService || platformEngineIds.has(service.serviceId))
+      add(service.url);
   }
-  const origins: string[] = [];
+  const entered = enteredUrls(integration);
+  // Every address the administrator entered may be private. Those of engines,
+  // and literal addresses of the local network, also belong to this instance.
+  const trusted = entered.map((url) => url.origin);
+  const origins = entered.filter(isLocalAddress).map((url) => url.origin);
   let authorization: IntegrationHttpPolicy["authorization"];
   const token = integration.config.endpointAuthorization;
   const invalidToken = typeof token === "string" && token && !validAuthorization(token);
@@ -125,14 +186,15 @@ export function integrationHttpPolicy(
       const header = engineAuthorization(integration, id, value);
       if (header) authorization = { origin, value: header };
     }
-    const fields = integration.manifest?.configSchema?.properties as
-      | Record<string, Record<string, unknown>>
-      | undefined;
-    for (const [key, field] of Object.entries(fields ?? {})) {
-      if (field["x-openmapx-private-endpoint"] === true) add(integration.config[key]);
-    }
     if (integration.id === "routing") add(env.DATA_MANAGER_URL?.trim() || "http://localhost:4000");
+  } else if (!invalidToken && typeof token === "string" && token.trim() && entered.length === 1) {
+    // With a single address there is no doubt which server the token is for.
+    const [endpoint] = entered;
+    if (endpoint && !engineUrlError(endpoint.href))
+      authorization = { origin: endpoint.origin, value: token.trim() };
   }
+  if (!integration.isBuiltIn && invalidToken)
+    return { configurationError: "Invalid Endpoint authorization header" };
   if (dynamicNominatim) {
     // Re-resolve on dispatch. A generation may outlive both an opt-in and
     // an opt-out. Leave sharing integrations' separate MOTIS grants intact.
@@ -163,6 +225,9 @@ export function integrationHttpPolicy(
         return [...hosts, ...(current().allowPrivateHosts ?? [])];
       },
       get engineOrigins() {
+        return [...trusted, ...origins, ...(current().engineOrigins ?? [])];
+      },
+      get managedOrigins() {
         return [...origins, ...(current().engineOrigins ?? [])];
       },
       get authorization() {
@@ -193,10 +258,18 @@ export function integrationHttpPolicy(
       get engineOrigins() {
         return current().engineOrigins ?? [];
       },
+      get managedOrigins() {
+        return current().engineOrigins ?? [];
+      },
       get authorization() {
         return current().authorization;
       },
     };
   }
-  return { allowPrivateHosts: [...hosts], engineOrigins: origins, authorization };
+  return {
+    allowPrivateHosts: [...hosts],
+    engineOrigins: [...new Set([...trusted, ...origins])],
+    managedOrigins: origins,
+    authorization,
+  };
 }

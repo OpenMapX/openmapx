@@ -1,7 +1,7 @@
 import type { ProviderDailyBudget } from "@openmapx/integration-framework/provider-daily-budget";
 import { parseWebMercatorTileCoordinates } from "@openmapx/integration-framework/tile-proxy";
 import type { FastifyPluginAsync } from "fastify";
-import { hostedSourceAllowed, policyChanged, providerActive } from "../services/provider-access";
+import { policyChanged, providerActive } from "../services/provider-access";
 import {
   sendProviderBudgetRefusal,
   tomtomTrafficDailyBudget,
@@ -49,7 +49,7 @@ export const trafficRoute: FastifyPluginAsync<{ budget?: ProviderDailyBudget }> 
       }
       const { z, x, y } = coords;
       reply.header("Cache-Control", "no-store");
-      if (!providerActive("overlay-traffic-tomtom") || !hostedSourceAllowed("tomtom", true))
+      if (!providerActive("overlay-traffic-tomtom"))
         return reply.code(403).send({ error: "Traffic provider unavailable" });
       const requestAbort = bindRequestAbort(req, reply);
 

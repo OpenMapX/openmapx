@@ -8,11 +8,7 @@ import {
 import { parseContributors, snapshotContributors } from "@openmapx/mobility-core/contributors";
 import type { FastifyInstance } from "fastify";
 import { getAllIntegrations, getIntegrationProviders } from "../integration-host.js";
-import {
-  hostedSourceAllowed,
-  providerActive,
-  providerPolicyInstalled,
-} from "../services/provider-access";
+import { providerActive, sourceAllowed } from "../services/provider-access";
 import { declareRouteAuth } from "../utils/route-auth.js";
 
 /**
@@ -86,12 +82,6 @@ function collectCapabilities(): StreetLevelCapabilities[] {
   const result: StreetLevelCapabilities[] = [];
   for (const integration of getAllIntegrations()) {
     if (!providerActive(integration.id)) continue;
-    if (
-      providerPolicyInstalled() &&
-      integration.id === "street-level-imagery-mapillary" &&
-      !integration.config.accessToken
-    )
-      continue;
     const providers = getIntegrationProviders<StreetLevelProvider>(
       integration.id,
       "street-level-imagery",
@@ -106,8 +96,7 @@ function collectCapabilities(): StreetLevelCapabilities[] {
       // privacyUrl (e.g. a per-instance one) keeps it.
       const declared =
         dataSources.find((source) => source.sourceId === provider.id) ?? dataSources[0];
-      if (providerPolicyInstalled() && (!declared || !hostedSourceAllowed(declared.sourceId, true)))
-        continue;
+      if (declared && !sourceAllowed(declared.sourceId)) continue;
       const privacyUrl = capabilities.privacyUrl ?? declared?.providerPrivacyUrl;
       result.push(privacyUrl ? { ...capabilities, privacyUrl } : capabilities);
     }

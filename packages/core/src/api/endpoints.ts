@@ -34,6 +34,7 @@ export const API_ENDPOINTS = {
   isochrone: "/api/isochrone",
   places: "/api/places",
   neighborhoods: "/api/neighborhoods",
+  tides: "/api/tides",
   categorySearch: "/api/integrations/poi-search/search",
   textSearch: "/api/integrations/poi-search/text",
   chipTranslations: "/api/integrations/poi-search/chip-translations",

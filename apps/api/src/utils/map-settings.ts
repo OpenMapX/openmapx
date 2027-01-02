@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, hkdfSync, randomBytes } from "node:crypto";
 import { imageryDatasetSchema, type MapConfig } from "@openmapx/core/map-config";
 import { envString } from "@openmapx/core/server-env";
 import { processLogger } from "../process-logger";
-import { satelliteIdentity } from "../services/provider-policy";
 import {
   resolveSetting,
   resolveSettingValues,
@@ -30,6 +29,14 @@ const closed: MapSettings = {
 // routes must stay closed together, independent of any other product's grant.
 export const terrainPolicy = { available: false, reason: "unqualified" } as const;
 export const cyclingPolicy = { available: false, reason: "unqualified" } as const;
+const secret = process.env.BETTER_AUTH_SECRET || randomBytes(32);
+/** Partitions public tile revisions by MapTiler account without exposing the key. */
+function satelliteTileId(apiKey: string): string {
+  return Buffer.from(
+    hkdfSync("sha256", apiKey, secret, "openmapx/maptiler-satellite/v1", 16),
+  ).toString("hex");
+}
+
 let generation = 0;
 let warnedUnreadableKey = false;
 
@@ -50,18 +57,12 @@ function operatorDataset() {
 async function resolveMapSettings(): Promise<MapSettings> {
   const values = await resolveSettingValues([
     "dataUse.localQueriesOnly",
-    "dataUse.approvedSources",
     "basemap.provider",
-    "basemap.onlineApproved",
     "basemap.hostedFallback",
     "basemap.imagery",
-    "maptiler.satelliteProxyApproved",
   ]);
   const localOnly = values["dataUse.localQueriesOnly"] !== false;
-  const onlineVectors =
-    !localOnly &&
-    values["basemap.provider"] === "openfreemap" &&
-    values["basemap.onlineApproved"] === true;
+  const onlineVectors = !localOnly && values["basemap.provider"] === "openfreemap";
   const result: MapSettings = {
     hostedBasemapProvider: onlineVectors ? "openfreemap" : "auto",
     localQueriesOnly: localOnly,
@@ -75,8 +76,8 @@ async function resolveMapSettings(): Promise<MapSettings> {
   let tileId: string | null = null;
   if (endpoint !== "operator" && endpoint !== "maptiler") return result;
   if (endpoint === "maptiler") {
-    if (localOnly || values["maptiler.satelliteProxyApproved"] !== true) {
-      result.imagery = { available: false, reason: localOnly ? "local-only" : "unqualified" };
+    if (localOnly) {
+      result.imagery = { available: false, reason: "local-only" };
       return result;
     }
     try {
@@ -90,17 +91,7 @@ async function resolveMapSettings(): Promise<MapSettings> {
       }
     }
     if (!result.maptilerApiKey) return result;
-    const identity = satelliteIdentity(result.maptilerApiKey);
-    if (
-      !String(values["dataUse.approvedSources"] ?? "")
-        .split(",")
-        .some((entry) => entry.trim() === identity.approval)
-    ) {
-      result.maptilerApiKey = "";
-      result.imagery = { available: false, reason: "unqualified" };
-      return result;
-    }
-    tileId = identity.tileId;
+    tileId = satelliteTileId(result.maptilerApiKey);
   }
 
   const dataset =

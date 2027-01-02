@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { loadConfiguredResourceAuthority } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
+import { RECOMMENDED_ONLINE_SERVICES } from "@openmapx/core/services/online-integrations";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDirectory, initInstance, registerInitCommand } from "../src/commands/init";
@@ -98,9 +99,7 @@ describe("openmapx init", () => {
     expect((await runCli(["init", dir, "--map", map])).code).toBe(0);
     const content = readFileSync(join(dir, "infra/docker/.env"), "utf8");
     expect(content).toContain(
-      map === "local"
-        ? "\nDATA_USE_LOCAL_QUERIES_ONLY=true\n"
-        : "\nBASEMAP_PROVIDER=openfreemap\nBASEMAP_ONLINE_APPROVED=true\n",
+      map === "local" ? "\nDATA_USE_LOCAL_QUERIES_ONLY=true\n" : "\nBASEMAP_PROVIDER=openfreemap\n",
     );
   });
   it.each([
@@ -160,31 +159,51 @@ describe("openmapx init", () => {
       INTEGRATION_ROUTING_VALHALLA_OVERPASS_CH_MODE: "primary",
       NOTABLE_PLACES_REFRESH_CRON: "0 2 1 * *",
     });
-    expect(Object.keys(env).filter((key) => /OVERPASS_CH_(KEY|PLAN)$/.test(key))).toEqual([]);
-    expect(env.DATA_USE_APPROVED_SOURCES).toBeUndefined();
-    for (const source of ["overpass-ch-geocoding", "overpass-ch-routing"])
+    expect(Object.keys(env).filter((key) => /OVERPASS_CH_KEY$/.test(key))).toEqual([]);
+    for (const page of ["Photon Geocoding", "Valhalla Routing"])
       expect(console.log).toHaveBeenCalledWith(
-        expect.stringContaining(
-          `Admin → Settings → Data use → Approved source IDs and select ${source}`,
-        ),
+        expect.stringContaining(`Admin → Integrations → ${page}, save`),
       );
     expect(unexpected).not.toHaveBeenCalled();
   });
 
+  const ALL = RECOMMENDED_ONLINE_SERVICES.flatMap(({ entries }) => entries).join(",");
+
   it.each([
-    ["yes", "", "no", null],
-    ["no", "", "yes", "0 2 1 * *"],
-    ["no", "no", "yes", "off"],
+    [["--online", "recommended"], ALL],
+    [["--online", "none"], undefined],
+    [["--map", "openfreemap"], undefined],
+  ])("init %j switches on these online services: %s", async (flags, expected) => {
+    expect((await runCli(["init", dir, ...flags])).code).toBe(0);
+    const env = parseEnv(readFileSync(join(dir, "infra/docker/.env"), "utf8"));
+    expect(env.OPENMAPX_ONLINE_INTEGRATIONS).toBe(expected);
+  });
+
+  it.each([
+    ["--online", "everything"],
+    ["--map", "local", "--online", "recommended"],
+  ])("refuses %s %s %s %s before writing anything", async (...flags) => {
+    expect((await runCli(["init", dir, ...flags.filter(Boolean)])).code).toBe(1);
+    expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
+  });
+
+  const first = RECOMMENDED_ONLINE_SERVICES[0];
+  const one = ["choose", "", ...RECOMMENDED_ONLINE_SERVICES.slice(1).map(() => "n")];
+  it.each([
+    ["yes", "", [""], "no", null, null],
+    ["no", "", [""], "yes", "0 2 1 * *", ALL],
+    ["no", "no", ["none"], "yes", "off", undefined],
+    ["no", "no", one, "yes", "off", first?.entries.join(",")],
   ])(
-    "guided answers (%s, %s, %s) never fetch an unapproved index and schedule famous places as %s",
-    async (download, famous, create, cron) => {
+    "guided answers (%s, %s, %j, %s) never fetch an unapproved index and schedule famous places as %s",
+    async (download, famous, online, create, cron, switchedOn) => {
       const transfers = registryFixture({ nl: shard("nl"), world: shard("world") });
       vi.spyOn(disk, "availableBytes").mockReturnValue(10 * 1024 ** 3);
       const tty = [process.stdin, process.stdout].map((stream) => ({
         stream,
         prop: Object.getOwnPropertyDescriptor(stream, "isTTY"),
       }));
-      const answers = ["openfreemap", "NL", "later", famous, download, create];
+      const answers = ["openfreemap", "NL", "later", famous, ...online, download, create];
       prompts.mockImplementation(async () => answers.shift());
       try {
         for (const { stream } of tty)
@@ -205,8 +224,10 @@ describe("openmapx init", () => {
       expect(question).toContain("No searches are sent there");
       const file = join(dir, "infra/docker/.env");
       expect(existsSync(file)).toBe(cron !== null);
-      if (cron !== null)
-        expect(parseEnv(readFileSync(file, "utf8")).NOTABLE_PLACES_REFRESH_CRON).toBe(cron);
+      if (cron === null) return;
+      const env = parseEnv(readFileSync(file, "utf8"));
+      expect(env.NOTABLE_PLACES_REFRESH_CRON).toBe(cron);
+      expect(env.OPENMAPX_ONLINE_INTEGRATIONS).toBe(switchedOn);
     },
   );
 

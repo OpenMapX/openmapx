@@ -130,8 +130,7 @@ describeDatabase("authentication before the request body, through createApp()", 
     // A checkout directory without the operations agent's records, trusted explicitly.
     vi.stubEnv("OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS", "1");
 
-    vi.stubEnv("INTEGRATION_REVIEWS_PROVIDER_ORDER", "reviews-mangrove");
-    vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
+    vi.stubEnv("INTEGRATION_REVIEWS_MANGROVE_ENABLED", "true");
     vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "false");
     const { createApp } = await import("../../app");
     // Integration setup may request its upstreams; keep this suite off the
@@ -308,7 +307,7 @@ describeDatabase("authentication before the request body, through createApp()", 
     expect((await request(MIB + 1024)).statusCode).toBe(413);
   });
 
-  it("accepts the largest signed-in review image only after provider approval", async () => {
+  it("accepts the largest signed-in review image, but not with Local queries only", async () => {
     const account = await signIn("user");
     const image = Buffer.alloc(5 * MIB, 0xff);
     const payload = JSON.stringify({
@@ -323,24 +322,21 @@ describeDatabase("authentication before the request body, through createApp()", 
         cookie: account.cookie,
         origin: TRUSTED_ORIGIN,
       });
-    const { providerSettingsPreview } = await import("../../services/data-use-policy");
-    const approval = providerSettingsPreview({}).choices.find((c) => c.id === "mangrove")?.code;
-    if (!approval) throw new Error("Missing Mangrove source");
-    expect((await upload()).statusCode).toBeGreaterThanOrEqual(400);
-    expect(uploads).toEqual([]);
-    vi.stubEnv("DATA_USE_APPROVED_SOURCES", approval);
+    vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "true");
     try {
-      const response = await upload();
-      expect(response.statusCode, response.body).toBe(200);
-      const { src, previewSrc } = response.json();
-      expect(src).toBe("https://files.mangrove.reviews/uploaded-image");
-      expect(previewSrc).toMatch(
-        /^https:\/\/files\.mangrove\.reviews\/uploaded-image#omx=reviews-mangrove\./,
-      );
-      expect(uploads).toEqual([5 * MIB]);
+      expect((await upload()).statusCode).toBeGreaterThanOrEqual(400);
+      expect(uploads).toEqual([]);
     } finally {
-      vi.stubEnv("DATA_USE_APPROVED_SOURCES", "");
+      vi.stubEnv("DATA_USE_LOCAL_QUERIES_ONLY", "");
     }
+    const response = await upload();
+    expect(response.statusCode, response.body).toBe(200);
+    const { src, previewSrc } = response.json();
+    expect(src).toBe("https://files.mangrove.reviews/uploaded-image");
+    expect(previewSrc).toMatch(
+      /^https:\/\/files\.mangrove\.reviews\/uploaded-image#omx=reviews-mangrove\./,
+    );
+    expect(uploads).toEqual([5 * MIB]);
   });
 
   it("keeps the route-flow route able to take the largest input its validation admits", async () => {

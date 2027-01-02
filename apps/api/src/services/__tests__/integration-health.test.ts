@@ -442,17 +442,6 @@ describe("configured health-header redirect boundaries", () => {
   });
 
   it.each([
-    ["http", "https://OVERPASS-API.de.:8443/api/status"],
-    ["tcp", "overpass.kumi.systems:443"],
-  ])("blocks %s probes to disabled public Overpass hosts", async (type, url) => {
-    setEngines(false);
-    const [status] = await executeIntegrationHealthCheck(makeIntegration({ type, url }));
-    expect(status?.status).toBe("down");
-    expect(transport).not.toHaveBeenCalled();
-    expect(netMocks.createConnection).not.toHaveBeenCalled();
-  });
-
-  it.each([
     { url: "https://OVERPASS-API.DE./api/status" },
     // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
     { urlTemplate: "${base}/api/status" },
@@ -1062,16 +1051,10 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     ).toEqual(["Bearer fixture-token"]);
   });
 
-  it.each([
-    "",
-    "http://mapper:s3cret-pass@overpass.lan:8080/api/interpreter",
-    "https://overpass-api.de",
-    "https://overpass.private.coffee",
-  ])(
-    "refuses public and credential-bearing Overpass URLs without exposing them (%s)",
+  it.each(["", "http://mapper:s3cret-pass@overpass.lan:8080/api/interpreter"])(
+    "refuses empty and credential-bearing Overpass URLs without exposing them (%s)",
     async (url) => {
       vi.stubEnv("OVERPASS_URL", url);
-      vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", url);
       setEngines(true);
       const [status] = await executeIntegrationHealthCheck(manifestIntegration("transit-overpass"));
       expect(status?.status).toBe("unconfigured");
@@ -1094,12 +1077,13 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
   });
 
-  it("does not probe public Overpass hosts when public access is disabled", async () => {
+  it("probes the Overpass server an administrator entered", async () => {
     setEngines(false);
-    vi.stubEnv("OVERPASS_URL", "http://overpass.kumi.systems:80");
+    vi.stubEnv("OVERPASS_URL", "https://overpass.kumi.systems");
+    coreServerMocks.safeFetchStatus.mockResolvedValue({ status: 200 });
     const [status] = await executeIntegrationHealthCheck(manifestIntegration("poi-overpass"));
-    expect(status?.status).toBe("unconfigured");
-    expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+    expect(status?.status).toBe("up");
+    expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledOnce();
   });
 
   it("skips a cooling endpoint unless all engines are down", async () => {
@@ -1974,30 +1958,27 @@ describe("scheduled integration health checks", () => {
 });
 
 describe("health checks under the provider policy", () => {
-  const bindings = new Map<object, never>();
   let dispose: () => void;
 
   beforeEach(() => {
-    bindings.clear();
     dispose = installProviderAccess(() => ({
       revision: "one",
       ready: true,
       localOnly: false,
       denied: new Set(),
-      approved: new Set(),
       enabled: new Set(),
       blocked: new Set(),
-      bindings,
     }));
   });
   afterEach(() => dispose());
 
-  function custom(id: string, sourceIds: string[], isBuiltIn = true) {
+  function custom(id: string, sourceIds: string[], isBuiltIn = true, requests = "none") {
     const integration = makeIntegration({ type: "custom" });
     integration.id = id;
     integration.isBuiltIn = isBuiltIn;
     integration.manifest.dataSources = sourceIds.map((sourceId) => ({
       sourceId,
+      requests,
     })) as LoadedIntegration["manifest"]["dataSources"];
     const check = vi.fn().mockResolvedValue({ status: "down", error: "no answer" });
     integration.customHealthCheck = check;
@@ -2023,7 +2004,7 @@ describe("health checks under the provider policy", () => {
   });
 
   it("never runs the check of a hosted supplier", async () => {
-    const { integration, check } = custom("transit-tfl", ["tfl"]);
+    const { integration, check } = custom("transit-tfl", ["tfl"], true, "query");
 
     await expect(executeIntegrationHealthCheck(integration)).resolves.toEqual([]);
     await executeAllIntegrationHealthChecks([integration]);
@@ -2033,15 +2014,14 @@ describe("health checks under the provider policy", () => {
     expect(isIntegrationProbed(integration)).toBe(false);
   });
 
-  it("runs an installed integration's check unless it is bound to a remote server", async () => {
-    const local = custom("community-engine", ["community-engine"], false);
-    const remote = custom("community-remote", ["community-remote"], false);
-    bindings.set(remote.integration, {} as never);
+  it("runs the check an installed integration brings, seldom unless its service is local", async () => {
+    const remote = custom("community-remote", ["community-remote"], false, "query");
+    await executeAllIntegrationHealthChecks([remote.integration]);
 
-    await executeAllIntegrationHealthChecks([local.integration, remote.integration]);
-
-    expect(local.check).toHaveBeenCalledOnce();
-    expect(remote.check).not.toHaveBeenCalled();
+    expect(remote.check).toHaveBeenCalledOnce();
+    expect(
+      getCachedIntegrationHealthSnapshot([remote.integration]).intervalMsById?.["community-remote"],
+    ).toBe(15 * 60_000);
   });
 
   it("forgets the result of a local engine once a hosted one replaced it", async () => {
@@ -2050,7 +2030,7 @@ describe("health checks under the provider policy", () => {
     await executeAllIntegrationHealthChecks([local.integration]);
     expect(getCachedHealthStatus(id)?.status).toBe("down");
 
-    const hosted = custom(id, ["hosted-engine"]);
+    const hosted = custom(id, ["hosted-engine"], true, "query");
     await executeAllIntegrationHealthChecks([hosted.integration]);
 
     expect(getCachedHealthStatus(id)).toBeUndefined();
@@ -2063,7 +2043,7 @@ describe("health checks under the provider policy", () => {
     const answer = Promise.withResolvers<{ status: "down" }>();
     local.check.mockReturnValue(answer.promise);
     const older = executeAllIntegrationHealthChecks([local.integration]);
-    const hosted = custom(id, ["hosted-engine"]);
+    const hosted = custom(id, ["hosted-engine"], true, "query");
     await executeAllIntegrationHealthChecks([hosted.integration]);
 
     answer.resolve({ status: "down" });

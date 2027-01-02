@@ -392,17 +392,21 @@ describe("createHttpClient", () => {
         ),
       ).rejects.toThrow();
       expect(seen).toEqual(["origin secret"]);
+      const admitted: string[] = [];
       const guarded = createHttpClient(createNoopLogger(), {
         allowPrivateHosts: ["127.0.0.1"],
-        admit: async () => {},
+        admit: async (url) => {
+          admitted.push(url.port);
+        },
       });
       try {
-        await expect(
-          guarded.get(`http://127.0.0.1:${origin.port}/weather?lat=1`, {
-            headers: { "User-Agent": "OpenMapX/test" },
-          }),
-        ).rejects.toThrow();
-        expect(seen).toEqual(["origin secret", "origin -"]);
+        // Providers move their addresses. A request without a credential
+        // follows, and every hop is admitted on its own.
+        await guarded.get(`http://127.0.0.1:${origin.port}/weather?lat=1`, {
+          headers: { "User-Agent": "OpenMapX/test" },
+        });
+        expect(seen).toEqual(["origin secret", "origin -", "other -"]);
+        expect(admitted).toEqual([String(origin.port), String(other.port)]);
       } finally {
         await guarded.dispose();
       }

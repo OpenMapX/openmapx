@@ -26,6 +26,7 @@ function response() {
 }
 function context(get: ReturnType<typeof vi.fn>, blocked: string[] = []) {
   return {
+    config: { osmImages: true },
     http: { get },
     getDisallowedSourceIds: async () => new Set(blocked),
   } as unknown as HostIntegrationContext;

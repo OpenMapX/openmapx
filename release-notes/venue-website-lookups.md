@@ -12,4 +12,4 @@ Installations that use the Restaurants or Hotels integration.
 
 ## Required action
 
-To show these links, open **Admin → Settings → Data use → Approved source IDs**, select **The place's own website** and save. Without this approval the server contacts no such website and the places keep the links from the map data.
+To show these links, turn on **Read restaurant websites** in **Admin → Integrations → Restaurants** and **Look up booking links online** in **Hotels**. Until then the server contacts no such website and the places keep the links from the map data. The recommended set in setup includes both.

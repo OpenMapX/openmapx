@@ -63,8 +63,8 @@ describe("food-delivery routes", () => {
     vi.unstubAllGlobals();
   });
 
-  function route(path: string, cache: CacheClient) {
-    const ctx = createMockIntegrationContext({ cache });
+  function route(path: string, cache: CacheClient, config = { onlineLookup: true }) {
+    const ctx = createMockIntegrationContext({ cache, config });
     setup(ctx);
     const registered = ctx.registered.routes.find((candidate) => candidate.path === path);
     if (!registered) throw new Error(`missing route ${path}`);
@@ -108,6 +108,16 @@ describe("food-delivery routes", () => {
     const second = makeReply();
     await handler(routeRequest({ query }), second.reply);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks no platform while the lookup is switched off", async () => {
+    const { reply, result } = makeReply();
+    await route("/resolve", makeCache().cache, { onlineLookup: false })(
+      routeRequest({ query }),
+      reply,
+    );
+    expect(result.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("caches only a valid no-match, not an upstream failure", async () => {

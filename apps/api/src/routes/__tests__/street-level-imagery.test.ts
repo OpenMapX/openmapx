@@ -140,7 +140,7 @@ describe("coverage capabilities acquisition", () => {
 
 import Fastify from "fastify";
 import { getAllIntegrations, getIntegrationProviders } from "../../integration-host.js";
-import { allowProviderRequest, installProviderAccess } from "../../services/provider-access";
+import { installProviderAccess } from "../../services/provider-access";
 import { streetLevelRoute } from "../street-level-imagery";
 
 it("serves captured per-layer credits through Fastify's actual providers response", async () => {
@@ -161,23 +161,21 @@ it("serves captured per-layer credits through Fastify's actual providers respons
   await app.close();
 });
 
-it("publishes only approved street imagery and admits only the reviewed tile operation", async () => {
-  const id = "street-level-imagery-mapillary";
-  const dataSources = [source("mapillary")];
-  const config = { accessToken: "test-token" };
+it("publishes the imagery of every enabled integration, installed ones included", async () => {
+  const dataSources = [source("community-views")];
   vi.mocked(getAllIntegrations).mockReturnValue([
-    { id, config, manifest: { dataSources } },
+    { id: "community-views", isBuiltIn: false, config: {}, manifest: { dataSources } },
   ] as never);
   vi.mocked(getIntegrationProviders).mockReturnValue([
-    { id: "mapillary", capabilities: () => coverageCaps },
+    { id: "views", capabilities: () => coverageCaps },
   ] as never);
   const state = {
     ready: true,
     revision: "v1",
     localOnly: false,
-    approved: new Set<string>(),
-    enabled: new Set([id]),
+    enabled: new Set(["community-views"]),
     denied: new Set<string>(),
+    // The policy lists an integration here while its access token is missing.
     blocked: new Set<string>(),
   };
   const dispose = installProviderAccess(() => state);
@@ -188,21 +186,19 @@ it("publishes only approved street imagery and admits only the reviewed tile ope
     expect(res.headers["cache-control"]).toContain("no-store");
     return res.json();
   };
-  const tile = (path = "/maps/vtp/mly1_public/2/5/1/1") =>
-    allowProviderRequest(id, new URL(`https://tiles.mapillary.com${path}`), dataSources, false);
   try {
-    expect(await providers()).toEqual([]);
-    expect(tile()).toBe(false);
-    state.approved.add("mapillary");
     expect(await providers()).toHaveLength(1);
-    expect(tile()).toBe(true);
-    expect(tile("/other")).toBe(false);
-    config.accessToken = "";
+    state.blocked.add("community-views");
     expect(await providers()).toEqual([]);
-    config.accessToken = "test-token";
+    state.blocked.clear();
+    state.denied.add("community-views");
+    expect(await providers()).toEqual([]);
+    state.denied.clear();
     state.localOnly = true;
     expect(await providers()).toEqual([]);
-    expect(tile()).toBe(false);
+    state.localOnly = false;
+    state.enabled.clear();
+    expect(await providers()).toEqual([]);
   } finally {
     dispose();
     await app.close();

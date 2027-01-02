@@ -67,13 +67,13 @@ function loadedIntegration(
 }
 
 describe("getReviewProviders", () => {
-  it("never sends a subject to an unlisted review provider", async () => {
-    const review = reviewProvider("mangrove");
+  it("asks a review provider the order does not name", async () => {
+    const review = reviewProvider("acme");
     const providers = getReviewProviders(
-      host([loadedIntegration("reviews-mangrove", ["reviews"], true, [review])], []),
+      host([loadedIntegration("reviews-acme", ["reviews"], true, [review])], []),
     );
     await fetchAggregate(SUBJECT, providers);
-    expect(review.getAggregate).not.toHaveBeenCalled();
+    expect(review.getAggregate).toHaveBeenCalledOnce();
   });
   it("ignores disabled integrations and integrations outside the reviews domain", () => {
     const enabledReview = reviewProvider("enabled-review");
@@ -116,7 +116,7 @@ describe("getReviewProviders", () => {
         ["b"],
       ),
     );
-    expect(providers.map((p) => p.id)).toEqual(["second"]);
+    expect(providers.map((p) => p.id)).toEqual(["second", "first"]);
   });
 });
 
@@ -138,7 +138,7 @@ describe("review submission and image upload", () => {
     const ctx = host(integrations, order);
     const providers = getReviewProviders(ctx);
     expect(await submitReview("jwt", providers)).toEqual({ id: "acme:jwt" });
-    expect(providers.map((p) => p.id)).toEqual(["read-only", "acme"]);
+    expect(providers.map((p) => p.id)).toEqual(["read-only", "acme", "other"]);
     expect(
       effectiveProviderOrder(order, integrations, "reviews").map((entry) => entry.integrationId),
     ).toEqual(["reviews-read-only", "reviews-acme", "reviews-other"]);
@@ -148,6 +148,7 @@ describe("review submission and image upload", () => {
           JSON.stringify([
             ["reviews-read-only", "read-only"],
             ["reviews-acme", "acme"],
+            ["reviews-other", "other"],
           ]),
         )
         .digest("hex")

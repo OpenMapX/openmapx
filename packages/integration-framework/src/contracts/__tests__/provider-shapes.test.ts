@@ -33,6 +33,7 @@ const PROVIDER_REGISTRARS = [
   "registerPoiSearchProvider",
   "registerSearchSuggestionProvider",
   "registerKnowledgeProvider",
+  "registerTidesProvider",
   "registerGtfsCatalogProvider",
 ] as const;
 

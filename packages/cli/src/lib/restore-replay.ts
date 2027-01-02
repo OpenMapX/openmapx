@@ -126,7 +126,7 @@ export function backupRestoredInput(input: {
     occurrenceRef: input.restoredAtIso,
     title: shorten(oneLine(`Restored from backup ${input.backup}`), ATTENTION_TITLE_MAX_LENGTH),
     detail: shorten(
-      `Backup taken ${input.createdAt ?? "at an unknown time"}, restored ${input.restoredAtIso}. Every change after that is gone. Create new links and invitations and review provider permissions.${drift}`,
+      `Backup taken ${input.createdAt ?? "at an unknown time"}, restored ${input.restoredAtIso}. Every change after that is gone. Create new links and invitations.${drift}`,
       ATTENTION_DETAIL_MAX_LENGTH,
     ),
     action: { ...BACKUPS_ACTION },
@@ -139,8 +139,8 @@ export function backupRestoredInput(input: {
  * `backup-restored` item with the statement `attentionUpsertStatement`
  * returned. A marker that is gone or was set by another restore deletes no
  * row, and the script fails before writing anything. The backup cannot prove
- * that sharing or provider approvals are still valid. Discard them before
- * allowing clients back in, even for an older dump or a resumed replay.
+ * that sharing is still wanted. Discard it before allowing clients back in,
+ * even for an older dump or a resumed replay.
  * Every caller-supplied value is a `\bind` argument. An absent one is bound
  * as `''`, which the attention statement reads as absent.
  */
@@ -158,10 +158,6 @@ DO $$ BEGIN RAISE EXCEPTION 'the replay marker changed during replay'; END $$;
 \\endif
 DELETE FROM share_link;
 DELETE FROM saved_list_grant;
-DELETE FROM system_setting WHERE key IN (
-  'dataUse.approvedSources', 'dataUse.allowNonCommercial', 'dataUse.allowGreyArea',
-  'basemap.onlineApproved', 'basemap.hostedFallback', 'maptiler.satelliteProxyApproved'
-);
 INSERT INTO admin_audit_log (target_type, action, details)
 VALUES ('system', 'backup.restored', jsonb_build_object('backup', $1::text, 'createdAt', NULLIF($2::text, ''), 'restoredAt', $3::text))${bindAndRun(
     [input.audit.backup, input.audit.createdAt ?? "", input.restoredAtIso],
@@ -496,9 +492,7 @@ export async function replayAndClose(
         : `Unable to clear the restore's replay marker (psql exit ${closed.exitCode}): ${closed.stderr}`,
     );
   log.dim("  cleared the replay marker and recorded the restore");
-  log.info(
-    "Sharing and stored provider approvals were reset. Review provider permissions and any environment overrides before reconnecting.",
-  );
+  log.info("Sharing was reset.");
   return { erased };
 }
 

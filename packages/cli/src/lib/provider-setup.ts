@@ -5,6 +5,10 @@ import { parseEnv } from "node:util";
 import { loadConfiguredResourceAuthority } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { integrationConfigEnvName } from "@openmapx/core/services/config-env-names";
+import {
+  ONLINE_INTEGRATIONS_ENV,
+  RECOMMENDED_ONLINE_SERVICES,
+} from "@openmapx/core/services/online-integrations";
 import { assertCliExecutionAvailable } from "./execution-deadline";
 import { openUpdateRefusal } from "./open-update-guard";
 import { availableBytes } from "./openfreemap-download";
@@ -22,6 +26,8 @@ export interface SetupOptions {
   downloadTachyon?: boolean;
   /** Undefined follows the default: yes, unless only local queries are allowed. */
   notablePlaces?: boolean;
+  /** `recommended`, `none` or, undecided, `later`. */
+  online?: string;
 }
 
 /** Builds the index when it is missing and refreshes it on the first of each month. */
@@ -54,6 +60,34 @@ function authority(region: string | undefined) {
     OPENMAPX_ALLOWED_REGIONS: [...allowed.regions].join(","),
     OPENMAPX_ALLOWED_COUNTRIES: [...allowed.countries].join(","),
   };
+}
+
+/** The online services to switch on, or undefined while the choice is left to Admin. */
+async function onlineServices(
+  choice: string | undefined,
+  localOnly: boolean,
+  ask?: Question,
+): Promise<typeof RECOMMENDED_ONLINE_SERVICES | undefined> {
+  if (choice !== undefined && !["recommended", "none", "later"].includes(choice))
+    throw Error("Choose --online recommended, none or later");
+  if (localOnly) {
+    if (choice === "recommended") throw Error("Local queries blocks online services");
+    return [];
+  }
+  if (choice === "recommended") return RECOMMENDED_ONLINE_SERVICES;
+  if (choice === "none") return [];
+  if (choice === "later" || !ask) return undefined;
+  log.info("Recommended online services. This server asks them, without an account:");
+  for (const { feature, recipient } of RECOMMENDED_ONLINE_SERVICES)
+    log.info(`  ${feature}. ${recipient}`);
+  const answer = (await ask("Switch them on? [all / choose / none] ")) || "all";
+  if (["all", "yes", "y"].includes(answer)) return RECOMMENDED_ONLINE_SERVICES;
+  if (["none", "no", "n"].includes(answer)) return [];
+  if (answer !== "choose") throw Error("Answer all, choose or none");
+  const chosen: (typeof RECOMMENDED_ONLINE_SERVICES)[number][] = [];
+  for (const service of RECOMMENDED_ONLINE_SERVICES)
+    if (/^(|yes|y)$/.test(await ask(`${service.feature}? [Y/n] `))) chosen.push(service);
+  return chosen;
 }
 
 async function preview(instance: string, options: SetupOptions, ask?: Question) {
@@ -95,6 +129,7 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
       : undefined;
   const notablePlaces =
     options.notablePlaces ?? (famousAnswer ? /^(yes|y)$/.test(famousAnswer) : !localOnly);
+  const online = await onlineServices(options.online, localOnly, ask);
   const country = search !== "hosted" && search !== "later" ? search : undefined;
   if (country && !/^[a-z]{2}$/.test(country))
     throw Error("Choose --search with one two-letter country code, hosted or later");
@@ -110,7 +145,6 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
   };
   if (map === "openfreemap") {
     settings.BASEMAP_PROVIDER = "openfreemap";
-    settings.BASEMAP_ONLINE_APPROVED = "true";
     log.info(
       "Map available after startup. Visitor IP and viewed area go to OpenFreeMap for vectors and fonts.",
     );
@@ -120,7 +154,18 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
       "Local queries enabled. Third-party maps and requests are blocked. Prepare local tiles before use. Host downloads remain separate.",
     );
   } else log.info("Map deferred. Choose a tile provider in Admin.");
-  log.info("No satellite imagery or terrain selected.");
+  log.info("No satellite basemap or terrain selected.");
+  if (online?.length) {
+    settings[ONLINE_INTEGRATIONS_ENV] = online.flatMap(({ entries }) => entries).join(",");
+    log.info(
+      `Online services switched on: ${online.map(({ feature }) => feature).join(", ")}. Each has its own switch in Admin → Integrations.`,
+    );
+  } else
+    log.info(
+      localOnly
+        ? "Online services stay off."
+        : "No online services switched on. Choose them in Admin → Integrations.",
+    );
   log.info(
     notablePlaces
       ? "Famous places: once started, Data Manager downloads names and positions from Wikidata through qlever.dev, then monthly. qlever.dev sees the server IP and domain, never searches."
@@ -130,7 +175,7 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
     settings[integrationConfigEnvName("geocoding", "providerOrder")] = "geocoding-photon";
     settings[integrationConfigEnvName("geocoding-photon", "overpassChMode")] = "primary";
     log.info(
-      "Search and autocomplete send text and location bias to api.overpass.ch. In Admin → Integrations → Photon Geocoding, confirm the paid geocoding plan and save a dedicated key. Then review this account in Admin → Settings → Data use → Approved source IDs and select overpass-ch-geocoding. Search stays disabled until approval. Reverse lookup remains off.",
+      "Search and autocomplete send text and location bias to api.overpass.ch. In Admin → Integrations → Photon Geocoding, save a dedicated key of a paid geocoding plan. Search stays off until then. Reverse lookup remains off.",
     );
   } else if (!country) log.info("Search deferred. No index or account selected.");
   if (routing !== "later")
@@ -138,7 +183,7 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
   if (routing === "hosted") {
     settings[integrationConfigEnvName("routing-valhalla", "overpassChMode")] = "primary";
     log.info(
-      "Basic directions send waypoints and route options to api.overpass.ch. In Admin → Integrations → Valhalla Routing, confirm the paid routing plan and save a separate key. Then review this account in Admin → Settings → Data use → Approved source IDs and select overpass-ch-routing. Directions stay disabled until approval.",
+      "Basic directions send waypoints and route options to api.overpass.ch. In Admin → Integrations → Valhalla Routing, save a separate key of a paid routing plan. Directions stay off until then.",
     );
   } else if (routing === "local") {
     if (region) settings.OPENMAPX_REGION = region;
@@ -149,7 +194,7 @@ async function preview(instance: string, options: SetupOptions, ask?: Question) 
     );
   } else log.info("Routing deferred. No graph or account selected.");
   log.info(
-    "These settings in infra/docker/.env override Admin. No regional imports or service starts run during setup.",
+    "These settings in infra/docker/.env override Admin, except for the online services. No regional imports or service starts run during setup.",
   );
   for (const [key, value] of Object.entries(settings)) {
     if (
@@ -210,7 +255,7 @@ export async function planSetup(instance: string, options: SetupOptions) {
   if (!options.guided) return preview(instance, options);
   if (!process.stdin.isTTY || !process.stdout.isTTY)
     throw Error(
-      "Guided setup needs a terminal. Use --map, --search and --routing for a scripted install.",
+      "Guided setup needs a terminal. Use --map, --search, --routing and --online for a scripted install.",
     );
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
   try {

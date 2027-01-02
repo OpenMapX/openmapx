@@ -101,8 +101,6 @@ function harness(
         config: {
           apiKey: "fixture",
           endpoint: service,
-          controlledEndpoint: service,
-          proxyAgreement: true,
         },
       });
       register(provider);

@@ -648,6 +648,36 @@ describe("integration administration browser behavior", () => {
     },
   );
 
+  it("names who receives requests, what they get and why one is not asked", async () => {
+    const recipient = {
+      sourceId: "harbour-api",
+      name: "Harbour API",
+      url: "https://harbours.example.test",
+      commercialUse: "no" as const,
+      requests: "query" as const,
+      state: "active" as const,
+      dataSent: { en: "The place a visitor opens" },
+    };
+    const list = {
+      ...recipient,
+      sourceId: "list",
+      name: "Harbour list",
+      requests: "fixed" as const,
+    };
+    transport(() =>
+      Response.json({
+        ...detail,
+        recipientDetails: [recipient, { ...list, state: "excluded", dataSent: {} }],
+      }),
+    );
+    mount(<IntegrationDetail id="demo" />);
+    expect(await screen.findByText("The place a visitor opens")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Harbour API" })).toBeVisible();
+    expect(screen.getByText(/The same requests for everyone/)).toBeVisible();
+    expect(screen.getByText(/left out under Settings/)).toBeVisible();
+    expect(screen.getByText(/asks these services/)).toBeVisible();
+  });
+
   it("shows config-file effective source separately from vault audit and retains full manifest", async () => {
     transport((url) => {
       expect(url.pathname).toBe("/api/admin/integrations/demo");

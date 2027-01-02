@@ -5,7 +5,6 @@ import {
 } from "@openmapx/core";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import {
-  isControlledEngineUrl,
   PLATFORM_ENDPOINTS,
   platformEndpointServiceId,
   resolvePlatformEndpoint,
@@ -106,12 +105,7 @@ export interface PhotonEndpoint extends ResolvedPlatformEndpoint {
 }
 
 function hostedPhoton(config: Record<string, unknown>): PhotonEndpoint | undefined {
-  if (
-    config.overpassChPlan !== "paid-approved" ||
-    typeof config.overpassChKey !== "string" ||
-    !/^[!-~]+$/.test(config.overpassChKey)
-  )
-    return;
+  if (typeof config.overpassChKey !== "string" || !/^[!-~]+$/.test(config.overpassChKey)) return;
   return {
     url: "https://api.overpass.ch/v1/geocode",
     source: "setting",
@@ -184,9 +178,7 @@ export function resolvePhotonEndpoints(
   // Removing the local index must never promote a backup or an old URL.
   if (config.overpassChMode === "manual" || config.overpassChMode === "outage") return [];
   const endpoint = resolvePlatformEndpoint("photon", { configuredUrl: config.endpoint }, env);
-  return endpoint && isControlledEngineUrl(endpoint.url, config.controlledEndpoint)
-    ? [{ ...endpoint, sourceId: "photon", rejectRedirects: true }]
-    : [];
+  return endpoint ? [{ ...endpoint, sourceId: "photon", rejectRedirects: true }] : [];
 }
 
 /**
@@ -211,16 +203,11 @@ export function resolveIntegrationPlatformEndpoint(
     if (geors === "blocked") return null;
     if (geors === "enabled") return { url: GEORS_URL, source: "service" };
     const key = integration.manifest.endpointConfigKeys?.nominatim;
-    const selected = resolvePlatformEndpoint(
+    return resolvePlatformEndpoint(
       id,
       { selfHostedUrl: nominatim, configuredUrl: key ? integration.config[key] : undefined },
       env,
     );
-    return selected &&
-      (selected.source === "service" ||
-        isControlledEngineUrl(selected.url, integration.config.controlledEndpoint))
-      ? selected
-      : null;
   }
   const serviceId = platformEndpointServiceId(id);
   const service =
@@ -234,13 +221,6 @@ export function resolveIntegrationPlatformEndpoint(
     },
     env,
   );
-  if (
-    endpoint &&
-    endpoint.source !== "service" &&
-    ["nominatim", "pelias", "photon", "osrm", "valhalla"].includes(id) &&
-    !isControlledEngineUrl(endpoint.url, integration.config.controlledEndpoint)
-  )
-    return null;
   if (
     id === "valhalla" &&
     integration.manifest.id === "routing-valhalla" &&

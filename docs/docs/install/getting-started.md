@@ -58,7 +58,7 @@ In the same directory, run the setup wizard as the deployment account.
 openmapx init . --guided
 ```
 
-For a first map, enter `openfreemap` for **Map** and `later` for both **Search** and **Routing**. Answer `n` to **Famous places** to skip the monthly Wikidata download. Review the settings and enter `y` to create the instance. You can [set up providers later](#5-try-a-search).
+For a first map, enter `openfreemap` for **Map** and `later` for both **Search** and **Routing**. Answer `n` to **Famous places** to skip the monthly Wikidata download. Under **Online services**, press Enter to switch on the recommended weather, photos and other free services, or answer `none`. Review the settings and enter `y` to create the instance. You can [set up providers later](#5-try-a-search).
 
 <details>
 <summary>Choose search or routing now, use local tiles or script the install</summary>
@@ -137,7 +137,7 @@ Keep `.env` and `secrets/` with your [protected recovery material](../administra
 
 ## 5. Try a search
 
-[Choose a geocoder](../guides/geocoders.md) to search by name or address. If setup installed Tachyon, run `openmapx check` and confirm the loaded country and towns indexes match the files on disk. For hosted search, [configure the account](../guides/geocoders.md#hosted-search) and [approve the recipient](../administration/integrations-administration.md#data-use-policy).
+[Choose a geocoder](../guides/geocoders.md) to search by name or address. If setup installed Tachyon, run `openmapx check` and confirm the loaded country and towns indexes match the files on disk. For hosted search, [configure the account](../guides/geocoders.md#hosted-search).
 
 Search for a street you know. Check the credits under the suggestions, select a result and check its position. If nothing appears, check the provider's **Health** tab and [provider order](../guides/geocoders.md#pointing-the-app-at-your-geocoder).
 

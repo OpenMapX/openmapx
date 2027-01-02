@@ -57,6 +57,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://www.interline.io/legal/privacy/",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["apiKey"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

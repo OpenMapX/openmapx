@@ -140,13 +140,6 @@ export async function deleteAdminIntegrationCredentialRequest<T>(
 ): Promise<T> {
   return deleteAdminIntegrationCredentialBound<T>(url, options);
 }
-const deleteAdminRemoteCredentialBound = bindAdminOperation("deleteAdminRemoteCredential");
-export async function deleteAdminRemoteCredentialRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return deleteAdminRemoteCredentialBound<T>(url, options);
-}
 const deleteAdminServiceBackupCopyBound = bindAdminOperation("deleteAdminServiceBackupCopy");
 export async function deleteAdminServiceBackupCopyRequest<T>(
   url: string,
@@ -844,13 +837,6 @@ export async function proposeAdminTransitPinsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return proposeAdminTransitPinsBound<T>(url, options);
-}
-const putAdminRemoteCredentialBound = bindAdminOperation("putAdminRemoteCredential");
-export async function putAdminRemoteCredentialRequest<T>(
-  url: string,
-  options?: AdminSdkRequestOptions,
-): Promise<T> {
-  return putAdminRemoteCredentialBound<T>(url, options);
 }
 const refreshAdminExtensionCatalogBound = bindAdminOperation("refreshAdminExtensionCatalog");
 export async function refreshAdminExtensionCatalogRequest<T>(

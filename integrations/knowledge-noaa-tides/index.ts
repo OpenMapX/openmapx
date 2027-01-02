@@ -1,6 +1,5 @@
 import { createPlace, type Place } from "@openmapx/core";
 import {
-  type CacheWriter,
   captureCacheWriter,
   type IntegrationContext,
   resolveIntegrationContributors,
@@ -181,8 +180,55 @@ export function setup(ctx: IntegrationContext): void {
     return place;
   });
 
-  ctx.registerRoute("GET", "/tides", async (req, reply) => {
+  /** The nearest prediction station's tides; `complete` is false when part of them is missing. */
+  async function nearestTides(
+    lat: number,
+    lng: number,
+  ): Promise<{ response: TidesResponse; complete: boolean } | null> {
     const captured = resolveIntegrationContributors(ctx, ["noaa-co-ops"]);
+    const cacheKey = `tides:utc-v1:${round4(lat)},${round4(lng)}:${todayKey()}`;
+    const cached = await ctx.cache.get<TidesResponse | { notFound: true }>(cacheKey);
+    if (cached) {
+      if ("notFound" in cached) return null;
+      // `buildTidesResponse` is the canonical refresh point for the 5-min
+      // `water:` and `met:` caches, but this coordinate fast path skips it.
+      // Overlay the latest live readings before sending so warm hits don't
+      // pin stale observations for the full PREDICTIONS_CACHE_TTL.
+      const live = await refreshLiveReadings(ctx, cached.station.id);
+      cached.currentLevel = live.currentLevel;
+      cached.met = live.met;
+      return { response: cached, complete: true };
+    }
+
+    const writer = await captureCacheWriter(ctx.cache);
+    const { stations, unavailable } = await loadStations(ctx.http, ctx.cache, ctx.log);
+    if (unavailable.includes("tide-predictions"))
+      throw new Error("Tide station catalog unavailable");
+    const nearest = findNearestStation(
+      stations,
+      lat,
+      lng,
+      MAX_STATION_DISTANCE_KM,
+      "tide-predictions",
+    );
+    if (!nearest) {
+      await writer.set(cacheKey, { notFound: true }, PREDICTIONS_CACHE_TTL);
+      return null;
+    }
+    const result = await buildTidesResponse(ctx, nearest.station, nearest.distanceKm);
+    if (!result) throw new Error("Tide predictions unavailable");
+    const response = withContributors(result.response, captured);
+    // The next user at the same place hits a fast Redis path.
+    if (result.complete) await writer.set(cacheKey, response, PREDICTIONS_CACHE_TTL);
+    return { response, complete: result.complete };
+  }
+
+  ctx.registerTidesProvider({
+    id: "coops",
+    getTides: async (lat, lng) => (await nearestTides(lat, lng))?.response ?? null,
+  });
+
+  ctx.registerRoute("GET", "/tides", async (req, reply) => {
     const {
       lat,
       lng,
@@ -192,90 +238,44 @@ export function setup(ctx: IntegrationContext): void {
       lng?: string;
       station?: string;
     };
+    const send = (result: { response: TidesResponse; complete: boolean }) => {
+      reply.header("Cache-Control", result.complete ? "public, max-age=3600" : "no-store");
+      reply.send(result.response);
+    };
 
-    // When a station ID is supplied (e.g. by the overlay), use it directly;
-    // otherwise find the nearest tide-prediction station to the supplied coords.
-    let resolvedStation: NoaaStation | null = null;
-    let distanceKm = 0;
-    let coordinateEntry: { key: string; writer: CacheWriter } | null = null;
+    // The overlay names a station; a place asks for the nearest one.
     if (stationParam) {
       const { stations, unavailable } = await loadStations(ctx.http, ctx.cache, ctx.log);
-      resolvedStation = findStationById(stations, stationParam);
-      if (!resolvedStation) {
-        if (unavailable.length > 0) {
+      const station = findStationById(stations, stationParam);
+      if (!station) {
+        if (unavailable.length > 0)
           reply.status(502).send({ error: "Tide station catalog unavailable" });
-          return;
-        }
-        reply.status(404).send({ error: "Unknown station" });
+        else reply.status(404).send({ error: "Unknown station" });
         return;
       }
-    } else {
-      const latNum = Number.parseFloat(lat ?? "");
-      const lngNum = Number.parseFloat(lng ?? "");
-      if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
-        reply.status(400).send({ error: "Invalid coordinates" });
-        return;
-      }
-
-      const cacheKey = `tides:utc-v1:${round4(latNum)},${round4(lngNum)}:${todayKey()}`;
-      const cached = await ctx.cache.get<TidesResponse | { notFound: true }>(cacheKey);
-      if (cached) {
-        if ("notFound" in cached) {
-          reply.status(204).send(null);
-          return;
-        }
-        // `buildTidesResponse` is the canonical refresh point for the 5-min
-        // `water:` and `met:` caches, but this coordinate fast path skips it.
-        // Overlay the latest live readings before sending so warm hits don't
-        // pin stale observations for the full PREDICTIONS_CACHE_TTL.
-        const live = await refreshLiveReadings(ctx, cached.station.id);
-        cached.currentLevel = live.currentLevel;
-        cached.met = live.met;
-        reply.header("Cache-Control", "public, max-age=3600");
-        reply.send(cached);
-        return;
-      }
-
-      const writer = await captureCacheWriter(ctx.cache);
-      const { stations, unavailable } = await loadStations(ctx.http, ctx.cache, ctx.log);
-      if (unavailable.includes("tide-predictions")) {
-        reply.status(502).send({ error: "Tide station catalog unavailable" });
-        return;
-      }
-      const nearest = findNearestStation(
-        stations,
-        latNum,
-        lngNum,
-        MAX_STATION_DISTANCE_KM,
-        "tide-predictions",
-      );
-      if (!nearest) {
-        await writer.set(cacheKey, { notFound: true }, PREDICTIONS_CACHE_TTL);
-        reply.status(204).send(null);
-        return;
-      }
-      resolvedStation = nearest.station;
-      distanceKm = nearest.distanceKm;
-      coordinateEntry = { key: cacheKey, writer };
-    }
-
-    const result = await buildTidesResponse(ctx, resolvedStation, distanceKm);
-    if (!result) {
-      reply.status(502).send({ error: "Tide predictions unavailable" });
+      const captured = resolveIntegrationContributors(ctx, ["noaa-co-ops"]);
+      const result = await buildTidesResponse(ctx, station, 0);
+      if (result) send({ ...result, response: withContributors(result.response, captured) });
+      else reply.status(502).send({ error: "Tide predictions unavailable" });
       return;
     }
 
-    // Cache the by-coords response too so the next user at the same place
-    // hits a fast Redis path.
-    if (coordinateEntry && result.complete) {
-      await coordinateEntry.writer.set(
-        coordinateEntry.key,
-        withContributors(result.response, captured),
-        PREDICTIONS_CACHE_TTL,
-      );
+    const latNum = Number.parseFloat(lat ?? "");
+    const lngNum = Number.parseFloat(lng ?? "");
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+      reply.status(400).send({ error: "Invalid coordinates" });
+      return;
     }
-
-    reply.header("Cache-Control", result.complete ? "public, max-age=3600" : "no-store");
-    reply.send(withContributors(result.response, captured));
+    try {
+      const nearest = await nearestTides(latNum, lngNum);
+      if (nearest) send(nearest);
+      else reply.status(204).send(null);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      ctx.log.warn(`NOAA tides unavailable: ${reason}`);
+      reply.status(502).send({
+        error: /^Tide /.test(reason) ? reason : "Tide predictions unavailable",
+      });
+    }
   });
 }

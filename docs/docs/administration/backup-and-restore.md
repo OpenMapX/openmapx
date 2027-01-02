@@ -58,7 +58,7 @@ Use a full instance backup to recover a lost host. Adding `--services` to `backu
 | OpenMapX database, including accounts, saved places, settings, credentials and extension schemas                       | Yes                                           | If `postgis` is included         |
 | Traefik certificates, managed Dawarich database and files, extension volumes                                           | Enabled services with declared backup targets | Selected targets only            |
 | Recovery kit (configuration, keys, journal and instance identity)                                                      | Yes                                           | No                               |
-| Installed extension files, approvals and records                                                                       | Yes                                           | No                               |
+| Installed extension files, granted access and records                                                                  | Yes                                           | No                               |
 | Generated search, notable places, Overture and nearby places indexes, embeddings and offline packages                  | No                                            | No                               |
 | Valkey cache, map tiles, routing graphs, transit builds, arbitrary bind mounts, external accounts and container images | No                                            | No                               |
 
@@ -302,7 +302,7 @@ Use `backup restore` on an intact installation with the original keys. It leaves
 
 :::danger[Restore replaces live data]
 
-Selected targets lose all changes since the backup. Restoring the OpenMapX database signs everyone out and ends sharing, even for links and invitations that were valid at backup time. It keeps the owners' saved data from the backup and clears stored provider approvals. Manual and scheduled database backups omit generated indexes, so allow time to [rebuild them](#rebuild-search-and-place-data). Schedule downtime and take a fresh safety backup. Once the previous database is deleted, only a backup can undo the replacement.
+Selected targets lose all changes since the backup. Restoring the OpenMapX database signs everyone out and ends sharing, even for links and invitations that were valid at backup time. It keeps the owners' saved data and the settings from the backup. Manual and scheduled database backups omit generated indexes, so allow time to [rebuild them](#rebuild-search-and-place-data). Schedule downtime and take a fresh safety backup. Once the previous database is deleted, only a backup can undo the replacement.
 
 :::
 
@@ -310,7 +310,7 @@ Selected targets lose all changes since the backup. Restoring the OpenMapX datab
 2. In **System → Backups**, choose **Restore instructions** to preview linked targets and exclusions. Compare service IDs, volume names and schema. An older release can refuse a newer migration. Use the original release for unsupported formats.
 3. Confirm the **current** erasure journal and matching key, the original secrets key and the database roles are present. Reinstall missing extensions whose roles own data in the dump. Keep PostgreSQL running. For an empty volume, start `postgis` first.
 4. Allow room for a second database and at least three times the dump size above the disk reserve. Each volume needs space for its unpacked contents beside the current ones.
-5. Review the current host's provider overrides in `infra/docker/.env` before restarting clients. They still apply, even when the database has no approvals. Restrict outbound access until you have checked the restored accounts and endpoints. Use `--leave-stopped` to keep database clients offline after the restore.
+5. Review the current host's provider overrides in `infra/docker/.env` before restarting clients. They win over the restored settings. Restored integrations that were switched on can contact their providers again. Use `--leave-stopped` to keep database clients offline after the restore.
 6. Check the [notable places schedule](../install/configuration.md#notable-places-for-search). On startup, Data Manager can rebuild a missing index from public QLever. Set `NOTABLE_PLACES_REFRESH_CRON=off` to skip initial and scheduled builds.
 
 Replace `weekly` with the verified name. Confirm at the prompt only when ready to overwrite **all targets** in this backup. For only the OpenMapX database, add `--services postgis`. The optional `--yes` skips confirmation.
@@ -327,7 +327,7 @@ Before restarting clients, OpenMapX replays later erasures and closes unfinished
 
 Check that an old list or route link no longer opens. Live links, snapshots, invitations and access granted through accepted invitations all end. Ask owners to sign in, check their saved lists and trips and create new links or invitations for the people they still want to share with. This cannot recall copies already saved by recipients.
 
-Review the provider accounts and destinations before allowing traffic. Check [source approvals and restricted sources](./integrations-administration.md#approve-a-provider), [online maps and hosted fallback](../guides/map-tiles.md#online-openfreemap) and any MapTiler proxy permission. Reapprove only the services you intend to use. Reload the map and check the credits. A credential or provider selection alone does not grant permission.
+Check under **Admin → Integrations** that the restored integrations are the ones you still want to use, and review their accounts. Also check [online maps and hosted fallback](../guides/map-tiles.md#online-openfreemap). Reload the map and check the credits.
 
 ### If a restore fails
 

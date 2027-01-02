@@ -1,4 +1,3 @@
-import { isControlledEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 import {
   type IntegrationContext,
   resolveIntegrationContributors,
@@ -10,8 +9,7 @@ export function setup(ctx: IntegrationContext): void {
   const resolved = ctx.getRequiredService("brouter");
   const endpoint = resolved?.enabled
     ? resolved.url
-    : typeof ctx.config.endpoint === "string" &&
-        isControlledEngineUrl(ctx.config.endpoint, ctx.config.controlledEndpoint)
+    : typeof ctx.config.endpoint === "string" && ctx.config.endpoint.trim()
       ? ctx.config.endpoint.trim()
       : undefined;
   ctx.registerHealthCheck(async () => {

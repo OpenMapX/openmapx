@@ -115,7 +115,7 @@ function matchesDomain(url: string, domains: readonly string[]): boolean {
   return !!host && domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
-/** Classify the destination independently of the setting or service that named it. */
+/** A public server the OpenStreetMap community runs. It never receives an engine credential. */
 export function isDemoEngineUrl(url: string): boolean {
   return (
     !!publicOverpassHost(url) ||
@@ -142,23 +142,8 @@ function validBaseUrl(url: string): boolean {
     !parsed.hostname.includes("*") &&
     !parsed.username &&
     !parsed.password &&
-    !/[?#\\]/.test(url) &&
-    !isDemoEngineUrl(url)
+    !/[?#\\]/.test(url)
   );
-}
-
-/** Changing even the API path invalidates an operator's declaration of control. */
-export function isControlledEngineUrl(url: string, declaration: unknown): boolean {
-  if (typeof declaration !== "string" || !validBaseUrl(url) || !validBaseUrl(declaration))
-    return false;
-  if (matchesDomain(url, ["overpass.ch", "stadiamaps.com", "maptiler.com", "transitous.org"]))
-    return false;
-  const normalized = (value: string) => {
-    let href = new URL(value).href;
-    while (href.endsWith("/")) href = href.slice(0, -1);
-    return href;
-  };
-  return normalized(url) === normalized(declaration);
 }
 
 /**
@@ -211,14 +196,6 @@ export function resolvePlatformEndpoint(
     if (typeof value !== "string" || !value.trim()) continue;
     const url = base(value);
     if (!validBaseUrl(url)) return null;
-    if (
-      id === "overpass" &&
-      !isControlledEngineUrl(
-        url,
-        env.OVERPASS_CONTROLLED_ENDPOINT && base(env.OVERPASS_CONTROLLED_ENDPOINT),
-      )
-    )
-      return null;
     return { url, source };
   }
   return null;

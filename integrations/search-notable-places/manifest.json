@@ -23,6 +23,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

@@ -374,13 +374,13 @@ function sharedHostsForFile(
   return hosts;
 }
 
-/** Image hosts the API image-proxy will fetch on the browser's behalf. */
+/** Image hosts the API image proxy fetches without a reference from an integration. */
 function imageProxyAllowedHosts(): Set<string> {
   const file = join(REPO_ROOT, "apps/api/src/routes/image-hosts.ts");
   const set = new Set<string>();
   if (!existsSync(file)) return set;
   const content = readFileSync(file, "utf8");
-  const block = content.match(/ALLOWED_HOSTS\s*=\s*\[([\s\S]*?)\]/)?.[1] ?? "";
+  const block = content.match(/ACCOUNT_PICTURE_HOSTS\s*=\s*\[([\s\S]*?)\]/)?.[1] ?? "";
   for (const [, host] of block.matchAll(/["']([a-z0-9.-]+)["']/gi)) {
     if (host) set.add(host.toLowerCase());
   }
@@ -436,6 +436,7 @@ function main(): void {
     if (!existsSync(manifestPath)) continue;
     const manifest = readJson<{
       id?: string;
+      domains?: string[];
       runtimeDataSources?: boolean;
       dataSources?: { url?: string; endUserExposure?: string; apiHosts?: string[] }[];
     }>(manifestPath);
@@ -506,9 +507,10 @@ function main(): void {
 
     // 2) Media-exposure: server-only source but media host not proxied. A
     // runtime integration's exposure is only known at runtime, so it is held
-    // to the strictest reading.
+    // to the strictest reading. The host hands every result of a photo provider
+    // out with a reference to the image proxy, whatever its host.
     const hasServerOnly = runtime || sources.some((s) => s.endUserExposure === "server-only");
-    if (hasServerOnly) {
+    if (hasServerOnly && !manifest.domains?.includes("photos")) {
       for (const host of mediaHosts) {
         if (proxyAllows(host, proxyHosts)) continue;
         if (/^tiles?\d*[.-]/.test(host)) continue; // map raster tiles load direct by design, not photo media

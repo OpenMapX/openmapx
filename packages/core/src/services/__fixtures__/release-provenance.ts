@@ -37,7 +37,7 @@ export function releaseProvenance(
       ),
       version: 1,
     },
-    databaseMigrationHead: { tag: "0001_database_objects", when: 1798543952379 },
+    databaseMigrationHead: { tag: "0001_database_objects", when: 1798851008629 },
     stateEpoch: RELEASE_STATE_EPOCH,
     createdAt: builtAt,
     sourceSequence: 1000,

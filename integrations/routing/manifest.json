@@ -27,7 +27,9 @@
     "properties": {
       "providerOrder": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "maxItems": 64,
         "default": ["routing-brouter", "routing-valhalla", "routing-osrm"]
       },
@@ -55,6 +57,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -88,6 +91,7 @@
       "providerCountry": "AT",
       "providerPrivacyUrl": "https://kumi.systems/en/legal/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

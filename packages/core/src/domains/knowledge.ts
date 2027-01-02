@@ -63,6 +63,11 @@ export interface KnowledgeContext {
 
 export interface KnowledgeProvider {
   readonly name: string;
+  /**
+   * The provider can return a photo of a place from its tags alone. It is then
+   * also asked, with `cardPhoto` set, for the cards in result lists.
+   */
+  readonly cardPhotos?: boolean;
   lookup(
     osmTags: Record<string, string>,
     lang?: string,

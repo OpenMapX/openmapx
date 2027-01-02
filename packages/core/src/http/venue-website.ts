@@ -1,6 +1,6 @@
 import { toHttpUrl } from "./httpUrl";
 import { robotsAllow } from "./robots-txt";
-import { type SafeTextResponse, safeFetchHopForPurpose } from "./safe-download";
+import { type SafeTextResponse, safeFetchHop } from "./safe-download";
 import { SafeFetchHttpError } from "./safe-fetch-error";
 import { USER_AGENT_CONTACT } from "./userAgent";
 
@@ -41,7 +41,7 @@ const ROBOTS = {
 };
 
 async function readHop(url: string, kind: typeof PAGE | typeof ROBOTS, signal: AbortSignal) {
-  return safeFetchHopForPurpose("venue-website", url, {
+  return safeFetchHop(url, {
     ...kind,
     allowPrivateHosts: [],
     signal,

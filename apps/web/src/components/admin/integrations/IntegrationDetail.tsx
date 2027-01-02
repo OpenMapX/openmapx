@@ -1087,6 +1087,62 @@ function DataSourcesTab({ data }: { data: IntegrationDetailData }) {
   );
 }
 
+/** Who is asked while the integration is on, so that its switch is an informed choice. */
+function Recipients({ data }: { data: IntegrationDetailData }) {
+  const t = useTranslations("adminIntegrations");
+  const locale = useLocale();
+  if (data.recipientDetails.length === 0) return null;
+  return (
+    <Card variant="outlined">
+      <CardContent>
+        <Typography component="h2" variant="subtitle1">
+          {t("recipientsTitle")}
+        </Typography>
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          {!isSwitchedOn(data.status)
+            ? t("recipientsOff")
+            : data.recipientDetails.some((recipient) => recipient.state === "active")
+              ? t("recipientsOn")
+              : t("recipientsNone")}
+        </Typography>
+        <Stack component="ul" sx={{ gap: 1.5, listStyle: "none", p: 0, m: 0, mt: 1.5 }}>
+          {data.recipientDetails.map((recipient) => (
+            <Box component="li" key={recipient.sourceId}>
+              <Link
+                href={safeHref(recipient.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="subtitle2"
+              >
+                {recipient.name}
+              </Link>
+              <Typography variant="body2">
+                {recipient.dataSent[locale] ??
+                  recipient.dataSent.en ??
+                  (recipient.requests === "fixed" ? t("recipientFixed") : t("recipientQuery"))}
+              </Typography>
+              {(recipient.state !== "active" ||
+                recipient.commercialUse === "no" ||
+                recipient.commercialUse === "unknown") && (
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {[
+                    recipient.state === "unconfigured" && t("recipientUnconfigured"),
+                    recipient.state === "excluded" && t("recipientExcluded"),
+                    recipient.commercialUse === "no" && t("recipientNonCommercial"),
+                    recipient.commercialUse === "unknown" && t("recipientUnclearTerms"),
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </Typography>
+              )}
+            </Box>
+          ))}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
 interface IntegrationDetailProps {
   id: string;
 }
@@ -1256,7 +1312,12 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
           id={`integration-panel-${tab}`}
           aria-labelledby={`integration-tab-${tab}`}
         >
-          {tab === 0 && <OverviewTab data={data} />}
+          {tab === 0 && (
+            <Stack sx={{ gap: 2 }}>
+              <Recipients data={data} />
+              <OverviewTab data={data} />
+            </Stack>
+          )}
           {tab === 1 && <ConfigTab data={data} integrationId={id} />}
           {tab === 2 && <CredentialsTab data={data} integrationId={id} />}
           {tab === 3 && <HealthTab data={data} integrationId={id} />}

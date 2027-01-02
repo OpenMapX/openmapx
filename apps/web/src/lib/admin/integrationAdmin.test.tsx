@@ -151,10 +151,12 @@ describe("integration query boundaries and reload observation", () => {
         dependencies: [],
         requires: [],
         infrastructure: null,
+        recipients: [],
         manifest,
         dependencyStatus: [],
         credentialStatus: [],
         secretsConfigured: true,
+        recipientDetails: [],
         resolvedConfig: { endpoint: { source: "config.json", value: { nested: [false, 2] } } },
       });
     });

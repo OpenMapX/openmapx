@@ -43,25 +43,12 @@
         "title": "Traffic-aware alternates",
         "description": "Ask Valhalla for bidirectional route search on immediate driving trips so alternate routes are returned below the 500 km time-dependent threshold, and request a traffic-free duration for comparison. Turn off to restore single-route behaviour without a redeploy. Also settable via INTEGRATION_ROUTING_VALHALLA_BIDIRECTIONAL_ALTERNATES."
       },
-      "controlledEndpoint": {
-        "type": "string",
-        "title": "Operator-controlled endpoint",
-        "format": "url",
-        "description": "Confirm that you control the routing server by entering its exact base URL including any path. A changed destination requires a new declaration."
-      },
       "overpassChMode": {
         "type": "string",
         "enum": ["off", "primary", "coverage", "outage", "coverage-and-outage"],
         "default": "off",
         "title": "Hosted basic directions",
         "description": "Primary sends basic directions directly to overpass.ch. Coverage requires a verified gap on every eligible local engine. OSRM cannot confirm its graph, so it blocks geographic backup for its modes. Outage requires a temporary failure."
-      },
-      "overpassChPlan": {
-        "type": "string",
-        "enum": ["off", "paid-approved"],
-        "default": "off",
-        "title": "overpass.ch service agreement",
-        "description": "Confirm a paid agreement covering basic directions, personal data processing and use by your API clients. Other products require separate approval."
       },
       "overpassChKey": {
         "type": "string",
@@ -91,6 +78,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://github.com/valhalla/valhalla",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -132,6 +120,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://stadiamaps.com/privacy/privacy-policy/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": true,
@@ -188,11 +177,12 @@
       "name": "overpass.ch Valhalla",
       "url": "https://overpass.ch/routing",
       "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
-      "notes": "Only for explicitly approved basic directions. No public mirrors.",
+      "notes": "Used for basic directions in the selected mode. No public mirrors.",
       "commercialUse": "conditional",
       "providerCountry": "CH",
       "providerPrivacyUrl": "https://overpass.ch/legal/privacy",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["overpassChMode", "overpassChKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

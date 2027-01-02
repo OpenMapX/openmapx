@@ -29,7 +29,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       },
       "owmApiKey": {
         "type": "string",
@@ -127,6 +127,7 @@
       "providerCountry": "UK",
       "providerPrivacyUrl": "https://openweather.co.uk/privacy-policy",
       "endUserExposure": "proxied",
+      "requiredConfigKeys": ["owmApiKey"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

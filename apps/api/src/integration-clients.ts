@@ -172,29 +172,16 @@ export function createHttpClient(
     const timeout = AbortSignal.timeout(options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
     return operationSignal ? AbortSignal.any([operationSignal, timeout]) : timeout;
   };
-  const sensitive = !!policy.authorization || !!policy.authenticated;
+  const sensitive = !!policy.authorization;
   const readJson = async <T>(response: Response, maxBytes: number, signal?: AbortSignal) => {
-    const remote = policy.authenticated?.();
-    try {
-      return await readBoundedJsonResponse<T>(response, {
-        maxBytes,
-        label: "integration HTTP response",
-        sensitive,
-        signal,
-      });
-    } catch (error) {
-      if (!signal?.aborted) remote?.report("response");
-      throw error;
-    }
+    return readBoundedJsonResponse<T>(response, {
+      maxBytes,
+      label: "integration HTTP response",
+      sensitive,
+      signal,
+    });
   };
   const urlFor = (url: string, options?: HttpClientOptions) => {
-    // URL canonicalization erases dot segments before the destination guard sees them.
-    if (
-      policy.rejectAmbiguousUrls &&
-      ([...url].some((c) => c.charCodeAt(0) <= 32) ||
-        /(?:\\|\/(?:\.|%2e){1,2}(?:\/|$))/i.test(url.split(/[?#]/, 1)[0] ?? ""))
-    )
-      throw new HttpDestinationError();
     const parsed = new URL(url);
     if (options?.params) {
       for (const [key, value] of Object.entries(options.params)) {
@@ -231,8 +218,6 @@ export function createHttpClient(
       options?.beforeDispatch,
     );
     if (!response.ok) {
-      // Only getResponse opts into handling a missing record.
-      if (response.status === 404) policy.authenticated?.()?.report("response");
       await response.body?.cancel().catch(() => {});
       // Provider keys often sit in the query string, so the message never names the URL.
       throw new FetchJsonHttpError(
@@ -247,15 +232,7 @@ export function createHttpClient(
       signal,
     );
     await policy.revalidate?.();
-    if (
-      policy.allowDestination?.(new URL(url), {
-        method: init.method ?? "GET",
-        headers: new Headers(init.headers),
-        hasBody: init.body != null,
-      }) === false
-    )
-      throw new HttpDestinationError();
-    policy.completed?.(new URL(url));
+    if (policy.allowDestination?.(new URL(url)) === false) throw new HttpDestinationError();
     return data;
   };
   const request = async (
@@ -314,22 +291,20 @@ export function createHttpClient(
 
       if (
         options?.cache?.ttl &&
-        !policy.completed &&
         !options.beforeDispatch &&
         policy.authorization?.origin !== u.origin
       ) {
-        const request = { method: "GET", headers: new Headers(options.headers) };
         const revision = providerNamespace();
         const check = async () => {
           await policy.revalidate?.();
           if (
             revision !== providerNamespace() ||
             policyChanged() ||
-            policy.allowDestination?.(u, request) === false
+            policy.allowDestination?.(u) === false
           )
             throw new HttpDestinationError();
         };
-        await assertIntegrationHttpDestination(u.toString(), policy, signalFor(options), request);
+        await assertIntegrationHttpDestination(u.toString(), policy, signalFor(options));
         const cacheKey = httpCacheKey(u.toString(), options?.headers) + providerNamespace();
         const cacheTtl = options.cache.ttl;
         const epoch = await cacheInvalidation.captureEpoch();

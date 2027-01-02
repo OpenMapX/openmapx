@@ -34,15 +34,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each(["https://photon.komoot.io", "https://photon.komoot.io."])(
-  "never queries the demo at %s",
-  async (url) => {
-    setPhotonUrl(url);
-    await expect(photonService.reverseGeocode(52, 13)).rejects.toThrow("unavailable");
-    expect(mockFetch).not.toHaveBeenCalled();
-  },
-);
-
 describe("Photon geocoding provider", () => {
   it("expands single-char osm types into canonical osm ids and maps type", async () => {
     mockFetch.mockResolvedValueOnce(
@@ -788,7 +779,6 @@ describe("overpass.ch Photon account", () => {
       http: fetchFixtureHttpClient((url, init) => fetch(url, init)),
       config: {
         overpassChMode: "primary",
-        overpassChPlan: "paid-approved",
         overpassChKey: "fixture-secret",
         overpassChReverse: reverse,
       },

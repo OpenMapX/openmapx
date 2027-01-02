@@ -17,17 +17,17 @@ OpenMapX uses OpenStreetMap (OSM) queries for nearby places, transit stops, land
 
 Selecting a built-in engine moves it first while enabled. A temporary outage can send a query to another local engine. A query unsupported by regol can go to local Overpass. An empty answer, rate limit or redirect stops the query. Review [OpenConditions](#openconditions) separately.
 
-Without a local engine, you can use your own Overpass-compatible server. Set `OVERPASS_URL` and `OVERPASS_CONTROLLED_ENDPOINT` to the same base URL without credentials and [apply the API environment](../install/configuration.md#settings-and-their-variables). This server can receive map bounds, coordinates along a route and search terms. It cannot back up a local engine. Harbour queries require a local engine.
+Without a local engine, you can use your own Overpass-compatible server. Set `OVERPASS_URL` to its base URL without credentials and [apply the API environment](../install/configuration.md#settings-and-their-variables). This server can receive map bounds, coordinates along a route and search terms. It cannot back up a local engine. Harbour queries require a local engine.
 
-Public Overpass servers, including overpass-api.de and the Kumi and Private.coffee mirrors, are unavailable. `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` cannot enable them.
+OpenMapX never turns to public Overpass servers, such as overpass-api.de and the Kumi and Private.coffee mirrors, on its own. They are meant for occasional queries and not as the backend of a map. `OSM_QUERY_ALLOW_PUBLIC_OVERPASS` has no effect.
 
 ### Optional hosted place searches
 
-The paid overpass.ch service can receive map bounds, search text and filters. It can log metadata including query hashes. This approval covers only place searches. Address searches, landmarks, worker imports and other OSM features remain separate.
+The paid overpass.ch service can receive map bounds, search text and filters. It can log metadata including query hashes. This setting covers only place searches. Address searches, landmarks, worker imports and other OSM features remain separate.
 
 1. Check that the [paid Overpass plan](https://overpass.ch/docs) covers your deployment, API clients and personal data processing.
-2. In **Admin → Integrations → Overpass POI Search**, set **overpass.ch service agreement** to `paid-approved`. Save a dedicated **overpass.ch server key** under **Credentials**. Choose **Hosted point of interest searches** and save.
-3. [Approve](../administration/integrations-administration.md#data-use-policy) `overpass-ch-poi` under **Admin → Settings → Data use → Approved source IDs**. Check the provider dashboard after a test search.
+2. In **Admin → Integrations → Overpass POI Search**, save a dedicated **overpass.ch server key** under **Credentials**. Choose **Hosted point of interest searches** and save.
+3. Search for a place type and check the provider dashboard.
 
 The default is `off`. Use `primary` for direct requests or `outage` for temporary failures of applied services. **Local queries only** suspends both. Disable outage backup before maintenance to keep queries local.
 

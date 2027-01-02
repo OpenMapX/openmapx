@@ -39,6 +39,7 @@ export function setup(ctx: IntegrationContext): void {
     bookingAid: typeof ctx.config.bookingAid === "string" ? ctx.config.bookingAid : undefined,
   };
 
+  const onlineLookup = ctx.config.onlineLookup === true;
   /** Injected resolver deps (CacheClient structurally satisfies IdResolverCache). */
   const resolverDeps: IdResolverDeps = {
     wikidata: (qid) => resolveWikidataOtaIds(qid),
@@ -51,7 +52,12 @@ export function setup(ctx: IntegrationContext): void {
    */
   const safeResolve = async (id: string, q: Parameters<typeof resolveOtaHotelId>[1]) => {
     try {
-      return await resolveOtaHotelId(id, q, resolverDeps);
+      // Without its Wikidata entry a hotel has no known booking ids.
+      return await resolveOtaHotelId(
+        id,
+        onlineLookup ? q : { ...q, wikidata: undefined },
+        resolverDeps,
+      );
     } catch (err) {
       ctx.log.debug?.(`[hotels] id resolve failed for ${id}: ${(err as Error).message}`);
       return null;
@@ -199,7 +205,7 @@ export function setup(ctx: IntegrationContext): void {
     "/official",
     async (req, reply) => {
       const website = (scalarQueries(req.query).website ?? "").trim();
-      if (!website) {
+      if (!website || !onlineLookup) {
         reply.status(204).send({});
         return;
       }

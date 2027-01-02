@@ -319,13 +319,13 @@ describeDatabase("the background work of createApp() and start()", () => {
       async () => {
         const host = await import("./integration-host");
         const { refreshDataUsePolicy } = await import("./services/data-use-policy");
-        const { hostedSourceAllowed } = await import("./services/provider-access");
+        const { onlineAllowed } = await import("./services/provider-access");
         const id = "serve-only-demo";
         expect(host.getIntegration(id)?.enabled).toBe(true);
         try {
           await fixture.sql`insert into integration_config(integration_id, config) values (${id}, '{"enabled":false}')`;
           await refreshDataUsePolicy();
-          expect(hostedSourceAllowed("media")).toBe(false);
+          expect(onlineAllowed()).toBe(false);
           await vi.waitFor(() => expect(host.getIntegration(id)?.enabled).toBe(false), {
             timeout: 30000,
           });

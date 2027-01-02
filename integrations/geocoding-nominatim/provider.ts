@@ -1,4 +1,3 @@
-import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 import {
   getGeocoderJson,
   getGeorsJson,
@@ -200,7 +199,7 @@ function rawCategoryOf(r: NominatimResult): string {
 export function createNominatimService(http: HttpClient, endpoint?: string | (() => string)) {
   function baseUrl() {
     const url = typeof endpoint === "function" ? endpoint() : endpoint;
-    if (!url || isDemoEngineUrl(url)) throw new Error("Nominatim unavailable");
+    if (!url) throw new Error("Nominatim unavailable");
     return url;
   }
   function request<T>(url: URL, lang?: string, signal?: AbortSignal) {

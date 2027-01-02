@@ -47,6 +47,7 @@ function makeCtx(): HostIntegrationContext & { routes: Map<string, RouteHandler>
   const routes = new Map<string, RouteHandler>();
   const ctx = {
     manifest,
+    config: { brandLogos: true },
     registerSearchSuggestionProvider() {},
     registerRoute(_method: string, path: string, handler: RouteHandler) {
       routes.set(path, handler);
@@ -271,6 +272,21 @@ describe("GET /brand/:qid/logo-attribution per-file receipt", () => {
     expect(signed.headers["Cache-Control"]).toBe("private, no-store");
     permitted = false;
     expect((await logo()).statusCode).toBe(503);
+  });
+  it("asks nobody for a logo while brand logos are switched off", async () => {
+    const entry = getBrandByQid(nth(suggestBrands("starbucks", "us", 1), 0).qid);
+    if (!entry) throw new Error("known catalog brand missing");
+    const ctx = makeCtx();
+    const get = vi.fn();
+    Object.assign(ctx, { config: { brandLogos: false }, http: { get } });
+    setup(ctx);
+    const reply = makeReply();
+    await ctx.routes.get("/brand/:qid/logo-attribution")?.(
+      { query: {}, params: { qid: entry.qid } },
+      reply,
+    );
+    expect(reply.statusCode).not.toBe(200);
+    expect(get).not.toHaveBeenCalled();
   });
   it("does not cache or advertise an incomplete file as a successful logo", async () => {
     const entry = getBrandByQid(nth(suggestBrands("starbucks", "us", 1), 0).qid);

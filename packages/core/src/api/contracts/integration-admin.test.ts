@@ -116,6 +116,7 @@ const summary = {
   dependencies: ["base"],
   requires: [{ capability: "routing-engine", optional: true }],
   infrastructure: { dataRequirements: ["roads"], planetScale: false },
+  recipients: ["Sample Routing"],
 };
 const credential = {
   key: "apiKey",
@@ -230,6 +231,17 @@ const detail = {
   dependencyStatus: [{ id: "base", loaded: true, enabled: false }],
   credentialStatus: [credential],
   secretsConfigured: true,
+  recipientDetails: [
+    {
+      sourceId: "sample-routing",
+      name: "Sample Routing",
+      url: "https://source.example.test",
+      commercialUse: "yes",
+      requests: "query",
+      state: "active",
+      dataSent: { en: "The places of a trip" },
+    },
+  ],
 };
 
 function success(

@@ -13,26 +13,28 @@ Select **Run health checks** to check integrations. Open **More integration acti
 
 ## Choose where requests go
 
+Integrations that only use this instance, or open a link, start switched on. An integration that asks somebody outside your instance starts switched off, unless you [chose it during setup](../install/configuration.md#initial-provider-choices). Switching it on is all the permission it needs.
+
 Start with one feature and an area you know. For a hosted provider, check the account plan, allowed uses, attribution, request limits and data sent before enabling it. For local services, check [capacity](../install/requirements.md) and allow room for the current data and its replacement during refresh.
 
 | Feature                                                | Hosted options                                                                  | Run locally                                                                   |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [Base map](../guides/map-tiles.md)                     | Explicit OpenFreeMap online access                                              | TileServer GL for your region and offline packages                            |
+| [Base map](../guides/map-tiles.md)                     | OpenFreeMap                                                                     | TileServer GL for your region and offline packages                            |
 | [Address search](../guides/geocoders.md)               | Configured hosted search account                                                | Photon and Tachyon use prebuilt indexes. Nominatim and Pelias need imports.   |
-| [Directions](../guides/routing-engines.md)             | A compatible operator endpoint or approved account                              | Valhalla for multiple modes, OSRM for regional driving or BRouter for cycling |
+| [Directions](../guides/routing-engines.md)             | Your own engine on another machine or a paid account                            | Valhalla for multiple modes, OSRM for regional driving or BRouter for cycling |
 | [Public transit](../guides/transit-engines.md)         | Transitous for eligible open-source, non-commercial use, or a regional provider | MOTIS for managed refresh or OpenTripPlanner for a regional graph             |
-| [OpenStreetMap queries](../guides/osm-data-queries.md) | Explicitly configured endpoint                                                  | regol-server for snapshots or Overpass for replication                        |
+| [OpenStreetMap queries](../guides/osm-data-queries.md) | Your own endpoint on another machine                                            | regol-server for snapshots or Overpass for replication                        |
 | [Location history](../guides/dawarich.md)              | Connect an existing Dawarich instance                                           | Add the managed Dawarich services                                             |
 
 To reduce costs, start with the default [service selection](../install/managing-services.md). Add local engines one at a time and stagger imports. Choose the smallest region that covers actual journeys, including border crossings. Photon and BRouter have separate region settings. Transit feed selection is independent of the street map. Use [targeted data builds](../install/preparing-data.md) to avoid rebuilding unrelated engines.
 
 ## Set up a provider {/* #configuring-an-integration */}
 
-1. In **Admin → Integrations**, open the provider. Check **Overview** for dependencies and **Data Sources** for terms, credits and privacy information.
+1. In **Admin → Integrations**, open the provider. Under **Overview**, read **Who receives requests** to see who receives what, and check the dependencies. **Data Sources** lists terms, credits and privacy information.
 2. If it needs a local service, follow the feature guide above to prepare and start it. When changing the selection from the CLI, apply it to the API with `openmapx services start api`. Allow for a brief interruption.
 3. Enter any endpoint and options under **Configuration**. Put API keys under **Credentials**. To [use an engine on another machine](../install/configuration.md#backend-endpoint-overrides), set its URL and optional **Endpoint authorization**, then verify the source on **Health**. Where available, the setup guide beside a field links to the provider's registration page. Check current prices and set usage limits on the provider account.
 4. Save the settings and enable the integration. If several providers can answer, check [provider order](#provider-order) on the feature's own integration.
-5. If the provider needs [approval](#data-use-policy), review the saved account before testing. Check **Health**, then try a real request and read the map's credits. For a geocoder, search for a known address in your region. A result from a fallback can hide a missing key or incomplete import.
+5. Check **Health**, then try a real request and read the map's credits. For a geocoder, search for a known address in your region. A result from a fallback can hide a missing key or incomplete import.
 
 Changes to credentials, provider order, configuration and the enabled switch take effect without restarting containers. OpenMapX checks the new settings before saving them. A disabled integration uses its saved settings the next time you enable it.
 
@@ -82,55 +84,43 @@ A stored credential can be hidden by a host override. Check its effective source
 
 ## Data-use policy
 
-### Approve a provider
+An enabled integration may ask the recipients listed under **Who receives requests** on its **Overview**. To stop it, switch it off. Some integrations ask one of their sources only after you turn on an option, such as **Read restaurant websites** in **Restaurants** or **Look up restaurants on Uber Eats** in **Food Delivery**, or enter a key. Until then the list marks that source as not asked yet.
 
-1. Open **Admin → Integrations**, select the provider and check **Data Sources**. Review what the recipient receives, your plan, request limits, storage rights and attribution. Save the provider settings and credentials first.
-2. Open **Admin → Settings → Data use → Approved source IDs**. Check the saved account, mode and destination. Select only the sources you intend to use and save.
-3. Reload the map, try a request and check the result's credits. If the provider stays unavailable, check **Local queries only**, the categories below and [integration health](#integration-health).
+Two switches under **Admin → Settings → Data use** leave out sources by their terms, whatever is switched on. Both are on by default.
 
-Remove an approval before changing credentials or agreements. Review the source again after changing a key, profile, integration version or recipient. Approvals depend on the saved configuration and stay out of configuration exports.
+- Turn off **Non-commercial sources** on a commercial installation unless you have an agreement with these sources.
+- Turn off **Unclear or undocumented terms** to leave out sources without published or clear terms.
 
-**Non-commercial sources** and **Unclear or undocumented terms** both default to **Exclude**. Keep them excluded on commercial installations. Choose **Allow** only when your use qualifies and you have confirmed the terms permit it. Restricted sources still need individual approval. No setting grants rights to forward, cache or redistribute data.
-
-<details>
-<summary>Manage approvals in the deployment file</summary>
-
-Under **Approved source IDs**, expand **Review codes for environment overrides**. Copy the codes for the selected services into `DATA_USE_APPROVED_SOURCES`, separated by commas. Plain source IDs cannot authorize requests. Keep the same application secret across API replicas. Replace codes after a configuration change.
-
-`DATA_USE_ALLOW_NON_COMMERCIAL`, `DATA_USE_ALLOW_GREY_AREA` and `DATA_USE_APPROVED_SOURCES` override stored settings. [Apply the host settings](../install/configuration.md#settings-and-their-variables) to the API.
-
-</details>
+No setting grants rights to forward, cache or redistribute data. `DATA_USE_ALLOW_NON_COMMERCIAL`, `DATA_USE_ALLOW_GREY_AREA` and `DATA_USE_LOCAL_QUERIES_ONLY` override the stored settings. [Apply the host settings](../install/configuration.md#settings-and-their-variables) to the API.
 
 ### Keep queries local
 
-**Local queries only** blocks third-party queries through the host and disables online maps. Operator-controlled endpoints may run elsewhere. Check imports, updates, external links and extensions separately. Browser code or an extension's own service can still contact other sites. For strict isolation enforce an outbound firewall.
-
-An import can turn this restriction on. To turn it off, save other changes first. Review the possible recipients on the destination instance and confirm the change separately. The confirmation shows recipients eligible to resume. **Approved source IDs** can also list sources that still need credentials or approval.
+**Local queries only** stops all requests to third parties through the host, whatever is switched on, and disables online maps. Search, routing and transit engines at an address you entered stay in use, even on another machine. An extension's server stays in use only if you entered it as `localhost` or a private IP address. Check imports, updates, external links and extensions separately. Browser code or an extension's own service can still contact other sites. For strict isolation enforce an outbound firewall.
 
 ### Check who receives data
 
 Compare `/privacy` with browser traffic and requests leaving the server, including extension proxies. Browser tiles expose the visitor's IP address. Server requests can include searches, coordinates, times or route endpoints. Previously downloaded data and old offline clients cannot be recalled remotely.
 
-The recipient groups on `/privacy` reflect current approvals and configuration. They omit local credits, downloads independent of a user request and link-only destinations. Credits on `/terms` also include excluded sources. If policy settings cannot be read, restricted providers are unavailable. Check `data-use-policy` warnings.
+The recipient groups on `/privacy` follow the enabled integrations and their configuration. They omit local credits, downloads independent of a user request and link-only destinations. Credits on `/terms` also include excluded sources. If policy settings cannot be read, third parties are not asked. Check `data-use-policy` warnings.
 
-For [remote extension operations](./community-extensions.md#approve-a-fixed-data-source), verify the actual destination. A fixed approval covers the declared source. For [OpenConditions](../guides/openconditions.md#read-public-data-from-another-server), `/privacy` names the extension when its query permission and catalogue are current. Add the operator, processing location and data sent to the [public service details](./data-subject-requests.md#initial-setup).
+For [OpenConditions](../guides/openconditions.md#read-public-data-from-another-server) and other extensions that read a server whose address you entered, name the operator, processing location and data sent in the [public service details](./data-subject-requests.md#initial-setup).
 
 <details>
 <summary>Provider-specific limits for forecasts, photos, reviews and bookings</summary>
 
-Bright Sky and OpenWeatherMap require individual approval. A failed request stops the forecast. MET Norway and the free Open-Meteo services are unavailable because of cache and quota requirements.
+Weather asks the enabled providers in their order. The free Open-Meteo services are for non-commercial use only.
 
-Select a provider in the Reviews or Photos order and approve its source separately. An empty order disables those lookups. Approve each camera source for still images. The image proxy accepts short-lived references from supported providers. Signed Panoramax photos can follow up to two HTTPS redirects through supported IGN, OVH and MapComplete hosts. Other federated storage, unverified media and Google Photos previews are unavailable.
+Photos and Reviews ask every enabled provider. The order decides who comes first. To stop asking one, switch its integration off. The server fetches photos for your visitors. Every result carries a short-lived reference, so visitors cannot use the server to fetch other addresses. Photos that OpenStreetMap links on Wikimedia Commons need **Photos linked in OpenStreetMap** in **Photos**.
 
-Opening a booking link takes the visitor to the booking site. An approved Wikidata lookup can use the hotel's entity ID to find an exact booking link. An empty result never sends the name to Trip.com.
+Opening a booking link takes the visitor to the booking site. With **Look up booking links online** in **Hotels**, the server asks Wikidata for the hotel's entity ID to find an exact booking link. An empty result never sends the name to Trip.com.
 
-Approve **The place's own website** (`venue-website`) to show menu, ordering and booking links that a restaurant or hotel offers on its website. When someone opens such a place, the server reads one page of the website named in the map data, after checking the site's `robots.txt`. The website's operator sees your server's address and domain, and nothing about the visitor. The server reads public HTTPS sites only. One approval covers the Restaurants and Hotels integrations.
+Turn on **Read restaurant websites** in **Restaurants** and **Look up booking links online** in **Hotels** to show menu, ordering and booking links that a restaurant or hotel offers on its website. When someone opens such a place, the server reads one page of the website named in the map data, after checking the site's `robots.txt`. The website's operator sees your server's address and domain, and nothing about the visitor. The server reads public HTTPS sites only.
 
 </details>
 
 ### AI-assisted search disclosure
 
-Local language processing is enabled by default. Approve `search-nlp-cloud` separately to permit cloud processing under the configured privacy mode. Check `/terms` for the search disclaimer and `/privacy` for active cloud processors. A custom cloud-compatible endpoint needs a processor name, country and privacy URL. If you set a separate private model URL, name the operator and location on `/privacy`. That server can receive the full search text and map coordinates with up to five decimal places, even with cloud search off. Local interpretation can still lead to an external search or routing request.
+Local language processing is enabled by default. A cloud model takes part once you add it with its key to `search-nlp` under **Integrations**, under the configured privacy mode. Check `/terms` for the search disclaimer and `/privacy` for active cloud processors. A custom cloud-compatible endpoint needs a processor name, country and privacy URL. If you set a separate private model URL, name the operator and location on `/privacy`. That server can receive the full search text and map coordinates with up to five decimal places, even with cloud search off. Local interpretation can still lead to an external search or routing request.
 
 ## Integration health
 

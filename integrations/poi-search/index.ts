@@ -406,7 +406,11 @@ export function setup(ctx: HostIntegrationContext): void {
     }
 
     const disallowed = await ctx.getDisallowedSourceIds?.();
-    if (disallowed?.has("wikimedia-commons-logos") || disallowed?.has("wikimedia-commons")) {
+    if (
+      ctx.config.brandLogos !== true ||
+      disallowed?.has("wikimedia-commons-logos") ||
+      disallowed?.has("wikimedia-commons")
+    ) {
       reply.header("Cache-Control", "no-store");
       reply.status(503).send({ error: "Logo source disabled" });
       return;

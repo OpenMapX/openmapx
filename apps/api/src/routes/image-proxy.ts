@@ -4,21 +4,12 @@ import {
   resolvePublicConnectionAddresses,
 } from "@openmapx/core/http/safe-download";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
-import {
-  policyChanged,
-  providerPolicyInstalled,
-  revalidateProviderAccess,
-} from "../services/provider-access";
+import { policyChanged, revalidateProviderAccess } from "../services/provider-access";
 import { configuredTrustedWebOrigins } from "../utils/csrf.js";
 import { requestNetworkKey } from "../utils/rate-limit.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
-import {
-  cameraRedirectAllowed,
-  isAllowedHost,
-  isCameraHost,
-  panoramaxRedirectPolicy,
-} from "./image-hosts.js";
+import { imageRedirectAllowed, isAllowedImage } from "./image-hosts.js";
 import { createImageProxyBudgetFromEnv } from "./image-proxy-budget.js";
 
 /**
@@ -47,15 +38,6 @@ export function withPublisherHeaders<A>(
     for (const [name, value] of Object.entries(extra)) headers.set(name, value);
     return fetchImpl(input, addresses, { ...init, headers });
   };
-}
-
-/** A day for photos; camera stills change every few minutes and are never cached. */
-const PHOTO_CACHE_CONTROL = "public, max-age=86400, s-maxage=86400";
-const CAMERA_CACHE_CONTROL = "no-store";
-
-function isCameraStill(requested: string, final: string): boolean {
-  if (isCameraHost(new URL(requested))) return true;
-  return URL.canParse(final) && isCameraHost(new URL(final));
 }
 
 const MAX_SIZE = 15 * 1024 * 1024; // 15 MB
@@ -173,7 +155,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
         return reply.status(400).send({ error: "Only HTTP(S) URLs allowed" });
       }
 
-      if (!isAllowedHost(parsed)) {
+      if (!isAllowedImage(parsed)) {
         return reply.status(403).send({ error: "Domain not allowed" });
       }
 
@@ -192,15 +174,11 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
       reply.raw.once("close", abortClosedResponse);
 
       try {
-        const imageUrl = providerPolicyInstalled()
-          ? (parsed.href.split("#")[0] ?? parsed.href)
-          : url;
-        const panoramaxRedirect = panoramaxRedirectPolicy(parsed);
-        let admittedImage = imageUrl;
+        // The reference stays with us; the publisher sees its own address.
+        const imageUrl = parsed.href.split("#")[0] ?? parsed.href;
         try {
-          // Manual redirect handling: each Location target is re-checked against
-          // the allowlist, so an allowed host cannot redirect out to an arbitrary
-          // third-party origin.
+          // Manual redirect handling: each Location target is checked again, so
+          // neither an account picture nor a camera still can lead elsewhere.
           const upstream = await fetchWithRedirects(imageUrl, {
             timeoutMs: 10_000,
             signal: clientAbort.signal,
@@ -208,44 +186,17 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             // while keeping the encoded Content-Length.
             headers: { "User-Agent": USER_AGENT, "Accept-Encoding": "identity" },
             maxRedirects: 5,
-            validateRedirectUrl: (next, previous) => {
-              if (policyChanged()) return false;
-              if (providerPolicyInstalled()) {
-                if (
-                  previous?.href !== admittedImage ||
-                  !(panoramaxRedirect?.(next, previous) ?? cameraRedirectAllowed(parsed, next))
-                )
-                  return false;
-                admittedImage = next.href;
-                return true;
-              }
-              // Asked on every redirect, so it counts the whole chain.
-              const federated = panoramaxRedirect?.(next, previous) ?? false;
-              return (
-                ((next.protocol === "https:" || next.protocol === "http:") &&
-                  isAllowedHost(next)) ||
-                federated
-              );
-            },
+            validateRedirectUrl: (next) => imageRedirectAllowed(parsed, next),
             resolveConnectionAddresses: resolvePublicConnectionAddresses,
             pinnedFetchImplementation: withPublisherHeaders(async (input, addresses, init) => {
               await revalidateProviderAccess();
-              if (
-                providerPolicyInstalled() &&
-                (!isAllowedHost(parsed) ||
-                  new URL(input).href !== admittedImage ||
-                  (admittedImage !== imageUrl &&
-                    !panoramaxRedirect &&
-                    !cameraRedirectAllowed(parsed, new URL(input))))
-              ) {
-                throw new Error("Media policy changed");
-              }
+              if (!isAllowedImage(parsed)) throw new Error("Media policy changed");
               return transport.fetch(input, addresses, init);
             }),
             releaseResponse: transport.releaseResponse,
           });
 
-          if (policyChanged() || !isAllowedHost(parsed)) {
+          if (policyChanged() || !isAllowedImage(parsed)) {
             await cancelResponseBody(upstream);
             return reply.status(403).send({ error: "Media policy changed" });
           }
@@ -299,14 +250,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
           const contentEncoding = upstream.headers.get("content-encoding")?.trim().toLowerCase();
           const lengthDescribesBody = !contentEncoding || contentEncoding === "identity";
           reply.hijack();
-          reply.raw.setHeader(
-            "Cache-Control",
-            providerPolicyInstalled()
-              ? "private, no-store"
-              : isCameraStill(imageUrl, upstream.url)
-                ? CAMERA_CACHE_CONTROL
-                : PHOTO_CACHE_CONTROL,
-          );
+          reply.raw.setHeader("Cache-Control", "private, no-store");
           reply.raw.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
           reply.raw.setHeader("Access-Control-Allow-Origin", refererOrigin);
           // ACAO is set per request to the matched frontend origin, so a CDN must
@@ -330,7 +274,7 @@ export const imageProxyRoute: FastifyPluginAsync = async (fastify) => {
             for (;;) {
               const { done, value } = await reader.read();
               if (done) break;
-              if (providerPolicyInstalled() && !isAllowedHost(parsed)) {
+              if (!isAllowedImage(parsed)) {
                 await reader.cancel().catch(() => {});
                 reply.raw.destroy(new Error("Media policy changed"));
                 return reply;

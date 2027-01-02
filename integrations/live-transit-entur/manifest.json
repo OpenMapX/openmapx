@@ -13,7 +13,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       },
       "clientName": {
         "type": "string",
@@ -87,6 +87,7 @@
       "providerCountry": "NO",
       "providerPrivacyUrl": "https://om.entur.no/personvern/",
       "endUserExposure": "server-only",
+      "requests": "fixed",
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

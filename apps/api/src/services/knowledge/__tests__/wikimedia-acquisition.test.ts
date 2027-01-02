@@ -422,6 +422,7 @@ describe("host-bound OSM image transport", () => {
   function osmProvider(disallowed: string[] = []) {
     const get = vi.fn(async () => commonsBody());
     const provider = createOsmImagePhotoProvider({
+      config: { osmImages: true },
       http: { get } as never,
       getDisallowedSourceIds: async () => new Set(disallowed),
     });

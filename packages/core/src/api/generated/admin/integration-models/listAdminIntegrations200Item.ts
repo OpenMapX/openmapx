@@ -28,4 +28,5 @@ export type ListAdminIntegrations200Item = {
   dependencies: string[];
   requires: ListAdminIntegrations200ItemRequiresItem[];
   infrastructure: ListAdminIntegrations200ItemInfrastructure;
+  recipients: string[];
 };

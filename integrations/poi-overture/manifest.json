@@ -34,6 +34,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://overturemaps.org/privacy/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -64,6 +65,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://foursquare.com/legal/privacy-center/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -93,6 +95,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://www.facebook.com/privacy/policy/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -122,6 +125,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://privacy.microsoft.com/privacystatement",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -151,6 +155,7 @@
       "providerCountry": "SE",
       "providerPrivacyUrl": "https://www.pinmeto.com/privacy-policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -180,6 +185,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://www.krick.com/datenschutz/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -209,6 +215,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://www.renderseo.com/privacy-policy/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -238,6 +245,7 @@
       "providerCountry": "CA",
       "providerPrivacyUrl": "https://www.dacgroup.com/privacy-policy/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -267,6 +275,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://brightquery.com/privacy/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -296,6 +305,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://www.alltheplaces.xyz/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [

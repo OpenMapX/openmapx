@@ -19,6 +19,12 @@
         "title": "Uber Eats Impact click id (scid)",
         "description": "Optional. Appended to Uber Eats links as &scid= for affiliate attribution. Leave empty to deep-link without tracking (no account required)."
       },
+      "onlineLookup": {
+        "type": "boolean",
+        "title": "Look up restaurants on Uber Eats",
+        "description": "Link to the exact page of a restaurant. This server sends the restaurant's name and position to Uber Eats, which offers no official interface for that. Without it, the link opens a search for the name.",
+        "default": false
+      },
       "affiliateTemplates": {
         "type": "object",
         "title": "Affiliate link wrappers",
@@ -39,6 +45,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://www.uber.com/legal/privacy/",
       "endUserExposure": "mixed",
+      "requiredConfigKeys": ["onlineLookup"],
       "licensing": {
         "version": 1,
         "bindings": [

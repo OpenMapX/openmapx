@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
+import { onlineIntegrationEntries } from "@openmapx/core/services/online-integrations";
 import {
   defaultGeocodingOrder,
   type IntegrationManifest,
@@ -169,7 +170,15 @@ export function isEnvValuePresent(raw: string | undefined): raw is string {
   return raw !== undefined && raw !== "";
 }
 
-function configDefault(id: string, key: string, value: unknown): ConfigValueWithSource {
+/** The manifest's default, unless the guided setup switched this integration or option on. */
+function configDefault(
+  id: string,
+  key: string,
+  value: unknown,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ConfigValueWithSource {
+  if (value === false && onlineIntegrationEntries(env).has(key === "enabled" ? id : `${id}.${key}`))
+    return { value: true, source: "default" };
   return {
     value: id === "geocoding" && key === "providerOrder" ? defaultGeocodingOrder() : value,
     source: "default",
@@ -348,7 +357,7 @@ export async function resolveIntegrationConfigWithSourcesStrict(
     const result: Record<string, ConfigValueWithSource> = {};
     for (const [key, definition] of Object.entries(properties)) {
       if (definition && typeof definition === "object" && definition.default !== undefined)
-        result[key] = configDefault(manifest.id, key, definition.default);
+        result[key] = configDefault(manifest.id, key, definition.default, context.env);
     }
     const rows = context.integrationRows.filter((row) => row.integrationId === manifest.id);
     if (rows.length > 1) throw new Error("duplicate config");

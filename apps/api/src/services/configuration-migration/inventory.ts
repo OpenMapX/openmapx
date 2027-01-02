@@ -114,13 +114,8 @@ export async function configurationMigrationInventory() {
         source: host ? "env" : stored ? "database" : "default",
         secret: !!def.secret,
       });
-      // Only a fresh review on the destination can lift its local veto.
-      const portable =
-        def.key !== "dataUse.approvedSources" &&
-        def.key !== "dataUse.remoteBindings" &&
-        (def.key !== "dataUse.localQueriesOnly" || row?.value !== false);
-      add("account", "settings", { [def.key]: ownership }, portable);
-      if (portable && !host && row) {
+      add("account", "settings", { [def.key]: ownership }, true);
+      if (!host && row) {
         if (!matchesDeclaredType(def, row.value)) throw Error("Invalid declared setting");
         document.settings[def.key] = row.value as never;
       }

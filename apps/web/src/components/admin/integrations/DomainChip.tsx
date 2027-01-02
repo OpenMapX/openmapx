@@ -31,6 +31,7 @@ const DOMAIN_LABEL_KEY: Record<string, string> = {
   "air-quality": "domainAirQuality",
   "landmark-models": "domainLandmarkModels",
   hazards: "domainHazards",
+  tides: "domainTides",
   "gtfs-catalog": "domainGtfsCatalog",
 };
 

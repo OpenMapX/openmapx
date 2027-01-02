@@ -17,7 +17,7 @@ Use this page when changing either Entur consumer or regenerating the native con
 
 ## Configuration
 
-An administrator [approves the service](../guides/geocoders.md#entur) before the host sends a request. The approval of `entur-geocoder` also covers its suppliers, which are credited and never contacted. Use an unversioned base URL in both consumers because the SDK appends the operation path. Check country scoping with an omitted value (Norway), an empty string (no country restriction) and invalid uppercase or whitespace values.
+An administrator [enables the integration](../guides/geocoders.md#entur) before the host sends a request. The suppliers of `entur-geocoder` are credited and never contacted. Use an unversioned base URL in both consumers because the SDK appends the operation path. Check country scoping with an omitted value (Norway), an empty string (no country restriction) and invalid uppercase or whitespace values.
 
 ## Runtime boundary
 

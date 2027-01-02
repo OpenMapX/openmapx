@@ -34,6 +34,7 @@ function makeIntegrations(count: number): IntegrationSummary[] {
     health: null,
     dependencies: [],
     infrastructure: null,
+    recipients: [],
   }));
 }
 

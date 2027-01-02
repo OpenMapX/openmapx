@@ -30,14 +30,8 @@
       "endpoint": {
         "type": "string",
         "title": "BRouter endpoint URL",
-        "description": "Optional operator-controlled BRouter base URL. Otherwise uses the selected brouter service. No public endpoint is used by default.",
+        "description": "Base URL of your BRouter server. The managed service takes precedence. There is no public fallback.",
         "format": "url"
-      },
-      "controlledEndpoint": {
-        "type": "string",
-        "title": "Operator-controlled endpoint",
-        "format": "url",
-        "description": "Confirm that you control the routing server by entering its exact base URL including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -52,6 +46,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://github.com/abrensch/brouter",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

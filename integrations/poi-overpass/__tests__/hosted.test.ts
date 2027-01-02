@@ -14,7 +14,7 @@ function environment(mode: string, status: number) {
   const ctx = createMockIntegrationContext({
     id: manifest.id,
     manifest: integrationManifestSchema.parse(manifest),
-    config: { overpassChMode: mode, overpassChKey: "poi-key", overpassChPlan: "paid-approved" },
+    config: { overpassChMode: mode, overpassChKey: "poi-key" },
   });
   const post = vi.fn(async () => ({
     status: 200,

@@ -25,13 +25,6 @@
         "title": "Hosted point of interest searches",
         "description": "Primary sends place searches directly to overpass.ch. Regol and Overpass cannot confirm their active boundaries, so coverage alone keeps queries local. Outage requires a temporary failure of a selected local engine."
       },
-      "overpassChPlan": {
-        "type": "string",
-        "enum": ["off", "paid-approved"],
-        "default": "off",
-        "title": "overpass.ch service agreement",
-        "description": "Confirm a paid agreement covering point of interest searches, personal data processing and use by your API clients. Other products require separate approval."
-      },
       "overpassChKey": {
         "type": "string",
         "title": "overpass.ch server key",
@@ -55,6 +48,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -88,6 +82,7 @@
       "providerCountry": "AT",
       "providerPrivacyUrl": "https://kumi.systems/en/legal/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -117,11 +112,12 @@
       "name": "overpass.ch Overpass",
       "url": "https://overpass.ch/docs",
       "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
-      "notes": "Only for explicitly approved point of interest searches. No public mirrors.",
+      "notes": "Used for place searches in the selected mode. No public mirrors.",
       "commercialUse": "conditional",
       "providerCountry": "CH",
       "providerPrivacyUrl": "https://overpass.ch/legal/privacy",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["overpassChMode", "overpassChKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

@@ -98,6 +98,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "-",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

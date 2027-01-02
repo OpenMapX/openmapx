@@ -17,35 +17,6 @@ export const adminSettingSchema = z.strictObject({
   description: z.string().optional(),
   type: z.enum(["string", "number", "boolean", "object", "select"]),
   options: z.array(z.string()).optional(),
-  remoteCredentials: z
-    .array(
-      z.strictObject({
-        bindingKey: z.string(),
-        integrationId: z.string(),
-        extensionId: z.string(),
-        version: z.string(),
-        base: z.string(),
-        privateAddresses: z.array(z.string()),
-        operations: z.array(z.string()),
-        generation: z.string().nullable(),
-        unreadable: z.boolean(),
-        failure: z.enum(["rejected", "destination", "connection", "response"]).optional(),
-      }),
-    )
-    .optional(),
-  providerChoices: z
-    .array(
-      z.strictObject({
-        id: z.string(),
-        name: z.string(),
-        code: z.string(),
-        reason: z.string(),
-        effective: z.boolean().optional(),
-        effectiveReason: z.string().optional(),
-        mode: z.string(),
-      }),
-    )
-    .optional(),
   secret: z.boolean(),
   /** A configured secret is always the redaction marker `***`, never its value. */
   value: adminJsonValueSchema,
@@ -113,37 +84,7 @@ export const adminLogsSchema = z.strictObject({
   sources: z.array(z.string()),
 });
 
-const credentialParams = z.strictObject({ bindingKey: z.string().regex(/^[0-9a-f]{64}$/) });
-const credentialResponses = {
-  ...adminCommonResponses,
-  200: adminJson(z.strictObject({ ok: z.literal(true) })),
-  409: adminJson(httpErrorSchema),
-};
 export const settingsAdminOperations = {
-  putAdminRemoteCredential: {
-    method: "PUT",
-    path: "/api/admin/settings/remote-bindings/:bindingKey/credential",
-    auth: "admin",
-    request: {
-      params: credentialParams,
-      body: z.strictObject({
-        generation: z.uuid().nullable(),
-        token: z
-          .string()
-          .min(1)
-          .max(4096)
-          .regex(/^[A-Za-z0-9._~+/-]+=*$/),
-      }),
-    },
-    responses: credentialResponses,
-  },
-  deleteAdminRemoteCredential: {
-    method: "DELETE",
-    path: "/api/admin/settings/remote-bindings/:bindingKey/credential",
-    auth: "admin",
-    request: { params: credentialParams, query: z.strictObject({ generation: z.uuid() }) },
-    responses: credentialResponses,
-  },
   getAdminSettings: {
     method: "GET",
     path: "/api/admin/settings",

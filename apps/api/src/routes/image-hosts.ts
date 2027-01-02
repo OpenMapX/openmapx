@@ -2,74 +2,52 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isDisplayablePhoto, type PlacePhoto } from "@openmapx/core";
 import { matchesMediaHost } from "@openmapx/integration-framework";
 import {
-  hostedSourceAllowed,
+  onlineAllowed,
   providerActive,
   providerNamespace,
-  providerPolicyInstalled,
+  sourceAllowed,
 } from "../services/provider-access";
 
 /**
- * Static upstream hostname patterns for the image proxy and place photos.
- * Prevents abuse by only allowing known photo-source domains. Camera stills
- * are admitted separately, through the hosts their live sources declare.
+ * Hosts of the account pictures that sign-in providers supply. A visitor
+ * could name any address on them, so the list stays short. Every other image
+ * needs a reference from the integration that returned it, or belongs to a
+ * camera source that declares its hosts.
  */
-const ALLOWED_HOSTS = [
-  // Wikimedia Commons
-  "upload.wikimedia.org",
-  "commons.wikimedia.org",
-  // Mapillary (CDN uses regional subdomains like scontent-fra5-2.xx.fbcdn.net)
-  "images.mapillary.com",
-  // Mapillary's own CDN host, used as the thumbnail fallback when the API
-  // doesn't return a `thumb_*_url`. Proxying it keeps the fallback server-side.
-  "scontent.mapillary.com",
-  // Mapillary's image CDN is served from Facebook's `xx.fbcdn.net`
-  // infrastructure. We deliberately do NOT allow `fbcdn.net` wholesale:
-  // that would whitelist arbitrary Facebook-hosted user content. Only
-  // `xx.fbcdn.net` itself and its subdomains are matched here (in
-  // practice Mapillary serves from regional subdomains like
-  // `scontent-fra5-2.xx.fbcdn.net`).
-  "xx.fbcdn.net",
-  // Flickr
-  "live.staticflickr.com",
-  // Panoramax
-  "api.panoramax.xyz",
-  "panoramax.openstreetmap.fr",
-  // OpenStreetMap / other
-  "openstreetmap.org", // OAuth/profile avatars and other OSM-hosted user images
-  "tile.openstreetmap.org",
-  // Gravatar: OSM serves a user's avatar from Gravatar when they enable it,
-  // so `user.img.href` is a `*.gravatar.com` URL (www/secure/CDN subdomains).
+const ACCOUNT_PICTURE_HOSTS = [
+  // OpenStreetMap serves a user's picture from Gravatar when they enable it.
   "gravatar.com",
-  // Entur Mobility branding/vehicle assets exposed by the server-side provider.
-  "api.entur.io",
-  // Mangrove review photos. Passive thumbnail loads should not expose the
-  // viewer's IP address to Mangrove's file host.
-  "files.mangrove.reviews",
+  "images.mapillary.com",
+  // Mapillary's image CDN runs on Facebook's `xx.fbcdn.net`, in practice on
+  // regional subdomains like `scontent-fra5-2.xx.fbcdn.net`. `fbcdn.net` as a
+  // whole would admit arbitrary Facebook-hosted user content.
+  "xx.fbcdn.net",
 ];
 
 /**
- * True only when `hostname` exactly matches a static allowlisted host or is a
- * subdomain of one (the leading `.` in `endsWith` enforces the label boundary,
- * so `upload.wikimedia.org.attacker.com` and `xupload.wikimedia.org` are
- * rejected). Place photos use this list alone: a camera operator's host is
- * no source of place photos.
+ * True only when `hostname` is OpenStreetMap's website (never its tile or API
+ * servers), or exactly matches a listed host or is a subdomain of one (the
+ * leading `.` in `endsWith` enforces the label boundary, so
+ * `gravatar.com.attacker.com` and `xgravatar.com` are rejected).
  */
-export function isStaticImageHost(hostname: string): boolean {
-  // Commons image thumbnails use this one host. Do not admit its subdomains.
-  if (hostname === "thumb.wikimedia.org") return true;
-  // OpenStreetMap serves uploaded user avatars from a dedicated S3 bucket. The
-  // Active Storage redirect URL we store (on `www.openstreetmap.org`, already
-  // allowlisted) 302s to a virtual-hosted bucket URL whose region/dualstack
-  // form varies (e.g. `openstreetmap-user-avatars.s3.dualstack.eu-west-1.
-  // amazonaws.com`). Match that one bucket by its exact leftmost label, anchored
-  // under `.amazonaws.com`, so OSM avatars load without opening the rest of
-  // `*.amazonaws.com` (which the allowlist deliberately excludes).
+export function isAccountPictureHost(hostname: string): boolean {
+  if (hostname === "www.openstreetmap.org" || hostname === "openstreetmap.org") return true;
+  // OpenStreetMap serves uploaded pictures from a dedicated S3 bucket. The
+  // redirect URL we store (on `www.openstreetmap.org`) leads to a bucket URL
+  // whose region form varies (e.g. `openstreetmap-user-avatars.s3.dualstack.
+  // eu-west-1.amazonaws.com`). Match that one bucket by its exact leftmost
+  // label, without opening the rest of `*.amazonaws.com`.
   if (
     hostname.split(".")[0] === "openstreetmap-user-avatars" &&
     hostname.endsWith(".amazonaws.com")
   )
     return true;
-  return ALLOWED_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+  return ACCOUNT_PICTURE_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+}
+
+/** An ordinary public image address: HTTPS on its default port, without credentials. */
+function isImageUrl(url: URL): boolean {
+  return url.protocol === "https:" && !url.port && !url.username && !url.password;
 }
 
 export interface CameraMediaSource {
@@ -84,24 +62,11 @@ export interface CameraMediaSource {
  */
 let cameraMediaSources: readonly CameraMediaSource[] = [];
 
-const NO_GATED_SOURCES: ReadonlySet<string> = new Set();
-
-/**
- * Source ids the operator's data-use policy disallows. Read on every check,
- * so a policy change takes effect with the policy's own refresh. Injected by
- * app.ts to keep this module free of the policy service and its database.
- */
-let gatedSourceIds: () => ReadonlySet<string> = () => NO_GATED_SOURCES;
-
 export function setCameraMediaSources(sources: readonly CameraMediaSource[]): void {
   cameraMediaSources = sources.map((s) => ({
     sourceId: s.sourceId,
     mediaHosts: [...s.mediaHosts],
   }));
-}
-
-export function setGatedImageSourceResolver(resolve: () => ReadonlySet<string>): void {
-  gatedSourceIds = resolve;
 }
 
 interface MediaHostDeclarer {
@@ -125,81 +90,24 @@ export function cameraMediaSourcesOf(
   return sources;
 }
 
-function matchesAdmittedCameraSource(url: URL): boolean {
-  const gated = gatedSourceIds();
-  return cameraMediaSources.some(
-    (source) =>
-      !gated.has(source.sourceId) &&
-      hostedSourceAllowed(source.sourceId, true) &&
-      matchesMediaHost(url, source.mediaHosts),
-  );
-}
-
 /**
- * True when `url` is admitted only through a camera source's declared media
+ * True when `url` is admitted through a camera source's declared media
  * hosts. Such a still changes every few minutes, so it is sent uncached.
  */
 export function isCameraHost(url: URL): boolean {
-  return !isStaticImageHost(url.hostname) && matchesAdmittedCameraSource(url);
+  return cameraMediaSources.some(
+    (source) => sourceAllowed(source.sourceId) && matchesMediaHost(url, source.mediaHosts),
+  );
 }
 
-/** The approval an integration's Commons files need where it is not the general one. */
-const COMMONS_APPROVAL: Readonly<Record<string, string>> = {
-  "photos-wikimedia": "wikimedia",
-  // Brand logos, approved apart from photos of a place.
-  "poi-search": "wikimedia-commons-logos",
-};
-
-// Only trusted integrations can issue a photo reference. The host checks both
-// its real owner and the specific product, including on shared CDNs.
-function photoSource(owner: string, url: URL): string | null {
-  if (
-    !providerActive(owner) ||
-    url.protocol !== "https:" ||
-    url.port ||
-    url.username ||
-    url.password
-  )
-    return null;
-  const host = url.hostname;
-  switch (owner) {
-    case "photos":
-    case "photos-wikimedia":
-    case "knowledge-wikipedia":
-    case "knowledge-wikidata":
-    case "poi-search":
-      return (host === "upload.wikimedia.org" || host === "thumb.wikimedia.org") &&
-        url.pathname.startsWith("/wikipedia/commons/") &&
-        hostedSourceAllowed(COMMONS_APPROVAL[owner] ?? "wikimedia-commons", true) &&
-        hostedSourceAllowed("wikimedia-commons")
-        ? "wikimedia-commons"
-        : null;
-    case "reviews-mangrove":
-      return host === "files.mangrove.reviews" &&
-        !url.search &&
-        /^\/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,255}$/.test(url.pathname) &&
-        hostedSourceAllowed("mangrove", true)
-        ? "mangrove"
-        : null;
-    case "photos-flickr":
-      return host === "live.staticflickr.com" && hostedSourceAllowed("flickr", true)
-        ? "flickr"
-        : null;
-    case "photos-mapillary":
-      return (host === "images.mapillary.com" ||
-        host === "scontent.mapillary.com" ||
-        host === "xx.fbcdn.net" ||
-        host.endsWith(".xx.fbcdn.net")) &&
-        hostedSourceAllowed("mapillary", true)
-        ? "mapillary"
-        : null;
-    case "photos-panoramax":
-      return isPanoramaxPictureRequest(url) && hostedSourceAllowed("panoramax", true)
-        ? "panoramax"
-        : null;
-    default:
-      return null;
-  }
+/** A camera redirect must stay within one currently admitted source. */
+function cameraRedirectAllowed(from: URL, to: URL): boolean {
+  return cameraMediaSources.some(
+    (source) =>
+      sourceAllowed(source.sourceId) &&
+      matchesMediaHost(from, source.mediaHosts) &&
+      matchesMediaHost(to, source.mediaHosts),
+  );
 }
 
 // The browser's proxy builder encodes the complete href. A fragment keeps
@@ -220,26 +128,27 @@ function signature(url: URL, owner: string, expiry: string) {
     .digest("base64url");
 }
 
-function signImage(url: URL, owner: string, expiry: string): string {
+/**
+ * A short-lived reference with which the image proxy serves one image that
+ * `owner` returned. Visitors cannot make one, so they cannot use the proxy to
+ * fetch an address of their choice. An integration that passes on addresses
+ * its users wrote has to check them first.
+ */
+export function signImage(src: string, owner: string): string | undefined {
+  const url = URL.parse(src);
+  if (!url || url.hash || !isImageUrl(url) || !providerActive(owner)) return;
+  const expiry = String(Date.now() + referenceLifetime);
   url.hash = `omx=${owner}.${expiry}.${signature(url, owner, expiry)}`;
   return url.href;
 }
 
-/** Only verified review results and successful uploads receive a display reference. */
-export function mangrovePreview(src: string): string | undefined {
-  if (!providerPolicyInstalled() || !hostedSourceAllowed("media")) return;
-  const url = URL.parse(src);
-  if (!url || url.hash || photoSource("reviews-mangrove", url) !== "mangrove") return;
-  return signImage(url, "reviews-mangrove", String(Date.now() + referenceLifetime));
-}
-
 function verifiedOwner(url: URL, cached = false): string | null {
-  const match = /^#omx=([a-z-]+)\.(\d{13})\.([a-zA-Z0-9_-]{43})$/.exec(url.hash);
+  const match = /^#omx=([a-z0-9-]+)\.(\d{13})\.([a-zA-Z0-9_-]{43})$/.exec(url.hash);
   if (!match) return null;
   const [, owner, expiry, proof] = match;
   if (!owner || !expiry || !proof || (!cached && Number(expiry) <= Date.now())) return null;
   if (!timingSafeEqual(Buffer.from(proof), Buffer.from(signature(url, owner, expiry)))) return null;
-  return photoSource(owner, url) ? owner : null;
+  return isImageUrl(url) && providerActive(owner) ? owner : null;
 }
 
 /**
@@ -247,125 +156,41 @@ function verifiedOwner(url: URL, cached = false): string | null {
  * the current policy's server cache can be renewed without its original owner.
  */
 export function projectPhoto(photo: PlacePhoto, owner?: string): PlacePhoto | null {
-  if (!providerPolicyInstalled()) return photo;
   if (
-    !hostedSourceAllowed("media") ||
     !isDisplayablePhoto(photo) ||
     !photo.contributors?.some((c) => c.sourceId === photo.source) ||
-    photo.contributors.some((c) => !hostedSourceAllowed(c.sourceId))
+    photo.contributors.some((c) => !sourceAllowed(c.sourceId))
   )
     return null;
-  const expiry = String(Date.now() + referenceLifetime);
   function bind(raw: string) {
     const url = URL.parse(raw);
-    if (!url) return null;
+    if (!url) return;
     const producer = owner ?? verifiedOwner(url, true);
-    if (!producer || photoSource(producer, url) !== photo.source) return null;
-    return signImage(url, producer, expiry);
+    url.hash = "";
+    return producer ? signImage(url.href, producer) : undefined;
   }
   const url = bind(photo.url);
   if (!url) return null;
-  const thumbnailUrl = photo.thumbnailUrl ? (bind(photo.thumbnailUrl) ?? undefined) : undefined;
+  const thumbnailUrl = photo.thumbnailUrl ? bind(photo.thumbnailUrl) : undefined;
   return { ...photo, url, thumbnailUrl };
 }
 
-/** A camera redirect must stay within one currently admitted source. */
-export function cameraRedirectAllowed(from: URL, to: URL) {
-  if (!isCameraHost(from) || !isCameraHost(to) || !isAllowedHost(from) || !isAllowedHost(to))
-    return false;
-  const gated = gatedSourceIds();
-  return cameraMediaSources.some(
-    (source) =>
-      !gated.has(source.sourceId) &&
-      hostedSourceAllowed(source.sourceId, true) &&
-      matchesMediaHost(from, source.mediaHosts) &&
-      matchesMediaHost(to, source.mediaHosts),
-  );
-}
-
-export function isAllowedHost(url: URL): boolean {
-  if (providerPolicyInstalled()) {
-    if (
-      !hostedSourceAllowed("media") ||
-      url.protocol !== "https:" ||
-      url.port ||
-      url.username ||
-      url.password
-    )
-      return false;
-    if (isStaticImageHost(url.hostname)) return verifiedOwner(url) !== null;
-    return matchesAdmittedCameraSource(url);
-  }
-  return isStaticImageHost(url.hostname) || matchesAdmittedCameraSource(url);
+/** Whether the proxy serves `url` to a visitor. */
+export function isAllowedImage(url: URL): boolean {
+  if (!onlineAllowed() || !isImageUrl(url)) return false;
+  return verifiedOwner(url) !== null || isAccountPictureHost(url.hostname) || isCameraHost(url);
 }
 
 /**
- * Panoramax catalogues whose per-picture image endpoint may send the proxy on
- * to the federated instance, or that instance's storage bucket, holding the
- * file. The federation adds instances and buckets without notice, so they
- * cannot be listed here; the catalogue decides where a picture lives.
+ * Whether an admitted image may redirect to `next`. Providers move pictures
+ * between their own storage hosts without notice, so an integration's image
+ * may lead to any public HTTPS host. The proxy still connects to public
+ * addresses only and serves nothing but a bounded image.
  */
-const PANORAMAX_CATALOGUE_HOSTS: ReadonlySet<string> = new Set([
-  "api.panoramax.xyz",
-  "panoramax.openstreetmap.fr",
-]);
-
-/** `/api/pictures/<uuid>/<size>.jpg`, the endpoint every Panoramax instance serves. */
-const PANORAMAX_PICTURE_PATH =
-  /^\/api\/pictures\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:thumb|sd|hd)\.jpg$/i;
-
-/** True for a request to an allowlisted Panoramax catalogue's per-picture endpoint. */
-export function isPanoramaxPictureRequest(url: URL): boolean {
-  return (
-    url.protocol === "https:" &&
-    PANORAMAX_CATALOGUE_HOSTS.has(url.hostname) &&
-    PANORAMAX_PICTURE_PATH.test(url.pathname)
-  );
-}
-
-/** Redirects a picture may take to reach its file: catalogue → instance → file. */
-const MAX_PANORAMAX_REDIRECTS = 2;
-
-/**
- * Redirects for a catalogue picture, or null for other requests. The running
- * host also requires a signed reference and a known delivery destination.
- *
- * Panoramax sends a picture at most two redirects: the catalogue's endpoint to
- * the instance holding it (a file, or that instance's own per-picture
- * endpoint), and that endpoint to its storage bucket. The returned check is
- * stateful and must see every redirect of the request in order. It admits the
- * first only from the requested catalogue URL, the second only from a
- * per-picture endpoint, and nothing after that; each target must be HTTPS on
- * the default port. Every hop still connects only to public addresses, and the
- * response must still be a bounded image.
- */
-export function panoramaxRedirectPolicy(
-  request: URL,
-): ((next: URL, previous: URL | undefined) => boolean) | null {
-  if (!isPanoramaxPictureRequest(request)) return null;
-  const signed = providerPolicyInstalled();
-  if (signed && verifiedOwner(request) !== "photos-panoramax") return null;
-  const original = new URL(request);
-  original.hash = "";
-  let redirects = 0;
-  return (next, previous) => {
-    redirects += 1;
-    if (redirects > MAX_PANORAMAX_REDIRECTS || previous === undefined) return false;
-    const fromPictureEndpoint =
-      previous.protocol === "https:" && PANORAMAX_PICTURE_PATH.test(previous.pathname);
-    const fromRequest = previous.href === original.href;
-    if (redirects === 1 ? !fromRequest : !fromPictureEndpoint) return false;
-    if (next.protocol !== "https:" || next.port || next.username || next.password || next.hash)
-      return false;
-    if (!signed) return true;
-    // A catalogue signature covers only this picture and known delivery hosts.
-    // Unknown federation members require their own review.
-    if (verifiedOwner(request) !== "photos-panoramax") return false;
-    return (
-      (next.hostname === "panoramax.ign.fr" && next.pathname === original.pathname) ||
-      (next.hostname === "panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net" &&
-        next.pathname.startsWith("/derivates/")) ||
-      (next.hostname === "panoramax.mapcomplete.org" && next.pathname.startsWith("/derivatives/"))
-    );
-  };
+export function imageRedirectAllowed(request: URL, next: URL): boolean {
+  if (!isAllowedImage(request) || !isImageUrl(next)) return false;
+  if (verifiedOwner(request) !== null) return true;
+  return isAccountPictureHost(request.hostname)
+    ? isAccountPictureHost(next.hostname)
+    : cameraRedirectAllowed(request, next);
 }
