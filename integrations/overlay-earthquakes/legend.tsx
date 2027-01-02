@@ -10,7 +10,6 @@ import {
   LegendSwitch,
 } from "@/integration-api/overlay/legendKit";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
-import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useEarthquakeStore } from "./store";
 
 const TIME_RANGES = ["hour", "day", "week", "month"] as const;
