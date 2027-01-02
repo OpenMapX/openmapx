@@ -1823,6 +1823,41 @@ describe("credentials", () => {
     expect(requests("GET", "/feeds")).toHaveLength(0);
   });
 
+  const accountWith = (name: string, over: object) => {
+    replies["GET /accounts"] = () =>
+      Response.json(
+        sample.accounts.map((account) =>
+          account.account === name ? { ...account, ...over } : account,
+        ),
+      );
+  };
+  const refused = { state: "refused", error: "invalid_grant" };
+
+  it("counts a refused login as a stored one, which can be revoked", async () => {
+    const user = userEvent.setup();
+    accountWith("eumetsat", { login: refused });
+    open("?tab=accounts");
+    expect(await screen.findByText("Login refused")).toBeVisible();
+    await user.click(screen.getByRole("combobox", { name: "Standing" }));
+    await user.click(screen.getByRole("option", { name: "No credentials" }));
+    expect(screen.queryByText("eumetsat")).toBeNull();
+    await user.click(screen.getByRole("combobox", { name: "Standing" }));
+    await user.click(screen.getByRole("option", { name: "Credentials held" }));
+    await user.click(button("Revoke credentials of eumetsat"));
+    replies["POST /accounts/eumetsat/revoke"] = () => Response.json(sample.decisions[0]);
+    await withReason(user, "Revoke");
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Credentials of eumetsat revoked"));
+  });
+
+  it("offers to enter, not to replace, values where only a login is stored", async () => {
+    accountWith("sg-lta", { authority: "none", login: refused });
+    open("?tab=accounts");
+    expect(await screen.findByRole("button", { name: "Credentials for sg-lta" })).toHaveTextContent(
+      "Enter",
+    );
+    expect(button("Revoke credentials of sg-lta")).toBeVisible();
+  });
+
   it("logs in at the provider and opens only a web address", async () => {
     const user = userEvent.setup();
     replies["POST /accounts/eumetsat/login"] = () =>

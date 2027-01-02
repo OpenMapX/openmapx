@@ -35,8 +35,9 @@ import { LoginDialog } from "./LoginDialog";
 type Standing = "needed" | "waiting" | "held" | "empty";
 const STANDINGS: readonly Standing[] = ["needed", "waiting", "held", "empty"];
 const noAccounts: ConditionsAccountStanding[] = [];
-const holds = (account: ConditionsAccountStanding) =>
-  account.authority !== "none" || account.login?.state === "valid";
+/** A refused login is a stored one: it can be revoked, and somebody has to. */
+const holds = ({ authority, login }: ConditionsAccountStanding) =>
+  authority !== "none" || (login?.state ?? "none") !== "none";
 
 /** The provider accounts the installed feeds go by. It says whether a value is held, never which. */
 export function AccountsTab() {
@@ -216,7 +217,7 @@ export function AccountsTab() {
                       aria-label={t("accounts.enterFor", { account: account.account })}
                       onClick={() => setEntering(account)}
                     >
-                      {t(holds(account) ? "accounts.replace" : "accounts.enter")}
+                      {t(account.authority === "none" ? "accounts.enter" : "accounts.replace")}
                     </Button>
                   )}
                   {account.login && (
