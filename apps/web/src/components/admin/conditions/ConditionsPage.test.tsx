@@ -793,6 +793,41 @@ describe("one feed and its publisher", () => {
     expect(sources.getByText("stadt_beispielhausen: no licence stated")).toBeVisible();
   });
 
+  const waits = "Waits until the feed goes on";
+  const held = (reason: string) => ({
+    blocked: undefined,
+    data: { lastOutcome: "held", held: { reason, message: "why" } },
+  });
+  it.each([
+    ["goes on", {}, "With the next poll", /^in 12 minutes/],
+    ["is stopped by a limit", held("budget"), waits, waits],
+    ["is denied", { approved: false, denied: true }, waits, waits],
+    ["is paused", { blocked: "paused" }, waits, waits],
+    // What its interval allows still says when such a feed goes on.
+    ["waits for its publisher", held("interval"), waits, /^in 12 minutes/],
+  ] as const)(
+    "says when an address is asked again while the feed %s",
+    async (_how, over, due, later) => {
+      const user = userEvent.setup();
+      const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+      replies["GET /status"] = () =>
+        Response.json({ ...sample.status, feeds: [{ ...sample.status.feeds[0], ...over }] });
+      replies["GET /feeds/fi-digitraffic-events/endpoints"] = () =>
+        Response.json({
+          endpoints: [
+            { endpoint: "main", nextRequestAt: at(-5) },
+            { endpoint: "sites", nextRequestAt: at(12) },
+          ],
+          leftOut: [],
+        });
+      const dialog = await openFeed("fi-digitraffic-events");
+      await user.click(await dialog.findByText(/^Publisher addresses/));
+      const row = (name: RegExp) => within(dialog.getByRole("row", { name }));
+      expect(row(/^main/).getByText(due)).toBeVisible();
+      expect(row(/^sites/).getByText(later)).toBeVisible();
+    },
+  );
+
   it("does without the addresses where the service tells its readers nothing", async () => {
     replies["GET /feeds/fi-digitraffic-events/endpoints"] = () =>
       failure(502, "CONDITIONS_UNREACHABLE");
@@ -1340,10 +1375,10 @@ describe("the review of a change", () => {
         ],
       });
     const dialog = await reviewFeed(user);
-    await within(dialog).findByText("Credentials sent");
+    await within(dialog).findByText("Credentials needed");
     const row = (label: string) =>
       within(dialog).getByText(label, { selector: "dt" }).nextSibling?.textContent;
-    expect(row("Credentials sent")).toBe("at-asfinag-events.password, at-asfinag-events.user");
+    expect(row("Credentials needed")).toBe("at-asfinag-events.password, at-asfinag-events.user");
     expect(row("How they are sent")).toBe(
       "User name and password (user: user, password: password)",
     );
@@ -1937,6 +1972,10 @@ describe("limits, costs and decisions", () => {
     const table = within(await screen.findByRole("table", { name: "Entscheidungen" }));
     const row = within(table.getByRole("row", { name: /Finnish roadworks/ }));
     expect(row.getByText("Akzeptierte Risiken")).toBeVisible();
+    // The service words them in English, which the page says before it shows them.
+    expect(row.getByText(uncertainCost[0] ?? "")).not.toBeVisible();
+    await userEvent.click(row.getByText("Einzelheiten vom Dienst (Englisch)"));
+    expect(row.getByText(uncertainCost[0] ?? "")).toBeVisible();
     for (const cost of uncertainCost) expect(row.getByText(cost)).toHaveAttribute("lang", "en");
     expect(table.getAllByText("Akzeptierte Risiken")).toHaveLength(1);
   });
@@ -1955,6 +1994,9 @@ describe("limits, costs and decisions", () => {
     open("?tab=decisions", "de");
     expect(await screen.findByText(/^my-feed: Die Version widerspricht einem Feed/)).toBeVisible();
     expect(screen.getByText(message)).toHaveAttribute("lang", "en");
+    expect(screen.getByText(message)).not.toBeVisible();
+    await userEvent.click(screen.getByText("Einzelheiten vom Dienst (Englisch)"));
+    expect(screen.getByText(message)).toBeVisible();
   });
 });
 

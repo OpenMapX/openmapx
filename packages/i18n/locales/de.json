@@ -5773,7 +5773,8 @@
       "lapsed": "Abgelaufen {time}",
       "askedFrom": "Nächste Anfrage",
       "nextPoll": "Mit dem nächsten Abruf",
-      "notAsked": "Nicht geplant"
+      "notAsked": "Nicht geplant",
+      "standsStill": "Wartet, bis der Feed weiterläuft"
     },
     "costs": {
       "memoryBasis": "Grenzen des Dienstes",

@@ -7,6 +7,7 @@ import TableRow from "@mui/material/TableRow";
 import type { ConditionsFeedEndpoints } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 import { InventoryTable } from "../shared/InventoryTable";
+import { needsSomebody, standsStill } from "./feedStanding";
 import { Details } from "./ServiceDetails";
 import { useWhen } from "./useWhen";
 
@@ -17,9 +18,23 @@ const UNLISTED = "not in the source list";
 const isPast = (value: string | undefined) => !!value && Date.parse(value) <= Date.now();
 
 /** The addresses a feed is read from. If one of them fails, the others go on. */
-export function FeedEndpoints({ endpoints }: { endpoints: ConditionsFeedEndpoints["endpoints"] }) {
+export function FeedEndpoints({
+  endpoints,
+  feed,
+}: {
+  endpoints: ConditionsFeedEndpoints["endpoints"];
+  /** How the feed stands. One that stands still asks nobody, whatever its interval allows. */
+  feed: Parameters<typeof standsStill>[0] | undefined;
+}) {
   const t = useTranslations("adminConditions");
   const when = useWhen();
+  const still = feed !== undefined && standsStill(feed);
+  /** The time counts only for a feed that goes on by itself. */
+  const next = (at: string | undefined) => {
+    if (still && (!at || isPast(at) || needsSomebody(feed))) return t("review.standsStill");
+    if (!at) return t("review.notAsked");
+    return isPast(at) ? t("review.nextPoll") : when(at);
+  };
   const late = endpoints.filter(({ standsUntil }) => isPast(standsUntil)).length;
   const standing = late === 0 ? "none" : late === endpoints.length ? "all" : "some";
   return (
@@ -57,13 +72,7 @@ export function FeedEndpoints({ endpoints }: { endpoints: ConditionsFeedEndpoint
               </span>
             </TableCell>
             <TableCell role="cell" data-label={t("review.askedFrom")} align="right">
-              <span>
-                {nextRequestAt
-                  ? isPast(nextRequestAt)
-                    ? t("review.nextPoll")
-                    : when(nextRequestAt)
-                  : t("review.notAsked")}
-              </span>
+              <span>{next(nextRequestAt)}</span>
             </TableCell>
           </TableRow>
         ))}

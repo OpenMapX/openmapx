@@ -5773,7 +5773,8 @@
       "lapsed": "Lapsed {time}",
       "askedFrom": "Next request",
       "nextPoll": "With the next poll",
-      "notAsked": "Not planned"
+      "notAsked": "Not planned",
+      "standsStill": "Waits until the feed goes on"
     },
     "costs": {
       "memoryBasis": "The service’s own limits",

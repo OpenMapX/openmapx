@@ -23,17 +23,21 @@ const PASSES: ReadonlySet<string> = new Set(["rollups", "trial", "interval", "in
 export const passesByItself = (feed: Feed) =>
   feed.approved && isHeld(feed) && PASSES.has(feed.data?.held?.reason ?? "");
 
-/** One that stands still without the administrator having decided so, and goes on only if somebody helps. */
-export const needsAttention = (feed: Feed) =>
+/** One that stands still and goes on only if somebody does something, whoever stopped it. */
+export const needsSomebody = (feed: Feed) =>
   standsStill(feed) &&
-  !feed.denied &&
   !(
     passesByItself(feed) &&
     !feed.blocked &&
     !feed.waiting &&
     !feed.problem &&
     !withoutProcess(feed)
-  ) &&
+  );
+
+/** The same without the administrator having decided so. */
+export const needsAttention = (feed: Feed) =>
+  needsSomebody(feed) &&
+  !feed.denied &&
   feed.blocked !== "paused" &&
   feed.blocked !== "unused" &&
   feed.blocked !== "received";

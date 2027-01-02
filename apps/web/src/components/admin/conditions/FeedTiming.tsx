@@ -86,7 +86,7 @@ export function FeedTiming({
                     <span>
                       {requestFrom
                         ? when(requestFrom)
-                        : t(polled ? "review.nextPoll" : "review.notAsked")}
+                        : t(polled ? "review.nextPoll" : "review.standsStill")}
                     </span>
                   </TableCell>
                   <TableCell role="cell" data-label={t("endpoints.address")} align="right">

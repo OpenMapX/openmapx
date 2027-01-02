@@ -376,7 +376,9 @@ export function FeedDialog({
                 </>
               )}
               <MetaRow label={t("account")} value={feed.accounts.join(", ") || undefined} />
-              {!!parts?.endpoints.length && <FeedEndpoints endpoints={parts.endpoints} />}
+              {!!parts?.endpoints.length && (
+                <FeedEndpoints endpoints={parts.endpoints} feed={standing} />
+              )}
             </Stack>
             {standing?.denied && <Alert severity="info">{t("waiting.denied")}</Alert>}
             {standing && isHeld(standing) && (

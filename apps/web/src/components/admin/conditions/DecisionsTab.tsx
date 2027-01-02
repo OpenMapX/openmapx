@@ -20,6 +20,7 @@ import { IDENTIFIER, InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
 import { CostReasons } from "./ConditionsCosts";
 import { decisionBlockers } from "./conditionsDecision";
+import { Details, ServiceDetails } from "./ServiceDetails";
 
 const OUTCOME_COLOR = { committed: "success", restricted: "warning", refused: "error" } as const;
 /** It is in force without a revision of its own, such as an export. */
@@ -89,7 +90,9 @@ export function DecisionsTab() {
                     {!!decision.result.uncertainCost?.length && (
                       <div>
                         <strong>{t("decisions.acceptedCosts")}</strong>
-                        <CostReasons reasons={decision.result.uncertainCost} />
+                        <Details summary={t("serviceWords")}>
+                          <CostReasons reasons={decision.result.uncertainCost} />
+                        </Details>
                       </div>
                     )}
                     {decision.result.credentialHosts && (
@@ -121,7 +124,7 @@ export function DecisionsTab() {
                       <Typography key={`${code}:${feed ?? ""}`} variant="caption" component="div">
                         {feed && `${feed}: `}
                         {t("blocker", { code })}
-                        <div lang="en">{message}</div>
+                        <ServiceDetails message={message} />
                       </Typography>
                     ))}
                   </Stack>
