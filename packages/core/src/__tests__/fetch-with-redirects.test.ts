@@ -44,6 +44,20 @@ async function flushTasks(): Promise<void> {
 }
 
 describe("fetchWithRedirects", () => {
+  it("never repeats a request with pinned hosts over plain HTTP", async () => {
+    const fetch = vi.fn<FetchImplementation>(async () =>
+      Response.redirect("http://api.test/feed", 302),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      fetchWithRedirects("https://api.test/feed", {
+        headers: { "x-api-key": "secret" },
+        allowedRedirectHosts: ["api.test"],
+      }),
+    ).rejects.toThrow(/Redirect/);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("reports only the host when a nonnumeric redirect limit skips the loop", async () => {
     await expect(
       fetchWithRedirects("https://api.test/private?key=fixture", { maxRedirects: Number.NaN }),

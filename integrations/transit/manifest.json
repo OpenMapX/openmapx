@@ -4,7 +4,9 @@
   "author": "OpenMapX",
   "license": "MIT",
   "domains": ["transit", "search-suggestions"],
-  "backend": { "routes": true },
+  "backend": {
+    "routes": true
+  },
   "configSchema": {
     "type": "object",
     "properties": {
@@ -20,8 +22,14 @@
   },
   "quality": "built-in",
   "requires": [
-    { "capability": "transit-engine", "optional": true },
-    { "capability": "osm-query", "optional": true }
+    {
+      "capability": "transit-engine",
+      "optional": true
+    },
+    {
+      "capability": "osm-query",
+      "optional": true
+    }
   ],
   "dataSources": [
     {
@@ -33,6 +41,7 @@
       "providerCountry": "DE",
       "providerPrivacyUrl": "https://osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -66,6 +75,7 @@
       "providerCountry": "AT",
       "providerPrivacyUrl": "https://kumi.systems/en/legal/",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

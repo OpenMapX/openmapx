@@ -1,12 +1,13 @@
 import { get } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
+import { installReviewImageSigner, reviewImage } from "@integrations/reviews-mangrove/media";
 import { proxyImageUrl, withPhotoContributors } from "@openmapx/core";
 import { HttpDestinationError } from "@openmapx/core/http/safe-fetch-error";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import Fastify, { type FastifyInstance } from "fastify";
 import pino from "pino";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { installProviderAccess } from "../../services/provider-access";
 import { callArg } from "../../test/mock-calls";
 
@@ -36,14 +37,13 @@ import { buildTestApp } from "../../test/app.js";
 import { createSafePinoOptions } from "../../utils/safe-log-fields.js";
 import {
   cameraMediaSourcesOf,
-  cameraRedirectAllowed,
-  isAllowedHost,
+  imageRedirectAllowed,
+  isAccountPictureHost,
+  isAllowedImage,
   isCameraHost,
-  isStaticImageHost,
-  mangrovePreview,
   projectPhoto,
   setCameraMediaSources,
-  setGatedImageSourceResolver,
+  signImage,
 } from "../image-hosts.js";
 import { imageProxyRoute, withPublisherHeaders } from "../image-proxy.js";
 
@@ -54,7 +54,9 @@ function declareCameraHosts(hosts: readonly string[]): void {
 }
 
 const ALLOWED_REFERER = "http://localhost:3000/some/page";
-const ALLOWED = "https://upload.wikimedia.org/wikipedia/commons/a/ab/x.png";
+const PICTURE = "https://pictures.example/places/x.png";
+// The reference an integration's own image carries.
+const ALLOWED = signImage(PICTURE, "photos-example") ?? "";
 const DIGITRAFFIC_STILL = "https://weathercam.digitraffic.fi/C0150301.jpg";
 const TFL_HOSTS = ["s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/"];
 const TFL_STILL = "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00001.06514.jpg";
@@ -62,102 +64,89 @@ const CAMERA_HOSTS = ["weathercam.digitraffic.fi", "*.thb.gov.tw", ...TFL_HOSTS]
 
 afterEach(() => {
   declareCameraHosts([]);
-  setGatedImageSourceResolver(() => new Set());
 });
 
-describe("image-proxy static allowlist (SSRF)", () => {
+/** Applies the administrator's choices for the rest of the test. */
+function installPolicy(policy: { denied?: string[]; enabled?: string[]; localOnly?: boolean }) {
+  const snapshot = {
+    ready: true,
+    revision: "one",
+    localOnly: policy.localOnly ?? false,
+    denied: new Set(policy.denied),
+    enabled: new Set(policy.enabled),
+    blocked: new Set<string>(),
+  };
+  onTestFinished(installProviderAccess(() => snapshot));
+  return snapshot;
+}
+
+describe("image-proxy account pictures (SSRF)", () => {
   it.each([
-    "upload.wikimedia.org",
-    "commons.wikimedia.org",
-    "thumb.wikimedia.org",
+    "www.openstreetmap.org",
     "images.mapillary.com",
-    "live.staticflickr.com",
-    "api.entur.io",
-    "tile.openstreetmap.org",
-  ])("allows exact allowlisted host %s", (host) => {
-    expect(isStaticImageHost(host)).toBe(true);
-    expect(isAllowedHost(new URL(`https://${host}/a.jpg`))).toBe(true);
-  });
-
-  it.each([
     "scontent-fra5-2.xx.fbcdn.net", // Mapillary regional CDN subdomain
-    "sub.upload.wikimedia.org",
-    "www.gravatar.com", // OSM avatars served via Gravatar
-    "secure.gravatar.com",
+    "www.gravatar.com", // OpenStreetMap pictures served via Gravatar
     "0.gravatar.com", // Gravatar CDN subdomain
-  ])("allows subdomains of an allowlisted host (%s)", (host) => {
-    expect(isStaticImageHost(host)).toBe(true);
-  });
-
-  it.each([
-    // OSM avatar S3 bucket: the redirect target of Active Storage avatar URLs.
+    // OpenStreetMap's picture bucket: the redirect target of Active Storage URLs.
     "openstreetmap-user-avatars.s3.dualstack.eu-west-1.amazonaws.com", // observed (dualstack, eu-west-1)
     "openstreetmap-user-avatars.s3.amazonaws.com", // legacy global virtual-host form
     "openstreetmap-user-avatars.s3.eu-west-1.amazonaws.com", // non-dualstack regional form
-  ])("allows the OSM avatar S3 bucket (%s)", (host) => {
-    expect(isStaticImageHost(host)).toBe(true);
+  ])("serves the picture of a sign-in provider from %s", (host) => {
+    expect(isAccountPictureHost(host)).toBe(true);
+    expect(isAllowedImage(new URL(`https://${host}/a.jpg`))).toBe(true);
   });
 
   it.each([
-    "upload.wikimedia.org.attacker.com", // suffix-spoof
-    "xupload.wikimedia.org", // prefix without a label boundary
-    "xthumb.wikimedia.org",
-    "anything.thumb.wikimedia.org",
-    "thumb.wikimedia.org.attacker.com",
-    "wikimedia.org", // parent of an allowlisted subdomain, not itself listed
+    "gravatar.com.attacker.com", // suffix-spoof
+    "xgravatar.com", // prefix without a label boundary
     "attacker.com",
-    "fbcdn.net", // deliberately NOT allowlisted wholesale
+    "fbcdn.net", // deliberately not listed wholesale
     "notlocalhost",
     "",
-    "evil.amazonaws.com", // not the OSM avatar bucket: *.amazonaws.com stays closed
+    "evil.amazonaws.com", // not the picture bucket: *.amazonaws.com stays closed
     "openstreetmap-user-avatars-evil.s3.amazonaws.com", // different bucket, leftmost label must match exactly
     "openstreetmap-user-avatars.s3.dualstack.eu-west-1.amazonaws.com.attacker.com", // suffix-spoof past .amazonaws.com
-    "gravatar.com.attacker.com", // Gravatar suffix-spoof
-    // Camera operators are no longer static entries: only a live source's
-    // declared media hosts admit them.
+    // Pictures of integrations need a reference, and cameras a live source
+    // that declares their host.
+    "upload.wikimedia.org",
+    "live.staticflickr.com",
+    "api.panoramax.xyz",
+    "files.mangrove.reviews",
     "weathercam.digitraffic.fi",
-    "kamera.atlas.vegvesen.no",
-    "www.511pa.com",
-    "cwwp2.dot.ca.gov",
-    "images-webcams.windy.com",
-  ])("rejects non-allowlisted / spoofed host %s", (host) => {
-    expect(isStaticImageHost(host)).toBe(false);
-    expect(isAllowedHost(new URL(`https://${host}/a.jpg`))).toBe(false);
+  ])("refuses an address on %s that a visitor made up", (host) => {
+    expect(isAccountPictureHost(host)).toBe(false);
+    expect(isAllowedImage(new URL(`https://${host}/a.jpg`))).toBe(false);
+  });
+
+  it("keeps a picture's redirects among the sign-in providers' hosts", () => {
+    const picture = new URL("https://www.openstreetmap.org/rails/active_storage/x.png");
+    const bucket = new URL("https://openstreetmap-user-avatars.s3.amazonaws.com/x.png");
+    expect(imageRedirectAllowed(picture, bucket)).toBe(true);
+    expect(imageRedirectAllowed(picture, new URL("https://attacker.com/x.png"))).toBe(false);
   });
 });
 
 describe("image-proxy camera media hosts", () => {
   it("admits a declared camera host only once the live sources declared it", () => {
     const still = new URL(DIGITRAFFIC_STILL);
-    expect(isAllowedHost(still)).toBe(false);
+    expect(isAllowedImage(still)).toBe(false);
     declareCameraHosts(CAMERA_HOSTS);
-    expect(isAllowedHost(still)).toBe(true);
+    expect(isAllowedImage(still)).toBe(true);
     expect(isCameraHost(still)).toBe(true);
-    expect(isAllowedHost(new URL("https://cctv1.thb.gov.tw/a.jpg"))).toBe(true);
+    expect(isAllowedImage(new URL("https://cctv1.thb.gov.tw/a.jpg"))).toBe(true);
     declareCameraHosts([]);
-    expect(isAllowedHost(still)).toBe(false);
+    expect(isAllowedImage(still)).toBe(false);
   });
 
   it("admits only the declared path prefix on a shared host", () => {
     declareCameraHosts(TFL_HOSTS);
-    expect(isAllowedHost(new URL(TFL_STILL))).toBe(true);
+    expect(isAllowedImage(new URL(TFL_STILL))).toBe(true);
     expect(
-      isAllowedHost(new URL("https://s3-eu-west-1.amazonaws.com/other-bucket/secret.jpg")),
+      isAllowedImage(new URL("https://s3-eu-west-1.amazonaws.com/other-bucket/secret.jpg")),
     ).toBe(false);
-    expect(isAllowedHost(new URL("https://evil.amazonaws.com/jamcams.tfl.gov.uk/a.jpg"))).toBe(
+    expect(isAllowedImage(new URL("https://evil.amazonaws.com/jamcams.tfl.gov.uk/a.jpg"))).toBe(
       false,
     );
-  });
-
-  it("keeps place photos on the static list", () => {
-    declareCameraHosts(CAMERA_HOSTS);
-    expect(isStaticImageHost("weathercam.digitraffic.fi")).toBe(false);
-    expect(isStaticImageHost("s3-eu-west-1.amazonaws.com")).toBe(false);
-  });
-
-  it("treats a static host as a static host even when a source also declares it", () => {
-    declareCameraHosts(["upload.wikimedia.org"]);
-    expect(isCameraHost(new URL(ALLOWED))).toBe(false);
   });
 
   it("collects media hosts from the enabled integrations' live data sources only", () => {
@@ -167,7 +156,7 @@ describe("image-proxy camera media hosts", () => {
       enabled: true,
       manifest: {
         dataSources: [
-          { sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
+          { sourceId: CAMERA_SOURCE, mediaHosts: ["weathercam.digitraffic.fi"] },
           { sourceId: "de-osm-cameras" },
           { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
           { sourceId: "xx-empty-cameras", mediaHosts: [] },
@@ -186,77 +175,50 @@ describe("image-proxy camera media hosts", () => {
       { ...owner, manifest: {} },
     ]);
     expect(sources).toEqual([
-      { owner, sourceId: "fi-digitraffic-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
+      { owner, sourceId: CAMERA_SOURCE, mediaHosts: ["weathercam.digitraffic.fi"] },
       { owner, sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
     ]);
-    setCameraMediaSources(sources);
-    // A real integration cannot fall back to standalone host permissions.
-    expect(isAllowedHost(new URL(DIGITRAFFIC_STILL))).toBe(false);
-    expect(
-      isAllowedHost(
-        new URL(`${DIGITRAFFIC_STILL}#camera=station&view=north&source=${CAMERA_SOURCE}`),
-      ),
-    ).toBe(false);
   });
 
-  it("requires an approved camera source for the initial still and each redirect", () => {
-    const approved = new Set<string>();
-    const dispose = installProviderAccess(() => ({
-      ready: true,
-      revision: "one",
-      localOnly: false,
-      approved,
-      denied: new Set(),
-      enabled: new Set(["catalogue"]),
-      blocked: new Set(),
-    }));
-    try {
-      setCameraMediaSources(
-        cameraMediaSourcesOf([
+  it("asks an integration's camera for one named view, and only while the integration is on", () => {
+    const owner = {
+      id: "catalogue",
+      providers: new Map(),
+      enabled: true,
+      manifest: {
+        dataSources: [
           {
-            id: "catalogue",
-            enabled: true,
-            providers: new Map(),
-            manifest: {
-              dataSources: [
-                {
-                  sourceId: CAMERA_SOURCE,
-                  mediaHosts: ["weathercam.digitraffic.fi", "images.example.org"],
-                },
-              ],
-            },
+            sourceId: CAMERA_SOURCE,
+            mediaHosts: ["weathercam.digitraffic.fi", "images.example.org"],
           },
-        ]),
-      );
-      const from = new URL(
-        `${DIGITRAFFIC_STILL}#camera=station&view=north&source=${CAMERA_SOURCE}`,
-      );
-      const to = new URL("https://images.example.org/image.jpg");
-      expect(isAllowedHost(from)).toBe(false);
-      approved.add(`camera.${CAMERA_SOURCE}`);
-      expect(isAllowedHost(from)).toBe(true);
-      expect(cameraRedirectAllowed(from, to)).toBe(true);
-      approved.clear();
-      expect(cameraRedirectAllowed(from, to)).toBe(false);
-    } finally {
-      dispose();
-    }
+        ],
+      },
+    };
+    setCameraMediaSources(cameraMediaSourcesOf([owner]));
+    const policy = installPolicy({ enabled: ["catalogue"] });
+    const named = (source: string) =>
+      new URL(`${DIGITRAFFIC_STILL}#camera=station&view=north&source=${source}`);
+    const moved = new URL("https://images.example.org/image.jpg");
+    expect(isAllowedImage(new URL(DIGITRAFFIC_STILL))).toBe(false);
+    expect(isAllowedImage(named("another-source"))).toBe(false);
+    expect(isAllowedImage(named(CAMERA_SOURCE))).toBe(true);
+    expect(imageRedirectAllowed(named(CAMERA_SOURCE), moved)).toBe(true);
+    policy.enabled.clear();
+    expect(isAllowedImage(named(CAMERA_SOURCE))).toBe(false);
+    expect(imageRedirectAllowed(named(CAMERA_SOURCE), moved)).toBe(false);
   });
 
-  it("refuses a host whose only declaring source the data-use policy disallows", () => {
-    setCameraMediaSources([
-      { sourceId: CAMERA_SOURCE, mediaHosts: ["weathercam.digitraffic.fi"] },
-      { sourceId: "gb-tfl-jamcams", mediaHosts: TFL_HOSTS },
-    ]);
-    let gated = new Set([CAMERA_SOURCE]);
-    setGatedImageSourceResolver(() => gated);
-    expect(isAllowedHost(new URL(DIGITRAFFIC_STILL))).toBe(false);
-    expect(isCameraHost(new URL(DIGITRAFFIC_STILL))).toBe(false);
-    expect(isAllowedHost(new URL(TFL_STILL))).toBe(true);
-
-    // The policy is read per check, so allowing the source again re-admits it.
-    gated = new Set();
-    expect(isAllowedHost(new URL(DIGITRAFFIC_STILL))).toBe(true);
+  it("follows the licence settings for the still and each redirect", () => {
+    declareCameraHosts(["weathercam.digitraffic.fi", "images.example.org"]);
+    const from = new URL(DIGITRAFFIC_STILL);
+    const to = new URL("https://images.example.org/image.jpg");
+    const policy = installPolicy({});
+    expect(isAllowedImage(from)).toBe(true);
+    expect(imageRedirectAllowed(from, to)).toBe(true);
+    policy.denied.add(CAMERA_SOURCE);
+    expect(isAllowedImage(from)).toBe(false);
+    expect(isCameraHost(from)).toBe(false);
+    expect(imageRedirectAllowed(from, to)).toBe(false);
   });
 
   it("admits a host another allowed source also declares", () => {
@@ -264,8 +226,8 @@ describe("image-proxy camera media hosts", () => {
       { sourceId: CAMERA_SOURCE, mediaHosts: ["weathercam.digitraffic.fi"] },
       { sourceId: "fi-other-cameras", mediaHosts: ["weathercam.digitraffic.fi"] },
     ]);
-    setGatedImageSourceResolver(() => new Set([CAMERA_SOURCE]));
-    expect(isAllowedHost(new URL(DIGITRAFFIC_STILL))).toBe(true);
+    installPolicy({ denied: [CAMERA_SOURCE] });
+    expect(isAllowedImage(new URL(DIGITRAFFIC_STILL))).toBe(true);
   });
 });
 
@@ -722,46 +684,23 @@ describe("image-proxy route", () => {
     mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(3));
     const after = await inject({ referer: ALLOWED_REFERER, url: DIGITRAFFIC_STILL });
     expect(after.statusCode).toBe(200);
-    expect(after.headers["cache-control"]).toBe("no-store");
+    expect(after.headers["cache-control"]).toBe("private, no-store");
   });
 
-  it("sends no request for an approved camera in local-only mode", async () => {
+  it("asks no camera while only local queries are allowed", async () => {
     declareCameraHosts(CAMERA_HOSTS);
-    const dispose = installProviderAccess(() => ({
-      ready: true,
-      revision: "local",
-      localOnly: true,
-      approved: new Set([CAMERA_SOURCE]),
-      denied: new Set(),
-      enabled: new Set(),
-      blocked: new Set(),
-    }));
-    try {
-      const res = await inject({ referer: ALLOWED_REFERER, url: DIGITRAFFIC_STILL });
-      expect(res.statusCode).toBe(403);
-      expect(mockFetchWithRedirects).not.toHaveBeenCalled();
-      expect(cameraRedirectAllowed(new URL(DIGITRAFFIC_STILL), new URL(DIGITRAFFIC_STILL))).toBe(
-        false,
-      );
-    } finally {
-      dispose();
-    }
-  });
-
-  it("refuses a camera still whose source the data-use policy disallows", async () => {
-    declareCameraHosts(CAMERA_HOSTS);
-    setGatedImageSourceResolver(() => new Set([CAMERA_SOURCE]));
+    installPolicy({ localOnly: true });
     const res = await inject({ referer: ALLOWED_REFERER, url: DIGITRAFFIC_STILL });
     expect(res.statusCode).toBe(403);
     expect(mockFetchWithRedirects).not.toHaveBeenCalled();
   });
 
-  it("keeps the day-long cache for a static host", async () => {
+  it("refuses a camera still whose source the data-use policy disallows", async () => {
     declareCameraHosts(CAMERA_HOSTS);
-    mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(3));
-    const res = await inject({ referer: ALLOWED_REFERER });
-    expect(res.statusCode).toBe(200);
-    expect(res.headers["cache-control"]).toBe("public, max-age=86400, s-maxage=86400");
+    installPolicy({ denied: [CAMERA_SOURCE] });
+    const res = await inject({ referer: ALLOWED_REFERER, url: DIGITRAFFIC_STILL });
+    expect(res.statusCode).toBe(403);
+    expect(mockFetchWithRedirects).not.toHaveBeenCalled();
   });
 
   it("admits the declared TfL bucket and refuses another bucket on the same host", async () => {
@@ -769,7 +708,7 @@ describe("image-proxy route", () => {
     mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(3));
     const tfl = await inject({ referer: ALLOWED_REFERER, url: TFL_STILL });
     expect(tfl.statusCode).toBe(200);
-    expect(tfl.headers["cache-control"]).toBe("no-store");
+    expect(tfl.headers["cache-control"]).toBe("private, no-store");
 
     const other = await inject({
       referer: ALLOWED_REFERER,
@@ -856,87 +795,24 @@ describe("image-proxy route", () => {
     await expect(refused).rejects.toMatchObject({ cause: new HttpDestinationError() });
   });
 
-  it("re-checks redirect targets against the allowlist", async () => {
+  it("lets an integration's image move to any public HTTPS address, and nowhere else", async () => {
+    // Panoramax, for one, sends a picture on to whichever member holds it. The
+    // visitor cannot choose the address, and every hop still connects to
+    // public addresses only.
     mockFetchWithRedirects.mockResolvedValue({ ok: false, status: 502, headers: new Headers() });
     await inject({ referer: ALLOWED_REFERER });
-    const opts = callArg(mockFetchWithRedirects, 0, 1) as {
+    expect(callArg(mockFetchWithRedirects, 0, 0)).toBe(PICTURE);
+    const { validateRedirectUrl } = callArg(mockFetchWithRedirects, 0, 1) as {
       validateRedirectUrl: (url: URL) => boolean;
     };
-    expect(opts.validateRedirectUrl(new URL("https://upload.wikimedia.org/next"))).toBe(true);
-    expect(opts.validateRedirectUrl(new URL("https://thumb.wikimedia.org/next"))).toBe(true);
-    expect(opts.validateRedirectUrl(new URL("https://anything.thumb.wikimedia.org/next"))).toBe(
-      false,
-    );
-    expect(opts.validateRedirectUrl(new URL("https://evil.attacker.com/next"))).toBe(false);
-  });
-
-  describe("Panoramax federation", () => {
-    const ID = "7462790e-3e1c-4ee5-b6b3-b544421afd84";
-    const CATALOGUE_PICTURE = `https://api.panoramax.xyz/api/pictures/${ID}/sd.jpg`;
-    const IGN_PICTURE = `https://panoramax.ign.fr/api/pictures/${ID}/sd.jpg`;
-    const OVH_FILE =
-      "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/x/sd.jpg";
-    const MAPCOMPLETE_FILE = "https://panoramax.mapcomplete.org/derivatives/74/62/79/0e/x/sd.jpg";
-
-    /** Each redirect of one request, in order, as the proxy's fetch asks about them. */
-    async function followChain(url: string, hops: string[]): Promise<boolean[]> {
-      mockFetchWithRedirects.mockReset();
-      mockFetchWithRedirects.mockResolvedValue({ ok: false, status: 502, headers: new Headers() });
-      await inject({ referer: ALLOWED_REFERER, url });
-      const validate = (
-        callArg(mockFetchWithRedirects, 0, 1) as {
-          validateRedirectUrl: (next: URL, previous?: URL) => boolean;
-        }
-      ).validateRedirectUrl;
-      let previous = new URL(url);
-      return hops.map((hop) => {
-        const next = new URL(hop);
-        const admitted = validate(next, previous);
-        previous = next;
-        return admitted;
-      });
-    }
-
-    it("follows the catalogue's redirect to the instance that holds the file", async () => {
-      expect(await followChain(CATALOGUE_PICTURE, [MAPCOMPLETE_FILE])).toEqual([true]);
-    });
-
-    it("follows an instance's own picture endpoint on to its storage bucket", async () => {
-      expect(await followChain(CATALOGUE_PICTURE, [IGN_PICTURE, OVH_FILE])).toEqual([true, true]);
-    });
-
-    it("lets a plain file redirect nowhere a host list does not name", async () => {
-      expect(
-        await followChain(CATALOGUE_PICTURE, [MAPCOMPLETE_FILE, "https://evil.attacker.com/x.jpg"]),
-      ).toEqual([true, false]);
-    });
-
-    it("stops after two federated redirects, even between picture endpoints", async () => {
-      const relay = `https://relay.example.org/api/pictures/${ID}/sd.jpg`;
-      expect(
-        await followChain(CATALOGUE_PICTURE, [
-          IGN_PICTURE,
-          relay,
-          "https://evil.attacker.com/x.jpg",
-        ]),
-      ).toEqual([true, true, false]);
-    });
-
-    it.each([
-      `http://panoramax.mapcomplete.org/x.jpg`,
-      `https://panoramax.mapcomplete.org:8443/x.jpg`,
-    ])("refuses a redirect to %s", async (target) => {
-      expect(await followChain(CATALOGUE_PICTURE, [target])).toEqual([false]);
-    });
-
-    it.each([
-      // Not a picture endpoint on the catalogue.
-      "https://api.panoramax.xyz/api/search?bbox=0,0,1,1",
-      // A picture-shaped path on a host that is no Panoramax catalogue.
-      `https://upload.wikimedia.org/api/pictures/${ID}/sd.jpg`,
-    ])("follows no federated redirect for %s", async (url) => {
-      expect(await followChain(url, [IGN_PICTURE, OVH_FILE])).toEqual([false, false]);
-    });
+    expect(validateRedirectUrl(new URL("https://panoramax.ign.fr/derivates/x.jpg"))).toBe(true);
+    for (const target of [
+      "http://panoramax.ign.fr/derivates/x.jpg",
+      "https://panoramax.ign.fr:8443/x.jpg",
+      "https://user:secret@panoramax.ign.fr/x.jpg",
+      "ftp://panoramax.ign.fr/x.jpg",
+    ])
+      expect(validateRedirectUrl(new URL(target)), target).toBe(false);
   });
 
   it.each([
@@ -945,219 +821,92 @@ describe("image-proxy route", () => {
     "https://lh3.googleusercontent.com/preview",
     "https://live.staticflickr.com/image.jpg",
     "https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg",
-    "https://scontent.xx.fbcdn.net/maps.jpg",
     "https://files.mangrove.reviews/a.jpg",
     "https://api.panoramax.xyz/api/pictures/00000000-0000-0000-0000-000000000001/sd.jpg",
     "https://api.entur.io/mobility/assets/image.png",
     "https://tile.openstreetmap.org/1/1/1.png",
-    "https://www.gravatar.com/avatar/id",
-  ])("rejects raw image targets before fetching %s even with source approval", async (url) => {
-    const dispose = installProviderAccess(() => ({
-      revision: "v1",
-      ready: true,
-      localOnly: false,
-      denied: new Set(),
-      blocked: new Set(),
-      approved: new Set([
-        "flickr",
-        "panoramax",
-        "mapillary",
-        "mangrove",
-        "wikimedia",
-        "entur-mobility",
-      ]),
-      enabled: new Set([
-        "photos-flickr",
-        "photos-panoramax",
-        "photos-mapillary",
-        "reviews-mangrove",
-        "photos-wikimedia",
-      ]),
-    }));
-    try {
-      const res = await inject({ referer: ALLOWED_REFERER, url });
-      expect(res.statusCode).toBe(403);
-      expect(mockFetchWithRedirects).not.toHaveBeenCalled();
-    } finally {
-      dispose();
-    }
+  ])("rejects %s without a reference, even while its integration is on", async (url) => {
+    installPolicy({
+      enabled: ["photos-flickr", "photos-panoramax", "reviews-mangrove", "photos-wikimedia"],
+    });
+    const res = await inject({ referer: ALLOWED_REFERER, url });
+    expect(res.statusCode).toBe(403);
+    expect(mockFetchWithRedirects).not.toHaveBeenCalled();
   });
 
-  it("serves a brand logo only under the logo approval", async () => {
-    const approved = new Set(["wikimedia-commons"]);
-    const dispose = installProviderAccess(() => ({
-      revision: "v1",
-      ready: true,
-      localOnly: false,
-      denied: new Set<string>(),
-      blocked: new Set<string>(),
-      approved,
-      enabled: new Set(["poi-search"]),
-    }));
-    const logo = withPhotoContributors(
-      {
-        url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Logo.svg/960px-Logo.svg.png",
-        source: "wikimedia-commons",
-        pageUrl: "https://commons.wikimedia.org/wiki/File:Logo.svg",
-        author: "Logo creator",
-        licensing: licensingFromDeclaration(
-          "CC BY 4.0",
-          "https://creativecommons.org/licenses/by/4.0/",
-        ),
-      },
-      "Wikimedia Commons",
-    );
-    try {
-      expect(projectPhoto(logo, "poi-search")).toBeNull();
-      approved.add("wikimedia-commons-logos");
-      const projected = projectPhoto(logo, "poi-search");
-      if (!projected) throw new Error("Missing signed logo");
-      mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
-      expect((await inject({ referer: ALLOWED_REFERER, url: projected.url })).statusCode).toBe(200);
-      approved.delete("wikimedia-commons-logos");
-      expect((await inject({ referer: ALLOWED_REFERER, url: projected.url })).statusCode).toBe(403);
-    } finally {
-      dispose();
-    }
-  });
-
-  it("proxies only the approved Mangrove attachment and drops its reference upstream", async () => {
-    const snapshot = {
-      revision: "v1",
-      ready: true,
-      localOnly: false,
-      denied: new Set<string>(),
-      blocked: new Set<string>(),
-      approved: new Set<string>(),
-      enabled: new Set(["reviews-mangrove"]),
-    };
-    const dispose = installProviderAccess(() => snapshot);
+  it("previews Mangrove's own files and drops the reference upstream", async () => {
+    const policy = installPolicy({ enabled: ["reviews-mangrove"] });
+    installReviewImageSigner(signImage);
     const src = "https://files.mangrove.reviews/photo-1.jpg";
     const request = (url: string) => inject({ referer: ALLOWED_REFERER, url });
-    try {
-      expect(mangrovePreview(src)).toBeUndefined();
-      snapshot.approved.add("mangrove");
-      for (const invalid of [
-        "https://other.files.mangrove.reviews/photo",
-        "https://files.mangrove.reviews/folder/photo",
-        "https://files.mangrove.reviews/photo?redirect=1",
-        "https://files.mangrove.reviews/photo#external",
-        "https://upload.mangrove.reviews/photo",
-      ])
-        expect(mangrovePreview(invalid)).toBeUndefined();
-      const preview = mangrovePreview(src);
-      if (!preview) throw new Error("Missing review preview");
-      expect((await request(preview.replace("photo-1", "photo-2"))).statusCode).toBe(403);
-      mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
-      expect((await request(preview)).statusCode).toBe(200);
-      expect(callArg(mockFetchWithRedirects, 0, 0)).toBe(src);
-      snapshot.approved.clear();
-      expect((await request(preview)).statusCode).toBe(403);
-      snapshot.approved.add("mangrove");
-      snapshot.enabled.clear();
-      expect((await request(preview)).statusCode).toBe(403);
-      expect(mockFetchWithRedirects).toHaveBeenCalledTimes(1);
-    } finally {
-      dispose();
-    }
+    for (const invalid of [
+      "https://attacker.example/photo",
+      "https://other.files.mangrove.reviews/photo",
+      "https://files.mangrove.reviews/folder/photo",
+      "https://files.mangrove.reviews/photo?redirect=1",
+      "https://files.mangrove.reviews/photo#external",
+      "https://upload.mangrove.reviews/photo",
+    ])
+      expect(reviewImage(invalid)).toEqual({ src: invalid });
+    const preview = reviewImage(src).previewSrc;
+    if (!preview) throw new Error("Missing review preview");
+    expect((await request(preview.replace("photo-1", "photo-2"))).statusCode).toBe(403);
+    mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
+    expect((await request(preview)).statusCode).toBe(200);
+    expect(callArg(mockFetchWithRedirects, 0, 0)).toBe(src);
+    policy.enabled.clear();
+    expect((await request(preview)).statusCode).toBe(403);
+    expect(mockFetchWithRedirects).toHaveBeenCalledTimes(1);
   });
 
-  it("binds the proxy and its cache to the exact trusted provider result, expiry and policy", async () => {
-    const snapshot = {
-      revision: "v1",
-      ready: true,
-      localOnly: false,
-      denied: new Set<string>(),
-      blocked: new Set<string>(),
-      approved: new Set(["flickr", "panoramax"]),
-      enabled: new Set(["photos-flickr", "photos-panoramax", "photos"]),
-    };
-    const dispose = installProviderAccess(() => snapshot);
+  it("binds the proxy and its cache to the exact result of an integration, expiry and policy", async () => {
+    // An installed extension's photo gets the same treatment as a built-in's.
+    const policy = installPolicy({ enabled: ["community-photos"] });
     const photo = withPhotoContributors(
       {
-        url: "https://live.staticflickr.com/1/1_id.jpg",
-        thumbnailUrl: "https://live.staticflickr.com/1/1_small.jpg",
-        source: "flickr",
+        url: "https://cdn.community.example/1_id.jpg",
+        thumbnailUrl: "https://cdn.community.example/1_small.jpg",
+        source: "community",
         licensing: licensingFromDeclaration(
           "CC BY 4.0",
           "https://creativecommons.org/licenses/by/4.0/",
         ),
       },
-      "Flickr",
+      "Community",
     );
     const request = (url: string) => inject({ referer: ALLOWED_REFERER, url });
     try {
       expect(projectPhoto(photo)).toBeNull();
-      expect(projectPhoto(photo, "photos")).toBeNull();
-      expect(projectPhoto(photo, "")).toBeNull();
-      expect(projectPhoto({ ...photo, contributors: [] }, "photos-flickr")).toBeNull();
-      const projected = projectPhoto(photo, "photos-flickr");
+      expect(projectPhoto(photo, "switched-off")).toBeNull();
+      expect(projectPhoto({ ...photo, contributors: [] }, "community-photos")).toBeNull();
+      const projected = projectPhoto(photo, "community-photos");
       if (!projected?.thumbnailUrl) throw new Error("Missing signed photo");
       const target = new URL(proxyImageUrl(projected.url), "https://localhost").searchParams.get(
         "url",
       );
       expect(target).toBe(projected.url);
-      expect(isAllowedHost(new URL(projected.thumbnailUrl))).toBe(true);
+      expect(isAllowedImage(new URL(projected.thumbnailUrl))).toBe(true);
       expect((await request(projected.url.replace("1_id", "2_id"))).statusCode).toBe(403);
       mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
       const response = await request(projected.url);
       expect(response.statusCode).toBe(200);
-      expect(response.headers["cache-control"]).toContain("no-store");
+      expect(response.headers["cache-control"]).toBe("private, no-store");
       expect(callArg(mockFetchWithRedirects, 0, 0)).toBe(photo.url);
-      const opts = callArg(mockFetchWithRedirects, 0, 1) as {
-        validateRedirectUrl: (url: URL, from: URL) => boolean;
-      };
-      expect(opts.validateRedirectUrl(new URL(projected.thumbnailUrl), new URL(photo.url))).toBe(
-        false,
-      );
-      const panorama = projectPhoto(
-        withPhotoContributors(
-          {
-            url: "https://api.panoramax.xyz/api/pictures/00000000-0000-0000-0000-000000000001/sd.jpg",
-            licensing: photo.licensing,
-            source: "panoramax",
-          },
-          "Panoramax",
-        ),
-        "photos-panoramax",
-      );
-      if (!panorama) throw new Error("Missing Panoramax photo");
-      mockFetchWithRedirects.mockResolvedValueOnce(imageResponse(20));
-      await request(panorama.url);
-      const redirects = callArg(mockFetchWithRedirects, 1, 1) as typeof opts;
-      expect(
-        redirects.validateRedirectUrl(
-          new URL("https://unrelated.example/file.jpg"),
-          new URL(panorama.url),
-        ),
-      ).toBe(false);
-      const original = new URL(panorama.url);
-      original.hash = "";
-      const instance = new URL(original.pathname, "https://panoramax.ign.fr");
-      expect(redirects.validateRedirectUrl(instance, original)).toBe(true);
-      snapshot.approved.delete("panoramax");
-      expect(
-        redirects.validateRedirectUrl(
-          new URL(
-            "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/x/sd.jpg",
-          ),
-          instance,
-        ),
-      ).toBe(false);
-      snapshot.approved.delete("flickr");
+      policy.denied.add("community");
+      expect(projectPhoto(projected)).toBeNull();
+      policy.denied.clear();
+      policy.localOnly = true;
+      expect((await request(projected.url)).statusCode).toBe(403);
+      policy.localOnly = false;
+      policy.revision = "v2";
       expect(projectPhoto(projected)).toBeNull();
       expect((await request(projected.url)).statusCode).toBe(403);
-      snapshot.approved.add("flickr");
-      snapshot.revision = "v2";
-      expect(projectPhoto(projected)).toBeNull();
-      expect((await request(projected.url)).statusCode).toBe(403);
-      snapshot.revision = "v1";
+      policy.revision = "one";
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.advanceTimersByTime(16 * 60_000);
       expect((await request(projected.url)).statusCode).toBe(403);
-      expect(mockFetchWithRedirects).toHaveBeenCalledTimes(2);
+      expect(mockFetchWithRedirects).toHaveBeenCalledTimes(1);
     } finally {
-      dispose();
       vi.useRealTimers();
     }
   });
@@ -1184,7 +933,13 @@ describe("image-proxy route", () => {
     const response = await secureApp.inject({
       method: "GET",
       url: "/image-proxy",
-      query: { url: privateUrl },
+      query: {
+        url:
+          signImage(
+            "https://upload.wikimedia.org/sensitive/path/share-id?token=fixture-token",
+            "photos-example",
+          ) ?? "",
+      },
       headers: { referer: ALLOWED_REFERER },
     });
     await secureApp.close();
@@ -1199,7 +954,7 @@ describe("image-proxy route", () => {
     expect(warning).toMatchObject({
       imageSource: {
         host: "upload.wikimedia.org",
-        digest: "dd51043a63efd542821788b7e5906437",
+        digest: expect.stringMatching(/^[a-f0-9]{32}$/),
       },
       errorClass: "TypeError",
     });

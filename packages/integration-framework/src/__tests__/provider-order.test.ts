@@ -307,12 +307,13 @@ describe("domain tables", () => {
       "hazards",
       "knowledge",
       "street-level-imagery",
+      "tides",
     ]);
     expect(
       (Object.keys(UNLISTED_BY_DOMAIN) as ProviderDomain[]).filter(
         (domain) => UNLISTED_BY_DOMAIN[domain] === "exclude",
       ),
-    ).toEqual(["geocoding", "photos", "reviews"]);
+    ).toEqual(["geocoding"]);
   });
 
   it("returns no order from the mock context unless one is given", () => {

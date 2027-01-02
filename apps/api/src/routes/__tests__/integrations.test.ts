@@ -436,7 +436,7 @@ describe("integration metadata memo", () => {
     }
   });
 
-  it("removes blocked cloud recipients and invalidates the previously approved ETag", async () => {
+  it("removes cloud recipients with Local queries only and invalidates the earlier ETag", async () => {
     const row = integration();
     row.id = "search-nlp";
     row.disclosures = [
@@ -462,20 +462,18 @@ describe("integration metadata memo", () => {
     ];
     const { isolated, get } = await memoApp({ list: [row] });
     let enabled = true;
-    const approved = new Set<string>();
+    let localOnly = true;
     const unbind = installProviderAccess(
       () => ({
         revision: "policy",
         ready: true,
-        localOnly: false,
+        localOnly,
         denied: new Set<string>(),
-        approved,
         blocked: new Set<string>(),
         enabled: new Set(["search-nlp"]),
       }),
       async () => {
-        if (enabled) approved.add("search-nlp-cloud");
-        else approved.clear();
+        localOnly = !enabled;
       },
     );
     try {

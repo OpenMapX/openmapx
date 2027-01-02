@@ -8,11 +8,9 @@ import {
   validatePublicUrl,
 } from "@openmapx/core";
 import { resolvePublicConnectionAddresses, safeFetchStatus } from "@openmapx/core/server";
+import { publicOverpassHost } from "@openmapx/core/utils/platform-endpoints";
 import {
-  getOsmQueryEngineState,
-  publicOverpassHost,
-} from "@openmapx/core/utils/platform-endpoints";
-import {
+  asksProvider,
   describeThrown,
   GEORS_URL,
   type LoadedIntegration,
@@ -27,16 +25,11 @@ import {
   resolveEngine,
   validAuthorization,
 } from "../utils/engine-endpoints";
-import { ownedHealthService } from "../utils/integration-http-policy";
+import { hasOwnedService, ownedHealthService } from "../utils/integration-http-policy";
 import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
-import { hasRemoteBinding, providerPolicyInstalled } from "./provider-access";
-import { localOrLink } from "./provider-policy";
+import { providerPolicyInstalled } from "./provider-access";
 import { serviceUrl } from "./service-registry";
-
-function allowHealthProbe(url: string): boolean {
-  return publicOverpassHost(url) === null || getOsmQueryEngineState().allowPublicOverpass;
-}
 
 const TIMEOUT = 5_000;
 const UA = USER_AGENT;
@@ -70,17 +63,13 @@ function defaultIntervalForCadence(cadence: HealthCheckCadenceClass): number {
 }
 
 /**
- * Whether an integration's own check reaches nothing outside this deployment.
- * The host never probes a hosted supplier, which would spend the operator's
- * quota. A built-in integration names such a supplier among its data sources;
- * an installed one can reach a server of its own only through the operator's
- * remote binding.
+ * Whether the host runs an integration's own check on a schedule. It never
+ * probes a hosted supplier of a built-in integration, which would spend the
+ * operator's quota. The author of an installed integration chose what its
+ * check contacts.
  */
-function customCheckStaysLocal(integration: LoadedIntegration): boolean {
-  if (!integration.isBuiltIn) return !hasRemoteBinding(integration);
-  return (integration.manifest.dataSources ?? []).every((source) =>
-    localOrLink(integration, source),
-  );
+function runsCustomCheck(integration: LoadedIntegration): boolean {
+  return !integration.isBuiltIn || !(integration.manifest.dataSources ?? []).some(asksProvider);
 }
 
 function hasRequiredLocalService(integration: LoadedIntegration): boolean {
@@ -296,10 +285,12 @@ async function executeSingleHealthCheck(
 
   // Custom health check (registered via ctx.registerHealthCheck), only for primary
   if (!suffix && integration.customHealthCheck) {
-    if (providerPolicyInstalled() && !customCheckStaysLocal(integration)) return null;
+    if (providerPolicyInstalled() && !runsCustomCheck(integration)) return null;
     const start = Date.now();
     const customCadence: HealthCheckCadenceClass =
-      providerPolicyInstalled() || hasRequiredLocalService(integration)
+      (integration.isBuiltIn && providerPolicyInstalled()) ||
+      hasRequiredLocalService(integration) ||
+      hasOwnedService(integration)
         ? "local"
         : requiredKeyNames.size > 0
           ? "keyed"
@@ -401,9 +392,7 @@ async function executeSingleHealthCheck(
         cadence: "external",
       };
     }
-    const result = allowHealthProbe(`http://${url.host}`)
-      ? await tcpCheck(address.address, port, remainingMs)
-      : { ok: false, error: "Public Overpass is disabled" };
+    const result = await tcpCheck(address.address, port, remainingMs);
     return {
       status: {
         id,
@@ -684,7 +673,6 @@ async function executeSingleHealthCheck(
   const runProbe = async (): Promise<RawHttpProbeOutcome> => {
     const start = Date.now();
     try {
-      if (!allowHealthProbe(checkUrl)) throw new Error("Public Overpass is disabled");
       const res = await safeFetchStatus(checkUrl, {
         headers: {
           "User-Agent": UA,

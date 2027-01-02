@@ -38,7 +38,6 @@ function harness(mode = "outage") {
   const config = {
     overpassChMode: mode,
     overpassChKey: "fixture",
-    overpassChPlan: "paid-approved",
     overpassChReverse: false,
   };
   const http = fakeHttpClient(async ({ url }) => {

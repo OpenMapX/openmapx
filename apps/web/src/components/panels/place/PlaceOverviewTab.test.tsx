@@ -74,7 +74,8 @@ beforeEach(() => {
     const { pathname } = new URL(String(input), "http://localhost");
     if (/\/(tides|marine)$/.test(pathname)) marineRequests.push(pathname);
     if (
-      /^\/api\/integrations\/knowledge-[a-z-]+\/(tides|marine)$/.test(pathname) ||
+      pathname === "/api/tides" ||
+      /^\/api\/integrations\/knowledge-[a-z-]+\/marine$/.test(pathname) ||
       pathname === "/api/integrations/restaurants/menu"
     ) {
       return new Response(null, { status: 204 });
@@ -201,9 +202,7 @@ describe("OSM contribution entry placement", () => {
     const conditions = screen.getByRole("button", { name: "conditions" });
     expect(marineRequests).toEqual([]);
     fireEvent.click(conditions);
-    await waitFor(() =>
-      expect(marineRequests.some((path) => path.includes("knowledge-tides-ioc"))).toBe(true),
-    );
+    await waitFor(() => expect(marineRequests.some((path) => path === "/api/tides")).toBe(true));
     expect(marineRequests.filter((path) => path.endsWith("/marine"))).toHaveLength(1);
     const count = marineRequests.length;
     fireEvent.click(conditions);

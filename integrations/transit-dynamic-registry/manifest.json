@@ -10,7 +10,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true,
+        "default": false,
         "description": "Enable dynamic transit registry"
       },
       "githubToken": {
@@ -74,6 +74,7 @@
       "providerCountry": "UK",
       "providerPrivacyUrl": "https://www.jsdelivr.com/terms/privacy-policy",
       "endUserExposure": "server-only",
+      "requests": "fixed",
       "personalData": false,
       "cookies": false,
       "dpaAvailable": true,
@@ -124,6 +125,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://docs.github.com/site-policy/privacy-policies/github-privacy-statement",
       "endUserExposure": "server-only",
+      "requests": "fixed",
       "personalData": false,
       "cookies": false,
       "dpaAvailable": true,
@@ -375,6 +377,7 @@
       "providerCountry": "FI",
       "providerPrivacyUrl": "https://digitransit.fi/en/developers/apis/7-terms-of-use",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["digitransitApiKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

@@ -502,6 +502,7 @@ export const EXPENSIVE_ROUTE_PREFIXES = [
   "/api/places",
   "/api/image-proxy",
   "/api/winter-sports",
+  "/api/tides",
   "/api/offline/packages/prepare",
   "/api/privacy/export",
 ] as const;

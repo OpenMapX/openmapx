@@ -71,17 +71,11 @@ integration("the API migration baseline", () => {
     }
   }, 120_000);
 
-  it("persists restrictive defaults and accepts new provider controls", async () => {
+  it("leaves the data-use settings to their defaults and accepts new ones", async () => {
     const sql = await freshDatabase("provider_defaults");
     try {
       await migrateToHead(sql);
-      const rows =
-        await sql`select key, value from system_setting where key like 'dataUse.%' or key='osmQuery.allowPublicOverpass' order by key`;
-      expect(rows).toEqual(
-        ["dataUse.allowGreyArea", "dataUse.allowNonCommercial", "osmQuery.allowPublicOverpass"].map(
-          (key) => ({ key, value: false }),
-        ),
-      );
+      expect(await sql`select key from system_setting where key like 'dataUse.%'`).toEqual([]);
       await sql`insert into system_setting(key,value) values ('dataUse.localQueriesOnly','true'::jsonb),('basemap.imagery','"operator"'::jsonb)`;
       await migrateToHead(sql);
       expect(

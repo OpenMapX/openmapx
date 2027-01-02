@@ -53,9 +53,11 @@ The API loads enabled extensions only when the host decision, component files an
 
 Keep the recovery state intact. Editing managed files can also prevent the stack from rendering. If an older installation has extension files or database rows without host records, rebuild the instance and reinstall from trusted sources.
 
-### Approve a fixed data source
+### Let an extension use its sources {/* #approve-a-fixed-data-source */}
 
-For an installed integration that declares a fixed data source, ask the author for its [operation declaration](../developer/building-an-external-extension.md#approve-a-static-source). Check the installed version, source, public HTTPS address, paths and parameters before adding it to **Remote extension operations** in **Admin → Settings → Data use**. Save, then review and select the corresponding query under **Approved source IDs**. Each integration can use one such source. Changing the installation or configuration requires a new review.
+An integration of an extension may use any public data source, like a built-in one. Before installing, read which sources it declares and what they receive. Afterwards **Admin → Integrations** lists them under **Who receives requests**. Switch the integration off to stop the requests. A backend runs inside the API, so this list is what the author declares and not a technical limit.
+
+If an integration asks for the address of a server, such as your own instance of a service, enter it under **Configuration**. The address may be private. Entering it is the permission to send requests there. If the server requires authentication, open **Credentials → Endpoint authorization** and enter the full header value, for example `Bearer YOUR_TOKEN`. The host adds this field when an integration has exactly one address setting, and sends the value only to that address.
 
 ## OpenConditions {/* #example-openconditions */}
 
@@ -118,7 +120,7 @@ If a catalogue you use offers the extension later, its entry is used and also co
 
 ### Disabling and enabling
 
-Run `openmapx ext disable <id>` on the host. This keeps the files, approvals, settings and data. It unloads integrations and removes service containers. Check the command result and actual running state. If reload failed, old code may still serve requests. When a disabled extension's services are still selected or running, for example after an offline disable, **Needs attention** says so. Run `openmapx ext disable <id>` again to finish.
+Run `openmapx ext disable <id>` on the host. This keeps the files, granted access, settings and data. It unloads integrations and removes service containers. Check the command result and actual running state. If reload failed, old code may still serve requests. When a disabled extension's services are still selected or running, for example after an offline disable, **Needs attention** says so. Run `openmapx ext disable <id>` again to finish.
 
 If another selected service depends on the extension, review each blocking service before running the suggested `openmapx services disable <root>`. Retry the disable or removal. If `OPENMAPX_ENABLED_SERVICES` controls selection, [review that setting first](../install/managing-services.md#service-selection).
 

@@ -66,7 +66,6 @@ describe("search endpoint admission", () => {
   const endpoint = "https://api.overpass.ch/v1/geocode";
   const config = {
     overpassChMode: "primary",
-    overpassChPlan: "paid-approved",
     overpassChKey: "fixture",
   };
 
@@ -102,7 +101,6 @@ describe("search endpoint admission", () => {
       },
     ]);
     for (const invalid of [
-      { overpassChPlan: undefined },
       { overpassChKey: "" },
       { overpassChKey: "a\nb" },
       { overpassChMode: "off" },
@@ -111,19 +109,8 @@ describe("search endpoint admission", () => {
     }
   });
 
-  it("binds operator control to a single destination", () => {
-    const controlledEndpoint = "https://search.example.local/geo";
-    expect(
-      resolvePhotonEndpoints({ controlledEndpoint }, absent, { PHOTON_URL: controlledEndpoint })[0]
-        ?.url,
-    ).toBe(controlledEndpoint);
-    expect(
-      resolvePhotonEndpoints({ controlledEndpoint }, absent, {
-        PHOTON_URL: `${controlledEndpoint}/changed`,
-      }),
-    ).toEqual([]);
-    expect(resolvePhotonEndpoints({ controlledEndpoint: endpoint, endpoint }, absent, {})).toEqual(
-      [],
-    );
+  it("uses whichever address the operator entered", () => {
+    const entered = "https://search.example.local/geo";
+    expect(resolvePhotonEndpoints({}, absent, { PHOTON_URL: entered })[0]?.url).toBe(entered);
   });
 });

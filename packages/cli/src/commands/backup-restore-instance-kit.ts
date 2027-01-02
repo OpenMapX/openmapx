@@ -531,7 +531,7 @@ export function verifyRestoredTransit(run: RestoreRun): void {
  * Step 2: the recovery kit. Chooses the journal, refuses before writing
  * anything when a kit file exists that this run did not write, then writes
  * each file after listing it in the progress file. `.env` is the kit's with
- * this host's user and instance directory and no provider approvals.
+ * this host's user and instance directory.
  */
 async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
   const { infraDir, kit, deps, state } = run;
@@ -543,25 +543,9 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
   const paths = coreServices.RECOVERY_KIT_PATHS;
   const kitEnv = kitBytes(kit, paths.env).toString("utf8");
   const owner = coreServices.checkoutOwner(infraDir);
-  // A nonempty environment pin overrides the database reset in restore replay.
-  // Leave credentials and provider choices in place for the operator's review.
-  const flags = [
-    "DATA_USE_ALLOW_NON_COMMERCIAL",
-    "DATA_USE_ALLOW_GREY_AREA",
-    "BASEMAP_ONLINE_APPROVED",
-    "MAPTILER_SATELLITE_PROXY_APPROVED",
-  ];
-  const saved = parseEnv(kitEnv);
-  const reset: Record<string, string> = {};
-  if (saved.DATA_USE_APPROVED_SOURCES) reset.DATA_USE_APPROVED_SOURCES = "";
-  for (const key of flags) {
-    const value = saved[key]?.trim();
-    if (value && value !== "false" && value !== "0") reset[key] = "";
-  }
   const env = rewriteEnvAssignments(
     kitEnv,
     {
-      ...reset,
       UID: String(owner.uid),
       GID: String(owner.gid),
       OPENMAPX_HOST_DIR: hostDir,

@@ -35,13 +35,15 @@ export const ORCHESTRATOR_BY_DOMAIN: Record<ProviderDomain, string | null> = {
   "landmark-models": "landmark-models",
   hazards: null,
   knowledge: null,
+  tides: null,
   "gtfs-catalog": null,
   "street-level-imagery": null,
 };
 
 /**
- * Which providers join the active order on installation. Geocoding, photos
- * and reviews require selection before sending search terms or coordinates.
+ * What happens to an integration the operator has not listed. Geocoding's list
+ * is a selection, so a newly enabled geocoder is only offered; everywhere else
+ * it joins after the listed ones.
  */
 export const UNLISTED_BY_DOMAIN: Record<ProviderDomain, "append" | "exclude"> = {
   routing: "append",
@@ -57,8 +59,8 @@ export const UNLISTED_BY_DOMAIN: Record<ProviderDomain, "append" | "exclude"> = 
   "road-weather": "append",
   "service-vehicles": "append",
   "border-crossings": "append",
-  photos: "exclude",
-  reviews: "exclude",
+  photos: "append",
+  reviews: "append",
   transit: "append",
   "live-transit": "append",
   "search-suggestions": "append",
@@ -68,6 +70,7 @@ export const UNLISTED_BY_DOMAIN: Record<ProviderDomain, "append" | "exclude"> = 
   "landmark-models": "append",
   hazards: "append",
   knowledge: "append",
+  tides: "append",
   "gtfs-catalog": "append",
   "street-level-imagery": "append",
 };

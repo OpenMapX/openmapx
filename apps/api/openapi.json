@@ -925,6 +925,22 @@
                       },
                       "dpaUrl": {
                         "type": "string"
+                      },
+                      "requests": {
+                        "type": "string",
+                        "enum": [
+                          "query",
+                          "fixed",
+                          "none"
+                        ]
+                      },
+                      "requiredConfigKeys": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
                       }
                     },
                     "required": [
@@ -16463,6 +16479,10 @@
     {
       "name": "street-level-imagery",
       "description": "Routes under /api/street-level-imagery."
+    },
+    {
+      "name": "tides",
+      "description": "Routes under /api/tides."
     },
     {
       "name": "tiles",
@@ -105302,6 +105322,12 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "recipients": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -105320,7 +105346,8 @@
                       "health",
                       "dependencies",
                       "requires",
-                      "infrastructure"
+                      "infrastructure",
+                      "recipients"
                     ],
                     "additionalProperties": false
                   }
@@ -108469,6 +108496,12 @@
                         }
                       ]
                     },
+                    "recipients": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "endpointSources": {
                       "type": "object",
                       "additionalProperties": {
@@ -108479,6 +108512,62 @@
                           "setting",
                           "default"
                         ]
+                      }
+                    },
+                    "recipientDetails": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sourceId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "commercialUse": {
+                            "type": "string",
+                            "enum": [
+                              "yes",
+                              "no",
+                              "conditional",
+                              "unknown"
+                            ]
+                          },
+                          "requests": {
+                            "type": "string",
+                            "enum": [
+                              "query",
+                              "fixed"
+                            ]
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "unconfigured",
+                              "excluded"
+                            ]
+                          },
+                          "dataSent": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "sourceId",
+                          "name",
+                          "url",
+                          "requests",
+                          "state",
+                          "dataSent"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "author": {
@@ -109568,6 +109657,22 @@
                               },
                               "dpaUrl": {
                                 "type": "string"
+                              },
+                              "requests": {
+                                "type": "string",
+                                "enum": [
+                                  "query",
+                                  "fixed",
+                                  "none"
+                                ]
+                              },
+                              "requiredConfigKeys": {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
                               }
                             },
                             "required": [
@@ -110081,6 +110186,8 @@
                     "dependencies",
                     "requires",
                     "infrastructure",
+                    "recipients",
+                    "recipientDetails",
                     "manifest",
                     "resolvedConfig",
                     "dependencyStatus",
@@ -150092,108 +150199,6 @@
                                     "type": "string"
                                   }
                                 },
-                                "remoteCredentials": {
-                                  "type": "array",
-                                  "items": {
-                                    "type": "object",
-                                    "properties": {
-                                      "bindingKey": {
-                                        "type": "string"
-                                      },
-                                      "integrationId": {
-                                        "type": "string"
-                                      },
-                                      "extensionId": {
-                                        "type": "string"
-                                      },
-                                      "version": {
-                                        "type": "string"
-                                      },
-                                      "base": {
-                                        "type": "string"
-                                      },
-                                      "privateAddresses": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "operations": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "generation": {
-                                        "type": [
-                                          "string",
-                                          "null"
-                                        ]
-                                      },
-                                      "unreadable": {
-                                        "type": "boolean"
-                                      },
-                                      "failure": {
-                                        "type": "string",
-                                        "enum": [
-                                          "rejected",
-                                          "destination",
-                                          "connection",
-                                          "response"
-                                        ]
-                                      }
-                                    },
-                                    "required": [
-                                      "bindingKey",
-                                      "integrationId",
-                                      "extensionId",
-                                      "version",
-                                      "base",
-                                      "privateAddresses",
-                                      "operations",
-                                      "generation",
-                                      "unreadable"
-                                    ],
-                                    "additionalProperties": false
-                                  }
-                                },
-                                "providerChoices": {
-                                  "type": "array",
-                                  "items": {
-                                    "type": "object",
-                                    "properties": {
-                                      "id": {
-                                        "type": "string"
-                                      },
-                                      "name": {
-                                        "type": "string"
-                                      },
-                                      "code": {
-                                        "type": "string"
-                                      },
-                                      "reason": {
-                                        "type": "string"
-                                      },
-                                      "effective": {
-                                        "type": "boolean"
-                                      },
-                                      "effectiveReason": {
-                                        "type": "string"
-                                      },
-                                      "mode": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "required": [
-                                      "id",
-                                      "name",
-                                      "code",
-                                      "reason",
-                                      "mode"
-                                    ],
-                                    "additionalProperties": false
-                                  }
-                                },
                                 "secret": {
                                   "type": "boolean"
                                 },
@@ -151065,108 +151070,6 @@
                                     "type": "string"
                                   }
                                 },
-                                "remoteCredentials": {
-                                  "type": "array",
-                                  "items": {
-                                    "type": "object",
-                                    "properties": {
-                                      "bindingKey": {
-                                        "type": "string"
-                                      },
-                                      "integrationId": {
-                                        "type": "string"
-                                      },
-                                      "extensionId": {
-                                        "type": "string"
-                                      },
-                                      "version": {
-                                        "type": "string"
-                                      },
-                                      "base": {
-                                        "type": "string"
-                                      },
-                                      "privateAddresses": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "operations": {
-                                        "type": "array",
-                                        "items": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "generation": {
-                                        "type": [
-                                          "string",
-                                          "null"
-                                        ]
-                                      },
-                                      "unreadable": {
-                                        "type": "boolean"
-                                      },
-                                      "failure": {
-                                        "type": "string",
-                                        "enum": [
-                                          "rejected",
-                                          "destination",
-                                          "connection",
-                                          "response"
-                                        ]
-                                      }
-                                    },
-                                    "required": [
-                                      "bindingKey",
-                                      "integrationId",
-                                      "extensionId",
-                                      "version",
-                                      "base",
-                                      "privateAddresses",
-                                      "operations",
-                                      "generation",
-                                      "unreadable"
-                                    ],
-                                    "additionalProperties": false
-                                  }
-                                },
-                                "providerChoices": {
-                                  "type": "array",
-                                  "items": {
-                                    "type": "object",
-                                    "properties": {
-                                      "id": {
-                                        "type": "string"
-                                      },
-                                      "name": {
-                                        "type": "string"
-                                      },
-                                      "code": {
-                                        "type": "string"
-                                      },
-                                      "reason": {
-                                        "type": "string"
-                                      },
-                                      "effective": {
-                                        "type": "boolean"
-                                      },
-                                      "effectiveReason": {
-                                        "type": "string"
-                                      },
-                                      "mode": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "required": [
-                                      "id",
-                                      "name",
-                                      "code",
-                                      "reason",
-                                      "mode"
-                                    ],
-                                    "additionalProperties": false
-                                  }
-                                },
                                 "secret": {
                                   "type": "boolean"
                                 },
@@ -151494,1709 +151397,6 @@
             }
           },
           "403": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response",
-            "headers": {
-              "retry-after": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^\\d+$"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string",
-                      "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                    },
-                    "retryAfter": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "retryAfter"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "service-admin"
-        ],
-        "x-openmapx-auth": "admin"
-      }
-    },
-    "/api/admin/settings/remote-bindings/{bindingKey}/credential": {
-      "put": {
-        "operationId": "putAdminRemoteCredential",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            },
-            "in": "path",
-            "name": "bindingKey",
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "generation": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "token": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 4096,
-                    "pattern": "^[A-Za-z0-9._~+/-]+=*$"
-                  }
-                },
-                "required": [
-                  "generation",
-                  "token"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Response",
-            "headers": {
-              "retry-after": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^\\d+$"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string",
-                      "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                    },
-                    "retryAfter": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "retryAfter"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "service-admin"
-        ],
-        "x-openmapx-auth": "admin"
-      },
-      "delete": {
-        "operationId": "deleteAdminRemoteCredential",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            },
-            "in": "query",
-            "name": "generation",
-            "required": true
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
-            },
-            "in": "path",
-            "name": "bindingKey",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "jobId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "REQUIRED_SETTINGS_MISSING"
-                          ]
-                        },
-                        "missingSettings": {
-                          "minItems": 1,
-                          "maxItems": 256,
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "serviceId": {
-                                "type": "string",
-                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
-                              },
-                              "keys": {
-                                "minItems": 1,
-                                "maxItems": 512,
-                                "type": "array",
-                                "items": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 128
-                                }
-                              }
-                            },
-                            "required": [
-                              "serviceId",
-                              "keys"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "error",
-                        "code",
-                        "missingSettings"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "statusCode": {
-                          "type": "integer",
-                          "minimum": 400,
-                          "maximum": 599
-                        },
-                        "error": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "code": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statusCode",
-                        "error",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
             "description": "Response",
             "content": {
               "application/json": {
@@ -230200,6 +228400,42 @@
         },
         "tags": [
           "street-level-imagery"
+        ],
+        "x-openmapx-auth": "public"
+      }
+    },
+    "/api/tides": {
+      "get": {
+        "operationId": "getApiTides",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "tides"
         ],
         "x-openmapx-auth": "public"
       }

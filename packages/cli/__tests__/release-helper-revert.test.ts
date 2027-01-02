@@ -594,7 +594,7 @@ it("words the confirmation with the backup's time", () => {
   writeBackup(open, { createdAt: "2026-12-01T04:23:00.000Z" });
   const manifest = readBackupManifest(join(open.infraDir, "backups", BACKUP_ID, "manifest.json"));
   expect(revertConfirmation(manifest)).toBe(
-    "The database returns to 2026-12-01T04:23:00.000Z. Later changes are lost. Everyone must sign in again. Share links, invitations, shared list access and stored provider approvals are cleared. Check environment overrides first.",
+    "The database returns to 2026-12-01T04:23:00.000Z. Later changes are lost. Everyone must sign in again. Share links, invitations and shared list access are cleared.",
   );
 });
 

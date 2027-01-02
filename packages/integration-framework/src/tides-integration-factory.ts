@@ -159,7 +159,7 @@ function findNearest<S extends TideStationBase>(
 }
 
 /**
- * Wire a tide knowledge integration's place resolver + `/tides` route onto the
+ * Wire a tide integration's place resolver, provider and `/tides` route onto the
  * given context. Call once from the integration's `setup(ctx)`.
  */
 export function createTidesIntegration<S extends TideStationBase>(
@@ -179,85 +179,87 @@ export function createTidesIntegration<S extends TideStationBase>(
     return config.createPlace(station, resolveCtx);
   });
 
-  const respond: RouteHandler = async (req, reply) => {
-    let complete = true;
-    const onIncomplete = () => {
-      complete = false;
-    };
-    const cacheControl = () =>
-      complete ? `public, max-age=${config.cacheControlMaxAge}` : "no-store";
-    const stationParam = scalarQuery(req.query, "station");
-    let resolvedStation: S | null = null;
-    let distanceKm = 0;
+  const cacheControl = (complete: boolean) =>
+    complete ? `public, max-age=${config.cacheControlMaxAge}` : "no-store";
 
-    if (stationParam) {
-      const stations = await config.loadStations(ctx);
-      const found = findByParam(stations, stationParam);
-      if (!found) {
-        reply.status(404).send({ error: "Unknown station" });
-        return;
-      }
-      resolvedStation = found;
-    } else {
+  /** The nearest station's tides; `complete` is false when part of them is missing. */
+  async function nearestTides(
+    lat: number,
+    lng: number,
+  ): Promise<{ response: TidesPayload; complete: boolean } | null> {
+    // Include the UTC date: events are bucketed today/tomorrow on the
+    // client, so a cached response that spans midnight UTC would land
+    // yesterday's events under today's label until the TTL expires.
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const generation = config.nearestCacheGeneration ?? "window-v1";
+    const cacheKey = `nearest:${generation}:${round4(lat)},${round4(lng)}:${dayKey}`;
+    const cached = await ctx.cache.get<TidesPayload | { notFound: true }>(cacheKey);
+    if (cached) {
+      if ("notFound" in cached) return null;
+      // Cache clients may return retained references; a live field refresh
+      // must never mutate the stored prediction generation.
+      const response = structuredClone(cached);
+      await config.onWarmNearestHit?.(ctx, response);
+      return { response, complete: true };
+    }
+
+    const writer = await captureCacheWriter(ctx.cache);
+    const stations = await config.loadStations(ctx);
+    const nearest = findNearest(stations, lat, lng, config.maxStationDistanceKm);
+    let complete = true;
+    const result =
+      nearest &&
+      (await config.buildTidesResponse(ctx, nearest.station, () => {
+        complete = false;
+      }));
+    if (!result) {
+      await writer.set(cacheKey, { notFound: true } as const, config.nearestCacheTtl);
+      return null;
+    }
+    const response = forCaller(result, nearest.distanceKm);
+    if (complete) await writer.set(cacheKey, response, config.nearestCacheTtl);
+    return { response: structuredClone(response), complete };
+  }
+
+  ctx.registerTidesProvider({
+    id: config.scheme,
+    getTides: async (lat, lng) => (await nearestTides(lat, lng))?.response ?? null,
+  });
+
+  const respond: RouteHandler = async (req, reply) => {
+    const stationParam = scalarQuery(req.query, "station");
+    if (!stationParam) {
       const lat = Number.parseFloat(scalarQuery(req.query, "lat") ?? "");
       const lng = Number.parseFloat(scalarQuery(req.query, "lng") ?? "");
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
         reply.status(400).send({ error: "Invalid coordinates" });
         return;
       }
-
-      // Include the UTC date: events are bucketed today/tomorrow on the
-      // client, so a cached response that spans midnight UTC would land
-      // yesterday's events under today's label until the TTL expires.
-      const dayKey = new Date().toISOString().slice(0, 10);
-      const generation = config.nearestCacheGeneration ?? "window-v1";
-      const cacheKey = `nearest:${generation}:${round4(lat)},${round4(lng)}:${dayKey}`;
-      const cached = await ctx.cache.get<TidesPayload | { notFound: true }>(cacheKey);
-      if (cached) {
-        if ("notFound" in cached) {
-          reply.status(204).send(null);
-          return;
-        }
-        // Cache clients may return retained references; a live field refresh
-        // must never mutate the stored prediction generation.
-        const response = structuredClone(cached);
-        await config.onWarmNearestHit?.(ctx, response);
-        reply.header("Cache-Control", cacheControl());
-        reply.send(response);
-        return;
-      }
-
-      const writer = await captureCacheWriter(ctx.cache);
-      const stations = await config.loadStations(ctx);
-      const nearest = findNearest(stations, lat, lng, config.maxStationDistanceKm);
+      const nearest = await nearestTides(lat, lng);
       if (!nearest) {
-        await writer.set(cacheKey, { notFound: true } as const, config.nearestCacheTtl);
         reply.status(204).send(null);
         return;
       }
-      resolvedStation = nearest.station;
-      distanceKm = nearest.distanceKm;
-
-      const result = await config.buildTidesResponse(ctx, resolvedStation, onIncomplete);
-      if (!result) {
-        await writer.set(cacheKey, { notFound: true } as const, config.nearestCacheTtl);
-        reply.status(204).send(null);
-        return;
-      }
-      const response = forCaller(result, distanceKm);
-      if (complete) await writer.set(cacheKey, response, config.nearestCacheTtl);
-      reply.header("Cache-Control", cacheControl());
-      reply.send(structuredClone(response));
+      reply.header("Cache-Control", cacheControl(nearest.complete));
+      reply.send(nearest.response);
       return;
     }
 
-    const result = await config.buildTidesResponse(ctx, resolvedStation, onIncomplete);
+    const station = findByParam(await config.loadStations(ctx), stationParam);
+    if (!station) {
+      reply.status(404).send({ error: "Unknown station" });
+      return;
+    }
+    let complete = true;
+    const result = await config.buildTidesResponse(ctx, station, () => {
+      complete = false;
+    });
     if (!result) {
       reply.status(502).send({ error: config.unavailableMessage });
       return;
     }
-    reply.header("Cache-Control", cacheControl());
-    reply.send(forCaller(result, distanceKm));
+    reply.header("Cache-Control", cacheControl(complete));
+    reply.send(forCaller(result, 0));
   };
 
   ctx.registerRoute("GET", "/tides", async (req, reply) => {

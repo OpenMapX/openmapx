@@ -8,11 +8,7 @@ import {
 import { parseContributors, snapshotContributors } from "@openmapx/mobility-core/contributors";
 import type { FastifyInstance } from "fastify";
 import { getAllIntegrations, getIntegrationProviders } from "../integration-host.js";
-import {
-  hostedSourceAllowed,
-  providerActive,
-  providerPolicyInstalled,
-} from "../services/provider-access";
+import { getGatedIntegrationIds, getGatedSourceIds } from "../services/data-use-policy";
 import { declareRouteAuth } from "../utils/route-auth.js";
 
 /**
@@ -82,16 +78,14 @@ export function captureCoverageContributors(
  * tables, and duplicating a third-party host inside integration source would
  * read as an undisclosed contacted host to `check-data-flows`.
  */
-function collectCapabilities(): StreetLevelCapabilities[] {
+async function collectCapabilities(): Promise<StreetLevelCapabilities[]> {
+  // An extension whose own service supplies the pictures also answers under
+  // Local queries only.
+  const gatedIntegrations = await getGatedIntegrationIds();
+  const gatedSources = await getGatedSourceIds();
   const result: StreetLevelCapabilities[] = [];
   for (const integration of getAllIntegrations()) {
-    if (!providerActive(integration.id)) continue;
-    if (
-      providerPolicyInstalled() &&
-      integration.id === "street-level-imagery-mapillary" &&
-      !integration.config.accessToken
-    )
-      continue;
+    if (!integration.enabled || gatedIntegrations.has(integration.id)) continue;
     const providers = getIntegrationProviders<StreetLevelProvider>(
       integration.id,
       "street-level-imagery",
@@ -106,8 +100,7 @@ function collectCapabilities(): StreetLevelCapabilities[] {
       // privacyUrl (e.g. a per-instance one) keeps it.
       const declared =
         dataSources.find((source) => source.sourceId === provider.id) ?? dataSources[0];
-      if (providerPolicyInstalled() && (!declared || !hostedSourceAllowed(declared.sourceId, true)))
-        continue;
+      if (declared && gatedSources.has(declared.sourceId)) continue;
       const privacyUrl = capabilities.privacyUrl ?? declared?.providerPrivacyUrl;
       result.push(privacyUrl ? { ...capabilities, privacyUrl } : capabilities);
     }
@@ -125,6 +118,6 @@ export async function streetLevelRoute(app: FastifyInstance): Promise<void> {
   app.get("/street-level-imagery/providers", async (_req, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const chain = envString("INTEGRATION_STREET_LEVEL_IMAGERY_PROVIDER", "");
-    return reply.send(orderProviders(collectCapabilities(), chain));
+    return reply.send(orderProviders(await collectCapabilities(), chain));
   });
 }

@@ -12,7 +12,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       },
       "useUpstreamCatalog": {
         "type": "boolean",
@@ -114,6 +114,7 @@
       "providerCountry": "CA",
       "providerPrivacyUrl": "https://www.registretaximontreal.ca/",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["caTaxiMontrealApiKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -174,6 +175,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://gofs.org/",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["gofsCustom1ApiKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -229,6 +231,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://gofs.org/",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["gofsCustom2ApiKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -284,6 +287,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://gofs.org/",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["gofsCustom3ApiKey"],
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,
@@ -339,6 +343,8 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
       "endUserExposure": "server-only",
+      "requests": "fixed",
+      "requiredConfigKeys": ["useUpstreamCatalog"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

@@ -50,6 +50,12 @@
         "title": "LiteAPI default rate currency",
         "description": "ISO-4217 currency used to preset the rate controls and request LiteAPI rates (e.g. EUR, USD). Users can change the currency per request in the panel. Only used when a LiteAPI key is set.",
         "default": "EUR"
+      },
+      "onlineLookup": {
+        "type": "boolean",
+        "title": "Look up booking links online",
+        "description": "Find the exact booking page of a hotel. This server asks Wikidata for the hotel's entry and reads the hotel's own website. Without it, only Booking.com is offered, as a search for the hotel's name.",
+        "default": false
       }
     }
   },
@@ -208,6 +214,7 @@
       "providerCountry": "IE",
       "providerPrivacyUrl": "https://www.liteapi.travel/privacy/",
       "endUserExposure": "proxied",
+      "requiredConfigKeys": ["liteApiKey"],
       "licensing": {
         "version": 1,
         "bindings": [
@@ -259,6 +266,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["onlineLookup"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,
@@ -292,6 +300,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://wiki.openstreetmap.org/wiki/Key:website",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["onlineLookup"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

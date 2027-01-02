@@ -1,4 +1,3 @@
-import { isDemoEngineUrl } from "@openmapx/core/utils/platform-endpoints";
 import {
   GEORS_URL,
   getGeocoderJson,
@@ -162,7 +161,7 @@ let lookupHttp: HttpClient;
 function lookupUrl(): string | undefined {
   const url = resolveLookupUrl();
   if (isGeorsActive()) return url === GEORS_URL ? url : undefined;
-  return url && !isDemoEngineUrl(url) ? url : undefined;
+  return url;
 }
 export function setPlaceLookupNominatimUrl(
   value: string | undefined | (() => string | undefined),

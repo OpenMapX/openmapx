@@ -465,6 +465,68 @@ describe("trusted redirect transport security", () => {
     ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
   });
 
+  // The server behind an entered address may be a third party's.
+  it.each([
+    ["a service of the instance", "http://engine:8080/private"],
+    ["another entered address", "https://192.168.1.10:8443/private"],
+    ["another port of the same host", "https://feeds.partner.test:8443/private"],
+  ])("refuses a redirect from one entered address to %s", async (_name, target) => {
+    const fetch = vi.fn(async (input: unknown) =>
+      String(input) === "https://feeds.partner.test/start"
+        ? new Response(null, { status: 302, headers: { Location: target } })
+        : new Response("<private/>", { headers: { "content-type": "application/xml" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      createHttpClient(createNoopLogger(), {
+        allowPrivateHosts: ["engine"],
+        engineOrigins: [
+          "https://feeds.partner.test",
+          "https://feeds.partner.test:8443",
+          "https://192.168.1.10:8443",
+        ],
+      }).getText("https://feeds.partner.test/start", options),
+    ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an endpoint's token when its server leads to another site", async () => {
+    const fetch = vi.fn(async (input: unknown, _init?: RequestInit) =>
+      String(input).startsWith("https://engine.test")
+        ? Response.redirect("https://elsewhere.test/route")
+        : new Response("<ok/>", { headers: { "content-type": "application/xml" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await createHttpClient(createNoopLogger(), {
+      engineOrigins: ["https://engine.test"],
+      authorization: { origin: "https://engine.test", value: "Bearer secret" },
+    }).getText("https://engine.test/route", options);
+    const sent = fetch.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get("authorization"),
+    );
+    expect(sent).toEqual(["Bearer secret", null]);
+  });
+
+  it("checks the address that serves the body, not the one that redirected to it", async () => {
+    let hosted = true;
+    const { response, controller } = controlledResponse();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.redirect("https://hosted.test/feed"))
+        .mockResolvedValueOnce(response),
+    );
+    const client = createHttpClient(createNoopLogger(), {
+      allowDestination: (url) => url.hostname === "local.test" || hosted,
+    });
+    const { stream } = await client.getStream("https://local.test/feed", options);
+    const pending = stream.getReader().read();
+    hosted = false;
+    controller.enqueue(encode("hosted"));
+    await expect(pending).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
+  });
+
   it("rejects URL credentials even for an exempt host", async () => {
     vi.stubGlobal(
       "fetch",
@@ -716,14 +778,14 @@ describe("explicit text/stream success statuses", () => {
   });
 });
 
-it("observes the actual method and checks serving state after an admission wait", async () => {
+it("checks serving state after an admission wait", async () => {
   const order: string[] = [];
   const fetch = vi.fn(
     async () => new Response("ok", { headers: { "Content-Type": "application/xml" } }),
   );
   vi.stubGlobal("fetch", fetch);
   const client = createHttpClient(createNoopLogger(), {
-    allowDestination: (_url, request) => request?.method === "POST",
+    allowDestination: () => true,
     admit: async () => {
       order.push("admit");
     },
@@ -740,131 +802,4 @@ it("observes the actual method and checks serving state after an admission wait"
   ).rejects.toThrow("generation changed");
   expect(order).toEqual(["admit", "observe"]);
   expect(fetch).not.toHaveBeenCalled();
-});
-
-describe("authenticated remote reads", () => {
-  const url = "https://api.test/sources";
-  const setup = () => {
-    const lifetime = new AbortController();
-    const credential = vi.fn().mockResolvedValue("test-secret");
-    const report = vi.fn();
-    const observed: Headers[] = [];
-    const authenticated = vi.fn(() => ({
-      origin: new URL(url).origin,
-      privateAddresses: [],
-      lifetime: lifetime.signal,
-      credential,
-      report,
-    }));
-    const client = createHttpClient(createNoopLogger(), {
-      authenticated,
-      allowDestination: (target, facts) =>
-        target.href === url && !facts.headers?.has("authorization"),
-      admit: async (_, headers) => {
-        observed.push(headers);
-      },
-    });
-    return { client, observed, lifetime, credential, report, authenticated };
-  };
-  const jsonOptions = { maxBytes: 1024, contentTypes: ["application/json"] };
-  it("refuses a disposed client before opening a remote session or reading the vault", async () => {
-    const { client, authenticated, credential } = setup();
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    await client.dispose();
-    await expect(client.get(url)).rejects.toThrow(/disposed/);
-    await expect(client.get(url + "/denied")).rejects.toMatchObject({
-      code: "HTTP_DESTINATION_REFUSED",
-    });
-    expect(authenticated).not.toHaveBeenCalled();
-    expect(credential).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-  });
-  it("keeps denied operations distinct from DNS failures", async () => {
-    const { client, report } = setup();
-    await expect(client.get(url + "/denied")).rejects.toThrow();
-    expect(report).not.toHaveBeenCalled();
-    await client.dispose();
-  });
-  it("keeps missing records optional and discards the proxy response", async () => {
-    const { client, report } = setup();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response("test-secret", {
-            status: 404,
-            statusText: "test-secret",
-            headers: { "content-type": "text/html" },
-          }),
-      ),
-    );
-    await expect(client.getResponse(url, jsonOptions)).resolves.toMatchObject({
-      status: 404,
-      body: null,
-    });
-    expect(report).not.toHaveBeenCalled();
-    await expect(client.get(url)).rejects.toThrow(/^HTTP 404$/);
-    expect(report).toHaveBeenCalledWith("response");
-    await client.dispose();
-  });
-  it.each(["get", "getResponse"] as const)(
-    "redacts malformed authenticated JSON in %s",
-    async (method) => {
-      const { client, report } = setup();
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(
-          async () =>
-            new Response("test-secret", { headers: { "content-type": "application/json" } }),
-        ),
-      );
-      const call = method === "get" ? client.get(url) : client.getResponse(url, jsonOptions);
-      await expect(call).rejects.toThrow(/^invalid response payload$/);
-      expect(report.mock.calls).toEqual([["response"]]);
-      await client.dispose();
-    },
-  );
-  it("adds the credential only on the transport's final copy", async () => {
-    const { client, observed } = setup();
-    const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
-    vi.stubGlobal("fetch", fetch);
-    await expect(client.get(url)).resolves.toEqual({ ok: true });
-    expect(fetch.mock.calls[0]?.[1].headers.get("authorization")).toBe("Bearer test-secret");
-    expect(observed.length).toBe(1);
-    expect(observed[0]?.has("authorization")).toBe(false);
-    await expect(client.get(url, { headers: { authorization: "bogus" } })).rejects.toThrow();
-    expect(fetch).toHaveBeenCalledTimes(1);
-    await client.dispose();
-  });
-  it("blocks revocation while opening the vault before any dispatch", async () => {
-    const { client, lifetime, credential } = setup();
-    credential.mockImplementation(async () => {
-      lifetime.abort();
-      return "retired";
-    });
-    const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
-    vi.stubGlobal("fetch", fetch);
-    await expect(client.get(url)).rejects.toThrow();
-    expect(fetch).not.toHaveBeenCalled();
-    await client.dispose();
-  });
-  it.each([302, 401, 403])(
-    "refuses proxy failures without following or disclosing the upstream body (%d)",
-    async (status) => {
-      const { client, report } = setup();
-      const fetch = vi.fn().mockResolvedValue(
-        new Response("test-secret", {
-          status,
-          statusText: "test-secret",
-          headers: { location: "https://another.test" },
-        }),
-      );
-      vi.stubGlobal("fetch", fetch);
-      await expect(client.get(url)).rejects.not.toThrow("test-secret");
-      expect(fetch).toHaveBeenCalledTimes(1);
-      expect(report).toHaveBeenCalledWith(status === 302 ? "response" : "rejected");
-      await client.dispose();
-    },
-  );
 });

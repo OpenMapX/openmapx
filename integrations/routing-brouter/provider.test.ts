@@ -33,7 +33,6 @@ describe("optional BRouter provider", () => {
     const ctx = context();
     Object.assign(ctx.config, {
       endpoint: "https://router.example",
-      controlledEndpoint: "https://router.example",
     });
     setup(ctx);
     const check = vi.mocked(ctx.registerHealthCheck).mock.calls[0]?.[0];
@@ -49,7 +48,6 @@ describe("optional BRouter provider", () => {
     expect(ctx.registerRoutingProvider).not.toHaveBeenCalled();
     Object.assign(ctx.config, {
       endpoint: "http://brouter:17777",
-      controlledEndpoint: "http://brouter:17777",
     });
     setup(ctx);
     expect(ctx.registerRoutingProvider).toHaveBeenCalledOnce();

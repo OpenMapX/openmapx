@@ -114,6 +114,24 @@ export const dataSourceSchema = z.object({
   cookies: z.boolean().optional(),
   dpaAvailable: z.boolean().optional(),
   dpaUrl: z.string().optional(),
+  /**
+   * What the requests to this provider carry while the integration runs.
+   * `query` (the default) can include what a visitor asks for, such as a
+   * position, a search text or the place they opened. `fixed` requests are the
+   * same for everyone, such as a whole feed or a station list. `none` means no
+   * request goes to this provider: the data comes from a service, file or
+   * database of the instance, or the entry credits a supplier of another
+   * source. The privacy page names the recipients of visitor queries, and
+   * **Local queries only** stops everything but `none`.
+   */
+  requests: z.enum(["query", "fixed", "none"]).optional(),
+  /**
+   * Settings in `configSchema` without which this source is not asked, such as
+   * its API key or the option that turns it on. A setting counts as missing
+   * while it is empty, `false` or `"off"`. The host skips an integration none
+   * of whose sources can answer.
+   */
+  requiredConfigKeys: z.array(z.string().min(1)).min(1).optional(),
 });
 
 /** Serialized source metadata after authoring validation and normalization. */
@@ -606,6 +624,15 @@ export function validateManifest(
       ((manifest.configSchema as { properties?: Record<string, unknown> } | undefined)
         ?.properties ?? {}) as Record<string, unknown>,
     );
+    for (const source of manifest.dataSources ?? []) {
+      for (const key of source.requiredConfigKeys ?? []) {
+        if (!configKeys.includes(key)) {
+          errors.push(
+            `manifest.dataSources[${source.sourceId}].requiredConfigKeys: "${key}" is not a configSchema property`,
+          );
+        }
+      }
+    }
     for (const [endpointId, configKey] of Object.entries(manifest.endpointConfigKeys ?? {})) {
       if (!isPlatformEndpointId(endpointId)) {
         errors.push(

@@ -6,6 +6,7 @@ import type { GetAdminIntegration200ManifestDataSourcesItemDataUseClass } from "
 import type { GetAdminIntegration200ManifestDataSourcesItemEndUserExposure } from "./getAdminIntegration200ManifestDataSourcesItemEndUserExposure";
 import type { GetAdminIntegration200ManifestDataSourcesItemLicensing } from "./getAdminIntegration200ManifestDataSourcesItemLicensing";
 import type { GetAdminIntegration200ManifestDataSourcesItemRedistribution } from "./getAdminIntegration200ManifestDataSourcesItemRedistribution";
+import type { GetAdminIntegration200ManifestDataSourcesItemRequests } from "./getAdminIntegration200ManifestDataSourcesItemRequests";
 
 export type GetAdminIntegration200ManifestDataSourcesItem = {
   /** @pattern ^[a-z0-9]+(-[a-z0-9]+)*$ */
@@ -47,5 +48,11 @@ export type GetAdminIntegration200ManifestDataSourcesItem = {
   cookies?: boolean;
   dpaAvailable?: boolean;
   dpaUrl?: string;
+  requests?: GetAdminIntegration200ManifestDataSourcesItemRequests;
+  /**
+   * @minItems 1
+   * @items.minLength 1
+   */
+  requiredConfigKeys?: string[];
   [key: string]: unknown;
 };

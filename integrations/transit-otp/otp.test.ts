@@ -75,7 +75,7 @@ function fixture(
   const ctx = createMockIntegrationContext({
     id: "transit-otp",
     manifest,
-    config: { endpoint, controlledEndpoint: endpoint },
+    config: { endpoint },
     http,
   });
   const shutdown: (() => Promise<void>)[] = [];
@@ -108,8 +108,8 @@ const request = {
 };
 afterEach(() => vi.unstubAllGlobals());
 describe("self-hosted generated OTP planning", () => {
-  it.each([undefined, "", "  ", "https://planner.example"])(
-    "stays unconfigured without a service or confirmed endpoint (%s)",
+  it.each([undefined, "", "  "])(
+    "stays unconfigured without a service or endpoint (%s)",
     async (endpoint) => {
       const http = fakeHttpClient();
       const ctx = createMockIntegrationContext({

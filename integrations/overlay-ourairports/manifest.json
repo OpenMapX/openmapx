@@ -29,7 +29,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       }
     }
   },
@@ -50,6 +50,7 @@
       "providerCountry": "CA",
       "providerPrivacyUrl": "https://ourairports.com/about.html",
       "endUserExposure": "server-only",
+      "requests": "fixed",
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

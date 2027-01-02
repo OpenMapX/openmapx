@@ -78,11 +78,4 @@ export interface TidesPayload extends ContributingRecord {
   met?: MetObservation;
 }
 
-export interface TideProvider {
-  integrationId: string;
-  sourceId: string;
-}
-
-export interface TidesResponse extends TidesPayload {
-  provider: TideProvider;
-}
+export type TidesResponse = TidesPayload;

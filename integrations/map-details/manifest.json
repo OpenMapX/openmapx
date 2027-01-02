@@ -30,6 +30,7 @@
       "providerCountry": "GB",
       "providerPrivacyUrl": "https://wiki.osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [

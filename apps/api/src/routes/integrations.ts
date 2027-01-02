@@ -13,7 +13,7 @@ import { sharedStrings } from "@openmapx/integration-framework/strings";
 import type { FastifyPluginAsync } from "fastify";
 import { readIntegrationFile } from "../integration-files";
 import { isSafeModeActive } from "../safe-mode";
-import { hostedSourceAllowed, revalidateProviderAccess } from "../services/provider-access";
+import { onlineAllowed, revalidateProviderAccess } from "../services/provider-access";
 import { declareRouteAuth } from "../utils/route-auth";
 import { toPublicStatus } from "./public-service-status";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
@@ -219,7 +219,7 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
         )
       ) {
         await revalidateProviderAccess();
-        cloudAllowed = hostedSourceAllowed("search-nlp-cloud", true);
+        cloudAllowed = onlineAllowed();
       }
       // No await from here until the memo is stored: the inputs snapshot and the
       // payload built from it always belong to the same registry generation.

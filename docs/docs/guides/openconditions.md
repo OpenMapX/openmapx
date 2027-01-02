@@ -11,7 +11,7 @@ description: Choose local feeds or a remote server for road events, traffic and 
 - [Run local services](#installing-openconditions) to choose and import feeds, accept reports, federate or supply traffic data to Data Manager and Martin.
 - [Read public data from another server](#read-public-data-from-another-server) to display observations without running local services. Its operator can see requested areas, filters and record IDs.
 
-Check [data-use permissions](../administration/integrations-administration.md#data-use-policy) for each feed. A feed that forbids display stays hidden. A feed that forbids derived use or retention cannot supply routing, even if you can display it.
+Check the [terms](../administration/integrations-administration.md#data-use-policy) of each feed. A feed that forbids display stays hidden. A feed that forbids derived use or retention cannot supply routing, even if you can display it.
 
 Both options install [third-party code](../administration/community-extensions.md#browsing-and-installing) in the API and browser. Run the commands from the instance directory as its owner, with the API running. Review the publisher, requested access, networks, database grants and shared credentials before approving an install.
 
@@ -208,9 +208,9 @@ Polling starts a few minutes later. **Status** then shows which products are com
 
 ## Read public data from another server
 
-Choose a trusted HTTPS API and review its terms. Keep the path prefix, such as `/api`, and omit credentials, query parameters and fragments. The extension keeps the local operator token private. Its operator chooses the feeds. **Admin → Data → OpenConditions** has no control over a remote server.
+Choose a trusted HTTPS API and review its terms. The server can be on a private network. Its certificate must be trusted by the OpenMapX API container. Keep the path prefix, such as `/api`, and omit credentials, query parameters and fragments. The extension keeps the local operator token private. The operator of the server chooses the feeds. **Admin → Data → OpenConditions** has no control over a remote server.
 
-For a private network or a server that requires a token, [set up a proxy](#authenticate-a-remote-endpoint) first. Use its HTTPS URL for `remoteEndpoint`, for example `https://conditions.internal:8443/api`. The server still supplies only public observations.
+If the server requires a token, [set up access](#authenticate-a-remote-endpoint) after the installation. The server supplies only public observations.
 
 Use the same two `--skip-service` flags for preview and installation.
 
@@ -232,143 +232,23 @@ openmapx ext install openconditions \
 
 Turn off `crowd-reports` in **Admin → Integrations** whenever you skip the contributions API. Otherwise visitors can try to submit reports that will never arrive.
 
-### Declare the remote operations
+### Check the remote source {/* #approve-and-verify-requests */}
 
-In **Admin → Settings → Data use**, add the entry below to **Remote extension operations**. Preserve existing entries for other integrations. The example uses version `0.12.0`. Check the installed version and permitted operations before saving. Keep tokens out of the declaration.
+1. Open **Admin → Integrations → OpenConditions** and check **Health**.
+2. Find an observation in the server's coverage on the map and check its credits.
+3. Name the server's operator in the [public service details](../administration/data-subject-requests.md#initial-setup). Map areas, filters and record IDs go to this server.
 
-The extension in the importer platform checkout requests stored data. For an existing declaration, add `"acquisition": "stored"` to the query rules for `/features`, `/features/:id` and `/observations/latest` as shown below. This rule allows only the value `stored`. Also add `"use": "list"` and `"order": "list"` to the rules for `/situations`. Without them the host refuses these requests, and the map, trips and routes get no road conditions from this server. Save the change and approve the revised operations again. The remote server still receives the area or record ID.
-
-For a public endpoint without authentication, save the entry and [approve the requests](#approve-and-verify-requests). For a proxy, [change the authentication and network fields](#authenticate-a-remote-endpoint) before saving.
-
-<details>
-<summary>JSON for the OpenConditions API</summary>
-
-```json
-[
-  {
-    "schemaVersion": 1,
-    "extensionId": "openconditions",
-    "integrationId": "openconditions",
-    "version": "0.12.0",
-    "setting": "remoteEndpoint",
-    "operations": [
-      { "purpose": "discover", "path": "/sources", "query": {} },
-      { "purpose": "health", "path": "/status", "query": {} },
-      { "purpose": "health", "path": "/feeds/status", "query": {} },
-      { "purpose": "health", "path": "/coverage", "query": {} },
-      {
-        "purpose": "query",
-        "path": "/features",
-        "query": {
-          "acquisition": "stored",
-          "bbox": "bbox",
-          "kind": "list",
-          "canonical": "integer",
-          "expand": "list",
-          "limit": "integer",
-          "cursor": "cursor"
-        }
-      },
-      {
-        "purpose": "query",
-        "path": "/features/:id",
-        "query": { "acquisition": "stored", "expand": "list" }
-      },
-      {
-        "purpose": "query",
-        "path": "/situations",
-        "query": {
-          "bbox": "bbox",
-          "limit": "integer",
-          "kind": "list",
-          "excludeKind": "list",
-          "type": "list",
-          "subtype": "list",
-          "minSeverity": "list",
-          "use": "list",
-          "order": "list",
-          "horizonDays": "integer",
-          "cursor": "cursor",
-          "domain": "list",
-          "simplify": "number",
-          "from": "time",
-          "to": "time"
-        }
-      },
-      { "purpose": "query", "path": "/situations/:id", "query": {} },
-      {
-        "purpose": "query",
-        "path": "/observations/latest",
-        "query": {
-          "acquisition": "stored",
-          "bbox": "bbox",
-          "property": "list",
-          "since": "time",
-          "source": "list",
-          "minConfidence": "list",
-          "cursor": "cursor",
-          "limit": "integer"
-        }
-      },
-      {
-        "purpose": "query",
-        "path": "/observations/grid",
-        "query": {
-          "bbox": "bbox",
-          "property": "list",
-          "cellDeg": "number",
-          "since": "time",
-          "source": "list",
-          "minConfidence": "list"
-        }
-      },
-      { "purpose": "query", "path": "/segments.geojson", "query": { "bbox": "bbox" } },
-      { "purpose": "query", "path": "/segments/conditions.json", "query": { "bbox": "bbox" } }
-    ]
-  }
-]
-```
-
-</details>
+Setting `remoteEndpoint` leaves local services running. Reads use the remote server even if it goes down. Clear the setting to return to local ingest. Without either source the integration shows **Unconfigured**, makes no requests and registers no providers. **Local queries only** stops requests to the remote server unless its URL contains a private IP address.
 
 ### Authenticate a remote endpoint
 
-Ask the server operator to [protect reads with an HTTPS reverse proxy](https://github.com/OpenConditions/openconditions/blob/main/docs/reverse-proxies.md#protect-remote-reads-from-openmapx) and block direct access to ingest. The proxy must check a dedicated bearer token on every read, return 401 or 403 on failure and **remove the Authorization header** before forwarding to ingest. Never use the OpenConditions operator token for remote access. The OpenMapX API container must trust the certificate for the proxy hostname.
+Ask the server operator to [protect reads with an HTTPS reverse proxy](https://github.com/OpenConditions/openconditions/blob/main/docs/reverse-proxies.md#protect-remote-reads-from-openmapx) and block direct access to ingest. The proxy must check a dedicated bearer token on every read, return 401 or 403 on failure and **remove the Authorization header** before forwarding to ingest. Never use the OpenConditions operator token for remote access.
 
-For a private proxy, confirm its addresses with the operator. In the [remote operations entry](#declare-the-remote-operations), replace `"schemaVersion": 1` with the four fields inside the braces below. Keep the other fields, including the operations.
+Open **Admin → Integrations → OpenConditions → Credentials**, enter `Bearer ` followed by the token in **Endpoint authorization** and save. OpenMapX encrypts the value and sends it only to the host and port in `remoteEndpoint`. Keep the token out of the URL.
 
-```json
-{
-  "schemaVersion": 2,
-  "auth": "proxy-bearer",
-  "network": "private",
-  "privateAddresses": ["10.2.3.4"]
-}
-```
+Revoke a compromised token at the proxy immediately. For a planned change, allow the new token at the proxy, save it here, [check the source](#approve-and-verify-requests) and retire the old token. Remove the token before you enter another server's address.
 
-Replace the example address with one to eight distinct private IPv4 or unique local IPv6 addresses in canonical form. Every DNS answer must be on the list. If the URL uses a literal private IPv4 address, list only that address. For IPv6, use a DNS name. For a public HTTPS proxy, set `network` to `"public"` and `privateAddresses` to `[]`. OpenMapX refuses redirects, loopback, link-local and metadata addresses.
-
-Save the declaration. Under **Proxy access**, verify the installed extension, URL including port and path, addresses and operations. Enter the token alone in **Proxy token** and choose **Save token**. Keep the token out of the URL and extension configuration.
-
-### Approve and verify requests
-
-Saving a declaration or token grants no access. Under **Approved source IDs**, review the server, path prefix and operations. **Local queries only** also blocks private remote endpoints.
-
-1. Select `remote.openconditions.discover` and save. If **Local queries only** is on, [review all recipients](../administration/integrations-administration.md#keep-queries-local) before turning it off separately.
-2. Wait for discovery to retry, then refresh **Data use**. Approve `remote.openconditions.query` only if this server may receive map areas, filters and record IDs. Approve `remote.openconditions.health` separately for status checks. Listed sources supply attribution and receive no automatic network access.
-3. Find an observation in the server's coverage and check its credits.
-
-Setting `remoteEndpoint` leaves local services running. Reads use the remote server even if it goes down. Clear the setting to return to local ingest. Without either source the integration shows **Unconfigured**, makes no requests and registers no providers.
-
-After changing the installation, endpoint or configuration, review and approve the new destination and operations again. Remove the selections to stop requests. Removing the declaration also revokes access. Saving `[]` removes declarations for **all** integrations.
-
-### Replace or remove a proxy token
-
-Revoke a compromised token at the proxy immediately. For a planned rotation, allow the new token at the proxy, choose **Replace token** in OpenMapX, [approve and verify requests](#approve-and-verify-requests) again and retire the old token at the proxy.
-
-**Remove token** stops authenticated reads. Deleting the declaration or changing the endpoint in settings deletes the stored token. If you switch back, enter the token and review the operations again.
-
-If requests fail, check the last connection error, DNS answers, certificate chain and proxy logs. Keep authorization headers out of logs. When restoring a backup, use the same database baseline and restore the matching secrets key. If the key is unavailable, replace the token and review the grants. Omit authenticated entries when copying settings to a host without version 2 support. An older host can reject the entire list.
+If requests fail, check the last connection error under **Health**, DNS answers, certificate chain and proxy logs. Keep authorization headers out of logs.
 
 ## Update or reinstall OpenConditions
 

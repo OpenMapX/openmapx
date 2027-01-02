@@ -13,6 +13,12 @@
       "enabled": {
         "type": "boolean",
         "default": true
+      },
+      "onlineLookup": {
+        "type": "boolean",
+        "title": "Read restaurant websites",
+        "description": "Find the menu, ordering and booking links on a restaurant's own website. This server reads the website the place names. Without it, only links from OpenStreetMap appear.",
+        "default": false
       }
     }
   },
@@ -28,6 +34,7 @@
       "providerCountry": "GB",
       "providerPrivacyUrl": "https://wiki.osmfoundation.org/wiki/Privacy_Policy",
       "endUserExposure": "server-only",
+      "requests": "none",
       "licensing": {
         "version": 1,
         "bindings": [
@@ -58,6 +65,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "https://wiki.openstreetmap.org/wiki/Key:website",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["onlineLookup"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

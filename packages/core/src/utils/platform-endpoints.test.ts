@@ -43,7 +43,6 @@ describe("resolvePlatformEndpoint", () => {
         "overpass",
         { selfHostedUrl: null },
         {
-          OVERPASS_CONTROLLED_ENDPOINT: "https://overpass.example.org",
           OVERPASS_URL: " https://overpass.example.org/api/interpreter// ",
         },
       ),
@@ -81,7 +80,6 @@ describe("resolvePlatformEndpoint", () => {
           "overpass",
           {},
           {
-            OVERPASS_CONTROLLED_ENDPOINT: "http://overpass.lan:80",
             OVERPASS_URL: "http://overpass.lan:80",
           },
         ),
@@ -91,7 +89,6 @@ describe("resolvePlatformEndpoint", () => {
           "overpass",
           {},
           {
-            OVERPASS_CONTROLLED_ENDPOINT: "http://openmapx-overpass-ext:12345",
             OVERPASS_URL: "http://openmapx-overpass-ext:12345",
             OPENMAPX_OSM_QUERY_ENGINES: "",
           },
@@ -148,13 +145,7 @@ it.each([
   "ftp://unknown",
   "https://a:b@example.org",
   "https://geo.test?key=ignored",
-  "https://Nominatim.openstreetmap.org.:443/s",
-  "https://photon.komoot.io.",
-  "https://router.project-osrm.org",
-  "https://lz4.overpass-api.de",
-  "https://overpass.private.coffee",
-  "https://overpass.kumi.systems",
-])("rejects invalid and public demo URLs across platform endpoints: %s", (url) => {
+])("rejects unusable URLs across platform endpoints: %s", (url) => {
   for (const id of ["photon", "nominatim", "osrm", "overpass"] as const) {
     expect(resolvePlatformEndpoint(id, { configuredUrl: url }, {})).toBeNull();
   }

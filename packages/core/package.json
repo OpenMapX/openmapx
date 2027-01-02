@@ -208,6 +208,10 @@
       "types": "./src/services/config-env-names.ts",
       "default": "./src/services/config-env-names.ts"
     },
+    "./services/online-integrations": {
+      "types": "./src/services/online-integrations.ts",
+      "default": "./src/services/online-integrations.ts"
+    },
     "./services/secret-key": {
       "types": "./src/services/secret-key.ts",
       "default": "./src/services/secret-key.ts"
@@ -255,6 +259,10 @@
     "./types/place": {
       "types": "./src/types/place.ts",
       "default": "./src/types/place.ts"
+    },
+    "./types/tides": {
+      "types": "./src/types/tides.ts",
+      "default": "./src/types/tides.ts"
     },
     "./types/address": {
       "types": "./src/types/address.ts",

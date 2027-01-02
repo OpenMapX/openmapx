@@ -54,7 +54,7 @@ When the backup includes a selected transit catalogue pair, recovery uses it and
 
 </details>
 
-Restoring the database ends link and list sharing and clears stored provider approvals. The rebuild also clears provider approvals from the recovery kit's `.env` when writing the new host file. Provider choices and credentials can still be present.
+Restoring the database ends link and list sharing. The choice of external services comes back with the database and the recovery kit's `.env`, so the rebuilt instance can contact the same providers.
 
 Replace `weekly` with the backup whose **data** you want. Check outbound access first. Data Manager can [request Wikidata on startup](../install/configuration.md#notable-places-for-search).
 

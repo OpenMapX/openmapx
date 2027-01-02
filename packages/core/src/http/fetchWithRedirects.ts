@@ -132,6 +132,15 @@ function assertRedirectAllowed(
     throw new Error(`Redirect target not allowed: ${nextUrl.hostname}`);
   }
 
+  // Pinned hosts mean that the request carries a credential.
+  if (
+    options.allowedRedirectHosts?.length &&
+    previousUrl.protocol === "https:" &&
+    nextUrl.protocol !== "https:"
+  ) {
+    throw new Error(`Redirect to plain HTTP not allowed: ${nextUrl.hostname}`);
+  }
+
   if (
     options.allowedRedirectOrigin &&
     nextUrl.origin !== new URL(options.allowedRedirectOrigin).origin

@@ -42,6 +42,7 @@ export const DOMAIN_TO_SECTION_KEY: Record<string, string> = {
   "street-level-imagery": "streetLevel",
   photos: "photos",
   knowledge: "knowledge",
+  tides: "knowledge",
   "poi-search": "poiSearch",
   "search-suggestions": "searchSuggestions",
   weather: "weather",

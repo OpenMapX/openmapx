@@ -90,7 +90,7 @@ it("updates the Photon integration probe on apply despite stale activation requi
   expect(probe()).toBe("http://openmapx-photon:2322");
   registry.applyEnabledIds(new Set());
   expect(defaultGeocodingOrder()).toEqual([]);
-  expect(probe()).toBeUndefined();
+  expect(probe()).toBe("https://geo.test");
 });
 
 type Boundary = { outer: [number, number][][]; exclusions: [number, number][][] };
@@ -179,7 +179,7 @@ it("blocks the Nominatim slot until selection is verified, then follows live app
     resolveIntegrationPlatformEndpoint(
       {
         manifest: { id: "geocoding-nominatim", endpointConfigKeys: { nominatim: "endpoint" } },
-        config: { endpoint: "https://operator.test", controlledEndpoint: "https://operator.test" },
+        config: { endpoint: "https://operator.test" },
       },
       () => ({ enabled: true, url: "http://stale" }),
       "nominatim",

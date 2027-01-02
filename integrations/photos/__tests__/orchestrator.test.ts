@@ -97,7 +97,7 @@ describe("getPhotoProviders", () => {
     ]);
   });
 
-  it("serves only ordered providers and keeps unlisted providers available for selection", async () => {
+  it("serves the ordered providers first and appends the ones the order does not name", async () => {
     const integrations = [
       loadedIntegration("photos-mapillary", ["photos"], true, [photoProvider("mapillary")]),
       loadedIntegration("photos-flickr", ["photos"], true, [photoProvider("flickr")]),
@@ -108,7 +108,7 @@ describe("getPhotoProviders", () => {
     const order = ["photos-panoramax", "photos-acme", "ghost"];
     const ctx = hostLike(integrations, order);
     const served = (await getPhotoProviders(ctx)).map((p) => p.id);
-    expect(served).toEqual(["panoramax", "acme"]);
+    expect(served).toEqual(["panoramax", "acme", "flickr", "wikimedia", "mapillary"]);
     expect(
       effectiveProviderOrder(
         order,
@@ -128,16 +128,6 @@ describe("getPhotoProviders", () => {
         .digest("hex")
         .slice(0, 16),
     );
-  });
-
-  it("sends no coordinates when the order is empty", async () => {
-    const integrations = [
-      loadedIntegration("photos-mapillary", ["photos"], true, [photoProvider("mapillary")]),
-      loadedIntegration("photos", ["photos"], true, [photoProvider("osm-images")]),
-      loadedIntegration("photos-panoramax", ["photos"], true, [photoProvider("panoramax")]),
-      loadedIntegration("photos-wikimedia", ["photos"], true, [photoProvider("wikimedia")]),
-    ];
-    expect((await getPhotoProviders(hostLike(integrations, []))).map((p) => p.id)).toEqual([]);
   });
 
   it("reads the data-use policy itself and leaves out a disallowed integration", async () => {
@@ -256,6 +246,7 @@ describe("searchHeroPhotos", () => {
       { image: "https://example.com/place.jpg", "image:0": "File:Example.jpg" },
       [
         createOsmImagePhotoProvider({
+          config: { osmImages: true },
           http: {
             get: async () => ({
               query: {
@@ -290,9 +281,21 @@ describe("searchHeroPhotos", () => {
       contributors: [expect.objectContaining({ sourceId: "wikimedia-commons" })],
     });
   });
+  it("asks Commons for a place's own image only while that is switched on", async () => {
+    const get = vi.fn();
+    const provider = createOsmImagePhotoProvider({ config: {}, http: { get } } as never);
+    expect(
+      await searchHeroPhotos({ image: "https://example.com/place.jpg" }, [provider]),
+    ).toHaveLength(1);
+    expect(await searchHeroPhotos({ image: "File:Place.jpg" }, [provider])).toEqual([]);
+    expect(get).not.toHaveBeenCalled();
+  });
   it("does not display a Commons filename when metadata acquisition fails", async () => {
     const get = vi.fn().mockRejectedValue(new Error("metadata unavailable"));
-    const provider = createOsmImagePhotoProvider({ http: { get } } as never);
+    const provider = createOsmImagePhotoProvider({
+      config: { osmImages: true },
+      http: { get },
+    } as never);
     expect(await searchHeroPhotos({ image: "File:Missing.jpg" }, [provider])).toEqual([]);
     expect(get).toHaveBeenCalledOnce();
   });

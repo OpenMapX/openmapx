@@ -67,6 +67,8 @@
       "providerCountry": "CA",
       "providerPrivacyUrl": "https://mobilitydatabase.org/privacy-policy",
       "endUserExposure": "server-only",
+      "requests": "fixed",
+      "requiredConfigKeys": ["refreshToken"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

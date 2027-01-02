@@ -13,7 +13,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       },
       "signerClientId": {
         "type": "string",
@@ -79,6 +79,7 @@
       "dataUseClass": "restricted",
       "reviewedAt": "2026-10-28",
       "endUserExposure": "mixed",
+      "requiredConfigKeys": ["signerClientId", "signerRedirectUri"],
       "personalData": true,
       "cookies": true,
       "dpaAvailable": false,

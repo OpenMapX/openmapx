@@ -1,6 +1,6 @@
 import { toHttpUrl } from "./httpUrl";
 import { robotsAllow } from "./robots-txt";
-import { type SafeTextResponse, safeFetchHopForPurpose } from "./safe-download";
+import { type SafeTextResponse, safeFetchHop } from "./safe-download";
 import { SafeFetchHttpError } from "./safe-fetch-error";
 import { USER_AGENT_CONTACT } from "./userAgent";
 
@@ -41,7 +41,7 @@ const ROBOTS = {
 };
 
 async function readHop(url: string, kind: typeof PAGE | typeof ROBOTS, signal: AbortSignal) {
-  return safeFetchHopForPurpose("venue-website", url, {
+  return safeFetchHop(url, {
     ...kind,
     allowPrivateHosts: [],
     signal,
@@ -77,8 +77,7 @@ async function read(
  * Read one page of a venue's own website, such as a restaurant's or hotel's
  * homepage, to find the links it offers. The only reader of addresses that come
  * from map data: GET over HTTPS, public hosts, a time and size limit, and
- * nothing about the visitor in the request. The host authorizes it as the
- * separate `venue-website` source.
+ * nothing about the visitor in the request.
  *
  * Returns null when robots.txt or the caller excludes the page, and rejects when the website
  * could not be read, so a caller never mistakes an outage for a missing link.

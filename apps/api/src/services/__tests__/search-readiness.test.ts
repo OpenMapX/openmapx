@@ -2,7 +2,7 @@ import { capturePhotonBackup, photonSearchInfo } from "@openmapx/integration-fra
 import { afterEach, expect, it, vi } from "vitest";
 import { refreshSearchReadiness, selectSearchEngines } from "../search-readiness";
 
-const config = { overpassChMode: "outage", overpassChPlan: "paid-approved", overpassChKey: "test" };
+const config = { overpassChMode: "outage", overpassChKey: "test" };
 const engines = { tachyon: "http://openmapx-tachyon:8789", photon: null };
 afterEach(() => {
   selectSearchEngines({ tachyon: null, photon: null }, false);

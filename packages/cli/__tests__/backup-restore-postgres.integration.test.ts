@@ -1089,7 +1089,7 @@ VALUES (
     expect(await isServiceRunning("api")).toBe(true);
   }, 120_000);
 
-  it("restores the owner's list without reviving sharing or provider approvals", async () => {
+  it("restores the owner's list and settings without reviving sharing", async () => {
     await resetMigratedDatabase();
     await seedRestoreScenario();
     await psql(`
@@ -1101,11 +1101,8 @@ SELECT user_id, mode, 'list', id, mode, name FROM saved_list CROSS JOIN (VALUES 
 INSERT INTO share_link (user_id, token_hash, target_type, mode, label, snapshot, snapshot_version)
 VALUES ('${UNRELATED_USER_ID}', 'old-route', 'route', 'snapshot', 'Trip', '{}', 1);
 INSERT INTO system_setting (key, value) VALUES
-  ('dataUse.approvedSources', '"weather.reviewed"'), ('dataUse.allowGreyArea', 'true'),
-  ('dataUse.allowNonCommercial', 'true'), ('basemap.onlineApproved', 'true'),
-  ('maptiler.satelliteProxyApproved', 'true'), ('basemap.hostedFallback', 'true'),
-  ('basemap.provider', '"openfreemap"'),
-  ('dataUse.localQueriesOnly', 'true')
+  ('dataUse.allowGreyArea', 'false'), ('basemap.hostedFallback', 'true'),
+  ('basemap.provider', '"openfreemap"'), ('dataUse.localQueriesOnly', 'true')
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 `);
     await createDatabaseBackup("permissions");
@@ -1124,8 +1121,10 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
     expect.soft(await psql("SELECT count(*) FROM saved_list_grant;")).toBe("0");
     expect(
       await psql(`SELECT key FROM system_setting
-      WHERE key LIKE 'dataUse.%' OR key LIKE 'basemap.%' OR key LIKE 'maptiler.%' ORDER BY key;`),
-    ).toBe("basemap.provider\ndataUse.localQueriesOnly");
+      WHERE key LIKE 'dataUse.%' OR key LIKE 'basemap.%' ORDER BY key;`),
+    ).toBe(
+      "basemap.hostedFallback\nbasemap.provider\ndataUse.allowGreyArea\ndataUse.localQueriesOnly",
+    );
   }, 120_000);
 
   it("restores no sign-in token and keeps a privacy request's acting session id", async () => {
@@ -1439,15 +1438,18 @@ VALUES ('warn', 'unsupported-schema-fixture', 'event for ${DELETED_EMAIL}', json
     await compose(["start", "api"]);
   }, 120_000);
 
-  it("keeps the replay marker until the permission reset commits and can resume it", async () => {
+  it("keeps the replay marker until the sharing reset commits and can resume it", async () => {
     await resetMigratedDatabase();
     await psql(`
-INSERT INTO system_setting (key, value) VALUES ('dataUse.approvedSources', '"weather.reviewed"');
-CREATE FUNCTION reject_approval_reset() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN RAISE EXCEPTION 'fixture rejects permission reset'; END;
+INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
+VALUES ('${UNRELATED_USER_ID}', 'Sharing User', 'sharing@example.test', true, now(), now());
+INSERT INTO share_link (user_id, token_hash, target_type, mode, label, snapshot, snapshot_version)
+VALUES ('${UNRELATED_USER_ID}', 'old-route', 'route', 'snapshot', 'Trip', '{}', 1);
+CREATE FUNCTION reject_sharing_reset() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'fixture rejects sharing reset'; END;
 $$;
-CREATE TRIGGER reject_approval_reset BEFORE DELETE ON system_setting
-FOR EACH ROW WHEN (OLD.key = 'dataUse.approvedSources') EXECUTE FUNCTION reject_approval_reset();
+CREATE TRIGGER reject_sharing_reset BEFORE DELETE ON share_link
+FOR EACH ROW EXECUTE FUNCTION reject_sharing_reset();
 `);
     await createDatabaseBackup("reset-failure");
     await resetJournal(GOOD_KEY);
@@ -1458,14 +1460,14 @@ FOR EACH ROW WHEN (OLD.key = 'dataUse.approvedSources') EXECUTE FUNCTION reject_
         stopRunning: true,
         leaveStopped: false,
       }),
-    ).rejects.toThrow(/fixture rejects permission reset/);
+    ).rejects.toThrow(/fixture rejects sharing reset/);
     expect(await isServiceRunning("api")).toBe(false);
     expect(await psql("SELECT backup FROM restore_replay_pending;")).toBe("reset-failure");
     expect(
       await psql("SELECT count(*) FROM admin_audit_log WHERE action = 'backup.restored';"),
     ).toBe("0");
 
-    await psql("DROP TRIGGER reject_approval_reset ON system_setting;", DATABASE, "openmapx_api");
+    await psql("DROP TRIGGER reject_sharing_reset ON share_link;", DATABASE, "openmapx_api");
     await replayAndClose(fixtureCompose(), {
       infraDir: fixture.infra,
       serviceId: "postgis",
@@ -1474,9 +1476,7 @@ FOR EACH ROW WHEN (OLD.key = 'dataUse.approvedSources') EXECUTE FUNCTION reject_
       createdAt: null,
       extensionDrift: [],
     });
-    expect(
-      await psql("SELECT count(*) FROM system_setting WHERE key = 'dataUse.approvedSources';"),
-    ).toBe("0");
+    expect(await psql("SELECT count(*) FROM share_link;")).toBe("0");
     expect(await psql("SELECT count(*) FROM restore_replay_pending;")).toBe("0");
     await compose(["start", "api"]);
   }, 120_000);
@@ -1622,8 +1622,7 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       await resetMigratedDatabase();
       const updateId = "da8921ca-60a7-4035-8645-7072259bcdbb";
       const backupId = revert ? "paired-pre-update" : "standalone-pre-update";
-      await psql(`INSERT INTO system_setting (key, value) VALUES ('dataUse.approvedSources', '"pre-update.review"');
-        INSERT INTO data_manager.configuration_fence
+      await psql(`INSERT INTO data_manager.configuration_fence
         (maintenance_id, fence_id, operation_key, candidate_id, plan_digest, input, status)
         VALUES ('${updateId}', gen_random_uuid(), 'restore-fixture', '${updateId}', repeat('a',64),
           '{"ownerPrepare":{"executor":"host-cli","principal":"host-cli"}}', 'prepared');`);
@@ -1643,9 +1642,6 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
         ...(revert ? { hostRevertUpdateId: updateId } : {}),
       });
       if (revert) await compose(["start", "api"]);
-      expect(
-        await psql("SELECT count(*) FROM system_setting WHERE key = 'dataUse.approvedSources';"),
-      ).toBe("0");
       expect(
         await psql(
           "SELECT maintenance_id FROM data_manager.configuration_fence WHERE status='prepared';",

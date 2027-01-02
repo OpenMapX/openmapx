@@ -253,7 +253,7 @@ describe("backupRestoredInput", () => {
       clearance: "acknowledge",
       occurrenceRef: ISO,
       title: "Restored from backup b1",
-      detail: `Backup taken ${T}, restored ${ISO}. Every change after that is gone. Create new links and invitations and review provider permissions.`,
+      detail: `Backup taken ${T}, restored ${ISO}. Every change after that is gone. Create new links and invitations.`,
       action: ACTION,
     });
   });
@@ -266,7 +266,7 @@ describe("backupRestoredInput", () => {
       extensionDrift: ["demo-ext 1.0.0 → not installed", "other\n2.0 → 2.1"],
     });
     expect(input.detail).toBe(
-      `Backup taken at an unknown time, restored ${ISO}. Every change after that is gone. Create new links and invitations and review provider permissions. Extensions that differ from the backup: demo-ext 1.0.0 → not installed; other 2.0 → 2.1.`,
+      `Backup taken at an unknown time, restored ${ISO}. Every change after that is gone. Create new links and invitations. Extensions that differ from the backup: demo-ext 1.0.0 → not installed; other 2.0 → 2.1.`,
     );
     expect(() => psqlMetaArgument(input.detail ?? "")).not.toThrow();
   });

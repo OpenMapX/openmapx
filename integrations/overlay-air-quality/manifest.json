@@ -58,6 +58,7 @@
       "providerCountry": "US",
       "providerPrivacyUrl": "https://openaq.org/privacy/",
       "endUserExposure": "server-only",
+      "requiredConfigKeys": ["openAqApiKey"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

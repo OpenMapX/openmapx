@@ -76,6 +76,14 @@ const PROCESS_LIFECYCLE_EVENTS = new Set([
   "SIGINT",
 ]);
 
+// Off by default because they ask others, and switched on here for their timers.
+const ONLINE_INTEGRATIONS = [
+  "knowledge-ourairports",
+  "landmark-models-barrelman",
+  "landmark-models-open-landmarks",
+  "transit-dynamic-registry",
+];
+
 // Refresh timers these integrations begin in setup(), which createApp() has to
 // run. Their shutdown handlers release them, so none may survive stop().
 const INTEGRATION_SETUP_TIMER_ORIGINS = [
@@ -193,6 +201,7 @@ describeDatabase("the real application from createApp()", () => {
     // A checkout directory without the operations agent's records, trusted explicitly.
     vi.stubEnv("OPENMAPX_TRUST_CHECKOUT_INTEGRATIONS", "1");
     vi.stubEnv("RATE_LIMIT_PUBLIC_MAX", String(PUBLIC_RATE_LIMIT));
+    vi.stubEnv("OPENMAPX_ONLINE_INTEGRATIONS", ONLINE_INTEGRATIONS.join(","));
 
     vi.stubGlobal("setInterval", ((...args: Parameters<typeof setInterval>) => {
       const handle = realSetInterval(...args);

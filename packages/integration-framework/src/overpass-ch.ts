@@ -17,10 +17,10 @@ const products = {
   },
 } as const;
 
-/** A paid product grant belongs to exactly one operation. All keys in one deployment
- * share its counters and lease. Keep free/evaluation plans off. */
+/** One key belongs to exactly one product. All keys in one deployment share
+ * its counters and lease. */
 export function overpassChProduct(ctx: IntegrationContext, product: keyof typeof products) {
-  const { overpassChMode: mode, overpassChKey: key, overpassChPlan: plan } = ctx.config;
+  const { overpassChMode: mode, overpassChKey: key } = ctx.config;
   const runtime = ctx.upstreamRuntime;
   if (
     mode !== "primary" &&
@@ -30,7 +30,6 @@ export function overpassChProduct(ctx: IntegrationContext, product: keyof typeof
   )
     return;
   if (
-    plan !== "paid-approved" ||
     typeof key !== "string" ||
     !/^[!-~]+$/.test(key) ||
     !runtime?.admitSharedRequest ||

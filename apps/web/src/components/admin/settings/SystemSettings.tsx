@@ -8,10 +8,8 @@ import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Alert from "@mui/material/Alert";
-import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import FormControl from "@mui/material/FormControl";
@@ -20,8 +18,6 @@ import FormHelperText from "@mui/material/FormHelperText";
 import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
-import Radio from "@mui/material/Radio";
-import RadioGroup from "@mui/material/RadioGroup";
 import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
@@ -59,26 +55,10 @@ import {
   savedEmailProvider,
 } from "./EmailSettingsSection";
 
-import { RemoteBindingCredential } from "./RemoteBindingCredential";
 import { useAdminSettings } from "./useAdminSettings";
 import { useSectionFocus, useSettingFocus } from "./useSettingFocus";
 
 export type ResolvedSetting = AdminSetting;
-
-// Capture the reviewed configuration when loading or selecting an approval.
-// A background refetch must never upgrade an unsaved selection to a new code.
-function approvalCodes(setting: ResolvedSetting) {
-  return new Map(setting.providerChoices?.map(({ id, code }) => [id, code]));
-}
-
-function settingDraftValue(setting: ResolvedSetting) {
-  if (setting.key !== "dataUse.approvedSources" || !setting.providerChoices) return setting.value;
-  const codes = approvalCodes(setting);
-  return String(setting.value ?? "")
-    .split(",")
-    .map((id) => codes.get(id) ?? id)
-    .join(",");
-}
 
 function isVisible(setting: ResolvedSetting, values: Record<string, unknown>): boolean {
   const cond = setting.showWhen;
@@ -225,109 +205,6 @@ function SettingField({
   const help = isUnreadable ? unreadableText : setting.description;
   const helpId = help ? `setting-help-${setting.key}` : undefined;
 
-  if (setting.key === "dataUse.approvedSources" && setting.options) {
-    const selected = [
-      ...new Set(
-        String(value ?? "")
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-      ),
-    ];
-    const codes = approvalCodes(setting);
-    const choices = new Map(setting.providerChoices?.map((item) => [item.code, item]));
-    const options = setting.options.map((id) => codes.get(id) ?? id);
-    const label = (code: string) => {
-      const row = choices.get(code);
-      if (!row) return setting.providerChoices ? tSettings("providerReview.stale") : code;
-      return row.name !== row.id ? `${row.name} (${row.id})` : row.id;
-    };
-    return (
-      <Stack spacing={1}>
-        <Autocomplete
-          multiple
-          getOptionLabel={label}
-          getOptionKey={(code) => code}
-          getOptionDisabled={(id) =>
-            !selected.includes(id) &&
-            ["unqualified", "unsupported"].includes(
-              choices.get(id)?.effectiveReason ?? choices.get(id)?.reason ?? "",
-            )
-          }
-          renderOption={(props, id) => {
-            const row = choices.get(id);
-            const { key, ...attrs } = props;
-            return (
-              <li key={key} {...attrs}>
-                <Box>
-                  {label(id)}
-                  {row && (
-                    <Typography variant="body2" color="textSecondary">
-                      {tSettings(`providerReview.${row.effectiveReason ?? row.reason}`)}{" "}
-                      {row.mode && tSettings(`providerMode.${row.mode}`)}
-                    </Typography>
-                  )}
-                </Box>
-              </li>
-            );
-          }}
-          disableCloseOnSelect
-          disabled={disabled}
-          options={[...new Set([...options, ...selected])]}
-          value={selected}
-          onChange={(_, ids) => onChange(ids.join(","))}
-          renderInput={(params) => (
-            <TextField {...params} label={setting.label} helperText={help} />
-          )}
-        />
-        {setting.providerChoices && (
-          <details>
-            <summary>{tSettings("providerCodes")}</summary>
-            <Typography variant="body2">{tSettings("codeHelp")}</Typography>
-            {setting.providerChoices
-              .filter((row) => row.reason !== "unqualified")
-              .map((row) => (
-                <Typography
-                  key={row.id}
-                  component="div"
-                  variant="body2"
-                  sx={{ overflowWrap: "anywhere" }}
-                >
-                  {row.name}: <code>{row.code}</code>
-                </Typography>
-              ))}
-          </details>
-        )}
-      </Stack>
-    );
-  }
-  if (
-    setting.type === "boolean" &&
-    (setting.key === "dataUse.allowNonCommercial" || setting.key === "dataUse.allowGreyArea")
-  ) {
-    const titleId = `setting-label-${setting.key}`;
-    return (
-      <FormControl disabled={disabled} error={isUnreadable}>
-        <Typography id={titleId} variant="subtitle1">
-          {setting.label}
-        </Typography>
-        <RadioGroup
-          row
-          aria-labelledby={titleId}
-          aria-describedby={helpId}
-          value={String(Boolean(value))}
-          onChange={(_, choice) => onChange(choice === "true")}
-        >
-          <FormControlLabel control={<Radio />} value="true" label={tSettings("allowSources")} />
-          <FormControlLabel control={<Radio />} value="false" label={tSettings("excludeSources")} />
-        </RadioGroup>
-        {isUnreadable && <FormHelperText sx={{ mx: 0 }}>{unreadableText}</FormHelperText>}
-        <Typography variant="body2" id={helpId}>
-          {setting.description}
-        </Typography>
-      </FormControl>
-    );
-  }
   if (setting.type === "boolean") {
     return (
       <FormControl fullWidth error={isUnreadable}>
@@ -546,7 +423,6 @@ function JsonSettingField({
       disabled={disabled}
       multiline
       minRows={5}
-      maxRows={setting.key === "dataUse.remoteBindings" ? 10 : undefined}
       error={invalid}
       helperText={invalid ? invalidJson : setting.description}
       onChange={(event) => {
@@ -603,7 +479,7 @@ function SettingsGroupPanel({
   const owner = useAdminMutationOwner(client, group.id);
   const qc = useQueryClient();
   const serverValues = Object.fromEntries(
-    group.settings.map((setting) => [setting.key, settingDraftValue(setting)]),
+    group.settings.map((setting) => [setting.key, setting.value]),
   );
   const [secretValues, setSecretValues] = useState<Record<string, unknown>>({});
   const [invalidSerialized, setInvalidSerialized] = useState<Record<string, string>>({});
@@ -634,16 +510,6 @@ function SettingsGroupPanel({
       .filter(([key, serialized]) => JSON.stringify(renderedValues[key] ?? null) === serialized)
       .map(([key]) => key),
   );
-  const grants = group.settings.find((s) => s.key === "dataUse.approvedSources");
-  if (grants?.providerChoices) {
-    const current = new Set(grants.providerChoices.map((choice) => choice.code));
-    if (
-      String(renderedValues[grants.key] ?? "")
-        .split(",")
-        .some((code) => code && !current.has(code))
-    )
-      invalidKeys.add(grants.key);
-  }
   const dirtyKeys = group.settings
     .filter(
       (setting) =>
@@ -654,11 +520,6 @@ function SettingsGroupPanel({
           : draft.dirtyKeys.includes(setting.key)),
     )
     .map((setting) => setting.key);
-  const gate = group.settings.find((s) => s.key === "dataUse.localQueriesOnly");
-  const resuming = gate?.value === true && renderedValues[gate.key] === false;
-  const recipients = gate?.options;
-  const [confirmed, setConfirmed] = useState<string>();
-  const preview = JSON.stringify(recipients);
   const conflicts = draft.conflicts.filter((key) =>
     group.settings.some((setting) => setting.key === key && isVisible(setting, renderedValues)),
   );
@@ -686,11 +547,7 @@ function SettingsGroupPanel({
         // Form values are JSON scalars or the server's own JSON; the API validates each type.
         body[s.key] = renderedValues[s.key] as SettingsUpdate[string];
       }
-      if (resuming && recipients && confirmed === preview)
-        body.confirmHostedRecipients = recipients;
       unwrapAdminResponse(await updateAdminSettings(body, { client }));
-      delete body.confirmHostedRecipients;
-      setConfirmed(undefined);
       acknowledge(
         Object.fromEntries(
           Object.entries(body).filter(([key]) =>
@@ -849,7 +706,6 @@ function SettingsGroupPanel({
                       setting={s}
                       value={renderedValues[s.key]}
                       onChange={(v) => {
-                        if (s.key === "dataUse.localQueriesOnly") setConfirmed(undefined);
                         if (s.secret) setSecretValues((previous) => ({ ...previous, [s.key]: v }));
                         else draft.setValues((previous) => ({ ...previous, [s.key]: v }));
                       }}
@@ -867,13 +723,6 @@ function SettingsGroupPanel({
                       }
                       text={text}
                     />
-                    {s.remoteCredentials?.map((target) => (
-                      <RemoteBindingCredential
-                        key={JSON.stringify([apiUrl, target.bindingKey, target.generation])}
-                        target={target}
-                        disabled={dirtyKeys.length > 0 || invalidKeys.size > 0 || save.isPending}
-                      />
-                    ))}
                     {s.key === "basemap.provider" && <MapProviderStatus />}
                     {s.key === "basemap.hostedFallback" && (
                       <Stack sx={{ gap: 0.5 }}>
@@ -975,55 +824,6 @@ function SettingsGroupPanel({
         </Stack>
       )}
       <Stack sx={{ gap: 1, borderTop: 1, borderColor: "divider", pt: 1.5 }}>
-        {group.settings
-          .find((s) => s.key === "dataUse.approvedSources")
-          ?.providerChoices?.filter(
-            (row) =>
-              [
-                "transitous",
-                "overpass-ch-geocoding",
-                "overpass-ch-routing",
-                "overpass-ch-poi",
-                "maptiler-satellite",
-                "maptiler",
-                "search-nlp-cloud",
-              ].includes(row.id) ||
-              row.id.startsWith("remote.") ||
-              String(renderedValues["dataUse.approvedSources"] ?? "")
-                .split(",")
-                .includes(row.code),
-          )
-          .map((row) => (
-            <Box
-              key={row.id}
-              sx={{ overflowWrap: "anywhere", borderTop: 1, borderColor: "divider", py: 1 }}
-            >
-              <Typography variant="subtitle2">
-                {row.name} ({row.id})
-              </Typography>
-              <Typography variant="body2" color="textSecondary">
-                {t(
-                  `providerReview.${gate?.value === true ? "localOnly" : (row.effectiveReason ?? row.reason)}`,
-                )}{" "}
-                {row.mode && t(`providerMode.${row.mode}`)}
-                {t.has(`disclosure.${row.id}`) && ` ${t(`disclosure.${row.id}`)}`}
-              </Typography>
-            </Box>
-          ))}
-        {resuming && (
-          <Alert severity="warning">
-            {t("resumeReview")} {recipients?.join(", ")}
-            <FormControlLabel
-              control={
-                <Checkbox
-                  checked={!!preview && confirmed === preview}
-                  onChange={(e) => setConfirmed(e.target.checked ? preview : undefined)}
-                />
-              }
-              label={t("confirmResume")}
-            />
-          </Alert>
-        )}
         {save.isError && (
           <Alert severity="error">{adminErrorText(save.error, text.saveFailed)}</Alert>
         )}
@@ -1046,7 +846,6 @@ function SettingsGroupPanel({
             onClick={() => save.mutate(undefined)}
             disabled={
               save.isPending ||
-              (resuming && (!preview || confirmed !== preview || dirtyKeys.length !== 1)) ||
               dirtyKeys.length === 0 ||
               conflicts.length > 0 ||
               invalidKeys.size > 0 ||
@@ -1061,7 +860,6 @@ function SettingsGroupPanel({
               disabled={save.isPending}
               onClick={() => {
                 draft.discard(group.settings.map((setting) => setting.key));
-                setConfirmed(undefined);
                 setSecretValues({});
                 setInvalidSerialized({});
                 // An invalid JSON draft may have no corresponding parsed value.
@@ -1339,9 +1137,7 @@ export function SystemSettings({
         ]),
       ),
     ),
-    baseline: Object.fromEntries(
-      ordinarySettings.map((setting) => [setting.key, settingDraftValue(setting)]),
-    ),
+    baseline: Object.fromEntries(ordinarySettings.map((setting) => [setting.key, setting.value])),
     editableKeys: ordinarySettings.map((setting) => setting.key),
     signature: "settings-v2",
     ready: !!data,

@@ -17,7 +17,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       }
     }
   },
@@ -40,6 +40,7 @@
       "providerCountry": "GB",
       "providerPrivacyUrl": "https://uk-air.defra.gov.uk/about-these-pages",
       "endUserExposure": "server-only",
+      "requests": "fixed",
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

@@ -9,7 +9,9 @@
     "dataRequirements": ["osm-pbf", "gtfs-feeds"],
     "planetScale": false
   },
-  "healthCheck": { "type": "custom" },
+  "healthCheck": {
+    "type": "custom"
+  },
   "configSchema": {
     "type": "object",
     "properties": {
@@ -29,12 +31,6 @@
         "title": "OpenTripPlanner endpoint URL",
         "description": "Base URL of your OpenTripPlanner server. The managed service takes priority.",
         "format": "url"
-      },
-      "controlledEndpoint": {
-        "type": "string",
-        "title": "Operator-controlled endpoint",
-        "format": "url",
-        "description": "Confirm that you control the planner by entering its exact base URL including any path. A changed destination requires a new declaration."
       }
     }
   },
@@ -50,6 +46,7 @@
       "providerCountry": "XX",
       "providerPrivacyUrl": "-",
       "endUserExposure": "server-only",
+      "requests": "none",
       "personalData": true,
       "cookies": false,
       "dpaAvailable": false,

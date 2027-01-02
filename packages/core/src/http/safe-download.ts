@@ -6,7 +6,7 @@ import { BlockList, isIP, SocketAddress } from "node:net";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { admitScopedRequest, checkScopedRequest, type ScopedRequestPurpose } from "./fetchJson";
+import { admitScopedRequest, checkScopedRequest } from "./fetchJson";
 import {
   type FetchConnectionAddress,
   type FetchImplementation,
@@ -380,6 +380,8 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
   const remainingOperationMs = Math.max(1, operationDeadlineAt - Date.now());
   const timeoutSignal = AbortSignal.timeout(remainingOperationMs);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
+  // Ask before the name is looked up: a refused request must not reveal it.
+  await admitScopedRequest(opts.url);
   await abortable(resolvePublicAddresses(opts.url.hostname), signal);
   const pinnedTransport = createPinnedFetchTransport();
 
@@ -390,7 +392,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     cleanupDeadlineAt: operationDeadlineAt,
     ...(opts.credentialPolicy === "same-origin" ? { allowedRedirectOrigin: initialOrigin } : {}),
     validateRedirectUrl: (nextUrl) => {
-      if (checkScopedRequest(nextUrl)) return false;
+      checkScopedRequest(nextUrl);
       assertAllowedDownloadUrl(nextUrl);
       return true;
     },
@@ -401,7 +403,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
       return abortable(resolvePublicAddresses(nextUrl.hostname), signal);
     },
     pinnedFetchImplementation: async (input, addresses, init) => {
-      await admitScopedRequest(new URL(input), init.method);
+      await admitScopedRequest(new URL(input));
       return pinnedTransport.fetch(input, addresses, init);
     },
     releaseResponse: (response, options) =>
@@ -706,49 +708,11 @@ export async function resolveFetchConnectionAddresses(
   allowPrivateHosts: string[],
   signal?: AbortSignal,
   engineOrigins?: readonly string[],
-  reviewedRemote?: { origin: string; privateAddresses: readonly string[] },
 ): Promise<FetchConnectionAddress[]> {
   signal?.throwIfAborted();
   const parsed = assertHttpProtocol(url);
   let resolution: Promise<FetchConnectionAddress[]>;
-  if (reviewedRemote) {
-    if (
-      parsed.protocol !== "https:" ||
-      parsed.origin !== reviewedRemote.origin ||
-      parsed.username ||
-      parsed.password
-    )
-      throw new HttpDestinationError();
-    const approved = reviewedRemote.privateAddresses;
-    if (!approved.length) {
-      validatePublicUrl(url);
-      resolution = resolvePublicAddresses(parsed.hostname).then((answers) => {
-        if (answers.some(({ address }) => engineAddressClass(address) !== "public"))
-          throw new HttpDestinationError();
-        return answers;
-      });
-    } else {
-      resolution = resolveHostname(parsed.hostname).then((answers) =>
-        answers.map(({ address, family }) => {
-          if (
-            address.includes("%") ||
-            isIP(address) !== family ||
-            engineAddressClass(address) !== "lan"
-          )
-            throw new HttpDestinationError();
-          const canonical = new SocketAddress({ address, family: family === 4 ? "ipv4" : "ipv6" })
-            .address;
-          if (
-            !approved.includes(canonical) ||
-            canonical.startsWith("127.") ||
-            canonical.startsWith("::")
-          )
-            throw new HttpDestinationError();
-          return { address: canonical, family };
-        }),
-      );
-    }
-  } else if (engineOrigins?.includes(parsed.origin)) {
+  if (engineOrigins?.includes(parsed.origin)) {
     resolution = resolveHostname(parsed.hostname).then((addresses) => {
       if (addresses.some(({ address }) => engineAddressClass(address) === "blocked"))
         throw new HttpDestinationError();
@@ -789,7 +753,6 @@ async function consumeSafeFetchResponse<T>(
   opts: SafeFetchJsonOptions & { returnRedirects?: boolean },
   consume: (context: SafeFetchResponseContext) => Promise<T>,
   engineOrigins?: readonly string[],
-  purpose?: ScopedRequestPurpose,
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -800,6 +763,9 @@ async function consumeSafeFetchResponse<T>(
     ? AbortSignal.any([opts.signal, timeoutSignal])
     : timeoutSignal;
 
+  const initial = URL.parse(url);
+  // Ask before the name is looked up: a refused request must not reveal it.
+  if (initial) await admitScopedRequest(initial);
   await resolveFetchConnectionAddresses(url, allowPrivateHosts, operationSignal, engineOrigins);
   const { hostname } = new URL(url);
   const pinnedTransport = createPinnedFetchTransport();
@@ -880,7 +846,7 @@ async function consumeSafeFetchResponse<T>(
       allowedRedirectHosts: opts.allowedRedirectHosts,
       allowedRedirectOrigin: opts.allowedRedirectOrigin,
       pinnedFetchImplementation: async (input, addresses, init) => {
-        await admitScopedRequest(new URL(input), init.method, purpose);
+        await admitScopedRequest(new URL(input));
         return fetchImplementation
           ? fetchImplementation(input, init)
           : pinnedTransport.fetch(input, addresses, init);
@@ -891,7 +857,7 @@ async function consumeSafeFetchResponse<T>(
           cleanupDeadlineAt: operationDeadlineAt,
         }),
       validateRedirectUrl: (nextUrl) => {
-        if (checkScopedRequest(nextUrl, opts.method, purpose)) return false;
+        checkScopedRequest(nextUrl);
         const next = nextUrl.hostname;
         if (
           !engineOrigins?.includes(nextUrl.origin) &&
@@ -904,7 +870,7 @@ async function consumeSafeFetchResponse<T>(
         return true;
       },
       resolveConnectionAddresses: (nextUrl) => {
-        checkScopedRequest(nextUrl, opts.method, purpose);
+        checkScopedRequest(nextUrl);
         return resolveFetchConnectionAddresses(
           nextUrl.toString(),
           allowPrivateHosts,
@@ -1081,19 +1047,17 @@ export async function safeFetchJsonResponse<T = unknown>(
 }
 
 /**
- * Read one answer for an operation the host authorizes by its purpose, because
- * its destination cannot be listed in advance. A redirect is returned with its
+ * Read one answer without following redirects. A redirect is returned with its
  * `Location` header and an empty text, so the caller decides on every hop.
  */
-export async function safeFetchHopForPurpose(
-  purpose: ScopedRequestPurpose,
+export async function safeFetchHop(
   url: string,
   opts: Omit<SafeFetchJsonOptions, "parseJson">,
 ): Promise<SafeTextResponse> {
   const { data: _data, ...response } = await readSafeFetchResponse<unknown>(
     url,
     { ...opts, parseJson: false },
-    purpose,
+    true,
   );
   return response;
 }
@@ -1101,15 +1065,15 @@ export async function safeFetchHopForPurpose(
 async function readSafeFetchResponse<T>(
   url: string,
   opts: SafeFetchJsonOptions,
-  purpose?: ScopedRequestPurpose,
+  returnRedirects = false,
 ): Promise<SafeJsonResponse<T>> {
   const maxBytes = opts.maxBytes ?? 5 * 1024 * 1024;
   return consumeSafeFetchResponse(
     url,
-    { ...opts, returnRedirects: purpose !== undefined },
+    { ...opts, returnRedirects },
     async ({ response, finalUrl, signal, cancelBody, openBodyReader, markBodyConsumed }) => {
       if (
-        purpose &&
+        returnRedirects &&
         [301, 302, 303, 307, 308].includes(response.status) &&
         response.headers.has("location")
       ) {
@@ -1197,8 +1161,6 @@ async function readSafeFetchResponse<T>(
         throw new Error(`Invalid JSON response from ${new URL(finalUrl).hostname}`);
       }
     },
-    undefined,
-    purpose,
   );
 }
 

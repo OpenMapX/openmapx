@@ -686,7 +686,8 @@ describe("POST /places/card-enrichment", () => {
 
   it("omits unsupported images and unqualified ratings without placeholder fields", async () => {
     mockSearchHeroPhotos.mockResolvedValueOnce([
-      { url: "https://evil.example/unsafe.jpg", source: "osm" },
+      { url: "http://plain.example/unsafe.jpg", source: "osm" },
+      { url: "https://user:secret@pictures.example/a.jpg", source: "osm" },
       {
         url: "https://upload.wikimedia.org/wikipedia/commons/a/ab/De-Aachen.ogg",
         source: "wikimedia",

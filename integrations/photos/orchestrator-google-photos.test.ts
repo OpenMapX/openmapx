@@ -11,6 +11,7 @@ describe("Google Photos links in OSM tags", () => {
       const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("blocked"));
       const get = vi.fn();
       const provider = createOsmImagePhotoProvider({
+        config: { osmImages: true },
         http: { get },
         getDisallowedSourceIds: async () => new Set(["google-photos"]),
       } as never);
@@ -51,6 +52,7 @@ describe("Google Photos links in OSM tags", () => {
       [
         provider,
         createOsmImagePhotoProvider({
+          config: { osmImages: true },
           http: {
             get: async () => ({
               query: {

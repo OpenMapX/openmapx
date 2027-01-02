@@ -27,6 +27,7 @@ export type ProviderDomain =
   | "poi-search"
   | "search-suggestions"
   | "knowledge"
+  | "tides"
   | "gtfs-catalog";
 
 /**
@@ -196,6 +197,12 @@ export const PROVIDER_SHAPES = {
     key: "name",
     props: [],
     methods: ["lookup"],
+  },
+  tides: {
+    registrar: "registerTidesProvider",
+    key: "id",
+    props: [],
+    methods: ["getTides"],
   },
   "gtfs-catalog": {
     registrar: "registerGtfsCatalogProvider",

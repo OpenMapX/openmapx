@@ -33,7 +33,7 @@ interface ImageTagOptions {
 
 /** Bound before registration: new Commons requests use only host HTTP/policy. */
 export function createOsmImagePhotoProvider(
-  ctx: Pick<HostIntegrationContext, "http" | "getDisallowedSourceIds">,
+  ctx: Pick<HostIntegrationContext, "config" | "http" | "getDisallowedSourceIds">,
 ): PhotoProvider {
   const resolve = async (
     tags: Record<string, string>,
@@ -49,7 +49,10 @@ export function createOsmImagePhotoProvider(
       ...options,
       commons: {
         getJson: (url, httpOptions) => ctx.http.get(url, httpOptions),
-        allowed: async () => !disallowed.has("wikimedia-commons") && !disallowed.has("wikimedia"),
+        allowed: async () =>
+          ctx.config.osmImages === true &&
+          !disallowed.has("wikimedia-commons") &&
+          !disallowed.has("wikimedia"),
       },
     });
   };
@@ -83,24 +86,14 @@ export type PhotoProviderSource = Pick<
 > &
   Pick<Required<HostIntegrationContext>, "getDisallowedIntegrationIds">;
 
-/**
- * Only explicitly selected integrations may receive the query.
- */
+/** The enabled photo providers in the operator's order, unlisted ones last. */
 export async function getPhotoProviders(source: PhotoProviderSource): Promise<PhotoProvider[]> {
   const disallowed = await source.getDisallowedIntegrationIds();
-  const builtIns = new Set(
-    source
-      .getIntegrationsByDomain("photos")
-      .filter((i) => i.isBuiltIn)
-      .map((i) => i.id),
-  );
-  return collectOrderedProviders<PhotoProvider>(source, "photos", { unlisted: "exclude" })
+  return collectOrderedProviders<PhotoProvider>(source, "photos")
     .filter(({ integrationId }) => !disallowed.has(integrationId))
     .map(({ integrationId, provider }): PhotoProvider => {
-      // Only a built-in owner from the host registry can issue a media
-      // reference. Neither an extension's provider id nor its result is proof.
-      const owner = builtIns.has(integrationId) ? integrationId : "";
-      const capture = (photos: PlacePhoto[]) => projectPhotos(photos, owner);
+      // The registry names the owner of a photo, never the photo itself.
+      const capture = (photos: PlacePhoto[]) => projectPhotos(photos, integrationId);
       const byTags = provider.searchByTags?.bind(provider);
       return {
         id: provider.id,
@@ -305,7 +298,7 @@ async function resolveImageValue(
   // Not a URL
   if (!value.startsWith("http://") && !value.startsWith("https://")) return null;
 
-  // Share pages and Google-hosted previews have no approved acquisition path.
+  // Share pages and Google-hosted previews have no lasting image address.
   const url = URL.parse(value);
   if (
     !url ||

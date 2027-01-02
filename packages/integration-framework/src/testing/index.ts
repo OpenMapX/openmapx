@@ -61,6 +61,7 @@ import type { RoutingProvider } from "../contracts/routing-provider.js";
 import type { SearchSuggestionProvider } from "../contracts/search-suggestion-provider.js";
 import type { ServiceVehicleProvider } from "../contracts/service-vehicle-provider.js";
 import type { StreetLevelProvider } from "../contracts/street-level-imagery-provider.js";
+import type { TidesProvider } from "../contracts/tides-provider.js";
 import type { TransitProvider } from "../contracts/transit-provider.js";
 import type { WeatherProvider } from "../contracts/weather-provider.js";
 import { type IntegrationDataSource, validateDataSource } from "../manifest";
@@ -571,6 +572,7 @@ export interface CapturedRegistrations {
   poiSearch: PoiSearchProvider[];
   searchSuggestions: SearchSuggestionProvider[];
   knowledge: KnowledgeProvider[];
+  tides: TidesProvider[];
   gtfsCatalog: GtfsCatalogProvider[];
   routes: { method: string; path: string; handler: RouteHandler; options?: RouteOptions }[];
   healthChecks: CustomHealthCheckFn[];
@@ -683,6 +685,7 @@ export function createMockIntegrationContext(
     poiSearch: [],
     searchSuggestions: [],
     knowledge: [],
+    tides: [],
     gtfsCatalog: [],
     routes: [],
     healthChecks: [],
@@ -790,6 +793,9 @@ export function createMockIntegrationContext(
     },
     registerKnowledgeProvider: (p) => {
       registered.knowledge.push(p);
+    },
+    registerTidesProvider: (p) => {
+      registered.tides.push(p);
     },
     registerGtfsCatalogProvider: (p) => {
       registered.gtfsCatalog.push(p);

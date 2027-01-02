@@ -489,10 +489,22 @@ export function IntegrationList() {
                 </Stack>
               }
               details={
-                <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
-                  {integration.domains.map((domain) => (
-                    <DomainChip key={domain} domain={domain} />
-                  ))}
+                <Stack>
+                  <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
+                    {integration.domains.map((domain) => (
+                      <DomainChip key={domain} domain={domain} />
+                    ))}
+                  </Stack>
+                  {integration.recipients.length > 0 && (
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                      {integration.recipients.length > 2
+                        ? t("asksMore", {
+                            names: integration.recipients.slice(0, 2).join(", "),
+                            count: integration.recipients.length - 2,
+                          })
+                        : t("asks", { names: integration.recipients.join(", ") })}
+                    </Typography>
+                  )}
                 </Stack>
               }
               meta={

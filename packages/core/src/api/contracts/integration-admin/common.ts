@@ -1,5 +1,6 @@
 import {
   dataSourceOutputSchema,
+  dataSourceSchema,
   integrationManifestSchema,
 } from "@openmapx/extension-contracts/integration";
 import z from "zod/v4";
@@ -100,6 +101,8 @@ export const adminIntegrationSummarySchema = z.strictObject({
   dependencies: z.array(z.string()),
   requires: integrationManifestSchema.shape.requires.unwrap(),
   infrastructure: integrationManifestSchema.shape.infrastructure.unwrap().nullable(),
+  /** The names of the providers it contacts once it is switched on. */
+  recipients: z.array(z.string()),
 });
 export const adminIntegrationResolvedConfigSchema = z.record(
   z.string(),
@@ -109,6 +112,23 @@ export const adminIntegrationDetailSchema = adminIntegrationSummarySchema.extend
   endpointSources: z
     .record(z.string(), z.enum(["service", "operator", "setting", "default"]))
     .optional(),
+  recipientDetails: z.array(
+    z.strictObject({
+      sourceId: z.string(),
+      name: z.string(),
+      url: z.string(),
+      commercialUse: dataSourceSchema.shape.commercialUse,
+      /** Whether the requests can carry what a visitor asks for, or are the same for everyone. */
+      requests: z.enum(["query", "fixed"]),
+      /**
+       * `unconfigured` while a setting this provider needs is missing,
+       * `excluded` while the data use settings leave it out.
+       */
+      state: z.enum(["active", "unconfigured", "excluded"]),
+      /** What it is sent, by language. */
+      dataSent: z.record(z.string(), z.string()),
+    }),
+  ),
   author: integrationManifestSchema.shape.author,
   license: integrationManifestSchema.shape.license,
   documentation: integrationManifestSchema.shape.documentation,

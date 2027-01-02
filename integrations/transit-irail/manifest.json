@@ -10,7 +10,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true,
+        "default": false,
         "description": "Enable iRail transit integration"
       }
     }

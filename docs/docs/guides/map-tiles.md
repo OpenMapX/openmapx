@@ -9,7 +9,7 @@ Choose where browsers get vector tiles and fonts. Keep credits visible for OpenS
 
 | Map                                              | Who receives tile requests                                                                            | What you maintain                             |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| [Online OpenFreeMap](#online-openfreemap)        | OpenFreeMap                                                                                           | Approval and access to the service            |
+| [Online OpenFreeMap](#online-openfreemap)        | OpenFreeMap                                                                                           | Nothing                                       |
 | [Local region](#tileserver-gl-inputs)            | Your instance, with [optional hosted tiles outside the region](#show-a-map-beyond-your-local-extract) | An OpenStreetMap extract and a regional build |
 | [Local worldwide map](#host-a-worldwide-basemap) | Your instance                                                                                         | A planet archive and replacement space        |
 
@@ -18,17 +18,17 @@ Run host commands from the instance directory as its owner. For local maps, star
 ## Online OpenFreeMap
 
 1. Review [OpenFreeMap’s privacy policy](https://openfreemap.org/privacy/). Visitors send their IP address, tile coordinates and font requests to the provider.
-2. In **Admin → Settings → Map**, choose **OpenFreeMap** under **Hosted vector basemap**. Enable **Allow OpenFreeMap online maps** only if authorized to accept the terms. Save and reload.
-3. Zoom in until streets and labels appear. Check the credits. If the map stays blank, check **Local queries only** under **Admin → Settings → Data use**. It blocks these requests even with approval.
+2. In **Admin → Settings → Map**, choose **OpenFreeMap** under **Hosted vector basemap**. Save and reload.
+3. Zoom in until streets and labels appear. Check the credits. If the map stays blank, check **Local queries only** under **Admin → Settings → Data use**. It blocks these requests.
 
-`BASEMAP_PROVIDER=openfreemap` and `BASEMAP_ONLINE_APPROVED=true` in `infra/docker/.env` override Admin. Automatic selection and saved MapTiler preferences cannot enable online vectors. Managed tiles take precedence and use local fonts. If the configuration API fails, the page tries local `/tiles` paths. Restore the API and reload before changing providers.
+`BASEMAP_PROVIDER=openfreemap` in `infra/docker/.env` overrides Admin. Automatic selection and saved MapTiler preferences cannot enable online vectors. Managed tiles take precedence and use local fonts. If the configuration API fails, the page tries local `/tiles` paths. Restore the API and reload before changing providers.
 
 ## Show a map beyond your local extract
 
 By default, the map stays local. If you enable hosted tiles outside coverage, **OpenFreeMap supplies any tile that crosses the boundary**, including its local part. For small extracts, almost every tile may be hosted until you zoom well inside the region. Above zoom 14 the map enlarges zoom 14 tiles from the same source.
 
 1. [Build local tiles](#tileserver-gl-inputs) from a recorded regional download. Remove custom tile overrides. For an older installation, rebuild, run `openmapx data link` and start TileServer GL again.
-2. [Approve OpenFreeMap](#online-openfreemap), enable **Use hosted tiles outside local coverage**, save and reload.
+2. [Choose OpenFreeMap](#online-openfreemap), enable **Use hosted tiles outside local coverage**, save and reload.
 3. Check `/api/map-config` for `fallbackCoverage` and `fallbackRevision`. Move outside the region. The browser requests TileJSON metadata and tiles directly, revealing the viewed area and visitor IP. Look for OpenFreeMap in the credits.
 
 This setting covers the main map, car map and mobile shell. Embedded maps, share previews, minimaps and offline packages stay local. Missing local tiles, worldwide archive outages and gaps in street detail never trigger hosted requests.
@@ -38,7 +38,7 @@ This setting covers the main map, car map and mobile shell. Embedded maps, share
 
 OpenMapX checks the archive opened by TileServer GL against its build record. Allow time for verification. A fresh extract download alone changes nothing. A copied archive without matching evidence, an unavailable service or an unsplit boundary across the antimeridian prevents fallback.
 
-The browser checks the revision before fetching metadata and each group of hosted tiles. Revoking approval or changing archives stops new hosted requests from the old map. Reload after switching regions.
+The browser checks the revision before fetching metadata and each group of hosted tiles. Choosing another provider or changing archives stops new hosted requests from the old map. Reload after switching regions.
 
 </details>
 
@@ -200,8 +200,8 @@ Run `openmapx services start api`. Reload and inspect `/api/map-config` for `ima
 ### Serve MapTiler imagery
 
 1. Verify that your written agreement covers forwarding satellite tiles through this public API, map display with labels, navigation, supported clients and any permitted exports.
-2. In **Admin → Settings → Map**, configure the server key, select **MapTiler** under **Satellite imagery** and confirm **Written approval for the MapTiler satellite proxy**. Save.
-3. [Approve](../administration/integrations-administration.md#data-use-policy) `maptiler-satellite` under **Admin → Settings → Data use → Approved source IDs**. New credentials require fresh approval. **Local queries only** suspends MapTiler.
+2. In **Admin → Settings → Map**, configure the server key and select **MapTiler** under **Satellite imagery**. Save. **Local queries only** suspends MapTiler.
+3. Reload the map, select **Satellite** and check the MapTiler credit.
 
 The key stays on the server. Requests count toward your quota. The proxy uses no shared cache. Update older clients and clear previously cached third-party content from clients and downstream caches before resuming service.
 

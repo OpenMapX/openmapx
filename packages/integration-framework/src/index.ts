@@ -303,6 +303,7 @@ export { assertProviderShape, PROVIDER_SHAPES } from "./contracts/provider-shape
 // build catches this.
 export { RouteTooFarError, RoutingProviderError } from "./contracts/routing-provider";
 export { isPlausibleNlSearch, NL_CONFIDENCE_FLOOR } from "./contracts/search-nlp-provider";
+export type { TidesProvider } from "./contracts/tides-provider";
 export {
   isTransitModeRestriction,
   TransitTripResolutionUnsupportedError,
@@ -465,6 +466,7 @@ export {
   withinZoom,
   wrapSiteResult,
 } from "./site-orchestrator";
+export { asksProvider, sourceConfigured } from "./source-requests";
 export { isStadiaValhalla } from "./stadia";
 // `useIntegrationRegistry` and `IntegrationRegistryContext` live in the
 // `/react` subpath: pulling them into this barrel would force every

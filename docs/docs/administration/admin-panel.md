@@ -19,7 +19,7 @@ Sign in with an [administrator account](./users-and-access.md#the-first-admin) a
 | [Prepare regional data](../install/preparing-data.md) or [check coverage](./coverage-freshness.md)    | **Data**                            |
 | [Choose OpenConditions feeds or enter their credentials](../guides/openconditions.md#check-the-feeds) | **Data → OpenConditions**           |
 | [Choose a provider or set a key](./integrations-administration.md)                                    | **Integrations**                    |
-| [Approve a provider or restrict outgoing queries](./integrations-administration.md#data-use-policy)   | **Settings → Data use**             |
+| [Restrict outgoing queries or sources](./integrations-administration.md#data-use-policy)              | **Settings → Data use**             |
 | [Review third-party code or services](./community-extensions.md)                                      | **Extensions**                      |
 | [Manage an account or revoke a session](./users-and-access.md)                                        | **Users**                           |
 | [Process a request or set retention](./data-subject-requests.md)                                      | **Privacy**                         |

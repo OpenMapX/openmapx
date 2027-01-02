@@ -55,6 +55,7 @@ import { savedRoute } from "./saved";
 import { sharesRoute } from "./shares";
 import { statusRoute } from "./status";
 import { streetLevelRoute } from "./street-level-imagery";
+import { tidesRoute } from "./tides";
 import { tilesRoute } from "./tiles";
 import { timelineRoute } from "./timeline";
 import { trafficRoute } from "./traffic";
@@ -105,6 +106,7 @@ export async function registerCoreRoutes(
   await server.register(placesRoute, { prefix: "/api" });
   await server.register(ambientPlacesRoute, { prefix: "/api" });
   await server.register(neighborhoodsRoute, { prefix: "/api" });
+  await server.register(tidesRoute, { prefix: "/api" });
   await server.register(offlinePackagesRoute, { prefix: "/api" });
 
   await server.register(elevationRoute, { prefix: "/api" });

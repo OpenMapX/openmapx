@@ -105,6 +105,10 @@ export const integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsI
 
 export const integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsMax = 32;
 
+export const integrationsResponseIntegrationsItemDataSourcesItemRequiredConfigKeysItemMin = 1;
+
+export const integrationsResponseIntegrationsItemDataSourcesItemRequiredConfigKeysMin = 1;
+
 export const integrationsResponseIntegrationsItemFilesDigestRegExp = new RegExp("^[a-f0-9]{64}$");
 export const integrationsResponseRevisionRegExp = new RegExp("^[a-f0-9]{64}$");
 
@@ -508,6 +512,17 @@ export const IntegrationsResponse = zod.strictObject({
             cookies: zod.boolean().optional(),
             dpaAvailable: zod.boolean().optional(),
             dpaUrl: zod.string().optional(),
+            requests: zod.enum(["query", "fixed", "none"]).optional(),
+            requiredConfigKeys: zod
+              .array(
+                zod
+                  .string()
+                  .min(
+                    integrationsResponseIntegrationsItemDataSourcesItemRequiredConfigKeysItemMin,
+                  ),
+              )
+              .min(integrationsResponseIntegrationsItemDataSourcesItemRequiredConfigKeysMin)
+              .optional(),
           }),
         )
         .optional(),

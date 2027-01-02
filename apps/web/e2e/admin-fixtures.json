@@ -232,7 +232,8 @@
           "service": "pelias"
         }
       ],
-      "infrastructure": null
+      "infrastructure": null,
+      "recipients": []
     },
     {
       "id": "routing-valhalla",
@@ -259,7 +260,8 @@
           "service": "valhalla"
         }
       ],
-      "infrastructure": null
+      "infrastructure": null,
+      "recipients": ["overpass.ch Valhalla"]
     },
     {
       "id": "routing-graphhopper",
@@ -281,7 +283,8 @@
       },
       "dependencies": [],
       "requires": [],
-      "infrastructure": null
+      "infrastructure": null,
+      "recipients": []
     },
     {
       "id": "transit-motis",
@@ -308,7 +311,8 @@
           "service": "motis"
         }
       ],
-      "infrastructure": null
+      "infrastructure": null,
+      "recipients": ["Transitous"]
     },
     {
       "id": "weather-open-meteo",
@@ -331,7 +335,8 @@
       },
       "dependencies": [],
       "requires": [],
-      "infrastructure": null
+      "infrastructure": null,
+      "recipients": ["Open-Meteo"]
     },
     {
       "id": "photos-mapillary",
@@ -354,7 +359,8 @@
       },
       "dependencies": [],
       "requires": [],
-      "infrastructure": null
+      "infrastructure": null,
+      "recipients": ["Mapillary"]
     },
     {
       "id": "bike-parking",
@@ -374,7 +380,8 @@
       "health": null,
       "dependencies": [],
       "requires": [],
-      "infrastructure": null
+      "infrastructure": null,
+      "recipients": []
     }
   ],
   "/api/admin/integrations/env-vars": {

@@ -1,5 +1,4 @@
 import { fetchWithRedirects } from "@openmapx/core";
-import type { ScopedRequestPurpose } from "@openmapx/core/http/fetchJson";
 import {
   createPinnedFetchTransport,
   resolveFetchConnectionAddresses,
@@ -10,93 +9,34 @@ import type { ResponseOptions } from "@openmapx/integration-framework";
 const DEFAULT_MAX_REDIRECTS = 8;
 
 /** Host-created policy; integration request options cannot expand this list. */
-export interface RequestFacts {
-  method: string;
-  headers?: Headers;
-  hasBody?: boolean;
-  scoped?: boolean;
-  /** Set only by the shared reader of that operation, never by a caller's URL. */
-  purpose?: ScopedRequestPurpose;
-}
-
-export type RemoteFailure = "rejected" | "connection" | "destination" | "response";
-export interface AuthenticatedRemote {
-  origin: string;
-  privateAddresses: readonly string[];
-  lifetime: AbortSignal;
-  credential: () => Promise<string>;
-  report: (failure?: RemoteFailure) => void;
-}
-
 export interface IntegrationHttpPolicy {
-  authenticated?: () => AuthenticatedRemote | undefined;
-  rejectAmbiguousUrls?: boolean;
-  completed?: (url: URL) => void;
   revalidate?: () => Promise<void>;
   configurationError?: string;
   admit?: (url: URL, headers: Headers, signal: AbortSignal) => Promise<void>;
-  allowDestination?: (url: URL, request: RequestFacts) => boolean;
+  allowDestination?: (url: URL) => boolean;
+  /** Origins that may resolve to a private address: engines and addresses the administrator entered. */
   engineOrigins?: readonly string[];
+  /** The ones among them that belong to this instance. */
+  managedOrigins?: readonly string[];
   allowPrivateHosts?: readonly string[];
   authorization?: { origin: string; value: string };
 }
 
 export function createIntegrationHttpTransport(policy: IntegrationHttpPolicy) {
-  const create = (remote?: AuthenticatedRemote) =>
-    createPinnedFetchTransport({
-      // A socket has only an origin. Recheck its addresses, never apply a
-      // request path rule (e.g. /bucket) to the connector's synthetic "/".
-      resolveConnectionAddresses: (origin, signal) =>
-        resolveIntegrationAddresses(origin.toString(), policy, signal, undefined, remote),
-    });
-  const base = create();
-  let active: { lifetime: AbortSignal; pool: ReturnType<typeof create> } | undefined;
-  let disposed = false;
-  return {
-    select(url: string, request: RequestFacts) {
-      if (disposed) {
-        // Reload and shutdown revoke the old generation. Preserve its policy
-        // refusal without recreating a session or resolving the destination.
-        if (policy.allowDestination?.(new URL(url), request) === false)
-          throw new HttpDestinationError();
-        throw new Error("Integration transport disposed");
-      }
-      const remote = policy.authenticated?.();
-      if (!remote) return { transport: base, remote };
-      remote.lifetime.throwIfAborted();
-      if (active?.lifetime === remote.lifetime) return { transport: active.pool, remote };
-      const pool = create(remote);
-      active = { pool, lifetime: remote.lifetime };
-      remote.lifetime.addEventListener(
-        "abort",
-        () => {
-          if (active?.pool === pool) active = undefined;
-          void pool.dispose({ force: true }).catch(() => {});
-        },
-        { once: true },
-      );
-      return { transport: pool, remote };
-    },
-    async dispose(options?: Parameters<typeof base.dispose>[0]) {
-      disposed = true;
-      await Promise.all([base.dispose(options), active?.pool.dispose(options)]);
-    },
-  };
+  return createPinnedFetchTransport({
+    // A socket has only an origin. Recheck its addresses, never apply a
+    // request path rule (e.g. /bucket) to the connector's synthetic "/".
+    resolveConnectionAddresses: (origin, signal) =>
+      resolveIntegrationAddresses(origin.toString(), policy, signal),
+  });
 }
 
 export async function assertIntegrationHttpDestination(
   url: string,
   policy: IntegrationHttpPolicy,
   signal?: AbortSignal,
-  request: RequestFacts = { method: "GET" },
 ) {
-  return resolveIntegrationAddresses(
-    url,
-    policy,
-    signal,
-    (target) => policy.allowDestination?.(target, request) !== false,
-    policy.authenticated?.(),
-  );
+  return resolveIntegrationAddresses(url, policy, signal, policy.allowDestination);
 }
 
 async function resolveIntegrationAddresses(
@@ -104,7 +44,6 @@ async function resolveIntegrationAddresses(
   policy: IntegrationHttpPolicy,
   signal: AbortSignal | undefined,
   allowRequest?: (url: URL) => boolean,
-  remote?: AuthenticatedRemote,
 ) {
   if (policy.configurationError) throw new Error(policy.configurationError);
   const parsed = URL.parse(url);
@@ -116,11 +55,9 @@ async function resolveIntegrationAddresses(
       [...(policy.allowPrivateHosts ?? [])],
       signal,
       policy.engineOrigins,
-      remote,
     );
   } catch (error) {
     signal?.throwIfAborted();
-    remote?.report("destination");
     if (error instanceof HttpDestinationError) throw error;
     throw new HttpDestinationError();
   }
@@ -159,16 +96,9 @@ export async function fetchIntegrationResponse(
   signal: AbortSignal,
   redirect: ResponseOptions["redirect"],
   policy: IntegrationHttpPolicy,
-  pools: ReturnType<typeof createIntegrationHttpTransport>,
+  transport: ReturnType<typeof createIntegrationHttpTransport>,
   beforeDispatch?: ResponseOptions["beforeDispatch"],
 ): Promise<Response> {
-  const request = {
-    method: (init.method ?? "GET").toUpperCase(),
-    headers: new Headers(init.headers),
-    hasBody: init.body != null,
-  };
-  const { transport, remote } = pools.select(url, request);
-  if (remote) signal = AbortSignal.any([signal, remote.lifetime]);
   const explicitRedirect = typeof redirect === "object" ? redirect : undefined;
   if (explicitRedirect && !explicitRedirect.allowedHosts.length) {
     throw new Error("integration HTTP redirect allowlist must not be empty");
@@ -178,7 +108,8 @@ export async function fetchIntegrationResponse(
   const maxRedirects =
     redirect === "error" ? 0 : Math.max(0, explicitRedirect?.maxRedirects ?? DEFAULT_MAX_REDIRECTS);
   let redirects = 0;
-  let previousOrigin = new URL(url).origin;
+  // The address that serves the body, after any redirect.
+  let serving = new URL(url);
   let credentialsRemoved = false;
   let response: Response;
   try {
@@ -190,16 +121,16 @@ export async function fetchIntegrationResponse(
         allowedRedirectHosts: explicitRedirect ? [...explicitRedirect.allowedHosts] : undefined,
         follow203Redirect: explicitRedirect?.follow203,
         validateRedirectUrl(next, previous) {
-          if (remote || redirect === "error" || policy.admit)
-            throw new Error("integration HTTP redirect refused");
+          if (redirect === "error") throw new Error("integration HTTP redirect refused");
           if (++redirects > maxRedirects) {
             throw new Error("integration HTTP redirect limit exceeded");
           }
+          // No server may lead into the instance or its network, not even one at
+          // an address the administrator entered: a third party may run it.
           if (
+            next.origin !== previous.origin &&
             (policy.allowPrivateHosts?.includes(next.hostname) ||
-              policy.engineOrigins?.includes(next.origin)) &&
-            !policy.allowPrivateHosts?.includes(previous.hostname) &&
-            !policy.engineOrigins?.includes(previous.origin)
+              policy.engineOrigins?.includes(next.origin))
           ) {
             throw new HttpDestinationError();
           }
@@ -213,14 +144,13 @@ export async function fetchIntegrationResponse(
           return true;
         },
         resolveConnectionAddresses: (next) =>
-          assertIntegrationHttpDestination(next.toString(), policy, signal, request),
+          assertIntegrationHttpDestination(next.toString(), policy, signal),
         async pinnedFetchImplementation(input, addresses, nextInit) {
           const destination = new URL(input);
-          if (policy.allowDestination?.(destination, request) === false)
-            throw new HttpDestinationError();
+          if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
           const origin = destination.origin;
-          credentialsRemoved ||= origin !== previousOrigin;
-          previousOrigin = origin;
+          credentialsRemoved ||= origin !== serving.origin;
+          serving = destination;
           const headers = new Headers(nextInit.headers);
           const authorization = policy.authorization;
           if (!credentialsRemoved && authorization?.origin === origin) {
@@ -235,62 +165,8 @@ export async function fetchIntegrationResponse(
           await policy.admit?.(destination, headers, signal);
           await beforeDispatch?.(signal);
           signal.throwIfAborted();
-          const finalFacts = {
-            method: (nextInit.method ?? "GET").toUpperCase(),
-            headers,
-            hasBody: nextInit.body != null,
-          };
-          if (policy.allowDestination?.(destination, finalFacts) === false)
-            throw new HttpDestinationError();
-          if (policy.authenticated?.()?.lifetime !== remote?.lifetime)
-            throw new HttpDestinationError();
-          if (!remote) return transport.fetch(input, addresses, { ...nextInit, headers });
-          // Admission and extension callbacks see only the original request.
-          // Recheck after the vault read and never expose proxy error details.
-          let upstream: Response;
-          try {
-            const token = await remote.credential();
-            await policy.revalidate?.();
-            signal.throwIfAborted();
-            if (
-              !token ||
-              destination.origin !== remote.origin ||
-              policy.authenticated?.()?.lifetime !== remote.lifetime ||
-              policy.allowDestination?.(destination, finalFacts) !== true
-            )
-              throw new HttpDestinationError();
-            const outgoing = new Headers(headers);
-            outgoing.set("authorization", `Bearer ${token}`);
-            upstream = await transport.fetch(input, addresses, {
-              ...nextInit,
-              headers: outgoing,
-              signal,
-            });
-          } catch (error) {
-            signal.throwIfAborted();
-            if (error instanceof HttpDestinationError) throw error;
-            remote.report("connection");
-            throw Error("Remote connection failed");
-          }
-          // A missing feature is an ordinary result. Never expose the proxy's
-          // body, headers or status text to the installed integration.
-          if (upstream.status === 404) {
-            await upstream.body?.cancel().catch(() => {});
-            await transport.releaseResponse(upstream, { force: true });
-            return Response.json(null, { status: 404 });
-          }
-          if (
-            !upstream.ok ||
-            upstream.headers.get("content-type")?.toLowerCase().includes("text/html")
-          ) {
-            remote.report(
-              upstream.status === 401 || upstream.status === 403 ? "rejected" : "response",
-            );
-            await upstream.body?.cancel().catch(() => {});
-            await transport.releaseResponse(upstream, { force: true });
-            throw Error("Remote service refused the request");
-          }
-          return upstream;
+          if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
+          return transport.fetch(input, addresses, { ...nextInit, headers });
         },
         releaseResponse: (intermediate, options) =>
           transport.releaseResponse(intermediate, options),
@@ -303,7 +179,7 @@ export async function fetchIntegrationResponse(
     throw error;
   }
 
-  if (policy.allowDestination?.(new URL(url), request) === false) {
+  if (policy.allowDestination?.(serving) === false) {
     await transport.releaseResponse(response, { force: true });
     throw new HttpDestinationError();
   }
@@ -333,8 +209,7 @@ export async function fetchIntegrationResponse(
         try {
           const { done, value } = await reader.read();
           signal.throwIfAborted();
-          if (policy.allowDestination?.(new URL(url), request) === false)
-            throw new HttpDestinationError();
+          if (policy.allowDestination?.(serving) === false) throw new HttpDestinationError();
           if (done) {
             await finish();
             controller.close();

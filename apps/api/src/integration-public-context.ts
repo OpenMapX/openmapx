@@ -40,6 +40,7 @@ const PUBLIC_CONTEXT_MEMBERS: Readonly<Record<keyof IntegrationContext, true>> =
   registerPoiSearchProvider: true,
   registerSearchSuggestionProvider: true,
   registerKnowledgeProvider: true,
+  registerTidesProvider: true,
   registerGtfsCatalogProvider: true,
   registerRoute: true,
   registerHealthCheck: true,

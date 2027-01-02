@@ -4,7 +4,7 @@
   "author": "OpenMapX",
   "license": "MIT",
   "documentation": "https://api-iwls.dfo-mpo.gc.ca/swagger-ui/index.html",
-  "domains": ["knowledge"],
+  "domains": ["knowledge", "tides"],
   "frontend": {
     "mapLayer": false,
     "legend": false
@@ -17,7 +17,7 @@
     "properties": {
       "enabled": {
         "type": "boolean",
-        "default": true
+        "default": false
       }
     }
   },

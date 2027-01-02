@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mangroveGetReviews } from "../client.js";
-import { installMangrovePreview } from "../media.js";
+import { installReviewImageSigner } from "../media.js";
 import { createMangroveProvider } from "../provider.js";
 import type { MangroveWirePayload, MangroveWireReview } from "../types.js";
 
@@ -88,14 +88,14 @@ describe("mangroveProvider place matching", () => {
     const wire = wireReview({ sub: "geo:50.7,6.1?q=Cafe&u=50", images: [image] });
     wire.payload.images = [{ src: "https://files.mangrove.reviews/unverified" }];
     mockedGetReviews.mockResolvedValueOnce({ reviews: [wire] });
-    installMangrovePreview((url) => `${url}#omx=trusted`);
+    installReviewImageSigner((url) => `${url}#omx=trusted`);
     try {
       const reviews = await mangroveProvider.getReviews({ lat: 50.7, lng: 6.1, name: "Cafe" });
       expect(reviews[0]?.images).toEqual([
         { src, label: "Cafe", previewSrc: `${src}#omx=trusted` },
       ]);
     } finally {
-      installMangrovePreview(() => undefined);
+      installReviewImageSigner(() => undefined);
     }
   });
 

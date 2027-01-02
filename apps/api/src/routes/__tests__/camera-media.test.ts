@@ -41,7 +41,6 @@ const snapshot = {
   revision: "one",
   ready: true,
   localOnly: false,
-  approved: new Set(["camera.road", "camera.other"]),
   denied: new Set<string>(),
   enabled: new Set(["catalogue"]),
   blocked: new Set<string>(),

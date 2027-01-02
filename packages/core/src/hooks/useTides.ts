@@ -1,59 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
-import type { TideProvider, TidesPayload, TidesResponse } from "../types/tides";
+import { API_ENDPOINTS } from "../api/endpoints";
+import type { TidesResponse } from "../types/tides";
 
 /**
- * Knowledge integrations that publish a `/tides?lat=&lng=` endpoint returning
- * a `TidesResponse` (or HTTP 204 for "no station in range"). Probed in this
- * order on the client: the first to return data wins, then the lookup short-
- * circuits. National prediction networks first, then IOC observations
- * for global coastal coverage.
- */
-const TIDE_PROVIDERS: ReadonlyArray<{ endpoint: string; provider: TideProvider }> = [
-  {
-    endpoint: "/api/integrations/knowledge-noaa-tides/tides",
-    provider: { integrationId: "knowledge-noaa-tides", sourceId: "noaa-co-ops" },
-  },
-  {
-    endpoint: "/api/integrations/knowledge-tides-canada/tides",
-    provider: { integrationId: "knowledge-tides-canada", sourceId: "dfo-iwls" },
-  },
-  {
-    endpoint: "/api/integrations/knowledge-tides-norway/tides",
-    provider: { integrationId: "knowledge-tides-norway", sourceId: "kartverket-sehavniva" },
-  },
-  {
-    endpoint: "/api/integrations/knowledge-tides-pegelonline/tides",
-    provider: { integrationId: "knowledge-tides-pegelonline", sourceId: "wsv-pegelonline" },
-  },
-  {
-    endpoint: "/api/integrations/knowledge-tides-ioc/tides",
-    provider: { integrationId: "knowledge-tides-ioc", sourceId: "ioc-sealevel" },
-  },
-] as const;
-
-/**
- * Fetch today + tomorrow high/low tide events for the nearest available
- * station across all installed prediction networks (NOAA, Canada, Norway,
- * Pegelonline, IOC). Returns `null` (HTTP 204) when no station from any
- * provider is within range: the calling component should self-hide in that case.
- *
- * Networks are probed in priority order on the client; the first non-204
- * response wins. Stop the sequence when the last consumer leaves.
+ * Tides or water levels at the station nearest to a place, from whichever
+ * enabled integration knows it best. `null` when no station is in reach: the
+ * calling component hides itself then.
  */
 export function useTides(lat: number | null, lng: number | null, enabled = true) {
   return useQuery<TidesResponse | null>({
     queryKey: ["tides", lat, lng],
-    queryFn: async ({ signal }) => {
-      for (const { endpoint, provider } of TIDE_PROVIDERS) {
-        signal.throwIfAborted();
-        const result = await apiClient
-          .getOptional<TidesPayload>(endpoint, { lat: String(lat), lng: String(lng) }, { signal })
-          .catch(() => null);
-        if (result) return { ...result, provider };
-      }
-      return null;
-    },
+    queryFn: ({ signal }) =>
+      apiClient
+        .getOptional<TidesResponse>(
+          API_ENDPOINTS.tides,
+          { lat: String(lat), lng: String(lng) },
+          { signal },
+        )
+        .catch((error: unknown) => {
+          signal.throwIfAborted();
+          // Without an answer the section stays hidden, as it does without a station.
+          if (error instanceof Error) return null;
+          throw error;
+        }),
     enabled: enabled && lat != null && lng != null,
     staleTime: 60 * 60 * 1000,
     refetchInterval: 6 * 60 * 60 * 1000,

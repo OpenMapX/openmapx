@@ -87,7 +87,7 @@ Invalid JSON, schema violations, provider errors, and timeouts all move to the n
 
 ## Privacy and consent
 
-To offer cloud parsing, configure a provider and any required credential, then approve `search-nlp-cloud` in the [provider settings](../administration/integrations-administration.md#ai-assisted-search-disclosure). The server checks the current approval and the configured mode before routing a request.
+To offer cloud parsing, configure a provider and any required credential in the [provider settings](../administration/integrations-administration.md#ai-assisted-search-disclosure). The server checks **Local queries only** and the configured mode before routing a request.
 
 - **`strict`** excludes cloud providers from both parsing and the public list of active processors.
 - **`consent`** (default) requires a signed-in user and an explicit opt-in. The disclosure sets `cloudRequiresSignIn` and anonymous parses report cloud as unavailable.
@@ -184,7 +184,7 @@ The browser applies the returned filter, supported hours constraints, and sort o
 
 | Symptom                                       | Check                                                                                                |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Cloud definition never runs                   | Check the credential, provider order, operator approval, privacy mode and current `cloudScope`.      |
+| Cloud definition never runs                   | Check the credential, provider order, **Local queries only**, privacy mode and current `cloudScope`. |
 | Custom endpoint is rejected                   | Cloud endpoints require HTTPS and processor metadata; local endpoints require a private hostname/IP. |
 | Compatible endpoint rejects `response_format` | Set `supportsStructuredOutputs` to `false`.                                                          |
 | Ollama requests use the wrong path            | Configure the Ollama server root; OpenMapX appends `/v1`.                                            |

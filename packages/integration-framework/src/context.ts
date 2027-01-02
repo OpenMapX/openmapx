@@ -26,6 +26,7 @@ import type { RoutingProvider } from "./contracts/routing-provider.js";
 import type { SearchSuggestionProvider } from "./contracts/search-suggestion-provider.js";
 import type { ServiceVehicleProvider } from "./contracts/service-vehicle-provider.js";
 import type { StreetLevelProvider } from "./contracts/street-level-imagery-provider.js";
+import type { TidesProvider } from "./contracts/tides-provider.js";
 import type { TransitProvider } from "./contracts/transit-provider.js";
 import type { WeatherProvider } from "./contracts/weather-provider.js";
 import type { OpaqueCursorCodec } from "./cursor";
@@ -331,6 +332,15 @@ export interface RouteOptions {
    * declare it accept up to 1 MiB.
    */
   bodyLimit?: number;
+  /**
+   * Let browsers keep the answer for as long as its `Cache-Control` header
+   * says. Only for packaged data and for files addressed by their hash, whose
+   * address does not show what a visitor looked at, or that the web app
+   * requests with `cache: "no-store"`. Every other answer is sent as
+   * `private, no-store`, so that switching an integration off takes effect at
+   * once and no trace of a visitor's map stays in the browser.
+   */
+  browserCache?: boolean;
 }
 
 export interface HealthCheckResult {
@@ -715,6 +725,8 @@ export interface IntegrationContext {
   registerSearchSuggestionProvider(provider: SearchSuggestionProvider): void;
   /** Typed registrar for knowledge providers. Stored under the `knowledge` key. */
   registerKnowledgeProvider(provider: KnowledgeProvider): void;
+  /** Typed registrar for tide and water-level providers. Stored under the `tides` key. */
+  registerTidesProvider(provider: TidesProvider): void;
   /** Typed registrar for GTFS catalog providers. Stored under the `gtfs-catalog` key. */
   registerGtfsCatalogProvider(provider: GtfsCatalogProvider): void;
   registerRoute<Path extends string>(

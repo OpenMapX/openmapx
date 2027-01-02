@@ -2,7 +2,6 @@ import { isComponentId } from "@openmapx/core/component-id";
 import { type PrivacySource, privacySourceSchema } from "@openmapx/core/privacy";
 import { validBackupScheduleTime } from "@openmapx/core/services/backup-schedule";
 import { camelToUpperSnake } from "@openmapx/core/services/config-env-names";
-import { remoteBindingsSchema } from "./remote-service-binding";
 
 /**
  * The registry of system settings. A setting key is dotted lowerCamel
@@ -246,7 +245,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "basemap.provider",
     label: "Hosted Vector Basemap",
     description:
-      "Local tiles take priority. Select OpenFreeMap and approve online access for hosted vectors. Legacy Auto and MapTiler selections do not authorize a hosted map.",
+      "Local tiles take priority. With OpenFreeMap, visitors send their IP address and the area they view to OpenFreeMap for tiles and fonts. Auto and MapTiler show no hosted map. Reload the map after saving.",
     type: "select",
     options: ["auto", "openfreemap", "maptiler"],
     env: true,
@@ -257,7 +256,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "basemap.hostedFallback",
     label: "Use hosted tiles outside local coverage",
     description:
-      "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. OpenFreeMap receives your IP address and the area viewed when online access is approved. Reload after saving.",
+      "The selected provider supplies tiles outside or crossing the local boundary. With a tiny extract, almost all tiles are hosted. Only close-up views well inside use local tiles. OpenFreeMap receives the IP address and the area viewed of every visitor. Reload after saving.",
     type: "boolean",
     default: false,
   },
@@ -265,7 +264,8 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     group: "map",
     key: "maptiler.apiKey",
     label: "MapTiler API Key",
-    description: "Server key for authorized MapTiler use. A key alone does not permit proxying.",
+    description:
+      "Used for satellite imagery when it is set to MapTiler, and by MapTiler geocoding without a key of its own.",
     type: "string",
     secret: true,
     env: true,
@@ -296,41 +296,21 @@ export const SETTING_DEFS: readonly SettingDef[] = [
   },
   {
     group: "map",
-    key: "basemap.onlineApproved",
-    label: "Allow OpenFreeMap online maps",
-    description:
-      "Visitors send their IP address and viewed area to OpenFreeMap for tiles and fonts. Select OpenFreeMap above. Reload the map after saving.",
-    type: "boolean",
-    env: true,
-    default: false,
-  },
-  {
-    group: "map",
     key: "basemap.imagery",
     label: "Satellite imagery",
     description:
-      "Operator imagery requires a configured local archive. MapTiler requires written proxy permission. No automatic substitution.",
+      "Operator imagery requires a configured local archive. MapTiler needs the API key above; this server fetches the tiles for your visitors, so check that your MapTiler plan covers that.",
     type: "select",
     options: ["off", "operator", "maptiler"],
     env: true,
     default: "off",
   },
   {
-    group: "map",
-    key: "maptiler.satelliteProxyApproved",
-    label: "Written approval for the MapTiler satellite proxy",
-    description:
-      "Confirm that your agreement permits server forwarding to your users. Does not grant storage rights.",
-    type: "boolean",
-    env: true,
-    default: false,
-  },
-  {
     group: "policy",
     key: "dataUse.localQueriesOnly",
     label: "Local queries only",
     description:
-      "Block third-party maps, searches, enrichment and fallback. Operator-controlled services may be remote. Data imports, system updates and links are separate. Turning this off resumes approved providers.",
+      "Stop every request to third parties for maps, searches and place details, whatever is switched on. Engines at an address you entered stay in use, even remote ones. Data imports, system updates and links are separate.",
     type: "boolean",
     env: true,
     default: false,
@@ -340,44 +320,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "dataUse.allowNonCommercial",
     label: "Allow non-commercial-only sources",
     description:
-      "Confirm your use qualifies. Only explicitly approved restricted sources can run. Commercial deployments must leave this off.",
+      "On by default. Turn this off for a commercial deployment to leave out sources whose license forbids commercial use, such as Open-Meteo or RainViewer, unless you have an agreement with them.",
     type: "boolean",
     env: true,
-    default: false,
+    default: true,
   },
   {
     group: "policy",
     key: "dataUse.allowGreyArea",
     label: "Allow sources with unclear terms",
     description:
-      "Accept residual uncertainty for selected sources only. This cannot override prohibited uses or missing permissions.",
+      "On by default. Turn this off to leave out sources whose terms are unclear or undocumented. Most of them are public interfaces without published terms.",
     type: "boolean",
     env: true,
-    default: false,
-  },
-  {
-    group: "policy",
-    key: "dataUse.remoteBindings",
-    label: "Remote extension operations",
-    description:
-      "Declare the operations for an installed extension. Save, review the destination, then approve each purpose separately. Updating the extension or its configuration can revoke approval.",
-    type: "object",
-    default: [],
-    validate: (value) => remoteBindingsSchema.safeParse(value).success,
-  },
-  {
-    group: "policy",
-    key: "dataUse.approvedSources",
-    label: "Approved source IDs",
-    description:
-      "Review terms, recipients, quota and attribution before approving each service. Changes to accounts and configurations require a new review. Environment overrides use the review codes below.",
-    type: "string",
-    env: true,
-    default: "",
-    validate: (value) =>
-      typeof value === "string" &&
-      value.length <= 16384 &&
-      (value === "" || value.split(",").every((id) => /^[a-z0-9][a-z0-9._-]*$/i.test(id.trim()))),
+    default: true,
   },
   // Extensions: per-instance administrator choices, so the environment
   // does not set them.

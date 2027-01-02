@@ -110,7 +110,21 @@
     "SafeFetchTextOptions",
     "SafeTextResponse"
   ],
-  "./knowledge": ["KnowledgeContext", "KnowledgeProvider", "KnowledgeResult", "PlaceFact"],
+  "./knowledge": [
+    "KnowledgeContext",
+    "KnowledgeProvider",
+    "KnowledgeResult",
+    "MetObservation",
+    "PlaceFact",
+    "TideCurvePoint",
+    "TideDatum",
+    "TideEvent",
+    "TideHeightSource",
+    "TideResponseStation",
+    "TidesPayload",
+    "TidesProvider",
+    "WaterLevelObservation"
+  ],
   "./media": [
     "BboxPhotoProviderConfig",
     "LandmarkAsset",

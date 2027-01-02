@@ -92,7 +92,12 @@ export function setup(ctx: IntegrationContext): void {
     query: DeliveryQuery,
   ): Promise<{ url: string; linkKind: DeliveryLinkKind; degraded?: boolean }> {
     const fallback = () => provider.build(query, providerConfig);
-    if (provider.resolve && typeof query.lat === "number" && typeof query.lng === "number") {
+    if (
+      ctx.config.onlineLookup === true &&
+      provider.resolve &&
+      typeof query.lat === "number" &&
+      typeof query.lng === "number"
+    ) {
       const cacheKey = `resolve:v2:${provider.id}:${query.countryCode ?? ""}:${query.lat.toFixed(5)}:${query.lng.toFixed(5)}:${resolveConfigTag(provider)}:${query.name.toLowerCase()}`;
       try {
         const cached = await ctx.cache.get<CachedResolution>(cacheKey);
