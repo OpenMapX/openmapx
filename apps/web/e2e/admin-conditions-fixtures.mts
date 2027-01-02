@@ -6,7 +6,8 @@ import * as sample from "../../../packages/core/src/conditions-administration/te
  * instance that waits), `blocked` (a change passes a declared limit),
  * `uncertain` (the answer of an apply is lost and the service still works on
  * it), `troubled` (feeds that wait, a limit that is passed, a denial, past
- * readings that are behind, and a move that leaves a gap), `unreachable` (the
+ * readings that are behind, and a move that leaves a gap), `proxied` (the same
+ * instance, whose review sends credentials to a new server), `unreachable` (the
  * service does not answer), `remote` or `not_installed`.
  */
 export const CONDITIONS_STATES = [
@@ -16,6 +17,7 @@ export const CONDITIONS_STATES = [
   "blocked",
   "uncertain",
   "troubled",
+  "proxied",
   "unreachable",
   "remote",
   "not_installed",
@@ -61,18 +63,18 @@ export function conditionsFixture(
       status: 502,
       body: { error: "The conditions service does not answer", code: "CONDITIONS_UNREACHABLE" },
     };
-  const decisions = [
-    { ...sample.decisions[0], actorName: "Ada Example" },
-    ...sample.decisions.slice(1),
-  ];
-  const trouble = state === "troubled" ? sample.troubled(Date.now()) : undefined;
-  if (/^GET \/feeds\/[a-z0-9-]+\/endpoints$/.test(route))
-    return { body: trouble?.endpoints ?? { endpoints: [], leftOut: [] } };
-  const detail = /^GET \/feeds\/([a-z0-9-]+)$/.exec(route)?.[1];
+  const trouble =
+    state === "troubled" || state === "proxied" ? sample.troubled(Date.now()) : undefined;
+  const decisions = (trouble?.decisions ?? sample.decisions).map((decision) =>
+    decision.actor.startsWith("api:") ? { ...decision, actorName: "Ada Example" } : decision,
+  );
+  const [, detail, endpoints] = /^GET \/feeds\/([a-z0-9-]+)(\/endpoints)?$/.exec(route) ?? [];
+  if (detail && endpoints)
+    return { body: trouble?.endpoints[detail] ?? { endpoints: [], leftOut: [] } };
   if (detail) {
-    const known = sample.feedDetail(detail);
-    const standing = trouble?.status.feeds.find(({ id }) => id === detail);
-    const feed = known && standing ? { ...known, ...trouble?.stands(standing) } : known;
+    const feed = trouble
+      ? trouble.feeds.find(({ id }) => id === detail)
+      : sample.feedDetail(detail);
     return feed
       ? { body: feed }
       : { status: 404, body: { error: "there is no such feed", code: "CONDITIONS_NOT_FOUND" } };
@@ -113,25 +115,29 @@ export function conditionsFixture(
         },
       };
     case "GET /feeds":
-      return {
-        body: sample.manyFeeds(260).map((feed) => {
-          const standing = trouble?.status.feeds.find(({ id }) => id === feed.id);
-          return standing ? { ...feed, ...trouble?.stands(standing) } : feed;
-        }),
-      };
+      return { body: sample.manyFeeds(260, trouble?.feeds) };
     case "GET /configuration":
       return {
         body: {
           format: "openconditions-configuration/1",
           instance: "maps.example.org",
           feeds: { "nl-ndw-flow": { role: "heavy", options: { outputs: ["speeds", "history"] } } },
-          capacity: sample.capacity.limits,
+          capacity: (trouble?.capacity ?? sample.capacity).limits,
         },
       };
     case "GET /costs":
       return { body: { capacity: trouble?.capacity ?? sample.capacity } };
     case "GET /accounts":
-      return { body: [...sample.accounts] };
+      return {
+        body: sample.accounts.map((account) => {
+          if (!trouble) return account;
+          const ours = trouble.feeds.filter(
+            ({ id, selected }) => selected && account.feeds.includes(id),
+          );
+          const selected = ours.map(({ id }) => id);
+          return { ...account, selected, approved: [], waiting: [] };
+        }),
+      };
     case "GET /decisions":
       return { body: decisions };
     case "GET /release/rollback":
@@ -139,7 +145,7 @@ export function conditionsFixture(
         body: { change: { release: { digest: sample.DIGESTS.previous, downgrade: true } } },
       };
     case "POST /preview":
-      if (trouble) return { body: trouble.preview };
+      if (trouble) return { body: state === "proxied" ? trouble.proxied : trouble.preview };
       return {
         body: {
           ...(state === "normal" || state === "blocked" ? sample.releasePreview : sample.preview),

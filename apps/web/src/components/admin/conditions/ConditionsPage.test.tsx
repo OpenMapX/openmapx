@@ -290,7 +290,7 @@ describe("status", () => {
       // Only the limit needs a decision. What passes, and what was decided here, follows it.
       expect(screen.getByLabelText(text.badge)).toBeVisible();
       const [, first, ...others] = waiting.getAllByRole("row");
-      expect(first).toHaveTextContent("fi-fintraffic-flow");
+      expect(first).toHaveTextContent("nl-ndw-flow");
       expect(others).toHaveLength(3);
       for (const said of [text.denied, text.trial, text.interval])
         expect(waiting.getByText(said)).toBeVisible();
@@ -299,7 +299,7 @@ describe("status", () => {
       const words = waiting.getByText(/its last 2 trials ended/);
       expect(words).toHaveAttribute("lang", "en");
       expect(words).not.toBeVisible();
-      const row = within(waiting.getByRole("row", { name: /nl-ndw-flow/ }));
+      const row = within(waiting.getByRole("row", { name: /de-bw-mobidata-parking/ }));
       await user.click(row.getByText(text.details));
       expect(words).toBeVisible();
     },
@@ -524,38 +524,33 @@ describe("feeds", () => {
       "en",
       "Show times",
       [
-        /^Readings may be missing for about 30 min\. What is stored lapses in 8 minutes, and the publisher can be asked again in 38 minutes/,
-        /may not ask the publisher for everything at once\. It can ask for the last part in 38 minutes/,
-        /counts as out of date for 1 hr/,
+        /^Readings may be missing for about 45 min\. What is stored lapses in 12 minutes, and the publisher can be asked again in 57 minutes/,
+        /may not ask the publisher for everything at once\. It can ask for the last part in 57 minutes/,
+        /counts as out of date for 45 min/,
       ],
       /^Places and events/,
-      "With the next poll",
+      "in 38 minutes",
     ],
     [
       "de",
       "Zeiten anzeigen",
       [
-        /^Messwerte können etwa 30 Min\. lang fehlen\. Was gespeichert ist, läuft in 8 Minuten ab, und der Herausgeber kann erst in 38 Minuten/,
-        /nicht alles sofort abrufen\. Den letzten Teil kann er in 38 Minuten anfragen/,
-        /1 Std\. lang als veraltet/,
+        /^Messwerte können etwa 45 Min\. lang fehlen\. Was gespeichert ist, läuft in 12 Minuten ab, und der Herausgeber kann erst in 57 Minuten/,
+        /nicht alles sofort abrufen\. Den letzten Teil kann er in 57 Minuten anfragen/,
+        /45 Min\. lang als veraltet/,
       ],
       /^Orte und Ereignisse/,
-      "Mit dem nächsten Abruf",
+      "in 38 Minuten",
     ],
   ] as const)(
     "says in %s where a change leaves a gap, and gives the times only to who asks",
-    async (locale, times, said, records, nextPoll) => {
+    async (locale, times, said, records, next) => {
       const user = userEvent.setup();
       const { preview } = sample.troubled(Date.now());
-      const feeds = preview.feeds.map((feed) => ({
-        ...feed,
-        id: "nl-ndw-events",
-        interval: { was: 600, now: 7200, gapSec: 3600 },
-      }));
-      replies["POST /preview"] = () => Response.json({ ...preview, feeds });
-      open("?tab=feeds&source=nl-ndw-events", locale);
+      replies["POST /preview"] = () => Response.json(preview);
+      open("?tab=feeds&source=fi-fintraffic-flow", locale);
       await user.click(
-        await screen.findByRole("button", { name: /^(Review and approve|Prüfen und freigeben)$/ }),
+        await screen.findByRole("button", { name: /^(Review change|Änderung prüfen)$/ }),
       );
       const review = within(await screen.findByRole("dialog", { name: /^(Change|.*ändern)/ }));
       for (const text of said) expect(await review.findByText(text)).toBeVisible();
@@ -564,7 +559,7 @@ describe("feeds", () => {
       await user.click(review.getByText(times));
       expect(table).toBeVisible();
       const row = within(within(table).getByRole("row", { name: records }));
-      expect(row.getByText(nextPoll)).toBeVisible();
+      expect(row.getByText((words) => words.startsWith(next))).toBeVisible();
       expect(row.getByText("sites")).toBeVisible();
     },
   );
@@ -773,26 +768,29 @@ describe("one feed and its publisher", () => {
   it("names each address by itself, and the sources left out for their licence", async () => {
     const user = userEvent.setup();
     const { endpoints } = sample.troubled(Date.now());
-    replies["GET /feeds/fi-digitraffic-events/endpoints"] = () => Response.json(endpoints);
+    replies["GET /feeds/fi-digitraffic-events/endpoints"] = () =>
+      Response.json(endpoints["de-bw-mobidata-parking"]);
     const dialog = await openFeed("fi-digitraffic-events");
     await user.click(await dialog.findByText("Publisher addresses: 3, of which 1 is out of date"));
     const table = within(dialog.getByRole("table", { name: "Publisher addresses" }));
-    expect(table.getByRole("row", { name: /^main 2 minutes ago/ })).toHaveTextContent(
-      "With the next poll",
+    expect(table.getByRole("row", { name: /^main 45 minutes ago/ })).toHaveTextContent(
+      /Lapsed 25 minutes ago.*With the next poll/,
     );
-    expect(table.getByRole("row", { name: /^sites/ })).toHaveTextContent(/Lapsed 2 hours ago/);
-    expect(table.getByRole("row", { name: /^changes/ })).toHaveTextContent(
+    expect(table.getByRole("row", { name: /^spots/ })).toHaveTextContent(/in 16 minutes/);
+    expect(table.getByRole("row", { name: /^sources/ })).toHaveTextContent(
       /No deadline of its own/,
     );
 
     expect(dialog.getByText("3 sources are left out because of the licence")).toBeVisible();
     await user.click(dialog.getByText("Show sources and licences"));
     const sources = within(dialog.getByRole("list", { name: "Show sources and licences" }));
-    expect(sources.getByText("stadt-example: Nutzung nur nach Absprache")).toBeVisible();
     expect(
-      sources.getByText("parkhaus-example: not in the publisher’s list of sources"),
+      sources.getByText("toll_collect: Nutzungsbedingungen der Toll Collect GmbH"),
     ).toBeVisible();
-    expect(sources.getByText("laden-example: no licence stated")).toBeVisible();
+    expect(
+      sources.getByText("parkhaus_am_markt: not in the publisher’s list of sources"),
+    ).toBeVisible();
+    expect(sources.getByText("stadt_beispielhausen: no licence stated")).toBeVisible();
   });
 
   it("does without the addresses where the service tells its readers nothing", async () => {
@@ -809,8 +807,8 @@ describe("one feed and its publisher", () => {
     const { status, capacity } = sample.troubled(Date.now());
     replies["GET /status"] = () => Response.json(status);
     replies["GET /costs"] = () => Response.json({ capacity });
-    const dialog = await openFeed("fi-fintraffic-flow", "de");
-    expect(await dialog.findByText(/das sind 2 GB zu viel/)).toBeVisible();
+    const dialog = await openFeed("nl-ndw-flow", "de");
+    expect(await dialog.findByText(/das sind 700 MB zu viel/)).toBeVisible();
     // The general text would only repeat it.
     expect(dialog.queryByText(/Eine Tagesgrenze ist ausgeschöpft/)).toBeNull();
   });
@@ -1827,10 +1825,10 @@ describe("limits, costs and decisions", () => {
     replies["GET /costs"] = () => Response.json({ capacity });
     open("?tab=limits");
     const over = within((await screen.findAllByRole("alert"))[0] as HTMLElement);
-    expect(over.getByText("fi-fintraffic-flow is stopped by a limit")).toBeVisible();
+    expect(over.getByText("nl-ndw-flow is stopped by a limit")).toBeVisible();
     expect(
       over.getByText(
-        "Downloads a day: all feeds together need 7 GB. The limit is 5 GB, so this is 2 GB too much. This feed takes 4 GB of it.",
+        "Downloads a day: all feeds together need 5.7 GB. The limit is 5 GB, so this is 700 MB too much. This feed takes 4.4 GB of it.",
       ),
     ).toBeVisible();
     expect(

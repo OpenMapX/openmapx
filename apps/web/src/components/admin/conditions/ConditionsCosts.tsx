@@ -1,5 +1,6 @@
 import Alert from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
+import Box from "@mui/material/Box";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TableCell from "@mui/material/TableCell";
@@ -11,7 +12,7 @@ import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
-import { InventoryTable } from "../shared/InventoryTable";
+import { IDENTIFIER, InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
 import { ServiceText } from "./ServiceText";
 import { OverLimit, TrialState } from "./TrialState";
@@ -206,7 +207,7 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
             {paged.map((feed) => (
               <TableRow key={feed.id} role="row">
                 <TableCell role="cell">
-                  {feed.id}
+                  <Box sx={IDENTIFIER}>{feed.id}</Box>
                   <TrialState feed={feed} />
                   {feed.large && (
                     <Typography component="div" variant="caption" sx={{ color: "text.secondary" }}>

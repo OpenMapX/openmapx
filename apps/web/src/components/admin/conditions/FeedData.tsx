@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
-import { InventoryTable } from "../shared/InventoryTable";
+import { IDENTIFIER, InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
 import { currencyOf } from "./feedStanding";
 
@@ -87,7 +87,9 @@ export function FeedDataTable({ feeds }: { feeds: readonly Feed[] }) {
       >
         {paged.map((feed) => (
           <TableRow key={feed.id} role="row">
-            <TableCell role="cell">{feed.id}</TableCell>
+            <TableCell role="cell" sx={IDENTIFIER}>
+              {feed.id}
+            </TableCell>
             <TableCell role="cell" data-label={t("data.lastPoll")}>
               <span>
                 {feed.data?.lastOutcome

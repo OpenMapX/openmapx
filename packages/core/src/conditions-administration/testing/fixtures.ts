@@ -104,10 +104,10 @@ export const feeds: readonly FeedView[] = details.map(
   ({ description: _, changes: __, choices: ___, settings: ____, ...view }) => view,
 );
 
-/** The feeds above among as many as a real catalogue lists. */
-export function manyFeeds(count: number): FeedView[] {
+/** The feeds above, or `listed`, among as many as a real catalogue lists. */
+export function manyFeeds(count: number, listed: readonly FeedView[] = feeds): FeedView[] {
   const domains = ["roads", "charging", "fuel", "parking", "hazards", "weather"];
-  const more = Array.from({ length: Math.max(0, count - feeds.length) }, (_, index) => {
+  const more = Array.from({ length: Math.max(0, count - listed.length) }, (_, index) => {
     const country = ["AT", "CH", "ES", "FR", "IT", "SE"][index % 6] ?? "AT";
     const number = String(index + 1).padStart(3, "0");
     return feed(`${country.toLowerCase()}-region${number}-events`, `Regional feed ${number}`, {
@@ -115,7 +115,7 @@ export function manyFeeds(count: number): FeedView[] {
       country,
     });
   });
-  return [...feeds, ...more].sort((a, b) => (a.id < b.id ? -1 : 1));
+  return [...listed, ...more].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 const range = (
@@ -425,11 +425,136 @@ export const blockers: ChangePreview["blockers"] = [
 ];
 
 const MINUTE = 60_000;
+const allowed = (shareAlike = false) => ({
+  rights: {
+    display: true,
+    redistribution: true,
+    derivedRedistribution: true,
+    commercialUse: true,
+    retention: true,
+    attributionRequired: true,
+    changeNotice: false,
+    shareAlike,
+  },
+  permissions: {
+    display: "yes",
+    redistribute: "yes",
+    derive: "yes",
+    retain: "yes",
+    commercial: "yes",
+  },
+  restricted: false,
+  keepsRawFiles: true,
+});
+const PARK_API = "https://api.mobidata-bw.de/park-api/api/public/v3";
+/** Feeds of the troubled instance that the described ones above lack. */
+const germanFeeds: readonly FeedDetail[] = [
+  {
+    ...feed("de-bw-mobidata-parking", "MobiData BW ParkAPI car parking sites", {
+      domain: "parking",
+      product: "parking",
+      operator: "mobidata",
+    }),
+    ...selected("approved"),
+    description: {
+      source: {
+        domain: "parking",
+        operator: "mobidata",
+        product: "parking",
+        format: "parkapi-v3",
+      },
+      terms: {
+        licence: "DL-DE-BY-2.0",
+        licenceUrl: "https://www.govdata.de/dl-de/by-2-0",
+        termsUrl: "https://mobidata-bw.de/dataset/gebuendelte-parkdaten-bw",
+        ...allowed(),
+      },
+      access: { mode: "bulk" },
+      destinations: ["api.mobidata-bw.de"],
+      resources: {
+        main: {
+          use: "data",
+          method: "GET",
+          from: [`${PARK_API}/parking-sites?purpose=CAR`],
+        },
+        sources: { use: "reference data", method: "GET", from: [`${PARK_API}/sources`] },
+        spots: { use: "data", method: "GET", from: [`${PARK_API}/parking-spots`] },
+      },
+      credentials: { names: [] },
+    },
+    choices: {
+      outputs: [],
+      endpoints: [
+        { role: "main", minCadenceSec: 300 },
+        { role: "sources", minCadenceSec: 86_400 },
+        { role: "spots", minCadenceSec: 300 },
+      ],
+      keepsRaw: true,
+    },
+  },
+  {
+    ...feed("de-dwd-alerts", "DWD weather warnings", {
+      domain: "hazards",
+      product: "alerts",
+      operator: "dwd",
+    }),
+    ...selected("approved"),
+  },
+];
+const PROXY = "proxy.example.org";
+/** A feed of the instance's own, which would take an account's credentials to another server. */
+const ownFeed: FeedDetail = {
+  ...feed("de-nw-koeln-events", "Köln via Mobilithek", { accounts: ["mobilithek"], own: true }),
+  ...selected("review_required"),
+  description: {
+    source: { domain: "roads", operator: "koeln", product: "events", format: "datex2" },
+    terms: {
+      licence: "DL-DE-ZERO-2.0",
+      licenceUrl: "https://www.govdata.de/dl-de/zero-2-0",
+      ...allowed(),
+      rights: { ...allowed().rights, attributionRequired: false },
+    },
+    access: { mode: "bulk" },
+    destinations: [PROXY],
+    resources: {
+      main: { use: "data", method: "GET", from: [`https://${PROXY}/koeln/events.xml`] },
+    },
+    credentials: {
+      names: [
+        { name: "mobilithek.cert", optional: false },
+        { name: "mobilithek.key", optional: false },
+      ],
+    },
+  },
+  changes: [{ field: "destinations", was: ["mobilithek.info"], now: [PROXY] }],
+};
+
+type FeedCosts = NonNullable<Costs["capacity"]>["feeds"][number];
+const TOTALS = Object.keys(capacity.totals) as (keyof typeof capacity.totals)[];
+/** What the feeds come to together, worked out as the service does: open at the top while one is. */
+function together(costs: readonly FeedCosts[]): NonNullable<Costs["capacity"]>["totals"] {
+  const total = (name: (typeof TOTALS)[number]) => {
+    const amounts = costs.map((cost) => cost[name]);
+    const parts: Record<string, number> = {};
+    for (const { basis } of amounts) parts[basis] = (parts[basis] ?? 0) + 1;
+    const high = amounts.reduce((sum, amount) => sum + (amount.high ?? Number.NaN), 0);
+    return {
+      low: amounts.reduce((sum, { low }) => sum + low, 0),
+      ...(Number.isNaN(high) ? {} : { high }),
+      parts,
+    };
+  };
+  return Object.fromEntries(TOTALS.map((name) => [name, total(name)])) as Record<
+    (typeof TOTALS)[number],
+    ReturnType<typeof total>
+  >;
+}
+
 /**
- * An instance on which several things went wrong at `now`: a feed whose load
- * could not be measured, one that does not fit a limit, one that waits for its
- * publisher, one that was denied, past readings that are behind, records left
- * out for their licence and a move that leaves a gap.
+ * One instance on which several things went wrong at `now`. A traffic feed is
+ * stopped by the download limit. The load of a parking feed could not be
+ * measured, and it leaves out sources for their licence. The warnings wait for
+ * their area shapes. A feed was denied, and past readings are behind.
  */
 export function troubled(now: number) {
   const at = (minutes: number) => new Date(now + minutes * MINUTE).toISOString();
@@ -440,8 +565,87 @@ export function troubled(now: number) {
     confirmedAt: at(confirmed),
     freshUntil: at(fresh),
   });
+  const decisions: Decision[] = [
+    {
+      id: 14,
+      at: at(-380),
+      actor: "api:test-admin-id",
+      reason: "Our line has a monthly volume",
+      action: "configure",
+      baseRevision: 11,
+      revision: 12,
+      outcome: "committed",
+      review: { change: { capacity: { downloadPerDay: 5e9 } } },
+      result: {},
+    },
+    {
+      id: 13,
+      at: at(-1_510),
+      actor: "cli:operator",
+      reason: "The publisher asked us to stop",
+      action: "deny",
+      baseRevision: 10,
+      revision: 11,
+      outcome: "restricted",
+      review: { ids: ["nl-ndw-events"], uses: ["display", "redistribute"] },
+      result: { denied: ["nl-ndw-events"] },
+    },
+    {
+      id: 12,
+      at: at(-4_320),
+      actor: "api:test-admin-id",
+      reason: "Traffic and parking for the region",
+      action: "configure",
+      baseRevision: 9,
+      revision: 10,
+      outcome: "committed",
+      review: { change: { feeds: { "nl-ndw-flow": {}, "de-bw-mobidata-parking": {} } } },
+      result: {
+        uncertainCost: [
+          "the downloads of nl-ndw-flow are unknown until its trial has measured them",
+        ],
+      },
+    },
+    {
+      id: 11,
+      at: at(-4_335),
+      actor: "api:test-admin-id",
+      reason: "Traffic and parking for the region",
+      action: "configure",
+      baseRevision: 9,
+      outcome: "refused",
+      review: { change: { feeds: { "nl-ndw-flow": {} } } },
+      result: {
+        blockers: [
+          {
+            code: "uncertain_cost",
+            feed: "nl-ndw-flow",
+            message: "the downloads of nl-ndw-flow are unknown until its trial has measured them",
+            remedy: "accept the uncertain costs, or select less",
+          },
+        ],
+      },
+    },
+    {
+      id: 10,
+      at: at(-20_160),
+      actor: "cli:operator",
+      reason: "weekly copy",
+      action: "setup-export",
+      baseRevision: 9,
+      outcome: "committed",
+      review: {},
+      result: {},
+    },
+  ];
   const trouble: InstanceStatus = {
     ...status,
+    setup: { exportedAt: at(-20_160), revision: 9, current: false },
+    trust: {
+      current: true,
+      currentUntil: at(43_200),
+      offered: [{ sequence: 12, digest: DIGESTS.staged }],
+    },
     roles: status.roles.map((role) => ({
       ...role,
       adoptedRevision: 12,
@@ -452,6 +656,7 @@ export function troubled(now: number) {
       { work: "hourly_summaries", since: at(-190) },
       { work: "expired_readings", since: at(-65) },
     ],
+    decisions,
     feeds: [
       {
         ...bulk,
@@ -463,29 +668,40 @@ export function troubled(now: number) {
         ...bulk,
         id: "fi-fintraffic-flow",
         role: "primary",
-        data: held(
-          "budget",
-          `its trial measured 4 GB of downloads a day. With everything else that makes 7 GB, 2 GB more than the limit of 5 GB`,
-          -240,
-          -230,
-        ),
+        data: { lastOutcome: "changed", confirmedAt: at(-3), freshUntil: at(12) },
       },
       {
         ...bulk,
         id: "nl-ndw-flow",
         role: "heavy",
         data: held(
-          "trial",
-          `its last 2 trials ended without a measurement. The next one begins by itself after ${at(24)}`,
-          -45,
-          -35,
+          "budget",
+          "its trial measured 4.4 GB of downloads a day. With everything else that makes 5.7 GB, 700 MB more than the limit of 5 GB. Raise the limit by that much, ask for it less often, keep fewer outputs or pause another feed",
+          -240,
+          -225,
         ),
       },
       {
         ...bulk,
-        id: "at-asfinag-events",
+        id: "de-bw-mobidata-parking",
         role: "primary",
-        data: held("interval", `its endpoint sites may be asked again at ${at(12)}`, -8, 22),
+        data: held(
+          "trial",
+          `its last 2 trials ended without a measurement (main: the publisher did not answer in time). The next one begins by itself after ${at(24)}. To try sooner, pause the feed and resume it`,
+          -45,
+          -25,
+        ),
+      },
+      {
+        ...bulk,
+        id: "de-dwd-alerts",
+        role: "primary",
+        data: held(
+          "interval",
+          `areas: no retained answer available until the next permitted poll, from ${at(12)}`,
+          -8,
+          12,
+        ),
       },
       {
         id: "nl-ndw-events",
@@ -497,45 +713,77 @@ export function troubled(now: number) {
       },
     ],
   };
-  const [known, unknown] = capacity.feeds;
-  const costs: NonNullable<Costs["capacity"]> = {
-    ...capacity,
-    limits: { ...capacity.limits, downloadPerDay: 5e9 },
-    feeds: [
-      ...(known ? [known] : []),
-      ...(unknown
-        ? [
-            {
-              ...unknown,
-              id: "fi-fintraffic-flow",
-              acquires: { what: "source", coverage: ["FI"] },
-              polls: 1,
-              qualification: "over_limit",
-              overLimit: { limit: "downloadPerDay", allowed: 5e9, needs: 7e9, own: 4e9 },
-              downloadPerDay: range(4e9, 4.2e9, "measured"),
-            },
-            {
-              ...unknown,
-              id: "nl-ndw-flow",
-              qualification: "failed",
-              retry: { failures: 2, after: at(24) },
-            },
-          ]
-        : []),
-    ],
-    warnings: [
+  const measured = (
+    id: string,
+    cadenceSec: number,
+    requestsPerDay: number,
+    downloads: readonly [low: number, high: number],
+    more: Partial<FeedCosts> = {},
+  ): FeedCosts => ({
+    ...feedCosts(id, true, cadenceSec, 1),
+    requestsPerDay: range(requestsPerDay, requestsPerDay, "declared"),
+    downloadPerDay: range(...downloads, "measured"),
+    ...more,
+  });
+  const over = { limit: "downloadPerDay", allowed: 5e9, needs: 5.7e9, own: 4.4e9 };
+  /** With the Finnish speeds asked for this often. */
+  const costsOf = (finnishSec: number): NonNullable<Costs["capacity"]> => {
+    const finnish = (3e8 * 300) / finnishSec;
+    const feeds: FeedCosts[] = [
+      measured("fi-digitraffic-events", 120, 720, [1.9e8, 2.5e8]),
+      measured("fi-fintraffic-flow", finnishSec, DAY / finnishSec + 4, [finnish * 0.9, finnish], {
+        large: true,
+        qualification: "qualified",
+        databaseWritesPerDay: range(1.1e9, 1.4e9, "measured"),
+      }),
+      measured("nl-ndw-flow", 300, 576, [4.1e9, 4.4e9], {
+        polls: 1,
+        large: true,
+        qualification: "over_limit",
+        overLimit: over,
+        databaseWritesPerDay: range(6.2e9, 7.4e9, "measured"),
+      }),
       {
-        code: "stopped",
-        limit: "downloadPerDay",
-        feed: "fi-fintraffic-flow",
-        message: "fi-fintraffic-flow stands still: its trial measured 4 GB of downloads a day",
+        ...feedCosts("de-bw-mobidata-parking", false, 300, 1),
+        requestsPerDay: range(577, 577, "declared"),
+        qualification: "failed",
+        retry: { failures: 2, after: at(24) },
+        // The last measurement, under the importer before this one.
+        downloadPerDay: range(6.1e8, undefined, "measured"),
       },
-    ],
+      measured("de-dwd-alerts", 300, 288, [1.1e8, 1.4e8]),
+    ];
+    return {
+      ...capacity,
+      limits: { databaseBytes: 2e11, downloadPerDay: 5e9 },
+      feeds,
+      totals: together(feeds),
+      memory: [
+        { lane: "small", feeds: 2, bytes: 480_247_808 },
+        { lane: "large", feeds: 3, bytes: 1_200_000_000 },
+      ],
+      warnings: [
+        {
+          code: "stopped",
+          limit: "downloadPerDay",
+          feed: "nl-ndw-flow",
+          message: "nl-ndw-flow stands still: its trial measured 4.4 GB of downloads a day",
+        },
+      ],
+    };
   };
+  const costs = costsOf(300);
+  // Its speeds were asked for 3 minutes ago and its stations 22. The process that
+  // takes over has neither answer: it may ask again after the interval, or an hour.
   const move: ChangePreview = {
     ...preview,
-    change: { feeds: { "fi-fintraffic-flow": { role: "heavy", approve: false } } },
+    change: {
+      feeds: {
+        "fi-fintraffic-flow": { role: "heavy", cadence: { main: 3_600 }, approve: false },
+      },
+    },
     differences: [
+      { part: "feed", feed: "fi-fintraffic-flow", setting: "cadence.main", now: 3_600 },
       {
         part: "feed",
         feed: "fi-fintraffic-flow",
@@ -547,58 +795,127 @@ export function troubled(now: number) {
     feeds: [
       {
         id: "fi-fintraffic-flow",
-        actions: ["assign"],
+        actions: ["assign", "reschedule"],
         state: "approved",
         role: "heavy",
+        interval: { was: 300, now: 3_600, gapSec: 2_700 },
         coverage: [
           {
             part: "readings",
             endpoint: "main",
-            until: at(8),
+            until: at(12),
+            expired: false,
+            requestFrom: at(57),
+            gapSec: 2_700,
+          },
+          {
+            part: "records",
+            endpoint: "sites",
+            until: at(708),
             expired: false,
             requestFrom: at(38),
-            gapSec: 1800,
           },
-          { part: "records", endpoint: "sites", until: at(2_880), expired: false },
         ],
         waits: [
-          { endpoint: "main", requestFrom: at(4) },
           { endpoint: "sites", requestFrom: at(38) },
+          { endpoint: "main", requestFrom: at(57) },
         ],
       },
     ],
     preflight: { primary: [], heavy: ["roads/flow"] },
+    capacity: costsOf(3_600),
   };
-  const endpoints: ConditionsFeedEndpoints = {
-    endpoints: [
+  const proxied: ChangePreview = {
+    ...preview,
+    change: { feeds: { "de-nw-koeln-events": {} } },
+    differences: [
       {
-        endpoint: "main",
-        acceptedAt: at(-2),
-        standsUntil: at(18),
-        nextRequestAt: at(-1),
+        part: "feed",
+        feed: "de-nw-koeln-events",
+        setting: "review",
+        was: "r1.0.5d1c0f62a8be47913c20",
+        now: ownFeed.review,
       },
+    ],
+    feeds: [
       {
-        endpoint: "sites",
-        acceptedAt: at(-3_000),
-        standsUntil: at(-120),
-        nextRequestAt: at(12),
+        id: "de-nw-koeln-events",
+        actions: ["approve"],
+        state: "approved",
+        role: "primary",
+        review: ownFeed.review,
+        description: ownFeed.description,
+        changes: ownFeed.changes,
+        sends: [{ account: "mobilithek", hosts: [PROXY], elsewhere: [PROXY] }],
       },
-      { endpoint: "changes" },
     ],
-    leftOut: [
-      { source: "stadt-example", license: "Nutzung nur nach Absprache" },
-      { source: "parkhaus-example", license: "not in the source list" },
-      { source: "laden-example" },
-    ],
+    preflight: { primary: [], heavy: [] },
+    capacity: costs,
   };
-  /** What the catalogue says of a feed that the status lists this way. */
-  const stands = ({ approved, role }: InstanceStatus["feeds"][number]) => ({
-    state: approved ? "approved" : "review_required",
-    selected: true,
-    blocked: undefined,
-    role,
+  const endpoint = (
+    name: string,
+    acceptedAt: number,
+    standsUntil: number | undefined,
+    nextRequestAt: number,
+  ) => ({
+    endpoint: name,
+    acceptedAt: at(acceptedAt),
+    ...(standsUntil === undefined ? {} : { standsUntil: at(standsUntil) }),
+    nextRequestAt: at(nextRequestAt),
   });
-  return { status: trouble, capacity: costs, preview: move, endpoints, stands };
+  const endpoints: Readonly<Record<string, ConditionsFeedEndpoints>> = {
+    "nl-ndw-flow": {
+      endpoints: [endpoint("main", -240, -220, -235), endpoint("sites", -240, -220, -235)],
+      leftOut: [],
+    },
+    "fi-fintraffic-flow": {
+      endpoints: [endpoint("main", -3, 12, 2), endpoint("sites", -22, 708, 338)],
+      leftOut: [],
+    },
+    "de-bw-mobidata-parking": {
+      endpoints: [
+        endpoint("main", -45, -25, -30),
+        endpoint("sources", -130, undefined, 1_310),
+        endpoint("spots", -4, 16, 1),
+      ],
+      leftOut: [
+        { source: "toll_collect", license: "Nutzungsbedingungen der Toll Collect GmbH" },
+        { source: "stadt_beispielhausen" },
+        { source: "parkhaus_am_markt", license: "not in the source list" },
+      ],
+    },
+  };
+  /** The catalogue, with each feed as the status lists it. */
+  const catalogue = (known: readonly FeedDetail[]): FeedDetail[] => {
+    const standing = new Map(trouble.feeds.map((entry) => [entry.id, entry]));
+    return [...known, ...germanFeeds, ownFeed].map((entry) => {
+      const stands = standing.get(entry.id);
+      if (!stands && entry.id !== ownFeed.id)
+        return { ...entry, state: "not_selected", selected: false, blocked: undefined };
+      if (!stands) return entry;
+      const { approved, role } = stands;
+      return {
+        ...entry,
+        state: approved ? "approved" : "review_required",
+        selected: true,
+        blocked: undefined,
+        changes: undefined,
+        role,
+        settings: { paused: false, cadence: {}, options: {}, ...entry.settings, role },
+      };
+    });
+  };
+  return {
+    status: trouble,
+    capacity: costs,
+    /** A move to the other process together with a longer interval. */
+    preview: move,
+    /** An approval that sends credentials to a server no release names. */
+    proxied,
+    endpoints,
+    decisions,
+    feeds: catalogue(details),
+  };
 }
 
 export const accounts: readonly Account[] = [

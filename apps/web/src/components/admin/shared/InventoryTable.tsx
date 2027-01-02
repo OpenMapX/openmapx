@@ -7,6 +7,9 @@ import TableRow from "@mui/material/TableRow";
 import type { ReactNode } from "react";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 
+/** Keeps an identifier on one line while the rows stand side by side. Stacked, it may break. */
+export const IDENTIFIER = { "@container (min-width: 52.01rem)": { whiteSpace: "nowrap" } } as const;
+
 /** Keep the same rows, focus targets and headers when an inventory needs to stack. */
 export function InventoryTable({
   label,

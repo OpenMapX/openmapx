@@ -22,7 +22,7 @@ import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
-import { InventoryTable } from "../shared/InventoryTable";
+import { IDENTIFIER, InventoryTable } from "../shared/InventoryTable";
 import { MetaRow } from "../shared/MetaRow";
 import { useClientPagination } from "../shared/tableHooks";
 import { useConditionsActions } from "./ConditionsActions";
@@ -320,7 +320,9 @@ export function StatusTab({
           >
             {paged.map((feed) => (
               <TableRow key={feed.id} role="row">
-                <TableCell role="cell">{feed.id}</TableCell>
+                <TableCell role="cell" sx={IDENTIFIER}>
+                  {feed.id}
+                </TableCell>
                 <TableCell role="cell" data-label={t("waiting.why")}>
                   <Box>
                     {feed.blocked && <div>{t("state", { state: feed.blocked })}</div>}
