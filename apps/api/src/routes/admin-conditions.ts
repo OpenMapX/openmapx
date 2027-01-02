@@ -22,7 +22,7 @@ import { createAdminRouteRegistrar } from "./admin-contract";
 
 const { ConditionsAdministrationError } = conditions;
 type Failure = InstanceType<typeof ConditionsAdministrationError>;
-type CallOptions = Pick<conditions.ConditionsAdministrationRequestOptions, "target">;
+type CallOptions = { target: conditions.ConditionsAdministrationTarget };
 
 /** A configuration naming every feed is the largest body the service takes. */
 const CHANGE_BYTES = 4 * 1024 * 1024;
@@ -290,6 +290,9 @@ export async function adminConditionsRoute(app: FastifyInstance): Promise<void> 
   register(app, "listConditionsFeeds", (_request, reply) => call(reply, conditions.listFeeds));
   register(app, "getConditionsFeed", (request, reply) =>
     call(reply, (options) => conditions.getFeed(request.params.id, options)),
+  );
+  register(app, "getConditionsFeedEndpoints", (request, reply) =>
+    call(reply, ({ target }) => conditions.getFeedEndpoints(request.params.id, { target })),
   );
   register(app, "getConditionsCosts", (_request, reply) => call(reply, conditions.getCosts));
   register(app, "getConditionsPreset", (request, reply) =>

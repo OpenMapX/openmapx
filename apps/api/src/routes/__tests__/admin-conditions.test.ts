@@ -89,8 +89,10 @@ beforeAll(async () => {
     });
   });
   await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
   target = {
-    baseUrl: `http://127.0.0.1:${(service.address() as AddressInfo).port}`,
+    baseUrl,
+    readerUrl: baseUrl,
     token: TOKEN,
     instanceId: "maps.example.org",
   };
@@ -144,6 +146,7 @@ const REQUESTS: Record<keyof typeof conditionsAdminOperations, InjectOptions> = 
   getConditionsStatus: { method: "GET", url: "/status" },
   listConditionsFeeds: { method: "GET", url: "/feeds" },
   getConditionsFeed: { method: "GET", url: "/feeds/fi-digitraffic-events" },
+  getConditionsFeedEndpoints: { method: "GET", url: "/feeds/fi-digitraffic-events/endpoints" },
   checkConditionsRelease: { method: "POST", url: "/release/check", payload: { reason: "r" } },
   importConditionsRelease: {
     method: "POST",
@@ -258,10 +261,14 @@ describe("who may administer the conditions service", () => {
     if (operation === "getConditionsAdministration") return;
     expect(received.length).toBeGreaterThan(0);
     const [{ request: sent, body } = { request: undefined, body: Buffer.alloc(0) }] = received;
-    expect(sent?.headers).toMatchObject({
-      authorization: `Bearer ${TOKEN}`,
-      "openconditions-instance": "maps.example.org",
-    });
+    // What the service tells every reader is asked without the token.
+    if (operation === "getConditionsFeedEndpoints")
+      expect(sent?.headers).not.toHaveProperty("authorization");
+    else
+      expect(sent?.headers).toMatchObject({
+        authorization: `Bearer ${TOKEN}`,
+        "openconditions-instance": "maps.example.org",
+      });
     for (const header of ["cookie", "origin", "x-forwarded-for", "referer"])
       expect(sent?.headers).not.toHaveProperty(header);
     if (
@@ -386,24 +393,62 @@ describe("changes", () => {
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
-  it("returns independent source deadlines and request timing in the serialized preview", async () => {
-    const interval = {
-      was: 600,
-      now: 3600,
+  it("passes on when each part of a feed lapses, what a move waits for and what stands still", async () => {
+    const timing = {
+      interval: { was: 600, now: 3600 },
       coverage: [
         {
           part: "readings",
+          endpoint: "main",
           until: "2027-01-01T16:30:00Z",
           expired: false,
           requestFrom: "2027-01-01T16:59:50Z",
           gapSec: 1790,
         },
-        { part: "records", until: "2026-12-30T00:00:00Z", expired: true },
-        { part: "offers" },
+        { part: "records", endpoint: "sites", until: "2026-12-30T00:00:00Z", expired: true },
       ],
+      waits: [{ endpoint: "sites", requestFrom: "2027-01-01T17:20:00Z" }],
     };
-    answer = json(200, { ...sample.preview, feeds: [{ ...sample.preview.feeds[0], interval }] });
-    expect((await send(at("previewConditionsChange"))).json().feeds[0].interval).toEqual(interval);
+    answer = json(200, { ...sample.preview, feeds: [{ ...sample.preview.feeds[0], ...timing }] });
+    expect((await send(at("previewConditionsChange"))).json().feeds[0]).toMatchObject(timing);
+
+    const overdue = [{ work: "hourly_summaries", since: "2027-01-01T08:15:00.000Z" }];
+    const denied = { id: "a", role: "primary", approved: false, denied: true, adoption: "none" };
+    answer = json(200, { ...sample.status, overdue, feeds: [denied] });
+    expect((await send(at("getConditionsStatus"))).json()).toMatchObject({
+      overdue,
+      feeds: [denied],
+    });
+
+    const trial = {
+      qualification: "over_limit",
+      retry: { failures: 2, after: "2027-01-01T17:20:00.000Z" },
+      overLimit: { limit: "downloadPerDay", allowed: 5e9, needs: 7e9, own: 4e9 },
+    };
+    const feeds = [{ ...sample.capacity.feeds[0], ...trial }];
+    answer = json(200, { capacity: { ...sample.capacity, feeds } });
+    expect((await send(at("getConditionsCosts"))).json().capacity.feeds).toMatchObject([trial]);
+  });
+
+  it("passes on values a newer service adds, but no outcome it cannot tell", async () => {
+    const status = { ...sample.status, recovery: sample.recovery };
+    const added = sample.newer(status, "InstanceStatus", ["Decision.outcome"]);
+    answer = json(200, added);
+    const response = await send(at("getConditionsStatus"));
+    expect(response.json().feeds).toEqual(added.feeds);
+    expect(response.json().recovery).toEqual(added.recovery);
+
+    answer = json(200, { ...sample.decisions[0], outcome: sample.NEWER });
+    expect((await send(at("applyConditionsChange"))).json()).toMatchObject({
+      code: "CONDITIONS_UNCERTAIN",
+    });
+  });
+
+  it("says that the service cannot be read while it answers no reader", async () => {
+    answer = json(503, { error: "held" });
+    expect((await send(at("getConditionsFeedEndpoints"))).json()).toMatchObject({
+      code: "CONDITIONS_UNREACHABLE",
+    });
   });
 
   it("passes on a stale preview as a conflict and audits nothing", async () => {

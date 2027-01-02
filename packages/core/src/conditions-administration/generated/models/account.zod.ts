@@ -48,13 +48,13 @@ export const Account = zod.object({
         })
         .optional()
         .describe("How the provider gives it out"),
-      purpose: zod.enum(["tls", "token", "request"]),
+      purpose: zod.string(),
       optional: zod.boolean(),
       held: zod.boolean(),
       variable: zod.string().optional(),
     }),
   ),
-  authority: zod.enum(["entered", "deployment", "both", "none"]),
+  authority: zod.string(),
   accessRequired: zod
     .boolean()
     .describe(
@@ -76,7 +76,7 @@ export const Account = zod.object({
   revokedAt: zod.iso.datetime({ offset: true }).regex(accountRevokedAtRegExp).optional(),
   login: zod
     .object({
-      state: zod.enum(["none", "valid", "refused"]),
+      state: zod.string(),
       refreshedAt: zod.iso
         .datetime({ offset: true })
         .regex(accountLoginRefreshedAtRegExp)

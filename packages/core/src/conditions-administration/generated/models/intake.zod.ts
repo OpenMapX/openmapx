@@ -39,7 +39,7 @@ export const Intake = zod.object({
     .optional()
     .describe("Withdrawal in force, independently of staging"),
   stagingFailure: zod
-    .enum(["invalid_content", "storage", "unknown"])
+    .string()
     .optional()
     .describe("Staging failed or its outcome is unknown. The withdrawal stands."),
   publisher: zod.string(),

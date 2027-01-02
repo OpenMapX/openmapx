@@ -12,6 +12,7 @@ import {
   getConditionsAttemptRequest,
   getConditionsCostsRequest,
   getConditionsDecisionRequest,
+  getConditionsFeedEndpointsRequest,
   getConditionsFeedRequest,
   getConditionsPresetRequest,
   getConditionsRollbackRequest,
@@ -380,15 +381,6 @@ export type ListConditionsAccounts200ItemFieldsItemSetup = {
   email?: ListConditionsAccounts200ItemFieldsItemSetupEmail;
 };
 
-export type ListConditionsAccounts200ItemFieldsItemPurpose =
-  (typeof ListConditionsAccounts200ItemFieldsItemPurpose)[keyof typeof ListConditionsAccounts200ItemFieldsItemPurpose];
-
-export const ListConditionsAccounts200ItemFieldsItemPurpose = {
-  tls: "tls",
-  token: "token",
-  request: "request",
-} as const;
-
 export type ListConditionsAccounts200ItemFieldsItem = {
   field: string;
   name: string;
@@ -396,33 +388,14 @@ export type ListConditionsAccounts200ItemFieldsItem = {
   description?: string;
   /** How the provider gives it out */
   setup?: ListConditionsAccounts200ItemFieldsItemSetup;
-  purpose: ListConditionsAccounts200ItemFieldsItemPurpose;
+  purpose: string;
   optional: boolean;
   held: boolean;
   variable?: string;
 };
 
-export type ListConditionsAccounts200ItemAuthority =
-  (typeof ListConditionsAccounts200ItemAuthority)[keyof typeof ListConditionsAccounts200ItemAuthority];
-
-export const ListConditionsAccounts200ItemAuthority = {
-  entered: "entered",
-  deployment: "deployment",
-  both: "both",
-  none: "none",
-} as const;
-
-export type ListConditionsAccounts200ItemLoginState =
-  (typeof ListConditionsAccounts200ItemLoginState)[keyof typeof ListConditionsAccounts200ItemLoginState];
-
-export const ListConditionsAccounts200ItemLoginState = {
-  none: "none",
-  valid: "valid",
-  refused: "refused",
-} as const;
-
 export type ListConditionsAccounts200ItemLogin = {
-  state: ListConditionsAccounts200ItemLoginState;
+  state: string;
   refreshedAt?: string;
   accessExpiresAt?: string;
   error?: string;
@@ -442,7 +415,7 @@ export type ListConditionsAccounts200ItemWaitingItem = {
 export type ListConditionsAccounts200Item = {
   account: string;
   fields: ListConditionsAccounts200ItemFieldsItem[];
-  authority: ListConditionsAccounts200ItemAuthority;
+  authority: string;
   /** Replacing credentials requires a decision on whether the account and permissions remain the same */
   accessRequired: boolean;
   /**
@@ -829,23 +802,7 @@ export type SetConditionsCredentials200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type SetConditionsCredentials200ReviewChangeFeedsRole =
-  (typeof SetConditionsCredentials200ReviewChangeFeedsRole)[keyof typeof SetConditionsCredentials200ReviewChangeFeedsRole];
-
-export const SetConditionsCredentials200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type SetConditionsCredentials200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type SetConditionsCredentials200ReviewChangeFeedsOptionsUsesItem =
-  (typeof SetConditionsCredentials200ReviewChangeFeedsOptionsUsesItem)[keyof typeof SetConditionsCredentials200ReviewChangeFeedsOptionsUsesItem];
-
-export const SetConditionsCredentials200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type SetConditionsCredentials200ReviewChangeFeedsOptions = {
   /**
@@ -860,12 +817,12 @@ export type SetConditionsCredentials200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: SetConditionsCredentials200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type SetConditionsCredentials200ReviewChangeFeeds = {
   [key: string]: {
-    role?: SetConditionsCredentials200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: SetConditionsCredentials200ReviewChangeFeedsCadence;
     options?: SetConditionsCredentials200ReviewChangeFeedsOptions;
@@ -904,14 +861,6 @@ export type SetConditionsCredentials200ReviewChange = {
   capacity?: SetConditionsCredentials200ReviewChangeCapacity;
 };
 
-export type SetConditionsCredentials200ReviewReleaseFromOrigin =
-  (typeof SetConditionsCredentials200ReviewReleaseFromOrigin)[keyof typeof SetConditionsCredentials200ReviewReleaseFromOrigin];
-
-export const SetConditionsCredentials200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type SetConditionsCredentials200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -920,17 +869,9 @@ export type SetConditionsCredentials200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: SetConditionsCredentials200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type SetConditionsCredentials200ReviewReleaseToOrigin =
-  (typeof SetConditionsCredentials200ReviewReleaseToOrigin)[keyof typeof SetConditionsCredentials200ReviewReleaseToOrigin];
-
-export const SetConditionsCredentials200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type SetConditionsCredentials200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -940,19 +881,9 @@ export type SetConditionsCredentials200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: SetConditionsCredentials200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type SetConditionsCredentials200ReviewReleaseKind =
-  (typeof SetConditionsCredentials200ReviewReleaseKind)[keyof typeof SetConditionsCredentials200ReviewReleaseKind];
-
-export const SetConditionsCredentials200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type SetConditionsCredentials200ReviewReleaseCodeItem = {
   family: string;
@@ -975,7 +906,7 @@ export type SetConditionsCredentials200ReviewReleaseTrust = {
 export type SetConditionsCredentials200ReviewRelease = {
   from?: SetConditionsCredentials200ReviewReleaseFrom;
   to: SetConditionsCredentials200ReviewReleaseTo;
-  kind: SetConditionsCredentials200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: SetConditionsCredentials200ReviewReleaseCodeItem[];
   families: string[];
@@ -983,55 +914,10 @@ export type SetConditionsCredentials200ReviewRelease = {
   trust?: SetConditionsCredentials200ReviewReleaseTrust;
 };
 
-export type SetConditionsCredentials200ReviewFeedsItemActionsItem =
-  (typeof SetConditionsCredentials200ReviewFeedsItemActionsItem)[keyof typeof SetConditionsCredentials200ReviewFeedsItemActionsItem];
-
-export const SetConditionsCredentials200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type SetConditionsCredentials200ReviewFeedsItemRole =
-  (typeof SetConditionsCredentials200ReviewFeedsItemRole)[keyof typeof SetConditionsCredentials200ReviewFeedsItemRole];
-
-export const SetConditionsCredentials200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type SetConditionsCredentials200ReviewFeedsItemHeldUsesItem =
-  (typeof SetConditionsCredentials200ReviewFeedsItemHeldUsesItem)[keyof typeof SetConditionsCredentials200ReviewFeedsItemHeldUsesItem];
-
-export const SetConditionsCredentials200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type SetConditionsCredentials200ReviewFeedsItemHeldReason =
-  (typeof SetConditionsCredentials200ReviewFeedsItemHeldReason)[keyof typeof SetConditionsCredentials200ReviewFeedsItemHeldReason];
-
-export const SetConditionsCredentials200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type SetConditionsCredentials200ReviewFeedsItemHeld = {
-  uses: SetConditionsCredentials200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: SetConditionsCredentials200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -1122,35 +1008,19 @@ export type SetConditionsCredentials200ReviewFeedsItemRetained = {
 
 export type SetConditionsCredentials200ReviewFeedsItem = {
   id: string;
-  actions: SetConditionsCredentials200ReviewFeedsItemActionsItem[];
-  role: SetConditionsCredentials200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: SetConditionsCredentials200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: SetConditionsCredentials200ReviewFeedsItemRetained;
 };
 
-export type SetConditionsCredentials200ReviewAccess =
-  (typeof SetConditionsCredentials200ReviewAccess)[keyof typeof SetConditionsCredentials200ReviewAccess];
-
-export const SetConditionsCredentials200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type SetConditionsCredentials200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type SetConditionsCredentials200ReviewOrigin =
-  (typeof SetConditionsCredentials200ReviewOrigin)[keyof typeof SetConditionsCredentials200ReviewOrigin];
-
-export const SetConditionsCredentials200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -1163,7 +1033,7 @@ export type SetConditionsCredentials200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: SetConditionsCredentials200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: SetConditionsCredentials200ReviewWithdrawnItem[];
@@ -1180,7 +1050,7 @@ export type SetConditionsCredentials200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: SetConditionsCredentials200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -1204,18 +1074,6 @@ export type SetConditionsCredentials200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type SetConditionsCredentials200ResultIntakeStagingFailure =
-  (typeof SetConditionsCredentials200ResultIntakeStagingFailure)[keyof typeof SetConditionsCredentials200ResultIntakeStagingFailure];
-
-export const SetConditionsCredentials200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type SetConditionsCredentials200ResultIntakeOfferedItem = {
   /**
@@ -1249,7 +1107,7 @@ export type SetConditionsCredentials200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: SetConditionsCredentials200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: SetConditionsCredentials200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: SetConditionsCredentials200ResultIntakeOfferedItem[];
@@ -1274,14 +1132,6 @@ export type SetConditionsCredentials200ResultRestrictedItem = {
   what: string;
 };
 
-export type SetConditionsCredentials200ResultWaitingItem =
-  (typeof SetConditionsCredentials200ResultWaitingItem)[keyof typeof SetConditionsCredentials200ResultWaitingItem];
-
-export const SetConditionsCredentials200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type SetConditionsCredentials200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -1304,7 +1154,7 @@ export type SetConditionsCredentials200Result = {
   blockers?: SetConditionsCredentials200ResultBlockersItem[];
   restricted?: SetConditionsCredentials200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: SetConditionsCredentials200ResultWaitingItem[];
+  waiting?: string[];
   code?: SetConditionsCredentials200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -2058,23 +1908,7 @@ export type CompleteConditionsLogin200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type CompleteConditionsLogin200ReviewChangeFeedsRole =
-  (typeof CompleteConditionsLogin200ReviewChangeFeedsRole)[keyof typeof CompleteConditionsLogin200ReviewChangeFeedsRole];
-
-export const CompleteConditionsLogin200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type CompleteConditionsLogin200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type CompleteConditionsLogin200ReviewChangeFeedsOptionsUsesItem =
-  (typeof CompleteConditionsLogin200ReviewChangeFeedsOptionsUsesItem)[keyof typeof CompleteConditionsLogin200ReviewChangeFeedsOptionsUsesItem];
-
-export const CompleteConditionsLogin200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type CompleteConditionsLogin200ReviewChangeFeedsOptions = {
   /**
@@ -2089,12 +1923,12 @@ export type CompleteConditionsLogin200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: CompleteConditionsLogin200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type CompleteConditionsLogin200ReviewChangeFeeds = {
   [key: string]: {
-    role?: CompleteConditionsLogin200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: CompleteConditionsLogin200ReviewChangeFeedsCadence;
     options?: CompleteConditionsLogin200ReviewChangeFeedsOptions;
@@ -2133,14 +1967,6 @@ export type CompleteConditionsLogin200ReviewChange = {
   capacity?: CompleteConditionsLogin200ReviewChangeCapacity;
 };
 
-export type CompleteConditionsLogin200ReviewReleaseFromOrigin =
-  (typeof CompleteConditionsLogin200ReviewReleaseFromOrigin)[keyof typeof CompleteConditionsLogin200ReviewReleaseFromOrigin];
-
-export const CompleteConditionsLogin200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type CompleteConditionsLogin200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -2149,17 +1975,9 @@ export type CompleteConditionsLogin200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: CompleteConditionsLogin200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type CompleteConditionsLogin200ReviewReleaseToOrigin =
-  (typeof CompleteConditionsLogin200ReviewReleaseToOrigin)[keyof typeof CompleteConditionsLogin200ReviewReleaseToOrigin];
-
-export const CompleteConditionsLogin200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type CompleteConditionsLogin200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -2169,19 +1987,9 @@ export type CompleteConditionsLogin200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: CompleteConditionsLogin200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type CompleteConditionsLogin200ReviewReleaseKind =
-  (typeof CompleteConditionsLogin200ReviewReleaseKind)[keyof typeof CompleteConditionsLogin200ReviewReleaseKind];
-
-export const CompleteConditionsLogin200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type CompleteConditionsLogin200ReviewReleaseCodeItem = {
   family: string;
@@ -2204,7 +2012,7 @@ export type CompleteConditionsLogin200ReviewReleaseTrust = {
 export type CompleteConditionsLogin200ReviewRelease = {
   from?: CompleteConditionsLogin200ReviewReleaseFrom;
   to: CompleteConditionsLogin200ReviewReleaseTo;
-  kind: CompleteConditionsLogin200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: CompleteConditionsLogin200ReviewReleaseCodeItem[];
   families: string[];
@@ -2212,55 +2020,10 @@ export type CompleteConditionsLogin200ReviewRelease = {
   trust?: CompleteConditionsLogin200ReviewReleaseTrust;
 };
 
-export type CompleteConditionsLogin200ReviewFeedsItemActionsItem =
-  (typeof CompleteConditionsLogin200ReviewFeedsItemActionsItem)[keyof typeof CompleteConditionsLogin200ReviewFeedsItemActionsItem];
-
-export const CompleteConditionsLogin200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type CompleteConditionsLogin200ReviewFeedsItemRole =
-  (typeof CompleteConditionsLogin200ReviewFeedsItemRole)[keyof typeof CompleteConditionsLogin200ReviewFeedsItemRole];
-
-export const CompleteConditionsLogin200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem =
-  (typeof CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem)[keyof typeof CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem];
-
-export const CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type CompleteConditionsLogin200ReviewFeedsItemHeldReason =
-  (typeof CompleteConditionsLogin200ReviewFeedsItemHeldReason)[keyof typeof CompleteConditionsLogin200ReviewFeedsItemHeldReason];
-
-export const CompleteConditionsLogin200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type CompleteConditionsLogin200ReviewFeedsItemHeld = {
-  uses: CompleteConditionsLogin200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: CompleteConditionsLogin200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -2351,35 +2114,19 @@ export type CompleteConditionsLogin200ReviewFeedsItemRetained = {
 
 export type CompleteConditionsLogin200ReviewFeedsItem = {
   id: string;
-  actions: CompleteConditionsLogin200ReviewFeedsItemActionsItem[];
-  role: CompleteConditionsLogin200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: CompleteConditionsLogin200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: CompleteConditionsLogin200ReviewFeedsItemRetained;
 };
 
-export type CompleteConditionsLogin200ReviewAccess =
-  (typeof CompleteConditionsLogin200ReviewAccess)[keyof typeof CompleteConditionsLogin200ReviewAccess];
-
-export const CompleteConditionsLogin200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type CompleteConditionsLogin200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type CompleteConditionsLogin200ReviewOrigin =
-  (typeof CompleteConditionsLogin200ReviewOrigin)[keyof typeof CompleteConditionsLogin200ReviewOrigin];
-
-export const CompleteConditionsLogin200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -2392,7 +2139,7 @@ export type CompleteConditionsLogin200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: CompleteConditionsLogin200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: CompleteConditionsLogin200ReviewWithdrawnItem[];
@@ -2409,7 +2156,7 @@ export type CompleteConditionsLogin200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: CompleteConditionsLogin200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -2433,18 +2180,6 @@ export type CompleteConditionsLogin200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type CompleteConditionsLogin200ResultIntakeStagingFailure =
-  (typeof CompleteConditionsLogin200ResultIntakeStagingFailure)[keyof typeof CompleteConditionsLogin200ResultIntakeStagingFailure];
-
-export const CompleteConditionsLogin200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type CompleteConditionsLogin200ResultIntakeOfferedItem = {
   /**
@@ -2478,7 +2213,7 @@ export type CompleteConditionsLogin200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: CompleteConditionsLogin200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: CompleteConditionsLogin200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: CompleteConditionsLogin200ResultIntakeOfferedItem[];
@@ -2503,14 +2238,6 @@ export type CompleteConditionsLogin200ResultRestrictedItem = {
   what: string;
 };
 
-export type CompleteConditionsLogin200ResultWaitingItem =
-  (typeof CompleteConditionsLogin200ResultWaitingItem)[keyof typeof CompleteConditionsLogin200ResultWaitingItem];
-
-export const CompleteConditionsLogin200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type CompleteConditionsLogin200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -2533,7 +2260,7 @@ export type CompleteConditionsLogin200Result = {
   blockers?: CompleteConditionsLogin200ResultBlockersItem[];
   restricted?: CompleteConditionsLogin200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: CompleteConditionsLogin200ResultWaitingItem[];
+  waiting?: string[];
   code?: CompleteConditionsLogin200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -2976,23 +2703,7 @@ export type ImportConditionsLogin200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type ImportConditionsLogin200ReviewChangeFeedsRole =
-  (typeof ImportConditionsLogin200ReviewChangeFeedsRole)[keyof typeof ImportConditionsLogin200ReviewChangeFeedsRole];
-
-export const ImportConditionsLogin200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ImportConditionsLogin200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type ImportConditionsLogin200ReviewChangeFeedsOptionsUsesItem =
-  (typeof ImportConditionsLogin200ReviewChangeFeedsOptionsUsesItem)[keyof typeof ImportConditionsLogin200ReviewChangeFeedsOptionsUsesItem];
-
-export const ImportConditionsLogin200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type ImportConditionsLogin200ReviewChangeFeedsOptions = {
   /**
@@ -3007,12 +2718,12 @@ export type ImportConditionsLogin200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: ImportConditionsLogin200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type ImportConditionsLogin200ReviewChangeFeeds = {
   [key: string]: {
-    role?: ImportConditionsLogin200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: ImportConditionsLogin200ReviewChangeFeedsCadence;
     options?: ImportConditionsLogin200ReviewChangeFeedsOptions;
@@ -3051,14 +2762,6 @@ export type ImportConditionsLogin200ReviewChange = {
   capacity?: ImportConditionsLogin200ReviewChangeCapacity;
 };
 
-export type ImportConditionsLogin200ReviewReleaseFromOrigin =
-  (typeof ImportConditionsLogin200ReviewReleaseFromOrigin)[keyof typeof ImportConditionsLogin200ReviewReleaseFromOrigin];
-
-export const ImportConditionsLogin200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type ImportConditionsLogin200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -3067,17 +2770,9 @@ export type ImportConditionsLogin200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ImportConditionsLogin200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ImportConditionsLogin200ReviewReleaseToOrigin =
-  (typeof ImportConditionsLogin200ReviewReleaseToOrigin)[keyof typeof ImportConditionsLogin200ReviewReleaseToOrigin];
-
-export const ImportConditionsLogin200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type ImportConditionsLogin200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -3087,19 +2782,9 @@ export type ImportConditionsLogin200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ImportConditionsLogin200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ImportConditionsLogin200ReviewReleaseKind =
-  (typeof ImportConditionsLogin200ReviewReleaseKind)[keyof typeof ImportConditionsLogin200ReviewReleaseKind];
-
-export const ImportConditionsLogin200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type ImportConditionsLogin200ReviewReleaseCodeItem = {
   family: string;
@@ -3122,7 +2807,7 @@ export type ImportConditionsLogin200ReviewReleaseTrust = {
 export type ImportConditionsLogin200ReviewRelease = {
   from?: ImportConditionsLogin200ReviewReleaseFrom;
   to: ImportConditionsLogin200ReviewReleaseTo;
-  kind: ImportConditionsLogin200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: ImportConditionsLogin200ReviewReleaseCodeItem[];
   families: string[];
@@ -3130,55 +2815,10 @@ export type ImportConditionsLogin200ReviewRelease = {
   trust?: ImportConditionsLogin200ReviewReleaseTrust;
 };
 
-export type ImportConditionsLogin200ReviewFeedsItemActionsItem =
-  (typeof ImportConditionsLogin200ReviewFeedsItemActionsItem)[keyof typeof ImportConditionsLogin200ReviewFeedsItemActionsItem];
-
-export const ImportConditionsLogin200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type ImportConditionsLogin200ReviewFeedsItemRole =
-  (typeof ImportConditionsLogin200ReviewFeedsItemRole)[keyof typeof ImportConditionsLogin200ReviewFeedsItemRole];
-
-export const ImportConditionsLogin200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type ImportConditionsLogin200ReviewFeedsItemHeldUsesItem =
-  (typeof ImportConditionsLogin200ReviewFeedsItemHeldUsesItem)[keyof typeof ImportConditionsLogin200ReviewFeedsItemHeldUsesItem];
-
-export const ImportConditionsLogin200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type ImportConditionsLogin200ReviewFeedsItemHeldReason =
-  (typeof ImportConditionsLogin200ReviewFeedsItemHeldReason)[keyof typeof ImportConditionsLogin200ReviewFeedsItemHeldReason];
-
-export const ImportConditionsLogin200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type ImportConditionsLogin200ReviewFeedsItemHeld = {
-  uses: ImportConditionsLogin200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: ImportConditionsLogin200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -3269,35 +2909,19 @@ export type ImportConditionsLogin200ReviewFeedsItemRetained = {
 
 export type ImportConditionsLogin200ReviewFeedsItem = {
   id: string;
-  actions: ImportConditionsLogin200ReviewFeedsItemActionsItem[];
-  role: ImportConditionsLogin200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: ImportConditionsLogin200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: ImportConditionsLogin200ReviewFeedsItemRetained;
 };
 
-export type ImportConditionsLogin200ReviewAccess =
-  (typeof ImportConditionsLogin200ReviewAccess)[keyof typeof ImportConditionsLogin200ReviewAccess];
-
-export const ImportConditionsLogin200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type ImportConditionsLogin200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type ImportConditionsLogin200ReviewOrigin =
-  (typeof ImportConditionsLogin200ReviewOrigin)[keyof typeof ImportConditionsLogin200ReviewOrigin];
-
-export const ImportConditionsLogin200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -3310,7 +2934,7 @@ export type ImportConditionsLogin200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: ImportConditionsLogin200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: ImportConditionsLogin200ReviewWithdrawnItem[];
@@ -3327,7 +2951,7 @@ export type ImportConditionsLogin200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: ImportConditionsLogin200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -3351,18 +2975,6 @@ export type ImportConditionsLogin200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type ImportConditionsLogin200ResultIntakeStagingFailure =
-  (typeof ImportConditionsLogin200ResultIntakeStagingFailure)[keyof typeof ImportConditionsLogin200ResultIntakeStagingFailure];
-
-export const ImportConditionsLogin200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type ImportConditionsLogin200ResultIntakeOfferedItem = {
   /**
@@ -3396,7 +3008,7 @@ export type ImportConditionsLogin200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: ImportConditionsLogin200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: ImportConditionsLogin200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: ImportConditionsLogin200ResultIntakeOfferedItem[];
@@ -3421,14 +3033,6 @@ export type ImportConditionsLogin200ResultRestrictedItem = {
   what: string;
 };
 
-export type ImportConditionsLogin200ResultWaitingItem =
-  (typeof ImportConditionsLogin200ResultWaitingItem)[keyof typeof ImportConditionsLogin200ResultWaitingItem];
-
-export const ImportConditionsLogin200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ImportConditionsLogin200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -3451,7 +3055,7 @@ export type ImportConditionsLogin200Result = {
   blockers?: ImportConditionsLogin200ResultBlockersItem[];
   restricted?: ImportConditionsLogin200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: ImportConditionsLogin200ResultWaitingItem[];
+  waiting?: string[];
   code?: ImportConditionsLogin200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -3865,25 +3469,9 @@ export type RevokeConditionsCredentials200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type RevokeConditionsCredentials200ReviewChangeFeedsRole =
-  (typeof RevokeConditionsCredentials200ReviewChangeFeedsRole)[keyof typeof RevokeConditionsCredentials200ReviewChangeFeedsRole];
-
-export const RevokeConditionsCredentials200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type RevokeConditionsCredentials200ReviewChangeFeedsCadence = {
   [key: string]: number | null;
 };
-
-export type RevokeConditionsCredentials200ReviewChangeFeedsOptionsUsesItem =
-  (typeof RevokeConditionsCredentials200ReviewChangeFeedsOptionsUsesItem)[keyof typeof RevokeConditionsCredentials200ReviewChangeFeedsOptionsUsesItem];
-
-export const RevokeConditionsCredentials200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type RevokeConditionsCredentials200ReviewChangeFeedsOptions = {
   /**
@@ -3898,12 +3486,12 @@ export type RevokeConditionsCredentials200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: RevokeConditionsCredentials200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type RevokeConditionsCredentials200ReviewChangeFeeds = {
   [key: string]: {
-    role?: RevokeConditionsCredentials200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: RevokeConditionsCredentials200ReviewChangeFeedsCadence;
     options?: RevokeConditionsCredentials200ReviewChangeFeedsOptions;
@@ -3942,14 +3530,6 @@ export type RevokeConditionsCredentials200ReviewChange = {
   capacity?: RevokeConditionsCredentials200ReviewChangeCapacity;
 };
 
-export type RevokeConditionsCredentials200ReviewReleaseFromOrigin =
-  (typeof RevokeConditionsCredentials200ReviewReleaseFromOrigin)[keyof typeof RevokeConditionsCredentials200ReviewReleaseFromOrigin];
-
-export const RevokeConditionsCredentials200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type RevokeConditionsCredentials200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -3958,17 +3538,9 @@ export type RevokeConditionsCredentials200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: RevokeConditionsCredentials200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type RevokeConditionsCredentials200ReviewReleaseToOrigin =
-  (typeof RevokeConditionsCredentials200ReviewReleaseToOrigin)[keyof typeof RevokeConditionsCredentials200ReviewReleaseToOrigin];
-
-export const RevokeConditionsCredentials200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type RevokeConditionsCredentials200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -3978,19 +3550,9 @@ export type RevokeConditionsCredentials200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: RevokeConditionsCredentials200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type RevokeConditionsCredentials200ReviewReleaseKind =
-  (typeof RevokeConditionsCredentials200ReviewReleaseKind)[keyof typeof RevokeConditionsCredentials200ReviewReleaseKind];
-
-export const RevokeConditionsCredentials200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type RevokeConditionsCredentials200ReviewReleaseCodeItem = {
   family: string;
@@ -4013,7 +3575,7 @@ export type RevokeConditionsCredentials200ReviewReleaseTrust = {
 export type RevokeConditionsCredentials200ReviewRelease = {
   from?: RevokeConditionsCredentials200ReviewReleaseFrom;
   to: RevokeConditionsCredentials200ReviewReleaseTo;
-  kind: RevokeConditionsCredentials200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: RevokeConditionsCredentials200ReviewReleaseCodeItem[];
   families: string[];
@@ -4021,55 +3583,10 @@ export type RevokeConditionsCredentials200ReviewRelease = {
   trust?: RevokeConditionsCredentials200ReviewReleaseTrust;
 };
 
-export type RevokeConditionsCredentials200ReviewFeedsItemActionsItem =
-  (typeof RevokeConditionsCredentials200ReviewFeedsItemActionsItem)[keyof typeof RevokeConditionsCredentials200ReviewFeedsItemActionsItem];
-
-export const RevokeConditionsCredentials200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type RevokeConditionsCredentials200ReviewFeedsItemRole =
-  (typeof RevokeConditionsCredentials200ReviewFeedsItemRole)[keyof typeof RevokeConditionsCredentials200ReviewFeedsItemRole];
-
-export const RevokeConditionsCredentials200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem =
-  (typeof RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem)[keyof typeof RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem];
-
-export const RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type RevokeConditionsCredentials200ReviewFeedsItemHeldReason =
-  (typeof RevokeConditionsCredentials200ReviewFeedsItemHeldReason)[keyof typeof RevokeConditionsCredentials200ReviewFeedsItemHeldReason];
-
-export const RevokeConditionsCredentials200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type RevokeConditionsCredentials200ReviewFeedsItemHeld = {
-  uses: RevokeConditionsCredentials200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: RevokeConditionsCredentials200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -4160,35 +3677,19 @@ export type RevokeConditionsCredentials200ReviewFeedsItemRetained = {
 
 export type RevokeConditionsCredentials200ReviewFeedsItem = {
   id: string;
-  actions: RevokeConditionsCredentials200ReviewFeedsItemActionsItem[];
-  role: RevokeConditionsCredentials200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: RevokeConditionsCredentials200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: RevokeConditionsCredentials200ReviewFeedsItemRetained;
 };
 
-export type RevokeConditionsCredentials200ReviewAccess =
-  (typeof RevokeConditionsCredentials200ReviewAccess)[keyof typeof RevokeConditionsCredentials200ReviewAccess];
-
-export const RevokeConditionsCredentials200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type RevokeConditionsCredentials200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type RevokeConditionsCredentials200ReviewOrigin =
-  (typeof RevokeConditionsCredentials200ReviewOrigin)[keyof typeof RevokeConditionsCredentials200ReviewOrigin];
-
-export const RevokeConditionsCredentials200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -4201,7 +3702,7 @@ export type RevokeConditionsCredentials200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: RevokeConditionsCredentials200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: RevokeConditionsCredentials200ReviewWithdrawnItem[];
@@ -4218,7 +3719,7 @@ export type RevokeConditionsCredentials200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: RevokeConditionsCredentials200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -4242,18 +3743,6 @@ export type RevokeConditionsCredentials200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type RevokeConditionsCredentials200ResultIntakeStagingFailure =
-  (typeof RevokeConditionsCredentials200ResultIntakeStagingFailure)[keyof typeof RevokeConditionsCredentials200ResultIntakeStagingFailure];
-
-export const RevokeConditionsCredentials200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type RevokeConditionsCredentials200ResultIntakeOfferedItem = {
   /**
@@ -4287,7 +3776,7 @@ export type RevokeConditionsCredentials200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: RevokeConditionsCredentials200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: RevokeConditionsCredentials200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: RevokeConditionsCredentials200ResultIntakeOfferedItem[];
@@ -4312,14 +3801,6 @@ export type RevokeConditionsCredentials200ResultRestrictedItem = {
   what: string;
 };
 
-export type RevokeConditionsCredentials200ResultWaitingItem =
-  (typeof RevokeConditionsCredentials200ResultWaitingItem)[keyof typeof RevokeConditionsCredentials200ResultWaitingItem];
-
-export const RevokeConditionsCredentials200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type RevokeConditionsCredentials200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -4342,7 +3823,7 @@ export type RevokeConditionsCredentials200Result = {
   blockers?: RevokeConditionsCredentials200ResultBlockersItem[];
   restricted?: RevokeConditionsCredentials200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: RevokeConditionsCredentials200ResultWaitingItem[];
+  waiting?: string[];
   code?: RevokeConditionsCredentials200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -4993,23 +4474,7 @@ export type ApplyConditionsChange200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type ApplyConditionsChange200ReviewChangeFeedsRole =
-  (typeof ApplyConditionsChange200ReviewChangeFeedsRole)[keyof typeof ApplyConditionsChange200ReviewChangeFeedsRole];
-
-export const ApplyConditionsChange200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ApplyConditionsChange200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type ApplyConditionsChange200ReviewChangeFeedsOptionsUsesItem =
-  (typeof ApplyConditionsChange200ReviewChangeFeedsOptionsUsesItem)[keyof typeof ApplyConditionsChange200ReviewChangeFeedsOptionsUsesItem];
-
-export const ApplyConditionsChange200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type ApplyConditionsChange200ReviewChangeFeedsOptions = {
   /**
@@ -5024,12 +4489,12 @@ export type ApplyConditionsChange200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: ApplyConditionsChange200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type ApplyConditionsChange200ReviewChangeFeeds = {
   [key: string]: {
-    role?: ApplyConditionsChange200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: ApplyConditionsChange200ReviewChangeFeedsCadence;
     options?: ApplyConditionsChange200ReviewChangeFeedsOptions;
@@ -5068,14 +4533,6 @@ export type ApplyConditionsChange200ReviewChange = {
   capacity?: ApplyConditionsChange200ReviewChangeCapacity;
 };
 
-export type ApplyConditionsChange200ReviewReleaseFromOrigin =
-  (typeof ApplyConditionsChange200ReviewReleaseFromOrigin)[keyof typeof ApplyConditionsChange200ReviewReleaseFromOrigin];
-
-export const ApplyConditionsChange200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type ApplyConditionsChange200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -5084,17 +4541,9 @@ export type ApplyConditionsChange200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ApplyConditionsChange200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ApplyConditionsChange200ReviewReleaseToOrigin =
-  (typeof ApplyConditionsChange200ReviewReleaseToOrigin)[keyof typeof ApplyConditionsChange200ReviewReleaseToOrigin];
-
-export const ApplyConditionsChange200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type ApplyConditionsChange200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -5104,19 +4553,9 @@ export type ApplyConditionsChange200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ApplyConditionsChange200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ApplyConditionsChange200ReviewReleaseKind =
-  (typeof ApplyConditionsChange200ReviewReleaseKind)[keyof typeof ApplyConditionsChange200ReviewReleaseKind];
-
-export const ApplyConditionsChange200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type ApplyConditionsChange200ReviewReleaseCodeItem = {
   family: string;
@@ -5139,7 +4578,7 @@ export type ApplyConditionsChange200ReviewReleaseTrust = {
 export type ApplyConditionsChange200ReviewRelease = {
   from?: ApplyConditionsChange200ReviewReleaseFrom;
   to: ApplyConditionsChange200ReviewReleaseTo;
-  kind: ApplyConditionsChange200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: ApplyConditionsChange200ReviewReleaseCodeItem[];
   families: string[];
@@ -5147,55 +4586,10 @@ export type ApplyConditionsChange200ReviewRelease = {
   trust?: ApplyConditionsChange200ReviewReleaseTrust;
 };
 
-export type ApplyConditionsChange200ReviewFeedsItemActionsItem =
-  (typeof ApplyConditionsChange200ReviewFeedsItemActionsItem)[keyof typeof ApplyConditionsChange200ReviewFeedsItemActionsItem];
-
-export const ApplyConditionsChange200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type ApplyConditionsChange200ReviewFeedsItemRole =
-  (typeof ApplyConditionsChange200ReviewFeedsItemRole)[keyof typeof ApplyConditionsChange200ReviewFeedsItemRole];
-
-export const ApplyConditionsChange200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type ApplyConditionsChange200ReviewFeedsItemHeldUsesItem =
-  (typeof ApplyConditionsChange200ReviewFeedsItemHeldUsesItem)[keyof typeof ApplyConditionsChange200ReviewFeedsItemHeldUsesItem];
-
-export const ApplyConditionsChange200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type ApplyConditionsChange200ReviewFeedsItemHeldReason =
-  (typeof ApplyConditionsChange200ReviewFeedsItemHeldReason)[keyof typeof ApplyConditionsChange200ReviewFeedsItemHeldReason];
-
-export const ApplyConditionsChange200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type ApplyConditionsChange200ReviewFeedsItemHeld = {
-  uses: ApplyConditionsChange200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: ApplyConditionsChange200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -5286,35 +4680,19 @@ export type ApplyConditionsChange200ReviewFeedsItemRetained = {
 
 export type ApplyConditionsChange200ReviewFeedsItem = {
   id: string;
-  actions: ApplyConditionsChange200ReviewFeedsItemActionsItem[];
-  role: ApplyConditionsChange200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: ApplyConditionsChange200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: ApplyConditionsChange200ReviewFeedsItemRetained;
 };
 
-export type ApplyConditionsChange200ReviewAccess =
-  (typeof ApplyConditionsChange200ReviewAccess)[keyof typeof ApplyConditionsChange200ReviewAccess];
-
-export const ApplyConditionsChange200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type ApplyConditionsChange200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type ApplyConditionsChange200ReviewOrigin =
-  (typeof ApplyConditionsChange200ReviewOrigin)[keyof typeof ApplyConditionsChange200ReviewOrigin];
-
-export const ApplyConditionsChange200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -5327,7 +4705,7 @@ export type ApplyConditionsChange200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: ApplyConditionsChange200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: ApplyConditionsChange200ReviewWithdrawnItem[];
@@ -5344,7 +4722,7 @@ export type ApplyConditionsChange200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: ApplyConditionsChange200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -5368,18 +4746,6 @@ export type ApplyConditionsChange200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type ApplyConditionsChange200ResultIntakeStagingFailure =
-  (typeof ApplyConditionsChange200ResultIntakeStagingFailure)[keyof typeof ApplyConditionsChange200ResultIntakeStagingFailure];
-
-export const ApplyConditionsChange200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type ApplyConditionsChange200ResultIntakeOfferedItem = {
   /**
@@ -5413,7 +4779,7 @@ export type ApplyConditionsChange200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: ApplyConditionsChange200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: ApplyConditionsChange200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: ApplyConditionsChange200ResultIntakeOfferedItem[];
@@ -5438,14 +4804,6 @@ export type ApplyConditionsChange200ResultRestrictedItem = {
   what: string;
 };
 
-export type ApplyConditionsChange200ResultWaitingItem =
-  (typeof ApplyConditionsChange200ResultWaitingItem)[keyof typeof ApplyConditionsChange200ResultWaitingItem];
-
-export const ApplyConditionsChange200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ApplyConditionsChange200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -5468,7 +4826,7 @@ export type ApplyConditionsChange200Result = {
   blockers?: ApplyConditionsChange200ResultBlockersItem[];
   restricted?: ApplyConditionsChange200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: ApplyConditionsChange200ResultWaitingItem[];
+  waiting?: string[];
   code?: ApplyConditionsChange200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -5880,25 +5238,9 @@ export type GetConditionsAttempt200DecisionReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type GetConditionsAttempt200DecisionReviewChangeFeedsRole =
-  (typeof GetConditionsAttempt200DecisionReviewChangeFeedsRole)[keyof typeof GetConditionsAttempt200DecisionReviewChangeFeedsRole];
-
-export const GetConditionsAttempt200DecisionReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsAttempt200DecisionReviewChangeFeedsCadence = {
   [key: string]: number | null;
 };
-
-export type GetConditionsAttempt200DecisionReviewChangeFeedsOptionsUsesItem =
-  (typeof GetConditionsAttempt200DecisionReviewChangeFeedsOptionsUsesItem)[keyof typeof GetConditionsAttempt200DecisionReviewChangeFeedsOptionsUsesItem];
-
-export const GetConditionsAttempt200DecisionReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type GetConditionsAttempt200DecisionReviewChangeFeedsOptions = {
   /**
@@ -5913,12 +5255,12 @@ export type GetConditionsAttempt200DecisionReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: GetConditionsAttempt200DecisionReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type GetConditionsAttempt200DecisionReviewChangeFeeds = {
   [key: string]: {
-    role?: GetConditionsAttempt200DecisionReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: GetConditionsAttempt200DecisionReviewChangeFeedsCadence;
     options?: GetConditionsAttempt200DecisionReviewChangeFeedsOptions;
@@ -5957,14 +5299,6 @@ export type GetConditionsAttempt200DecisionReviewChange = {
   capacity?: GetConditionsAttempt200DecisionReviewChangeCapacity;
 };
 
-export type GetConditionsAttempt200DecisionReviewReleaseFromOrigin =
-  (typeof GetConditionsAttempt200DecisionReviewReleaseFromOrigin)[keyof typeof GetConditionsAttempt200DecisionReviewReleaseFromOrigin];
-
-export const GetConditionsAttempt200DecisionReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type GetConditionsAttempt200DecisionReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -5973,17 +5307,9 @@ export type GetConditionsAttempt200DecisionReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: GetConditionsAttempt200DecisionReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type GetConditionsAttempt200DecisionReviewReleaseToOrigin =
-  (typeof GetConditionsAttempt200DecisionReviewReleaseToOrigin)[keyof typeof GetConditionsAttempt200DecisionReviewReleaseToOrigin];
-
-export const GetConditionsAttempt200DecisionReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type GetConditionsAttempt200DecisionReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -5993,19 +5319,9 @@ export type GetConditionsAttempt200DecisionReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: GetConditionsAttempt200DecisionReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type GetConditionsAttempt200DecisionReviewReleaseKind =
-  (typeof GetConditionsAttempt200DecisionReviewReleaseKind)[keyof typeof GetConditionsAttempt200DecisionReviewReleaseKind];
-
-export const GetConditionsAttempt200DecisionReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type GetConditionsAttempt200DecisionReviewReleaseCodeItem = {
   family: string;
@@ -6028,7 +5344,7 @@ export type GetConditionsAttempt200DecisionReviewReleaseTrust = {
 export type GetConditionsAttempt200DecisionReviewRelease = {
   from?: GetConditionsAttempt200DecisionReviewReleaseFrom;
   to: GetConditionsAttempt200DecisionReviewReleaseTo;
-  kind: GetConditionsAttempt200DecisionReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: GetConditionsAttempt200DecisionReviewReleaseCodeItem[];
   families: string[];
@@ -6036,55 +5352,10 @@ export type GetConditionsAttempt200DecisionReviewRelease = {
   trust?: GetConditionsAttempt200DecisionReviewReleaseTrust;
 };
 
-export type GetConditionsAttempt200DecisionReviewFeedsItemActionsItem =
-  (typeof GetConditionsAttempt200DecisionReviewFeedsItemActionsItem)[keyof typeof GetConditionsAttempt200DecisionReviewFeedsItemActionsItem];
-
-export const GetConditionsAttempt200DecisionReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type GetConditionsAttempt200DecisionReviewFeedsItemRole =
-  (typeof GetConditionsAttempt200DecisionReviewFeedsItemRole)[keyof typeof GetConditionsAttempt200DecisionReviewFeedsItemRole];
-
-export const GetConditionsAttempt200DecisionReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem =
-  (typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem)[keyof typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem];
-
-export const GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type GetConditionsAttempt200DecisionReviewFeedsItemHeldReason =
-  (typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldReason)[keyof typeof GetConditionsAttempt200DecisionReviewFeedsItemHeldReason];
-
-export const GetConditionsAttempt200DecisionReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type GetConditionsAttempt200DecisionReviewFeedsItemHeld = {
-  uses: GetConditionsAttempt200DecisionReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: GetConditionsAttempt200DecisionReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -6175,35 +5446,19 @@ export type GetConditionsAttempt200DecisionReviewFeedsItemRetained = {
 
 export type GetConditionsAttempt200DecisionReviewFeedsItem = {
   id: string;
-  actions: GetConditionsAttempt200DecisionReviewFeedsItemActionsItem[];
-  role: GetConditionsAttempt200DecisionReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: GetConditionsAttempt200DecisionReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: GetConditionsAttempt200DecisionReviewFeedsItemRetained;
 };
 
-export type GetConditionsAttempt200DecisionReviewAccess =
-  (typeof GetConditionsAttempt200DecisionReviewAccess)[keyof typeof GetConditionsAttempt200DecisionReviewAccess];
-
-export const GetConditionsAttempt200DecisionReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type GetConditionsAttempt200DecisionReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type GetConditionsAttempt200DecisionReviewOrigin =
-  (typeof GetConditionsAttempt200DecisionReviewOrigin)[keyof typeof GetConditionsAttempt200DecisionReviewOrigin];
-
-export const GetConditionsAttempt200DecisionReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -6216,7 +5471,7 @@ export type GetConditionsAttempt200DecisionReview = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: GetConditionsAttempt200DecisionReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: GetConditionsAttempt200DecisionReviewWithdrawnItem[];
@@ -6233,7 +5488,7 @@ export type GetConditionsAttempt200DecisionReview = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: GetConditionsAttempt200DecisionReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -6257,18 +5512,6 @@ export type GetConditionsAttempt200DecisionResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type GetConditionsAttempt200DecisionResultIntakeStagingFailure =
-  (typeof GetConditionsAttempt200DecisionResultIntakeStagingFailure)[keyof typeof GetConditionsAttempt200DecisionResultIntakeStagingFailure];
-
-export const GetConditionsAttempt200DecisionResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type GetConditionsAttempt200DecisionResultIntakeOfferedItem = {
   /**
@@ -6302,7 +5545,7 @@ export type GetConditionsAttempt200DecisionResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: GetConditionsAttempt200DecisionResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: GetConditionsAttempt200DecisionResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: GetConditionsAttempt200DecisionResultIntakeOfferedItem[];
@@ -6327,14 +5570,6 @@ export type GetConditionsAttempt200DecisionResultRestrictedItem = {
   what: string;
 };
 
-export type GetConditionsAttempt200DecisionResultWaitingItem =
-  (typeof GetConditionsAttempt200DecisionResultWaitingItem)[keyof typeof GetConditionsAttempt200DecisionResultWaitingItem];
-
-export const GetConditionsAttempt200DecisionResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsAttempt200DecisionResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -6357,7 +5592,7 @@ export type GetConditionsAttempt200DecisionResult = {
   blockers?: GetConditionsAttempt200DecisionResultBlockersItem[];
   restricted?: GetConditionsAttempt200DecisionResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: GetConditionsAttempt200DecisionResultWaitingItem[];
+  waiting?: string[];
   code?: GetConditionsAttempt200DecisionResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -6761,23 +5996,7 @@ export type ExportConditionsConfiguration200Release = {
   pinned?: boolean;
 };
 
-export type ExportConditionsConfiguration200FeedsRole =
-  (typeof ExportConditionsConfiguration200FeedsRole)[keyof typeof ExportConditionsConfiguration200FeedsRole];
-
-export const ExportConditionsConfiguration200FeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ExportConditionsConfiguration200FeedsCadence = { [key: string]: number | null };
-
-export type ExportConditionsConfiguration200FeedsOptionsUsesItem =
-  (typeof ExportConditionsConfiguration200FeedsOptionsUsesItem)[keyof typeof ExportConditionsConfiguration200FeedsOptionsUsesItem];
-
-export const ExportConditionsConfiguration200FeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type ExportConditionsConfiguration200FeedsOptions = {
   /**
@@ -6792,12 +6011,12 @@ export type ExportConditionsConfiguration200FeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: ExportConditionsConfiguration200FeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type ExportConditionsConfiguration200Feeds = {
   [key: string]: {
-    role?: ExportConditionsConfiguration200FeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: ExportConditionsConfiguration200FeedsCadence;
     options?: ExportConditionsConfiguration200FeedsOptions;
@@ -7192,27 +6411,6 @@ export type GetConditionsCosts200CapacityFeedsItemAcquires = {
   insideArea?: number;
 };
 
-export type GetConditionsCosts200CapacityFeedsItemLane =
-  (typeof GetConditionsCosts200CapacityFeedsItemLane)[keyof typeof GetConditionsCosts200CapacityFeedsItemLane];
-
-export const GetConditionsCosts200CapacityFeedsItemLane = {
-  small: "small",
-  large: "large",
-  stream: "stream",
-} as const;
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemAgeSecBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemAgeSecBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemAgeSecBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemAgeSecBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
-
 /**
  * A range
  */
@@ -7222,30 +6420,29 @@ export type GetConditionsCosts200CapacityFeedsItemAgeSec = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemAgeSecBasis;
+  basis: string;
 };
 
-export type GetConditionsCosts200CapacityFeedsItemQualification =
-  (typeof GetConditionsCosts200CapacityFeedsItemQualification)[keyof typeof GetConditionsCosts200CapacityFeedsItemQualification];
-
-export const GetConditionsCosts200CapacityFeedsItemQualification = {
-  required: "required",
-  running: "running",
-  failed: "failed",
-  qualified: "qualified",
-} as const;
-
 /**
- * declared by the catalogue, measured by this instance, or known to nobody here
+ * The trials in a row without a measurement, and when the next may begin
  */
-export type GetConditionsCosts200CapacityFeedsItemCpuMsBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemCpuMsBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemCpuMsBasis];
+export type GetConditionsCosts200CapacityFeedsItemRetry = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  failures: number;
+  after?: string;
+};
 
-export const GetConditionsCosts200CapacityFeedsItemCpuMsBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
+export type GetConditionsCosts200CapacityFeedsItemOverLimit = {
+  limit: string;
+  allowed: number;
+  /** Absent where the limit cannot be checked */
+  needs?: number;
+  /** What of it the feed takes */
+  own?: number;
+};
 
 /**
  * A range
@@ -7256,20 +6453,8 @@ export type GetConditionsCosts200CapacityFeedsItemCpuMs = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemCpuMsBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7280,20 +6465,8 @@ export type GetConditionsCosts200CapacityFeedsItemBytesPerOutput = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemBytesPerOutputBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7304,20 +6477,8 @@ export type GetConditionsCosts200CapacityFeedsItemRecoveryBytes = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemRecoveryBytesBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemRecoverySecBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemRecoverySecBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemRecoverySecBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemRecoverySecBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7328,20 +6489,8 @@ export type GetConditionsCosts200CapacityFeedsItemRecoverySec = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemRecoverySecBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemRequestsPerDayBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemRequestsPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemRequestsPerDayBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemRequestsPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7352,20 +6501,8 @@ export type GetConditionsCosts200CapacityFeedsItemRequestsPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemRequestsPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemDownloadPerDayBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemDownloadPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemDownloadPerDayBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemDownloadPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7376,20 +6513,8 @@ export type GetConditionsCosts200CapacityFeedsItemDownloadPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemDownloadPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemDatabaseWritesPerDayBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemDatabaseWritesPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemDatabaseWritesPerDayBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemDatabaseWritesPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7400,20 +6525,8 @@ export type GetConditionsCosts200CapacityFeedsItemDatabaseWritesPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemDatabaseWritesPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemDeviceWritesPerDayBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemDeviceWritesPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemDeviceWritesPerDayBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemDeviceWritesPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7424,20 +6537,8 @@ export type GetConditionsCosts200CapacityFeedsItemDeviceWritesPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemDeviceWritesPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemStoredBytesBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemStoredBytesBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemStoredBytesBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemStoredBytesBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7448,20 +6549,8 @@ export type GetConditionsCosts200CapacityFeedsItemStoredBytes = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemStoredBytesBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7472,20 +6561,8 @@ export type GetConditionsCosts200CapacityFeedsItemCpuMsPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemCpuMsPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7496,20 +6573,8 @@ export type GetConditionsCosts200CapacityFeedsItemPeakMemoryBytes = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemPeakMemoryBytesBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis =
-  (typeof GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis)[keyof typeof GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis];
-
-export const GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -7520,7 +6585,7 @@ export type GetConditionsCosts200CapacityFeedsItemPeerEgressPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: GetConditionsCosts200CapacityFeedsItemPeerEgressPerDayBasis;
+  basis: string;
 };
 
 export type GetConditionsCosts200CapacityFeedsItem = {
@@ -7533,13 +6598,17 @@ export type GetConditionsCosts200CapacityFeedsItem = {
   polls: number;
   budget?: GetConditionsCosts200CapacityFeedsItemBudget;
   acquires: GetConditionsCosts200CapacityFeedsItemAcquires;
-  lane: GetConditionsCosts200CapacityFeedsItemLane;
+  lane: string;
   /** Its answers are large, or each poll writes the readings of a whole network */
   large: boolean;
   /** A range */
   ageSec: GetConditionsCosts200CapacityFeedsItemAgeSec;
   expands: boolean;
-  qualification?: GetConditionsCosts200CapacityFeedsItemQualification;
+  /** The trial that measures a high-volume feed. required: its next poll is one. failed: the last one ended without a measurement and the next begins by itself. over_limit: it was measured, does not fit `overLimit` and polls no more until something changes */
+  qualification?: string;
+  /** The trials in a row without a measurement, and when the next may begin */
+  retry?: GetConditionsCosts200CapacityFeedsItemRetry;
+  overLimit?: GetConditionsCosts200CapacityFeedsItemOverLimit;
   /** A range */
   cpuMs: GetConditionsCosts200CapacityFeedsItemCpuMs;
   /** A range */
@@ -7676,17 +6745,8 @@ export type GetConditionsCosts200CapacityTotals = {
   peerEgressPerDay: GetConditionsCosts200CapacityTotalsPeerEgressPerDay;
 };
 
-export type GetConditionsCosts200CapacityMemoryItemLane =
-  (typeof GetConditionsCosts200CapacityMemoryItemLane)[keyof typeof GetConditionsCosts200CapacityMemoryItemLane];
-
-export const GetConditionsCosts200CapacityMemoryItemLane = {
-  small: "small",
-  large: "large",
-  stream: "stream",
-} as const;
-
 export type GetConditionsCosts200CapacityMemoryItem = {
-  lane: GetConditionsCosts200CapacityMemoryItemLane;
+  lane: string;
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -7764,7 +6824,7 @@ export type GetConditionsCosts200CapacityLimits = {
 };
 
 export type GetConditionsCosts200CapacityWarningsItem = {
-  /** may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared */
+  /** may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared. stopped: `feed` was measured, does not fit `limit` and polls no more until it does */
   code: string;
   limit?: string;
   feed?: string;
@@ -8115,25 +7175,9 @@ export type ListConditionsDecisions200ItemReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type ListConditionsDecisions200ItemReviewChangeFeedsRole =
-  (typeof ListConditionsDecisions200ItemReviewChangeFeedsRole)[keyof typeof ListConditionsDecisions200ItemReviewChangeFeedsRole];
-
-export const ListConditionsDecisions200ItemReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ListConditionsDecisions200ItemReviewChangeFeedsCadence = {
   [key: string]: number | null;
 };
-
-export type ListConditionsDecisions200ItemReviewChangeFeedsOptionsUsesItem =
-  (typeof ListConditionsDecisions200ItemReviewChangeFeedsOptionsUsesItem)[keyof typeof ListConditionsDecisions200ItemReviewChangeFeedsOptionsUsesItem];
-
-export const ListConditionsDecisions200ItemReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type ListConditionsDecisions200ItemReviewChangeFeedsOptions = {
   /**
@@ -8148,12 +7192,12 @@ export type ListConditionsDecisions200ItemReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: ListConditionsDecisions200ItemReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type ListConditionsDecisions200ItemReviewChangeFeeds = {
   [key: string]: {
-    role?: ListConditionsDecisions200ItemReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: ListConditionsDecisions200ItemReviewChangeFeedsCadence;
     options?: ListConditionsDecisions200ItemReviewChangeFeedsOptions;
@@ -8192,14 +7236,6 @@ export type ListConditionsDecisions200ItemReviewChange = {
   capacity?: ListConditionsDecisions200ItemReviewChangeCapacity;
 };
 
-export type ListConditionsDecisions200ItemReviewReleaseFromOrigin =
-  (typeof ListConditionsDecisions200ItemReviewReleaseFromOrigin)[keyof typeof ListConditionsDecisions200ItemReviewReleaseFromOrigin];
-
-export const ListConditionsDecisions200ItemReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type ListConditionsDecisions200ItemReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -8208,17 +7244,9 @@ export type ListConditionsDecisions200ItemReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ListConditionsDecisions200ItemReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ListConditionsDecisions200ItemReviewReleaseToOrigin =
-  (typeof ListConditionsDecisions200ItemReviewReleaseToOrigin)[keyof typeof ListConditionsDecisions200ItemReviewReleaseToOrigin];
-
-export const ListConditionsDecisions200ItemReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type ListConditionsDecisions200ItemReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -8228,19 +7256,9 @@ export type ListConditionsDecisions200ItemReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ListConditionsDecisions200ItemReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ListConditionsDecisions200ItemReviewReleaseKind =
-  (typeof ListConditionsDecisions200ItemReviewReleaseKind)[keyof typeof ListConditionsDecisions200ItemReviewReleaseKind];
-
-export const ListConditionsDecisions200ItemReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type ListConditionsDecisions200ItemReviewReleaseCodeItem = {
   family: string;
@@ -8263,7 +7281,7 @@ export type ListConditionsDecisions200ItemReviewReleaseTrust = {
 export type ListConditionsDecisions200ItemReviewRelease = {
   from?: ListConditionsDecisions200ItemReviewReleaseFrom;
   to: ListConditionsDecisions200ItemReviewReleaseTo;
-  kind: ListConditionsDecisions200ItemReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: ListConditionsDecisions200ItemReviewReleaseCodeItem[];
   families: string[];
@@ -8271,55 +7289,10 @@ export type ListConditionsDecisions200ItemReviewRelease = {
   trust?: ListConditionsDecisions200ItemReviewReleaseTrust;
 };
 
-export type ListConditionsDecisions200ItemReviewFeedsItemActionsItem =
-  (typeof ListConditionsDecisions200ItemReviewFeedsItemActionsItem)[keyof typeof ListConditionsDecisions200ItemReviewFeedsItemActionsItem];
-
-export const ListConditionsDecisions200ItemReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type ListConditionsDecisions200ItemReviewFeedsItemRole =
-  (typeof ListConditionsDecisions200ItemReviewFeedsItemRole)[keyof typeof ListConditionsDecisions200ItemReviewFeedsItemRole];
-
-export const ListConditionsDecisions200ItemReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem =
-  (typeof ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem)[keyof typeof ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem];
-
-export const ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type ListConditionsDecisions200ItemReviewFeedsItemHeldReason =
-  (typeof ListConditionsDecisions200ItemReviewFeedsItemHeldReason)[keyof typeof ListConditionsDecisions200ItemReviewFeedsItemHeldReason];
-
-export const ListConditionsDecisions200ItemReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type ListConditionsDecisions200ItemReviewFeedsItemHeld = {
-  uses: ListConditionsDecisions200ItemReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: ListConditionsDecisions200ItemReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -8410,35 +7383,19 @@ export type ListConditionsDecisions200ItemReviewFeedsItemRetained = {
 
 export type ListConditionsDecisions200ItemReviewFeedsItem = {
   id: string;
-  actions: ListConditionsDecisions200ItemReviewFeedsItemActionsItem[];
-  role: ListConditionsDecisions200ItemReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: ListConditionsDecisions200ItemReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: ListConditionsDecisions200ItemReviewFeedsItemRetained;
 };
 
-export type ListConditionsDecisions200ItemReviewAccess =
-  (typeof ListConditionsDecisions200ItemReviewAccess)[keyof typeof ListConditionsDecisions200ItemReviewAccess];
-
-export const ListConditionsDecisions200ItemReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type ListConditionsDecisions200ItemReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type ListConditionsDecisions200ItemReviewOrigin =
-  (typeof ListConditionsDecisions200ItemReviewOrigin)[keyof typeof ListConditionsDecisions200ItemReviewOrigin];
-
-export const ListConditionsDecisions200ItemReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -8451,7 +7408,7 @@ export type ListConditionsDecisions200ItemReview = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: ListConditionsDecisions200ItemReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: ListConditionsDecisions200ItemReviewWithdrawnItem[];
@@ -8468,7 +7425,7 @@ export type ListConditionsDecisions200ItemReview = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: ListConditionsDecisions200ItemReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -8492,18 +7449,6 @@ export type ListConditionsDecisions200ItemResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type ListConditionsDecisions200ItemResultIntakeStagingFailure =
-  (typeof ListConditionsDecisions200ItemResultIntakeStagingFailure)[keyof typeof ListConditionsDecisions200ItemResultIntakeStagingFailure];
-
-export const ListConditionsDecisions200ItemResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type ListConditionsDecisions200ItemResultIntakeOfferedItem = {
   /**
@@ -8537,7 +7482,7 @@ export type ListConditionsDecisions200ItemResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: ListConditionsDecisions200ItemResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: ListConditionsDecisions200ItemResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: ListConditionsDecisions200ItemResultIntakeOfferedItem[];
@@ -8562,14 +7507,6 @@ export type ListConditionsDecisions200ItemResultRestrictedItem = {
   what: string;
 };
 
-export type ListConditionsDecisions200ItemResultWaitingItem =
-  (typeof ListConditionsDecisions200ItemResultWaitingItem)[keyof typeof ListConditionsDecisions200ItemResultWaitingItem];
-
-export const ListConditionsDecisions200ItemResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ListConditionsDecisions200ItemResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -8592,7 +7529,7 @@ export type ListConditionsDecisions200ItemResult = {
   blockers?: ListConditionsDecisions200ItemResultBlockersItem[];
   restricted?: ListConditionsDecisions200ItemResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: ListConditionsDecisions200ItemResultWaitingItem[];
+  waiting?: string[];
   code?: ListConditionsDecisions200ItemResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -8991,23 +7928,7 @@ export type GetConditionsDecision200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type GetConditionsDecision200ReviewChangeFeedsRole =
-  (typeof GetConditionsDecision200ReviewChangeFeedsRole)[keyof typeof GetConditionsDecision200ReviewChangeFeedsRole];
-
-export const GetConditionsDecision200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsDecision200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type GetConditionsDecision200ReviewChangeFeedsOptionsUsesItem =
-  (typeof GetConditionsDecision200ReviewChangeFeedsOptionsUsesItem)[keyof typeof GetConditionsDecision200ReviewChangeFeedsOptionsUsesItem];
-
-export const GetConditionsDecision200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type GetConditionsDecision200ReviewChangeFeedsOptions = {
   /**
@@ -9022,12 +7943,12 @@ export type GetConditionsDecision200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: GetConditionsDecision200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type GetConditionsDecision200ReviewChangeFeeds = {
   [key: string]: {
-    role?: GetConditionsDecision200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: GetConditionsDecision200ReviewChangeFeedsCadence;
     options?: GetConditionsDecision200ReviewChangeFeedsOptions;
@@ -9066,14 +7987,6 @@ export type GetConditionsDecision200ReviewChange = {
   capacity?: GetConditionsDecision200ReviewChangeCapacity;
 };
 
-export type GetConditionsDecision200ReviewReleaseFromOrigin =
-  (typeof GetConditionsDecision200ReviewReleaseFromOrigin)[keyof typeof GetConditionsDecision200ReviewReleaseFromOrigin];
-
-export const GetConditionsDecision200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type GetConditionsDecision200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -9082,17 +7995,9 @@ export type GetConditionsDecision200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: GetConditionsDecision200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type GetConditionsDecision200ReviewReleaseToOrigin =
-  (typeof GetConditionsDecision200ReviewReleaseToOrigin)[keyof typeof GetConditionsDecision200ReviewReleaseToOrigin];
-
-export const GetConditionsDecision200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type GetConditionsDecision200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -9102,19 +8007,9 @@ export type GetConditionsDecision200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: GetConditionsDecision200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type GetConditionsDecision200ReviewReleaseKind =
-  (typeof GetConditionsDecision200ReviewReleaseKind)[keyof typeof GetConditionsDecision200ReviewReleaseKind];
-
-export const GetConditionsDecision200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type GetConditionsDecision200ReviewReleaseCodeItem = {
   family: string;
@@ -9137,7 +8032,7 @@ export type GetConditionsDecision200ReviewReleaseTrust = {
 export type GetConditionsDecision200ReviewRelease = {
   from?: GetConditionsDecision200ReviewReleaseFrom;
   to: GetConditionsDecision200ReviewReleaseTo;
-  kind: GetConditionsDecision200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: GetConditionsDecision200ReviewReleaseCodeItem[];
   families: string[];
@@ -9145,55 +8040,10 @@ export type GetConditionsDecision200ReviewRelease = {
   trust?: GetConditionsDecision200ReviewReleaseTrust;
 };
 
-export type GetConditionsDecision200ReviewFeedsItemActionsItem =
-  (typeof GetConditionsDecision200ReviewFeedsItemActionsItem)[keyof typeof GetConditionsDecision200ReviewFeedsItemActionsItem];
-
-export const GetConditionsDecision200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type GetConditionsDecision200ReviewFeedsItemRole =
-  (typeof GetConditionsDecision200ReviewFeedsItemRole)[keyof typeof GetConditionsDecision200ReviewFeedsItemRole];
-
-export const GetConditionsDecision200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type GetConditionsDecision200ReviewFeedsItemHeldUsesItem =
-  (typeof GetConditionsDecision200ReviewFeedsItemHeldUsesItem)[keyof typeof GetConditionsDecision200ReviewFeedsItemHeldUsesItem];
-
-export const GetConditionsDecision200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type GetConditionsDecision200ReviewFeedsItemHeldReason =
-  (typeof GetConditionsDecision200ReviewFeedsItemHeldReason)[keyof typeof GetConditionsDecision200ReviewFeedsItemHeldReason];
-
-export const GetConditionsDecision200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type GetConditionsDecision200ReviewFeedsItemHeld = {
-  uses: GetConditionsDecision200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: GetConditionsDecision200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -9284,35 +8134,19 @@ export type GetConditionsDecision200ReviewFeedsItemRetained = {
 
 export type GetConditionsDecision200ReviewFeedsItem = {
   id: string;
-  actions: GetConditionsDecision200ReviewFeedsItemActionsItem[];
-  role: GetConditionsDecision200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: GetConditionsDecision200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: GetConditionsDecision200ReviewFeedsItemRetained;
 };
 
-export type GetConditionsDecision200ReviewAccess =
-  (typeof GetConditionsDecision200ReviewAccess)[keyof typeof GetConditionsDecision200ReviewAccess];
-
-export const GetConditionsDecision200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type GetConditionsDecision200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type GetConditionsDecision200ReviewOrigin =
-  (typeof GetConditionsDecision200ReviewOrigin)[keyof typeof GetConditionsDecision200ReviewOrigin];
-
-export const GetConditionsDecision200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -9325,7 +8159,7 @@ export type GetConditionsDecision200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: GetConditionsDecision200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: GetConditionsDecision200ReviewWithdrawnItem[];
@@ -9342,7 +8176,7 @@ export type GetConditionsDecision200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: GetConditionsDecision200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -9366,18 +8200,6 @@ export type GetConditionsDecision200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type GetConditionsDecision200ResultIntakeStagingFailure =
-  (typeof GetConditionsDecision200ResultIntakeStagingFailure)[keyof typeof GetConditionsDecision200ResultIntakeStagingFailure];
-
-export const GetConditionsDecision200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type GetConditionsDecision200ResultIntakeOfferedItem = {
   /**
@@ -9411,7 +8233,7 @@ export type GetConditionsDecision200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: GetConditionsDecision200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: GetConditionsDecision200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: GetConditionsDecision200ResultIntakeOfferedItem[];
@@ -9436,14 +8258,6 @@ export type GetConditionsDecision200ResultRestrictedItem = {
   what: string;
 };
 
-export type GetConditionsDecision200ResultWaitingItem =
-  (typeof GetConditionsDecision200ResultWaitingItem)[keyof typeof GetConditionsDecision200ResultWaitingItem];
-
-export const GetConditionsDecision200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsDecision200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -9466,7 +8280,7 @@ export type GetConditionsDecision200Result = {
   blockers?: GetConditionsDecision200ResultBlockersItem[];
   restricted?: GetConditionsDecision200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: GetConditionsDecision200ResultWaitingItem[];
+  waiting?: string[];
   code?: GetConditionsDecision200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -10190,85 +9004,16 @@ export type DenyConditionsFeeds503 = {
   statusCode?: number;
 };
 
-export type ListConditionsFeeds200ItemState =
-  (typeof ListConditionsFeeds200ItemState)[keyof typeof ListConditionsFeeds200ItemState];
-
-export const ListConditionsFeeds200ItemState = {
-  approved: "approved",
-  paused: "paused",
-  withdrawn: "withdrawn",
-  recovering: "recovering",
-  unused: "unused",
-  received: "received",
-  review_required: "review_required",
-  not_selected: "not_selected",
-  disabled: "disabled",
-  unavailable: "unavailable",
-  unknown: "unknown",
-} as const;
-
-export type ListConditionsFeeds200ItemRole =
-  (typeof ListConditionsFeeds200ItemRole)[keyof typeof ListConditionsFeeds200ItemRole];
-
-export const ListConditionsFeeds200ItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type ListConditionsFeeds200ItemBlocked =
-  (typeof ListConditionsFeeds200ItemBlocked)[keyof typeof ListConditionsFeeds200ItemBlocked];
-
-export const ListConditionsFeeds200ItemBlocked = {
-  paused: "paused",
-  withdrawn: "withdrawn",
-  recovering: "recovering",
-  unused: "unused",
-  received: "received",
-} as const;
-
-/**
- * bulk: polled on a schedule. on_demand: asked when a read needs its area
- */
-export type ListConditionsFeeds200ItemAccessMode =
-  (typeof ListConditionsFeeds200ItemAccessMode)[keyof typeof ListConditionsFeeds200ItemAccessMode];
-
-export const ListConditionsFeeds200ItemAccessMode = {
-  bulk: "bulk",
-  on_demand: "on_demand",
-} as const;
-
 export type ListConditionsFeeds200ItemCredentials = {
   reason: string;
   names: string[];
   message: string;
 };
 
-export type ListConditionsFeeds200ItemHeldUsesItem =
-  (typeof ListConditionsFeeds200ItemHeldUsesItem)[keyof typeof ListConditionsFeeds200ItemHeldUsesItem];
-
-export const ListConditionsFeeds200ItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type ListConditionsFeeds200ItemHeldReason =
-  (typeof ListConditionsFeeds200ItemHeldReason)[keyof typeof ListConditionsFeeds200ItemHeldReason];
-
-export const ListConditionsFeeds200ItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type ListConditionsFeeds200ItemHeld = {
-  uses: ListConditionsFeeds200ItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: ListConditionsFeeds200ItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -10280,17 +9025,17 @@ export type ListConditionsFeeds200Item = {
   product: string;
   operator: string;
   country?: string;
-  state: ListConditionsFeeds200ItemState;
+  state: string;
   selected: boolean;
   /** Moves on whenever its approval is given or ended, or its work stopped */
   version: string;
-  role: ListConditionsFeeds200ItemRole;
-  blocked?: ListConditionsFeeds200ItemBlocked;
+  role: string;
+  blocked?: string;
   disabled?: string;
   own: boolean;
   cadenceSec: number;
   /** bulk: polled on a schedule. on_demand: asked when a read needs its area */
-  accessMode: ListConditionsFeeds200ItemAccessMode;
+  accessMode: string;
   accounts: string[];
   credentials?: ListConditionsFeeds200ItemCredentials;
   review?: string;
@@ -10594,85 +9339,16 @@ export type ListConditionsFeeds503 = {
   statusCode?: number;
 };
 
-export type GetConditionsFeed200State =
-  (typeof GetConditionsFeed200State)[keyof typeof GetConditionsFeed200State];
-
-export const GetConditionsFeed200State = {
-  approved: "approved",
-  paused: "paused",
-  withdrawn: "withdrawn",
-  recovering: "recovering",
-  unused: "unused",
-  received: "received",
-  review_required: "review_required",
-  not_selected: "not_selected",
-  disabled: "disabled",
-  unavailable: "unavailable",
-  unknown: "unknown",
-} as const;
-
-export type GetConditionsFeed200Role =
-  (typeof GetConditionsFeed200Role)[keyof typeof GetConditionsFeed200Role];
-
-export const GetConditionsFeed200Role = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type GetConditionsFeed200Blocked =
-  (typeof GetConditionsFeed200Blocked)[keyof typeof GetConditionsFeed200Blocked];
-
-export const GetConditionsFeed200Blocked = {
-  paused: "paused",
-  withdrawn: "withdrawn",
-  recovering: "recovering",
-  unused: "unused",
-  received: "received",
-} as const;
-
-/**
- * bulk: polled on a schedule. on_demand: asked when a read needs its area
- */
-export type GetConditionsFeed200AccessMode =
-  (typeof GetConditionsFeed200AccessMode)[keyof typeof GetConditionsFeed200AccessMode];
-
-export const GetConditionsFeed200AccessMode = {
-  bulk: "bulk",
-  on_demand: "on_demand",
-} as const;
-
 export type GetConditionsFeed200Credentials = {
   reason: string;
   names: string[];
   message: string;
 };
 
-export type GetConditionsFeed200HeldUsesItem =
-  (typeof GetConditionsFeed200HeldUsesItem)[keyof typeof GetConditionsFeed200HeldUsesItem];
-
-export const GetConditionsFeed200HeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type GetConditionsFeed200HeldReason =
-  (typeof GetConditionsFeed200HeldReason)[keyof typeof GetConditionsFeed200HeldReason];
-
-export const GetConditionsFeed200HeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type GetConditionsFeed200Held = {
-  uses: GetConditionsFeed200HeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: GetConditionsFeed200HeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -10710,23 +9386,7 @@ export type GetConditionsFeed200Choices = {
   keepsRaw: boolean;
 };
 
-export type GetConditionsFeed200SettingsRole =
-  (typeof GetConditionsFeed200SettingsRole)[keyof typeof GetConditionsFeed200SettingsRole];
-
-export const GetConditionsFeed200SettingsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsFeed200SettingsCadence = { [key: string]: number };
-
-export type GetConditionsFeed200SettingsOptionsUsesItem =
-  (typeof GetConditionsFeed200SettingsOptionsUsesItem)[keyof typeof GetConditionsFeed200SettingsOptionsUsesItem];
-
-export const GetConditionsFeed200SettingsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type GetConditionsFeed200SettingsOptions = {
   /**
@@ -10741,14 +9401,14 @@ export type GetConditionsFeed200SettingsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: GetConditionsFeed200SettingsOptionsUsesItem[];
+  uses?: string[];
 };
 
 /**
  * What is set for it now; absent for a feed that is not selected
  */
 export type GetConditionsFeed200Settings = {
-  role: GetConditionsFeed200SettingsRole;
+  role: string;
   paused: boolean;
   cadence: GetConditionsFeed200SettingsCadence;
   options: GetConditionsFeed200SettingsOptions;
@@ -10794,17 +9454,17 @@ export type GetConditionsFeed200 = {
   product: string;
   operator: string;
   country?: string;
-  state: GetConditionsFeed200State;
+  state: string;
   selected: boolean;
   /** Moves on whenever its approval is given or ended, or its work stopped */
   version: string;
-  role: GetConditionsFeed200Role;
-  blocked?: GetConditionsFeed200Blocked;
+  role: string;
+  blocked?: string;
   disabled?: string;
   own: boolean;
   cadenceSec: number;
   /** bulk: polled on a schedule. on_demand: asked when a read needs its area */
-  accessMode: GetConditionsFeed200AccessMode;
+  accessMode: string;
   accounts: string[];
   credentials?: GetConditionsFeed200Credentials;
   review?: string;
@@ -11116,6 +9776,320 @@ export type GetConditionsFeed503 = {
   statusCode?: number;
 };
 
+export type GetConditionsFeedEndpoints200EndpointsItem = {
+  endpoint: string;
+  acceptedAt?: string;
+  standsUntil?: string;
+  nextRequestAt?: string;
+};
+
+export type GetConditionsFeedEndpoints200LeftOutItem = {
+  source: string;
+  license?: string;
+};
+
+export type GetConditionsFeedEndpoints200 = {
+  endpoints: GetConditionsFeedEndpoints200EndpointsItem[];
+  leftOut: GetConditionsFeedEndpoints200LeftOutItem[];
+};
+
+export type GetConditionsFeedEndpoints400State =
+  (typeof GetConditionsFeedEndpoints400State)[keyof typeof GetConditionsFeedEndpoints400State];
+
+export const GetConditionsFeedEndpoints400State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints400 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints400State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints401State =
+  (typeof GetConditionsFeedEndpoints401State)[keyof typeof GetConditionsFeedEndpoints401State];
+
+export const GetConditionsFeedEndpoints401State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints401 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints401State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints403State =
+  (typeof GetConditionsFeedEndpoints403State)[keyof typeof GetConditionsFeedEndpoints403State];
+
+export const GetConditionsFeedEndpoints403State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints403 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints403State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints404State =
+  (typeof GetConditionsFeedEndpoints404State)[keyof typeof GetConditionsFeedEndpoints404State];
+
+export const GetConditionsFeedEndpoints404State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints404 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints404State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints409State =
+  (typeof GetConditionsFeedEndpoints409State)[keyof typeof GetConditionsFeedEndpoints409State];
+
+export const GetConditionsFeedEndpoints409State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints409 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints409State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints413State =
+  (typeof GetConditionsFeedEndpoints413State)[keyof typeof GetConditionsFeedEndpoints413State];
+
+export const GetConditionsFeedEndpoints413State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints413 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints413State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints415State =
+  (typeof GetConditionsFeedEndpoints415State)[keyof typeof GetConditionsFeedEndpoints415State];
+
+export const GetConditionsFeedEndpoints415State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints415 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints415State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints422State =
+  (typeof GetConditionsFeedEndpoints422State)[keyof typeof GetConditionsFeedEndpoints422State];
+
+export const GetConditionsFeedEndpoints422State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints422 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints422State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints429 = {
+  error: string;
+  /** @pattern ^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$ */
+  code?: string;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  retryAfter: number;
+};
+
+export type GetConditionsFeedEndpoints500State =
+  (typeof GetConditionsFeedEndpoints500State)[keyof typeof GetConditionsFeedEndpoints500State];
+
+export const GetConditionsFeedEndpoints500State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints500 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints500State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints502State =
+  (typeof GetConditionsFeedEndpoints502State)[keyof typeof GetConditionsFeedEndpoints502State];
+
+export const GetConditionsFeedEndpoints502State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints502 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints502State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
+export type GetConditionsFeedEndpoints503State =
+  (typeof GetConditionsFeedEndpoints503State)[keyof typeof GetConditionsFeedEndpoints503State];
+
+export const GetConditionsFeedEndpoints503State = {
+  ready: "ready",
+  not_installed: "not_installed",
+  disabled: "disabled",
+  service_off: "service_off",
+  remote: "remote",
+  unsupported: "unsupported",
+  not_reachable: "not_reachable",
+  not_provisioned: "not_provisioned",
+} as const;
+
+export type GetConditionsFeedEndpoints503 = {
+  error: string;
+  code?: string;
+  state?: GetConditionsFeedEndpoints503State;
+  message?: string;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode?: number;
+};
+
 export type PauseConditionsFeedsBody = {
   /**
    * @minItems 1
@@ -11156,23 +10130,7 @@ export type PauseConditionsFeeds200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type PauseConditionsFeeds200ReviewChangeFeedsRole =
-  (typeof PauseConditionsFeeds200ReviewChangeFeedsRole)[keyof typeof PauseConditionsFeeds200ReviewChangeFeedsRole];
-
-export const PauseConditionsFeeds200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type PauseConditionsFeeds200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type PauseConditionsFeeds200ReviewChangeFeedsOptionsUsesItem =
-  (typeof PauseConditionsFeeds200ReviewChangeFeedsOptionsUsesItem)[keyof typeof PauseConditionsFeeds200ReviewChangeFeedsOptionsUsesItem];
-
-export const PauseConditionsFeeds200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type PauseConditionsFeeds200ReviewChangeFeedsOptions = {
   /**
@@ -11187,12 +10145,12 @@ export type PauseConditionsFeeds200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: PauseConditionsFeeds200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type PauseConditionsFeeds200ReviewChangeFeeds = {
   [key: string]: {
-    role?: PauseConditionsFeeds200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: PauseConditionsFeeds200ReviewChangeFeedsCadence;
     options?: PauseConditionsFeeds200ReviewChangeFeedsOptions;
@@ -11231,14 +10189,6 @@ export type PauseConditionsFeeds200ReviewChange = {
   capacity?: PauseConditionsFeeds200ReviewChangeCapacity;
 };
 
-export type PauseConditionsFeeds200ReviewReleaseFromOrigin =
-  (typeof PauseConditionsFeeds200ReviewReleaseFromOrigin)[keyof typeof PauseConditionsFeeds200ReviewReleaseFromOrigin];
-
-export const PauseConditionsFeeds200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type PauseConditionsFeeds200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -11247,17 +10197,9 @@ export type PauseConditionsFeeds200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: PauseConditionsFeeds200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type PauseConditionsFeeds200ReviewReleaseToOrigin =
-  (typeof PauseConditionsFeeds200ReviewReleaseToOrigin)[keyof typeof PauseConditionsFeeds200ReviewReleaseToOrigin];
-
-export const PauseConditionsFeeds200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type PauseConditionsFeeds200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -11267,19 +10209,9 @@ export type PauseConditionsFeeds200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: PauseConditionsFeeds200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type PauseConditionsFeeds200ReviewReleaseKind =
-  (typeof PauseConditionsFeeds200ReviewReleaseKind)[keyof typeof PauseConditionsFeeds200ReviewReleaseKind];
-
-export const PauseConditionsFeeds200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type PauseConditionsFeeds200ReviewReleaseCodeItem = {
   family: string;
@@ -11302,7 +10234,7 @@ export type PauseConditionsFeeds200ReviewReleaseTrust = {
 export type PauseConditionsFeeds200ReviewRelease = {
   from?: PauseConditionsFeeds200ReviewReleaseFrom;
   to: PauseConditionsFeeds200ReviewReleaseTo;
-  kind: PauseConditionsFeeds200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: PauseConditionsFeeds200ReviewReleaseCodeItem[];
   families: string[];
@@ -11310,55 +10242,10 @@ export type PauseConditionsFeeds200ReviewRelease = {
   trust?: PauseConditionsFeeds200ReviewReleaseTrust;
 };
 
-export type PauseConditionsFeeds200ReviewFeedsItemActionsItem =
-  (typeof PauseConditionsFeeds200ReviewFeedsItemActionsItem)[keyof typeof PauseConditionsFeeds200ReviewFeedsItemActionsItem];
-
-export const PauseConditionsFeeds200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type PauseConditionsFeeds200ReviewFeedsItemRole =
-  (typeof PauseConditionsFeeds200ReviewFeedsItemRole)[keyof typeof PauseConditionsFeeds200ReviewFeedsItemRole];
-
-export const PauseConditionsFeeds200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem =
-  (typeof PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem)[keyof typeof PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem];
-
-export const PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type PauseConditionsFeeds200ReviewFeedsItemHeldReason =
-  (typeof PauseConditionsFeeds200ReviewFeedsItemHeldReason)[keyof typeof PauseConditionsFeeds200ReviewFeedsItemHeldReason];
-
-export const PauseConditionsFeeds200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type PauseConditionsFeeds200ReviewFeedsItemHeld = {
-  uses: PauseConditionsFeeds200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: PauseConditionsFeeds200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -11449,35 +10336,19 @@ export type PauseConditionsFeeds200ReviewFeedsItemRetained = {
 
 export type PauseConditionsFeeds200ReviewFeedsItem = {
   id: string;
-  actions: PauseConditionsFeeds200ReviewFeedsItemActionsItem[];
-  role: PauseConditionsFeeds200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: PauseConditionsFeeds200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: PauseConditionsFeeds200ReviewFeedsItemRetained;
 };
 
-export type PauseConditionsFeeds200ReviewAccess =
-  (typeof PauseConditionsFeeds200ReviewAccess)[keyof typeof PauseConditionsFeeds200ReviewAccess];
-
-export const PauseConditionsFeeds200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type PauseConditionsFeeds200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type PauseConditionsFeeds200ReviewOrigin =
-  (typeof PauseConditionsFeeds200ReviewOrigin)[keyof typeof PauseConditionsFeeds200ReviewOrigin];
-
-export const PauseConditionsFeeds200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -11490,7 +10361,7 @@ export type PauseConditionsFeeds200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: PauseConditionsFeeds200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: PauseConditionsFeeds200ReviewWithdrawnItem[];
@@ -11507,7 +10378,7 @@ export type PauseConditionsFeeds200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: PauseConditionsFeeds200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -11531,18 +10402,6 @@ export type PauseConditionsFeeds200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type PauseConditionsFeeds200ResultIntakeStagingFailure =
-  (typeof PauseConditionsFeeds200ResultIntakeStagingFailure)[keyof typeof PauseConditionsFeeds200ResultIntakeStagingFailure];
-
-export const PauseConditionsFeeds200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type PauseConditionsFeeds200ResultIntakeOfferedItem = {
   /**
@@ -11576,7 +10435,7 @@ export type PauseConditionsFeeds200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: PauseConditionsFeeds200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: PauseConditionsFeeds200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: PauseConditionsFeeds200ResultIntakeOfferedItem[];
@@ -11601,14 +10460,6 @@ export type PauseConditionsFeeds200ResultRestrictedItem = {
   what: string;
 };
 
-export type PauseConditionsFeeds200ResultWaitingItem =
-  (typeof PauseConditionsFeeds200ResultWaitingItem)[keyof typeof PauseConditionsFeeds200ResultWaitingItem];
-
-export const PauseConditionsFeeds200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type PauseConditionsFeeds200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -11631,7 +10482,7 @@ export type PauseConditionsFeeds200Result = {
   blockers?: PauseConditionsFeeds200ResultBlockersItem[];
   restricted?: PauseConditionsFeeds200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: PauseConditionsFeeds200ResultWaitingItem[];
+  waiting?: string[];
   code?: PauseConditionsFeeds200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -12037,23 +10888,7 @@ export type GetConditionsPreset200Release = {
   pinned?: boolean;
 };
 
-export type GetConditionsPreset200FeedsRole =
-  (typeof GetConditionsPreset200FeedsRole)[keyof typeof GetConditionsPreset200FeedsRole];
-
-export const GetConditionsPreset200FeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsPreset200FeedsCadence = { [key: string]: number | null };
-
-export type GetConditionsPreset200FeedsOptionsUsesItem =
-  (typeof GetConditionsPreset200FeedsOptionsUsesItem)[keyof typeof GetConditionsPreset200FeedsOptionsUsesItem];
-
-export const GetConditionsPreset200FeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type GetConditionsPreset200FeedsOptions = {
   /**
@@ -12068,12 +10903,12 @@ export type GetConditionsPreset200FeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: GetConditionsPreset200FeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type GetConditionsPreset200Feeds = {
   [key: string]: {
-    role?: GetConditionsPreset200FeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: GetConditionsPreset200FeedsCadence;
     options?: GetConditionsPreset200FeedsOptions;
@@ -12643,23 +11478,7 @@ export type PreviewConditionsChange200ChangeRelease = {
   downgrade?: true;
 };
 
-export type PreviewConditionsChange200ChangeFeedsRole =
-  (typeof PreviewConditionsChange200ChangeFeedsRole)[keyof typeof PreviewConditionsChange200ChangeFeedsRole];
-
-export const PreviewConditionsChange200ChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type PreviewConditionsChange200ChangeFeedsCadence = { [key: string]: number | null };
-
-export type PreviewConditionsChange200ChangeFeedsOptionsUsesItem =
-  (typeof PreviewConditionsChange200ChangeFeedsOptionsUsesItem)[keyof typeof PreviewConditionsChange200ChangeFeedsOptionsUsesItem];
-
-export const PreviewConditionsChange200ChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type PreviewConditionsChange200ChangeFeedsOptions = {
   /**
@@ -12674,12 +11493,12 @@ export type PreviewConditionsChange200ChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: PreviewConditionsChange200ChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type PreviewConditionsChange200ChangeFeeds = {
   [key: string]: {
-    role?: PreviewConditionsChange200ChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: PreviewConditionsChange200ChangeFeedsCadence;
     options?: PreviewConditionsChange200ChangeFeedsOptions;
@@ -12723,22 +11542,9 @@ export type PreviewConditionsChange200Change = {
   capacity?: PreviewConditionsChange200ChangeCapacity;
 };
 
-/**
- * release: which one is installed, the one before it, and whether images leave it alone. limit: what the instance may take up. feed: its selection and settings. definition: a feed of the instance's own
- */
-export type PreviewConditionsChange200DifferencesItemPart =
-  (typeof PreviewConditionsChange200DifferencesItemPart)[keyof typeof PreviewConditionsChange200DifferencesItemPart];
-
-export const PreviewConditionsChange200DifferencesItemPart = {
-  release: "release",
-  limit: "limit",
-  feed: "feed",
-  definition: "definition",
-} as const;
-
 export type PreviewConditionsChange200DifferencesItem = {
   /** release: which one is installed, the one before it, and whether images leave it alone. limit: what the instance may take up. feed: its selection and settings. definition: a feed of the instance's own */
-  part: PreviewConditionsChange200DifferencesItemPart;
+  part: string;
   feed?: string;
   /** As selected, cadence.data or databaseBytes; none for a whole definition */
   setting?: string;
@@ -12748,14 +11554,6 @@ export type PreviewConditionsChange200DifferencesItem = {
   now?: unknown;
 };
 
-export type PreviewConditionsChange200ReleaseFromOrigin =
-  (typeof PreviewConditionsChange200ReleaseFromOrigin)[keyof typeof PreviewConditionsChange200ReleaseFromOrigin];
-
-export const PreviewConditionsChange200ReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type PreviewConditionsChange200ReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -12764,17 +11562,9 @@ export type PreviewConditionsChange200ReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: PreviewConditionsChange200ReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type PreviewConditionsChange200ReleaseToOrigin =
-  (typeof PreviewConditionsChange200ReleaseToOrigin)[keyof typeof PreviewConditionsChange200ReleaseToOrigin];
-
-export const PreviewConditionsChange200ReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type PreviewConditionsChange200ReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -12784,19 +11574,9 @@ export type PreviewConditionsChange200ReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: PreviewConditionsChange200ReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type PreviewConditionsChange200ReleaseKind =
-  (typeof PreviewConditionsChange200ReleaseKind)[keyof typeof PreviewConditionsChange200ReleaseKind];
-
-export const PreviewConditionsChange200ReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type PreviewConditionsChange200ReleaseCodeItem = {
   family: string;
@@ -12819,53 +11599,13 @@ export type PreviewConditionsChange200ReleaseTrust = {
 export type PreviewConditionsChange200Release = {
   from?: PreviewConditionsChange200ReleaseFrom;
   to: PreviewConditionsChange200ReleaseTo;
-  kind: PreviewConditionsChange200ReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: PreviewConditionsChange200ReleaseCodeItem[];
   families: string[];
   retired: PreviewConditionsChange200ReleaseRetiredItem[];
   trust?: PreviewConditionsChange200ReleaseTrust;
 };
-
-export type PreviewConditionsChange200FeedsItemActionsItem =
-  (typeof PreviewConditionsChange200FeedsItemActionsItem)[keyof typeof PreviewConditionsChange200FeedsItemActionsItem];
-
-export const PreviewConditionsChange200FeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type PreviewConditionsChange200FeedsItemState =
-  (typeof PreviewConditionsChange200FeedsItemState)[keyof typeof PreviewConditionsChange200FeedsItemState];
-
-export const PreviewConditionsChange200FeedsItemState = {
-  approved: "approved",
-  paused: "paused",
-  withdrawn: "withdrawn",
-  recovering: "recovering",
-  unused: "unused",
-  received: "received",
-  review_required: "review_required",
-  not_selected: "not_selected",
-  disabled: "disabled",
-  unavailable: "unavailable",
-  unknown: "unknown",
-} as const;
-
-export type PreviewConditionsChange200FeedsItemRole =
-  (typeof PreviewConditionsChange200FeedsItemRole)[keyof typeof PreviewConditionsChange200FeedsItemRole];
-
-export const PreviewConditionsChange200FeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
 
 /**
  * What a review covers: terms, destinations, requests, credentials by name
@@ -12878,32 +11618,10 @@ export type PreviewConditionsChange200FeedsItemChangesItem = {
   now?: unknown;
 };
 
-export type PreviewConditionsChange200FeedsItemHeldUsesItem =
-  (typeof PreviewConditionsChange200FeedsItemHeldUsesItem)[keyof typeof PreviewConditionsChange200FeedsItemHeldUsesItem];
-
-export const PreviewConditionsChange200FeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type PreviewConditionsChange200FeedsItemHeldReason =
-  (typeof PreviewConditionsChange200FeedsItemHeldReason)[keyof typeof PreviewConditionsChange200FeedsItemHeldReason];
-
-export const PreviewConditionsChange200FeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type PreviewConditionsChange200FeedsItemHeld = {
-  uses: PreviewConditionsChange200FeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: PreviewConditionsChange200FeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -13005,32 +11723,29 @@ export type PreviewConditionsChange200FeedsItemCredentials = {
   message: string;
 };
 
-export type PreviewConditionsChange200FeedsItemIntervalCoverageItemPart =
-  (typeof PreviewConditionsChange200FeedsItemIntervalCoverageItemPart)[keyof typeof PreviewConditionsChange200FeedsItemIntervalCoverageItemPart];
-
-export const PreviewConditionsChange200FeedsItemIntervalCoverageItemPart = {
-  readings: "readings",
-  offers: "offers",
-  records: "records",
-} as const;
-
-export type PreviewConditionsChange200FeedsItemIntervalCoverageItem = {
-  part: PreviewConditionsChange200FeedsItemIntervalCoverageItemPart;
-  /** Deadline from the accepted poll, if known */
-  until?: string;
-  expired?: boolean;
-  /** Earliest request allowed by the interval at preview time */
-  requestFrom?: string;
-  /** Possible gap in seconds before that request */
-  gapSec?: number;
-};
-
 export type PreviewConditionsChange200FeedsItemInterval = {
   was?: number;
   now: number;
   /** Seconds beyond the configured health window */
   gapSec?: number;
-  coverage?: PreviewConditionsChange200FeedsItemIntervalCoverageItem[];
+};
+
+export type PreviewConditionsChange200FeedsItemCoverageItem = {
+  part: string;
+  /** The endpoint that is asked last for the part */
+  endpoint: string;
+  /** When what is stored of the part lapses, unless it is renewed */
+  until?: string;
+  expired?: boolean;
+  /** Earliest request the interval allows after the change. Absent, the endpoint is due with the next poll, or the feed is not polled */
+  requestFrom?: string;
+  /** Possible gap in seconds before that request */
+  gapSec?: number;
+};
+
+export type PreviewConditionsChange200FeedsItemWaitsItem = {
+  endpoint: string;
+  requestFrom: string;
 };
 
 export type PreviewConditionsChange200FeedsItemOutputsPeersItem = {
@@ -13084,9 +11799,9 @@ export type PreviewConditionsChange200FeedsItemStateVersion = {
 
 export type PreviewConditionsChange200FeedsItem = {
   id: string;
-  actions: PreviewConditionsChange200FeedsItemActionsItem[];
-  state: PreviewConditionsChange200FeedsItemState;
-  role: PreviewConditionsChange200FeedsItemRole;
+  actions: string[];
+  state: string;
+  role: string;
   review?: string;
   /** What a review covers: terms, destinations, requests, credentials by name */
   description?: PreviewConditionsChange200FeedsItemDescription;
@@ -13098,6 +11813,10 @@ export type PreviewConditionsChange200FeedsItem = {
   sends?: PreviewConditionsChange200FeedsItemSendsItem[];
   credentials?: PreviewConditionsChange200FeedsItemCredentials;
   interval?: PreviewConditionsChange200FeedsItemInterval;
+  /** Until when what is stored of the feed stands, and when each part can be renewed. Absent while nothing is stored */
+  coverage?: PreviewConditionsChange200FeedsItemCoverageItem[];
+  /** Inputs the process that takes the feed over has to wait for, unless it still has them */
+  waits?: PreviewConditionsChange200FeedsItemWaitsItem[];
   /** What is kept of the feed: removals leave the API, history, exports and peers */
   outputs?: PreviewConditionsChange200FeedsItemOutputs;
   /** Why it is not asked although approved: what is selected of it serves nothing */
@@ -13135,27 +11854,6 @@ export type PreviewConditionsChange200CapacityFeedsItemAcquires = {
   insideArea?: number;
 };
 
-export type PreviewConditionsChange200CapacityFeedsItemLane =
-  (typeof PreviewConditionsChange200CapacityFeedsItemLane)[keyof typeof PreviewConditionsChange200CapacityFeedsItemLane];
-
-export const PreviewConditionsChange200CapacityFeedsItemLane = {
-  small: "small",
-  large: "large",
-  stream: "stream",
-} as const;
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemAgeSecBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemAgeSecBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemAgeSecBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemAgeSecBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
-
 /**
  * A range
  */
@@ -13165,30 +11863,29 @@ export type PreviewConditionsChange200CapacityFeedsItemAgeSec = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemAgeSecBasis;
+  basis: string;
 };
 
-export type PreviewConditionsChange200CapacityFeedsItemQualification =
-  (typeof PreviewConditionsChange200CapacityFeedsItemQualification)[keyof typeof PreviewConditionsChange200CapacityFeedsItemQualification];
-
-export const PreviewConditionsChange200CapacityFeedsItemQualification = {
-  required: "required",
-  running: "running",
-  failed: "failed",
-  qualified: "qualified",
-} as const;
-
 /**
- * declared by the catalogue, measured by this instance, or known to nobody here
+ * The trials in a row without a measurement, and when the next may begin
  */
-export type PreviewConditionsChange200CapacityFeedsItemCpuMsBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemCpuMsBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemCpuMsBasis];
+export type PreviewConditionsChange200CapacityFeedsItemRetry = {
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  failures: number;
+  after?: string;
+};
 
-export const PreviewConditionsChange200CapacityFeedsItemCpuMsBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
+export type PreviewConditionsChange200CapacityFeedsItemOverLimit = {
+  limit: string;
+  allowed: number;
+  /** Absent where the limit cannot be checked */
+  needs?: number;
+  /** What of it the feed takes */
+  own?: number;
+};
 
 /**
  * A range
@@ -13199,20 +11896,8 @@ export type PreviewConditionsChange200CapacityFeedsItemCpuMs = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemCpuMsBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13223,20 +11908,8 @@ export type PreviewConditionsChange200CapacityFeedsItemBytesPerOutput = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemBytesPerOutputBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13247,20 +11920,8 @@ export type PreviewConditionsChange200CapacityFeedsItemRecoveryBytes = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemRecoveryBytesBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemRecoverySecBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemRecoverySecBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemRecoverySecBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemRecoverySecBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13271,20 +11932,8 @@ export type PreviewConditionsChange200CapacityFeedsItemRecoverySec = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemRecoverySecBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemRequestsPerDayBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemRequestsPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemRequestsPerDayBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemRequestsPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13295,20 +11944,8 @@ export type PreviewConditionsChange200CapacityFeedsItemRequestsPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemRequestsPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemDownloadPerDayBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemDownloadPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemDownloadPerDayBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemDownloadPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13319,20 +11956,8 @@ export type PreviewConditionsChange200CapacityFeedsItemDownloadPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemDownloadPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemDatabaseWritesPerDayBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemDatabaseWritesPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemDatabaseWritesPerDayBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemDatabaseWritesPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13343,20 +11968,8 @@ export type PreviewConditionsChange200CapacityFeedsItemDatabaseWritesPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemDatabaseWritesPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemDeviceWritesPerDayBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemDeviceWritesPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemDeviceWritesPerDayBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemDeviceWritesPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13367,20 +11980,8 @@ export type PreviewConditionsChange200CapacityFeedsItemDeviceWritesPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemDeviceWritesPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemStoredBytesBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemStoredBytesBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemStoredBytesBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemStoredBytesBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13391,20 +11992,8 @@ export type PreviewConditionsChange200CapacityFeedsItemStoredBytes = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemStoredBytesBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13415,20 +12004,8 @@ export type PreviewConditionsChange200CapacityFeedsItemCpuMsPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemCpuMsPerDayBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13439,20 +12016,8 @@ export type PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytes = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemPeakMemoryBytesBasis;
+  basis: string;
 };
-
-/**
- * declared by the catalogue, measured by this instance, or known to nobody here
- */
-export type PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis =
-  (typeof PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis)[keyof typeof PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis];
-
-export const PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis = {
-  declared: "declared",
-  measured: "measured",
-  unknown: "unknown",
-} as const;
 
 /**
  * A range
@@ -13463,7 +12028,7 @@ export type PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDay = {
   /** Absent where it is at least `low` and nobody can say more */
   high?: number;
   /** declared by the catalogue, measured by this instance, or known to nobody here */
-  basis: PreviewConditionsChange200CapacityFeedsItemPeerEgressPerDayBasis;
+  basis: string;
 };
 
 export type PreviewConditionsChange200CapacityFeedsItem = {
@@ -13476,13 +12041,17 @@ export type PreviewConditionsChange200CapacityFeedsItem = {
   polls: number;
   budget?: PreviewConditionsChange200CapacityFeedsItemBudget;
   acquires: PreviewConditionsChange200CapacityFeedsItemAcquires;
-  lane: PreviewConditionsChange200CapacityFeedsItemLane;
+  lane: string;
   /** Its answers are large, or each poll writes the readings of a whole network */
   large: boolean;
   /** A range */
   ageSec: PreviewConditionsChange200CapacityFeedsItemAgeSec;
   expands: boolean;
-  qualification?: PreviewConditionsChange200CapacityFeedsItemQualification;
+  /** The trial that measures a high-volume feed. required: its next poll is one. failed: the last one ended without a measurement and the next begins by itself. over_limit: it was measured, does not fit `overLimit` and polls no more until something changes */
+  qualification?: string;
+  /** The trials in a row without a measurement, and when the next may begin */
+  retry?: PreviewConditionsChange200CapacityFeedsItemRetry;
+  overLimit?: PreviewConditionsChange200CapacityFeedsItemOverLimit;
   /** A range */
   cpuMs: PreviewConditionsChange200CapacityFeedsItemCpuMs;
   /** A range */
@@ -13625,17 +12194,8 @@ export type PreviewConditionsChange200CapacityTotals = {
   peerEgressPerDay: PreviewConditionsChange200CapacityTotalsPeerEgressPerDay;
 };
 
-export type PreviewConditionsChange200CapacityMemoryItemLane =
-  (typeof PreviewConditionsChange200CapacityMemoryItemLane)[keyof typeof PreviewConditionsChange200CapacityMemoryItemLane];
-
-export const PreviewConditionsChange200CapacityMemoryItemLane = {
-  small: "small",
-  large: "large",
-  stream: "stream",
-} as const;
-
 export type PreviewConditionsChange200CapacityMemoryItem = {
-  lane: PreviewConditionsChange200CapacityMemoryItemLane;
+  lane: string;
   /**
    * @minimum 0
    * @maximum 9007199254740991
@@ -13713,7 +12273,7 @@ export type PreviewConditionsChange200CapacityLimits = {
 };
 
 export type PreviewConditionsChange200CapacityWarningsItem = {
-  /** may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared */
+  /** may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared. stopped: `feed` was measured, does not fit `limit` and polls no more until it does */
   code: string;
   limit?: string;
   feed?: string;
@@ -14086,18 +12646,6 @@ export type CheckConditionsRelease200Decision = {
   revision: number;
 };
 
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type CheckConditionsRelease200StagingFailure =
-  (typeof CheckConditionsRelease200StagingFailure)[keyof typeof CheckConditionsRelease200StagingFailure];
-
-export const CheckConditionsRelease200StagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
-
 export type CheckConditionsRelease200OfferedItem = {
   /**
    * @minimum -9007199254740991
@@ -14130,7 +12678,7 @@ export type CheckConditionsRelease200 = {
   /** Withdrawal in force, independently of staging */
   decision?: CheckConditionsRelease200Decision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: CheckConditionsRelease200StagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: CheckConditionsRelease200OfferedItem[];
@@ -14470,18 +13018,6 @@ export type ImportConditionsRelease200Decision = {
   revision: number;
 };
 
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type ImportConditionsRelease200StagingFailure =
-  (typeof ImportConditionsRelease200StagingFailure)[keyof typeof ImportConditionsRelease200StagingFailure];
-
-export const ImportConditionsRelease200StagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
-
 export type ImportConditionsRelease200OfferedItem = {
   /**
    * @minimum -9007199254740991
@@ -14514,7 +13050,7 @@ export type ImportConditionsRelease200 = {
   /** Withdrawal in force, independently of staging */
   decision?: ImportConditionsRelease200Decision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: ImportConditionsRelease200StagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: ImportConditionsRelease200OfferedItem[];
@@ -14830,23 +13366,7 @@ export type GetConditionsRollback200ChangeRelease = {
   downgrade?: true;
 };
 
-export type GetConditionsRollback200ChangeFeedsRole =
-  (typeof GetConditionsRollback200ChangeFeedsRole)[keyof typeof GetConditionsRollback200ChangeFeedsRole];
-
-export const GetConditionsRollback200ChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsRollback200ChangeFeedsCadence = { [key: string]: number | null };
-
-export type GetConditionsRollback200ChangeFeedsOptionsUsesItem =
-  (typeof GetConditionsRollback200ChangeFeedsOptionsUsesItem)[keyof typeof GetConditionsRollback200ChangeFeedsOptionsUsesItem];
-
-export const GetConditionsRollback200ChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type GetConditionsRollback200ChangeFeedsOptions = {
   /**
@@ -14861,12 +13381,12 @@ export type GetConditionsRollback200ChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: GetConditionsRollback200ChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type GetConditionsRollback200ChangeFeeds = {
   [key: string]: {
-    role?: GetConditionsRollback200ChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: GetConditionsRollback200ChangeFeedsCadence;
     options?: GetConditionsRollback200ChangeFeedsOptions;
@@ -15245,23 +13765,7 @@ export type RepairConditions200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type RepairConditions200ReviewChangeFeedsRole =
-  (typeof RepairConditions200ReviewChangeFeedsRole)[keyof typeof RepairConditions200ReviewChangeFeedsRole];
-
-export const RepairConditions200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type RepairConditions200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type RepairConditions200ReviewChangeFeedsOptionsUsesItem =
-  (typeof RepairConditions200ReviewChangeFeedsOptionsUsesItem)[keyof typeof RepairConditions200ReviewChangeFeedsOptionsUsesItem];
-
-export const RepairConditions200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type RepairConditions200ReviewChangeFeedsOptions = {
   /**
@@ -15276,12 +13780,12 @@ export type RepairConditions200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: RepairConditions200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type RepairConditions200ReviewChangeFeeds = {
   [key: string]: {
-    role?: RepairConditions200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: RepairConditions200ReviewChangeFeedsCadence;
     options?: RepairConditions200ReviewChangeFeedsOptions;
@@ -15320,14 +13824,6 @@ export type RepairConditions200ReviewChange = {
   capacity?: RepairConditions200ReviewChangeCapacity;
 };
 
-export type RepairConditions200ReviewReleaseFromOrigin =
-  (typeof RepairConditions200ReviewReleaseFromOrigin)[keyof typeof RepairConditions200ReviewReleaseFromOrigin];
-
-export const RepairConditions200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type RepairConditions200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -15336,17 +13832,9 @@ export type RepairConditions200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: RepairConditions200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type RepairConditions200ReviewReleaseToOrigin =
-  (typeof RepairConditions200ReviewReleaseToOrigin)[keyof typeof RepairConditions200ReviewReleaseToOrigin];
-
-export const RepairConditions200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type RepairConditions200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -15356,19 +13844,9 @@ export type RepairConditions200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: RepairConditions200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type RepairConditions200ReviewReleaseKind =
-  (typeof RepairConditions200ReviewReleaseKind)[keyof typeof RepairConditions200ReviewReleaseKind];
-
-export const RepairConditions200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type RepairConditions200ReviewReleaseCodeItem = {
   family: string;
@@ -15391,7 +13869,7 @@ export type RepairConditions200ReviewReleaseTrust = {
 export type RepairConditions200ReviewRelease = {
   from?: RepairConditions200ReviewReleaseFrom;
   to: RepairConditions200ReviewReleaseTo;
-  kind: RepairConditions200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: RepairConditions200ReviewReleaseCodeItem[];
   families: string[];
@@ -15399,55 +13877,10 @@ export type RepairConditions200ReviewRelease = {
   trust?: RepairConditions200ReviewReleaseTrust;
 };
 
-export type RepairConditions200ReviewFeedsItemActionsItem =
-  (typeof RepairConditions200ReviewFeedsItemActionsItem)[keyof typeof RepairConditions200ReviewFeedsItemActionsItem];
-
-export const RepairConditions200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type RepairConditions200ReviewFeedsItemRole =
-  (typeof RepairConditions200ReviewFeedsItemRole)[keyof typeof RepairConditions200ReviewFeedsItemRole];
-
-export const RepairConditions200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type RepairConditions200ReviewFeedsItemHeldUsesItem =
-  (typeof RepairConditions200ReviewFeedsItemHeldUsesItem)[keyof typeof RepairConditions200ReviewFeedsItemHeldUsesItem];
-
-export const RepairConditions200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type RepairConditions200ReviewFeedsItemHeldReason =
-  (typeof RepairConditions200ReviewFeedsItemHeldReason)[keyof typeof RepairConditions200ReviewFeedsItemHeldReason];
-
-export const RepairConditions200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type RepairConditions200ReviewFeedsItemHeld = {
-  uses: RepairConditions200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: RepairConditions200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -15538,35 +13971,19 @@ export type RepairConditions200ReviewFeedsItemRetained = {
 
 export type RepairConditions200ReviewFeedsItem = {
   id: string;
-  actions: RepairConditions200ReviewFeedsItemActionsItem[];
-  role: RepairConditions200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: RepairConditions200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: RepairConditions200ReviewFeedsItemRetained;
 };
 
-export type RepairConditions200ReviewAccess =
-  (typeof RepairConditions200ReviewAccess)[keyof typeof RepairConditions200ReviewAccess];
-
-export const RepairConditions200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type RepairConditions200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type RepairConditions200ReviewOrigin =
-  (typeof RepairConditions200ReviewOrigin)[keyof typeof RepairConditions200ReviewOrigin];
-
-export const RepairConditions200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -15579,7 +13996,7 @@ export type RepairConditions200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: RepairConditions200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: RepairConditions200ReviewWithdrawnItem[];
@@ -15596,7 +14013,7 @@ export type RepairConditions200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: RepairConditions200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -15620,18 +14037,6 @@ export type RepairConditions200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type RepairConditions200ResultIntakeStagingFailure =
-  (typeof RepairConditions200ResultIntakeStagingFailure)[keyof typeof RepairConditions200ResultIntakeStagingFailure];
-
-export const RepairConditions200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type RepairConditions200ResultIntakeOfferedItem = {
   /**
@@ -15665,7 +14070,7 @@ export type RepairConditions200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: RepairConditions200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: RepairConditions200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: RepairConditions200ResultIntakeOfferedItem[];
@@ -15690,14 +14095,6 @@ export type RepairConditions200ResultRestrictedItem = {
   what: string;
 };
 
-export type RepairConditions200ResultWaitingItem =
-  (typeof RepairConditions200ResultWaitingItem)[keyof typeof RepairConditions200ResultWaitingItem];
-
-export const RepairConditions200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type RepairConditions200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -15720,7 +14117,7 @@ export type RepairConditions200Result = {
   blockers?: RepairConditions200ResultBlockersItem[];
   restricted?: RepairConditions200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: RepairConditions200ResultWaitingItem[];
+  waiting?: string[];
   code?: RepairConditions200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -16149,23 +14546,7 @@ export type ResumeConditionsFeeds200ReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type ResumeConditionsFeeds200ReviewChangeFeedsRole =
-  (typeof ResumeConditionsFeeds200ReviewChangeFeedsRole)[keyof typeof ResumeConditionsFeeds200ReviewChangeFeedsRole];
-
-export const ResumeConditionsFeeds200ReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ResumeConditionsFeeds200ReviewChangeFeedsCadence = { [key: string]: number | null };
-
-export type ResumeConditionsFeeds200ReviewChangeFeedsOptionsUsesItem =
-  (typeof ResumeConditionsFeeds200ReviewChangeFeedsOptionsUsesItem)[keyof typeof ResumeConditionsFeeds200ReviewChangeFeedsOptionsUsesItem];
-
-export const ResumeConditionsFeeds200ReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type ResumeConditionsFeeds200ReviewChangeFeedsOptions = {
   /**
@@ -16180,12 +14561,12 @@ export type ResumeConditionsFeeds200ReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: ResumeConditionsFeeds200ReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type ResumeConditionsFeeds200ReviewChangeFeeds = {
   [key: string]: {
-    role?: ResumeConditionsFeeds200ReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: ResumeConditionsFeeds200ReviewChangeFeedsCadence;
     options?: ResumeConditionsFeeds200ReviewChangeFeedsOptions;
@@ -16224,14 +14605,6 @@ export type ResumeConditionsFeeds200ReviewChange = {
   capacity?: ResumeConditionsFeeds200ReviewChangeCapacity;
 };
 
-export type ResumeConditionsFeeds200ReviewReleaseFromOrigin =
-  (typeof ResumeConditionsFeeds200ReviewReleaseFromOrigin)[keyof typeof ResumeConditionsFeeds200ReviewReleaseFromOrigin];
-
-export const ResumeConditionsFeeds200ReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type ResumeConditionsFeeds200ReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -16240,17 +14613,9 @@ export type ResumeConditionsFeeds200ReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ResumeConditionsFeeds200ReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ResumeConditionsFeeds200ReviewReleaseToOrigin =
-  (typeof ResumeConditionsFeeds200ReviewReleaseToOrigin)[keyof typeof ResumeConditionsFeeds200ReviewReleaseToOrigin];
-
-export const ResumeConditionsFeeds200ReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type ResumeConditionsFeeds200ReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -16260,19 +14625,9 @@ export type ResumeConditionsFeeds200ReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: ResumeConditionsFeeds200ReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type ResumeConditionsFeeds200ReviewReleaseKind =
-  (typeof ResumeConditionsFeeds200ReviewReleaseKind)[keyof typeof ResumeConditionsFeeds200ReviewReleaseKind];
-
-export const ResumeConditionsFeeds200ReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type ResumeConditionsFeeds200ReviewReleaseCodeItem = {
   family: string;
@@ -16295,7 +14650,7 @@ export type ResumeConditionsFeeds200ReviewReleaseTrust = {
 export type ResumeConditionsFeeds200ReviewRelease = {
   from?: ResumeConditionsFeeds200ReviewReleaseFrom;
   to: ResumeConditionsFeeds200ReviewReleaseTo;
-  kind: ResumeConditionsFeeds200ReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: ResumeConditionsFeeds200ReviewReleaseCodeItem[];
   families: string[];
@@ -16303,55 +14658,10 @@ export type ResumeConditionsFeeds200ReviewRelease = {
   trust?: ResumeConditionsFeeds200ReviewReleaseTrust;
 };
 
-export type ResumeConditionsFeeds200ReviewFeedsItemActionsItem =
-  (typeof ResumeConditionsFeeds200ReviewFeedsItemActionsItem)[keyof typeof ResumeConditionsFeeds200ReviewFeedsItemActionsItem];
-
-export const ResumeConditionsFeeds200ReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type ResumeConditionsFeeds200ReviewFeedsItemRole =
-  (typeof ResumeConditionsFeeds200ReviewFeedsItemRole)[keyof typeof ResumeConditionsFeeds200ReviewFeedsItemRole];
-
-export const ResumeConditionsFeeds200ReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem =
-  (typeof ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem)[keyof typeof ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem];
-
-export const ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type ResumeConditionsFeeds200ReviewFeedsItemHeldReason =
-  (typeof ResumeConditionsFeeds200ReviewFeedsItemHeldReason)[keyof typeof ResumeConditionsFeeds200ReviewFeedsItemHeldReason];
-
-export const ResumeConditionsFeeds200ReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type ResumeConditionsFeeds200ReviewFeedsItemHeld = {
-  uses: ResumeConditionsFeeds200ReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: ResumeConditionsFeeds200ReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -16442,35 +14752,19 @@ export type ResumeConditionsFeeds200ReviewFeedsItemRetained = {
 
 export type ResumeConditionsFeeds200ReviewFeedsItem = {
   id: string;
-  actions: ResumeConditionsFeeds200ReviewFeedsItemActionsItem[];
-  role: ResumeConditionsFeeds200ReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: ResumeConditionsFeeds200ReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: ResumeConditionsFeeds200ReviewFeedsItemRetained;
 };
 
-export type ResumeConditionsFeeds200ReviewAccess =
-  (typeof ResumeConditionsFeeds200ReviewAccess)[keyof typeof ResumeConditionsFeeds200ReviewAccess];
-
-export const ResumeConditionsFeeds200ReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type ResumeConditionsFeeds200ReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type ResumeConditionsFeeds200ReviewOrigin =
-  (typeof ResumeConditionsFeeds200ReviewOrigin)[keyof typeof ResumeConditionsFeeds200ReviewOrigin];
-
-export const ResumeConditionsFeeds200ReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -16483,7 +14777,7 @@ export type ResumeConditionsFeeds200Review = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: ResumeConditionsFeeds200ReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: ResumeConditionsFeeds200ReviewWithdrawnItem[];
@@ -16500,7 +14794,7 @@ export type ResumeConditionsFeeds200Review = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: ResumeConditionsFeeds200ReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -16524,18 +14818,6 @@ export type ResumeConditionsFeeds200ResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type ResumeConditionsFeeds200ResultIntakeStagingFailure =
-  (typeof ResumeConditionsFeeds200ResultIntakeStagingFailure)[keyof typeof ResumeConditionsFeeds200ResultIntakeStagingFailure];
-
-export const ResumeConditionsFeeds200ResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type ResumeConditionsFeeds200ResultIntakeOfferedItem = {
   /**
@@ -16569,7 +14851,7 @@ export type ResumeConditionsFeeds200ResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: ResumeConditionsFeeds200ResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: ResumeConditionsFeeds200ResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: ResumeConditionsFeeds200ResultIntakeOfferedItem[];
@@ -16594,14 +14876,6 @@ export type ResumeConditionsFeeds200ResultRestrictedItem = {
   what: string;
 };
 
-export type ResumeConditionsFeeds200ResultWaitingItem =
-  (typeof ResumeConditionsFeeds200ResultWaitingItem)[keyof typeof ResumeConditionsFeeds200ResultWaitingItem];
-
-export const ResumeConditionsFeeds200ResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type ResumeConditionsFeeds200ResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -16624,7 +14898,7 @@ export type ResumeConditionsFeeds200Result = {
   blockers?: ResumeConditionsFeeds200ResultBlockersItem[];
   restricted?: ResumeConditionsFeeds200ResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: ResumeConditionsFeeds200ResultWaitingItem[];
+  waiting?: string[];
   code?: ResumeConditionsFeeds200ResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -17004,14 +15278,6 @@ export type ResumeConditionsFeeds503 = {
   statusCode?: number;
 };
 
-export type GetConditionsStatus200ReleaseOrigin =
-  (typeof GetConditionsStatus200ReleaseOrigin)[keyof typeof GetConditionsStatus200ReleaseOrigin];
-
-export const GetConditionsStatus200ReleaseOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type GetConditionsStatus200ReleasePackages = { [key: string]: string };
 
 export type GetConditionsStatus200Release = {
@@ -17022,19 +15288,11 @@ export type GetConditionsStatus200Release = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin?: GetConditionsStatus200ReleaseOrigin;
+  origin?: string;
   publisher?: string;
   pinned: boolean;
   packages?: GetConditionsStatus200ReleasePackages;
 };
-
-export type GetConditionsStatus200PreviousOrigin =
-  (typeof GetConditionsStatus200PreviousOrigin)[keyof typeof GetConditionsStatus200PreviousOrigin];
-
-export const GetConditionsStatus200PreviousOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type GetConditionsStatus200Previous = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -17044,17 +15302,9 @@ export type GetConditionsStatus200Previous = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin?: GetConditionsStatus200PreviousOrigin;
+  origin?: string;
   publisher?: string;
 };
-
-export type GetConditionsStatus200StagedOrigin =
-  (typeof GetConditionsStatus200StagedOrigin)[keyof typeof GetConditionsStatus200StagedOrigin];
-
-export const GetConditionsStatus200StagedOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type GetConditionsStatus200Staged = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -17064,17 +15314,9 @@ export type GetConditionsStatus200Staged = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin?: GetConditionsStatus200StagedOrigin;
+  origin?: string;
   publisher?: string;
 };
-
-export type GetConditionsStatus200ImageOrigin =
-  (typeof GetConditionsStatus200ImageOrigin)[keyof typeof GetConditionsStatus200ImageOrigin];
-
-export const GetConditionsStatus200ImageOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type GetConditionsStatus200Image = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -17084,7 +15326,7 @@ export type GetConditionsStatus200Image = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin?: GetConditionsStatus200ImageOrigin;
+  origin?: string;
   publisher?: string;
 };
 
@@ -17110,14 +15352,6 @@ export type GetConditionsStatus200WithdrawnItem = {
   reason: string;
 };
 
-export type GetConditionsStatus200RolesItemRole =
-  (typeof GetConditionsStatus200RolesItemRole)[keyof typeof GetConditionsStatus200RolesItemRole];
-
-export const GetConditionsStatus200RolesItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsStatus200RolesItemProblems = {
   [key: string]: {
     /** version: this service reads the feed otherwise than it is committed. slot: the installed release was built against another description of its format. importer: what reads it does not run there */
@@ -17127,7 +15361,7 @@ export type GetConditionsStatus200RolesItemProblems = {
 };
 
 export type GetConditionsStatus200RolesItem = {
-  role: GetConditionsStatus200RolesItemRole;
+  role: string;
   live: boolean;
   /**
    * @minimum 0
@@ -17141,64 +15375,12 @@ export type GetConditionsStatus200RolesItem = {
   halted?: string;
 };
 
-export type GetConditionsStatus200FeedsItemRole =
-  (typeof GetConditionsStatus200FeedsItemRole)[keyof typeof GetConditionsStatus200FeedsItemRole];
-
-export const GetConditionsStatus200FeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-/**
- * Whether the process that should work for it does, whatever it does at this moment. taken_up: it works by what is committed now. behind: it has not followed the last change yet. refused: it cannot, see `problem` or the role's `halted`. absent: no process holds the role. none: nothing is to be done for the feed
- */
-export type GetConditionsStatus200FeedsItemAdoption =
-  (typeof GetConditionsStatus200FeedsItemAdoption)[keyof typeof GetConditionsStatus200FeedsItemAdoption];
-
-export const GetConditionsStatus200FeedsItemAdoption = {
-  taken_up: "taken_up",
-  behind: "behind",
-  refused: "refused",
-  absent: "absent",
-  none: "none",
-} as const;
-
-/**
- * on_demand: its data is as old as the last read that needed it
- */
-export type GetConditionsStatus200FeedsItemAccessMode =
-  (typeof GetConditionsStatus200FeedsItemAccessMode)[keyof typeof GetConditionsStatus200FeedsItemAccessMode];
-
-export const GetConditionsStatus200FeedsItemAccessMode = {
-  bulk: "bulk",
-  on_demand: "on_demand",
-} as const;
-
-export type GetConditionsStatus200FeedsItemBlocked =
-  (typeof GetConditionsStatus200FeedsItemBlocked)[keyof typeof GetConditionsStatus200FeedsItemBlocked];
-
-export const GetConditionsStatus200FeedsItemBlocked = {
-  paused: "paused",
-  withdrawn: "withdrawn",
-  recovering: "recovering",
-  unused: "unused",
-  received: "received",
-} as const;
-
-export type GetConditionsStatus200FeedsItemRunningRole =
-  (typeof GetConditionsStatus200FeedsItemRunningRole)[keyof typeof GetConditionsStatus200FeedsItemRunningRole];
-
-export const GetConditionsStatus200FeedsItemRunningRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 /**
  * A request of it that is under way at this moment; between polls there is none
  */
 export type GetConditionsStatus200FeedsItemRunning = {
   since: string;
-  role: GetConditionsStatus200FeedsItemRunningRole;
+  role: string;
   current: boolean;
 };
 
@@ -17214,22 +15396,8 @@ export type GetConditionsStatus200FeedsItemWaiting = {
   message: string;
 };
 
-export type GetConditionsStatus200FeedsItemDataLastOutcome =
-  (typeof GetConditionsStatus200FeedsItemDataLastOutcome)[keyof typeof GetConditionsStatus200FeedsItemDataLastOutcome];
-
-export const GetConditionsStatus200FeedsItemDataLastOutcome = {
-  changed: "changed",
-  validated_unchanged: "validated_unchanged",
-  complete_empty: "complete_empty",
-  partial: "partial",
-  failed: "failed",
-  skipped_overlap: "skipped_overlap",
-  missing_configuration: "missing_configuration",
-  held: "held",
-} as const;
-
 /**
- * What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew.
+ * What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: the poll that measures it ended without a measurement, and the next one begins by itself. interval: an endpoint it needs may not be asked again yet, and the message names it. interrupted: the next poll begins anew.
  */
 export type GetConditionsStatus200FeedsItemDataHeld = {
   reason: string;
@@ -17240,8 +15408,8 @@ export type GetConditionsStatus200FeedsItemDataHeld = {
  * How its last poll ended and how current its data is; absent before the first
  */
 export type GetConditionsStatus200FeedsItemData = {
-  lastOutcome?: GetConditionsStatus200FeedsItemDataLastOutcome;
-  /** What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew. */
+  lastOutcome?: string;
+  /** What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: the poll that measures it ended without a measurement, and the next one begins by itself. interval: an endpoint it needs may not be asked again yet, and the message names it. interrupted: the next poll begins anew. */
   held?: GetConditionsStatus200FeedsItemDataHeld;
   /** When its publisher last confirmed what is stored */
   confirmedAt?: string;
@@ -17250,13 +15418,15 @@ export type GetConditionsStatus200FeedsItemData = {
 
 export type GetConditionsStatus200FeedsItem = {
   id: string;
-  role: GetConditionsStatus200FeedsItemRole;
+  role: string;
   approved: boolean;
+  /** An operator denied a use of it, which ended its approval */
+  denied?: true;
   /** Whether the process that should work for it does, whatever it does at this moment. taken_up: it works by what is committed now. behind: it has not followed the last change yet. refused: it cannot, see `problem` or the role's `halted`. absent: no process holds the role. none: nothing is to be done for the feed */
-  adoption: GetConditionsStatus200FeedsItemAdoption;
+  adoption: string;
   /** on_demand: its data is as old as the last read that needed it */
-  accessMode?: GetConditionsStatus200FeedsItemAccessMode;
-  blocked?: GetConditionsStatus200FeedsItemBlocked;
+  accessMode?: string;
+  blocked?: string;
   /** Why what is selected of it serves nothing, which is why it is not asked */
   unused?: string;
   /** A request of it that is under way at this moment; between polls there is none */
@@ -17265,6 +15435,11 @@ export type GetConditionsStatus200FeedsItem = {
   waiting?: GetConditionsStatus200FeedsItemWaiting;
   /** How its last poll ended and how current its data is; absent before the first */
   data?: GetConditionsStatus200FeedsItemData;
+};
+
+export type GetConditionsStatus200OverdueItem = {
+  work: string;
+  since: string;
 };
 
 /**
@@ -17279,35 +15454,6 @@ export type GetConditionsStatus200Setup = {
   revision: number;
   current: boolean;
 };
-
-export type GetConditionsStatus200RecoveryState =
-  (typeof GetConditionsStatus200RecoveryState)[keyof typeof GetConditionsStatus200RecoveryState];
-
-export const GetConditionsStatus200RecoveryState = {
-  held: "held",
-  rebuilding: "rebuilding",
-  complete: "complete",
-} as const;
-
-/**
- * setup: an export of what was decided. database: a backup with its data
- */
-export type GetConditionsStatus200RecoveryOrigin =
-  (typeof GetConditionsStatus200RecoveryOrigin)[keyof typeof GetConditionsStatus200RecoveryOrigin];
-
-export const GetConditionsStatus200RecoveryOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
-
-export type GetConditionsStatus200RecoveryHoldsItem =
-  (typeof GetConditionsStatus200RecoveryHoldsItem)[keyof typeof GetConditionsStatus200RecoveryHoldsItem];
-
-export const GetConditionsStatus200RecoveryHoldsItem = {
-  release: "release",
-  previous_stopped: "previous_stopped",
-  restrictions_current: "restrictions_current",
-} as const;
 
 export type GetConditionsStatus200RecoveryNeedsSettingsItem = {
   name: string;
@@ -17329,15 +15475,6 @@ export type GetConditionsStatus200RecoveryNeeds = {
   issuerKeys: number;
 };
 
-export type GetConditionsStatus200RecoveryProductsItemState =
-  (typeof GetConditionsStatus200RecoveryProductsItemState)[keyof typeof GetConditionsStatus200RecoveryProductsItemState];
-
-export const GetConditionsStatus200RecoveryProductsItemState = {
-  current: "current",
-  rebuilding: "rebuilding",
-  waiting: "waiting",
-} as const;
-
 export type GetConditionsStatus200RecoveryProductsItemWaitingItem = {
   id: string;
   why: string;
@@ -17345,7 +15482,7 @@ export type GetConditionsStatus200RecoveryProductsItemWaitingItem = {
 
 export type GetConditionsStatus200RecoveryProductsItem = {
   product: string;
-  state: GetConditionsStatus200RecoveryProductsItemState;
+  state: string;
   current: string[];
   rebuilding: string[];
   waiting: GetConditionsStatus200RecoveryProductsItemWaitingItem[];
@@ -17360,11 +15497,11 @@ export type GetConditionsStatus200RecoveryLostItem = {
  * How far a restored installation is; absent for any other
  */
 export type GetConditionsStatus200Recovery = {
-  state: GetConditionsStatus200RecoveryState;
+  state: string;
   /** setup: an export of what was decided. database: a backup with its data */
-  origin: GetConditionsStatus200RecoveryOrigin;
+  origin: string;
   /** What a held instance waits for. release: one this service can run. previous_stopped: its operator's word that nothing of the earlier installation runs. restrictions_current: their word that every later denial, revocation, erasure and block is in. They give it on the host */
-  holds: GetConditionsStatus200RecoveryHoldsItem[];
+  holds: string[];
   /** What the lost installation had and no export carries, as far as it is missing */
   needs?: GetConditionsStatus200RecoveryNeeds;
   /** Of when what it was restored from is */
@@ -17399,25 +15536,9 @@ export type GetConditionsStatus200DecisionsItemReviewChangeRelease = {
   downgrade?: true;
 };
 
-export type GetConditionsStatus200DecisionsItemReviewChangeFeedsRole =
-  (typeof GetConditionsStatus200DecisionsItemReviewChangeFeedsRole)[keyof typeof GetConditionsStatus200DecisionsItemReviewChangeFeedsRole];
-
-export const GetConditionsStatus200DecisionsItemReviewChangeFeedsRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsStatus200DecisionsItemReviewChangeFeedsCadence = {
   [key: string]: number | null;
 };
-
-export type GetConditionsStatus200DecisionsItemReviewChangeFeedsOptionsUsesItem =
-  (typeof GetConditionsStatus200DecisionsItemReviewChangeFeedsOptionsUsesItem)[keyof typeof GetConditionsStatus200DecisionsItemReviewChangeFeedsOptionsUsesItem];
-
-export const GetConditionsStatus200DecisionsItemReviewChangeFeedsOptionsUsesItem = {
-  display: "display",
-  routing: "routing",
-} as const;
 
 export type GetConditionsStatus200DecisionsItemReviewChangeFeedsOptions = {
   /**
@@ -17432,12 +15553,12 @@ export type GetConditionsStatus200DecisionsItemReviewChangeFeedsOptions = {
    */
   outputs?: string[];
   /** @minItems 1 */
-  uses?: GetConditionsStatus200DecisionsItemReviewChangeFeedsOptionsUsesItem[];
+  uses?: string[];
 };
 
 export type GetConditionsStatus200DecisionsItemReviewChangeFeeds = {
   [key: string]: {
-    role?: GetConditionsStatus200DecisionsItemReviewChangeFeedsRole;
+    role?: string;
     paused?: boolean;
     cadence?: GetConditionsStatus200DecisionsItemReviewChangeFeedsCadence;
     options?: GetConditionsStatus200DecisionsItemReviewChangeFeedsOptions;
@@ -17476,14 +15597,6 @@ export type GetConditionsStatus200DecisionsItemReviewChange = {
   capacity?: GetConditionsStatus200DecisionsItemReviewChangeCapacity;
 };
 
-export type GetConditionsStatus200DecisionsItemReviewReleaseFromOrigin =
-  (typeof GetConditionsStatus200DecisionsItemReviewReleaseFromOrigin)[keyof typeof GetConditionsStatus200DecisionsItemReviewReleaseFromOrigin];
-
-export const GetConditionsStatus200DecisionsItemReviewReleaseFromOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
-
 export type GetConditionsStatus200DecisionsItemReviewReleaseFrom = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
@@ -17492,17 +15605,9 @@ export type GetConditionsStatus200DecisionsItemReviewReleaseFrom = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: GetConditionsStatus200DecisionsItemReviewReleaseFromOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type GetConditionsStatus200DecisionsItemReviewReleaseToOrigin =
-  (typeof GetConditionsStatus200DecisionsItemReviewReleaseToOrigin)[keyof typeof GetConditionsStatus200DecisionsItemReviewReleaseToOrigin];
-
-export const GetConditionsStatus200DecisionsItemReviewReleaseToOrigin = {
-  image: "image",
-  publisher: "publisher",
-} as const;
 
 export type GetConditionsStatus200DecisionsItemReviewReleaseTo = {
   /** @pattern ^[0-9a-f]{64}$ */
@@ -17512,19 +15617,9 @@ export type GetConditionsStatus200DecisionsItemReviewReleaseTo = {
    * @maximum 9007199254740991
    */
   sequence: number;
-  origin: GetConditionsStatus200DecisionsItemReviewReleaseToOrigin;
+  origin: string;
   publisher?: string;
 };
-
-export type GetConditionsStatus200DecisionsItemReviewReleaseKind =
-  (typeof GetConditionsStatus200DecisionsItemReviewReleaseKind)[keyof typeof GetConditionsStatus200DecisionsItemReviewReleaseKind];
-
-export const GetConditionsStatus200DecisionsItemReviewReleaseKind = {
-  data: "data",
-  code: "code",
-  both: "both",
-  same: "same",
-} as const;
 
 export type GetConditionsStatus200DecisionsItemReviewReleaseCodeItem = {
   family: string;
@@ -17547,7 +15642,7 @@ export type GetConditionsStatus200DecisionsItemReviewReleaseTrust = {
 export type GetConditionsStatus200DecisionsItemReviewRelease = {
   from?: GetConditionsStatus200DecisionsItemReviewReleaseFrom;
   to: GetConditionsStatus200DecisionsItemReviewReleaseTo;
-  kind: GetConditionsStatus200DecisionsItemReviewReleaseKind;
+  kind: string;
   /** Importers from outside the image: an apply has to name the publisher and each */
   code: GetConditionsStatus200DecisionsItemReviewReleaseCodeItem[];
   families: string[];
@@ -17555,55 +15650,10 @@ export type GetConditionsStatus200DecisionsItemReviewRelease = {
   trust?: GetConditionsStatus200DecisionsItemReviewReleaseTrust;
 };
 
-export type GetConditionsStatus200DecisionsItemReviewFeedsItemActionsItem =
-  (typeof GetConditionsStatus200DecisionsItemReviewFeedsItemActionsItem)[keyof typeof GetConditionsStatus200DecisionsItemReviewFeedsItemActionsItem];
-
-export const GetConditionsStatus200DecisionsItemReviewFeedsItemActionsItem = {
-  approve: "approve",
-  end: "end",
-  wait: "wait",
-  pause: "pause",
-  resume: "resume",
-  assign: "assign",
-  reschedule: "reschedule",
-  replace: "replace",
-  select: "select",
-} as const;
-
-export type GetConditionsStatus200DecisionsItemReviewFeedsItemRole =
-  (typeof GetConditionsStatus200DecisionsItemReviewFeedsItemRole)[keyof typeof GetConditionsStatus200DecisionsItemReviewFeedsItemRole];
-
-export const GetConditionsStatus200DecisionsItemReviewFeedsItemRole = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
-export type GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem =
-  (typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem)[keyof typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem];
-
-export const GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem = {
-  display: "display",
-  redistribute: "redistribute",
-  derive: "derive",
-  retain: "retain",
-  commercial: "commercial",
-} as const;
-
-export type GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason =
-  (typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason)[keyof typeof GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason];
-
-export const GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason = {
-  declared: "declared",
-  terms: "terms",
-  evidence: "evidence",
-  operator: "operator",
-  restored: "restored",
-} as const;
-
 export type GetConditionsStatus200DecisionsItemReviewFeedsItemHeld = {
-  uses: GetConditionsStatus200DecisionsItemReviewFeedsItemHeldUsesItem[];
+  uses: string[];
   shareAlike: boolean;
-  reason: GetConditionsStatus200DecisionsItemReviewFeedsItemHeldReason;
+  reason: string;
   /** When the current restriction took effect */
   since?: string;
 };
@@ -17694,35 +15744,19 @@ export type GetConditionsStatus200DecisionsItemReviewFeedsItemRetained = {
 
 export type GetConditionsStatus200DecisionsItemReviewFeedsItem = {
   id: string;
-  actions: GetConditionsStatus200DecisionsItemReviewFeedsItemActionsItem[];
-  role: GetConditionsStatus200DecisionsItemReviewFeedsItemRole;
+  actions: string[];
+  role: string;
   review?: string;
   held?: GetConditionsStatus200DecisionsItemReviewFeedsItemHeld;
   /** Stored records and latest readings permitted by source policy before and after approval. Excludes tombstones, raw files and fused outputs from those totals. Record rights, validity and peer grants still apply. Delivery is unknown. */
   retained?: GetConditionsStatus200DecisionsItemReviewFeedsItemRetained;
 };
 
-export type GetConditionsStatus200DecisionsItemReviewAccess =
-  (typeof GetConditionsStatus200DecisionsItemReviewAccess)[keyof typeof GetConditionsStatus200DecisionsItemReviewAccess];
-
-export const GetConditionsStatus200DecisionsItemReviewAccess = {
-  same: "same",
-  changed: "changed",
-} as const;
-
 export type GetConditionsStatus200DecisionsItemReviewWithdrawnItem = {
   /** @pattern ^[0-9a-f]{64}$ */
   digest: string;
   reason: string;
 };
-
-export type GetConditionsStatus200DecisionsItemReviewOrigin =
-  (typeof GetConditionsStatus200DecisionsItemReviewOrigin)[keyof typeof GetConditionsStatus200DecisionsItemReviewOrigin];
-
-export const GetConditionsStatus200DecisionsItemReviewOrigin = {
-  setup: "setup",
-  database: "database",
-} as const;
 
 /**
  * What was decided on; no value of a credential
@@ -17735,7 +15769,7 @@ export type GetConditionsStatus200DecisionsItemReview = {
   ids?: string[];
   uses?: string[];
   account?: string;
-  access?: GetConditionsStatus200DecisionsItemReviewAccess;
+  access?: string;
   /** The names of the credentials entered */
   fields?: string[];
   withdrawn?: GetConditionsStatus200DecisionsItemReviewWithdrawnItem[];
@@ -17752,7 +15786,7 @@ export type GetConditionsStatus200DecisionsItemReview = {
   records?: number;
   previousStopped?: boolean;
   restrictionsCurrent?: boolean;
-  origin?: GetConditionsStatus200DecisionsItemReviewOrigin;
+  origin?: string;
   backup?: string;
   takenAt?: string;
   /** Of a setup export */
@@ -17776,18 +15810,6 @@ export type GetConditionsStatus200DecisionsItemResultIntakeDecision = {
    */
   revision: number;
 };
-
-/**
- * Staging failed or its outcome is unknown. The withdrawal stands.
- */
-export type GetConditionsStatus200DecisionsItemResultIntakeStagingFailure =
-  (typeof GetConditionsStatus200DecisionsItemResultIntakeStagingFailure)[keyof typeof GetConditionsStatus200DecisionsItemResultIntakeStagingFailure];
-
-export const GetConditionsStatus200DecisionsItemResultIntakeStagingFailure = {
-  invalid_content: "invalid_content",
-  storage: "storage",
-  unknown: "unknown",
-} as const;
 
 export type GetConditionsStatus200DecisionsItemResultIntakeOfferedItem = {
   /**
@@ -17821,7 +15843,7 @@ export type GetConditionsStatus200DecisionsItemResultIntake = {
   /** Withdrawal in force, independently of staging */
   decision?: GetConditionsStatus200DecisionsItemResultIntakeDecision;
   /** Staging failed or its outcome is unknown. The withdrawal stands. */
-  stagingFailure?: GetConditionsStatus200DecisionsItemResultIntakeStagingFailure;
+  stagingFailure?: string;
   publisher: string;
   currentUntil: string;
   offered: GetConditionsStatus200DecisionsItemResultIntakeOfferedItem[];
@@ -17846,14 +15868,6 @@ export type GetConditionsStatus200DecisionsItemResultRestrictedItem = {
   what: string;
 };
 
-export type GetConditionsStatus200DecisionsItemResultWaitingItem =
-  (typeof GetConditionsStatus200DecisionsItemResultWaitingItem)[keyof typeof GetConditionsStatus200DecisionsItemResultWaitingItem];
-
-export const GetConditionsStatus200DecisionsItemResultWaitingItem = {
-  primary: "primary",
-  heavy: "heavy",
-} as const;
-
 export type GetConditionsStatus200DecisionsItemResultCode = {
   publisher: string;
   /** @items.pattern ^[0-9a-f]{64}$ */
@@ -17876,7 +15890,7 @@ export type GetConditionsStatus200DecisionsItemResult = {
   blockers?: GetConditionsStatus200DecisionsItemResultBlockersItem[];
   restricted?: GetConditionsStatus200DecisionsItemResultRestrictedItem[];
   /** The roles without a process to try it */
-  waiting?: GetConditionsStatus200DecisionsItemResultWaitingItem[];
+  waiting?: string[];
   code?: GetConditionsStatus200DecisionsItemResultCode;
   /** The uncertain costs the operator accepted */
   uncertainCost?: string[];
@@ -17981,6 +15995,8 @@ export type GetConditionsStatus200 = {
   withdrawn: GetConditionsStatus200WithdrawnItem[];
   roles: GetConditionsStatus200RolesItem[];
   feeds: GetConditionsStatus200FeedsItem[];
+  /** Work on the readings' history that was missed more than once, each with the time it was due first. hourly_summaries and daily_summaries: past speeds are not summarised, and polls stop adding to a history that falls too far behind. expired_readings: raw readings are kept beyond their day. It is tried again every few seconds while a poll is in its way, so what stays here has another cause, which the log of the primary process names. Absent while there is none */
+  overdue?: GetConditionsStatus200OverdueItem[];
   /** Last verified local setup file. exportedAt starts the replay window. current compares instance revisions only. Reconcile trust, blocks and erasures separately. */
   setup?: GetConditionsStatus200Setup;
   /** How far a restored installation is; absent for any other */
@@ -20010,6 +18026,111 @@ export const getConditionsFeed = async (
     ...options,
     method: "GET",
   });
+};
+
+export type getConditionsFeedEndpointsResponse200 = {
+  data: GetConditionsFeedEndpoints200;
+  status: 200;
+};
+
+export type getConditionsFeedEndpointsResponse400 = {
+  data: GetConditionsFeedEndpoints400;
+  status: 400;
+};
+
+export type getConditionsFeedEndpointsResponse401 = {
+  data: GetConditionsFeedEndpoints401;
+  status: 401;
+};
+
+export type getConditionsFeedEndpointsResponse403 = {
+  data: GetConditionsFeedEndpoints403;
+  status: 403;
+};
+
+export type getConditionsFeedEndpointsResponse404 = {
+  data: GetConditionsFeedEndpoints404;
+  status: 404;
+};
+
+export type getConditionsFeedEndpointsResponse409 = {
+  data: GetConditionsFeedEndpoints409;
+  status: 409;
+};
+
+export type getConditionsFeedEndpointsResponse413 = {
+  data: GetConditionsFeedEndpoints413;
+  status: 413;
+};
+
+export type getConditionsFeedEndpointsResponse415 = {
+  data: GetConditionsFeedEndpoints415;
+  status: 415;
+};
+
+export type getConditionsFeedEndpointsResponse422 = {
+  data: GetConditionsFeedEndpoints422;
+  status: 422;
+};
+
+export type getConditionsFeedEndpointsResponse429 = {
+  data: GetConditionsFeedEndpoints429;
+  status: 429;
+};
+
+export type getConditionsFeedEndpointsResponse500 = {
+  data: GetConditionsFeedEndpoints500;
+  status: 500;
+};
+
+export type getConditionsFeedEndpointsResponse502 = {
+  data: GetConditionsFeedEndpoints502;
+  status: 502;
+};
+
+export type getConditionsFeedEndpointsResponse503 = {
+  data: GetConditionsFeedEndpoints503;
+  status: 503;
+};
+
+export type getConditionsFeedEndpointsResponseSuccess = getConditionsFeedEndpointsResponse200 & {
+  headers: Headers;
+};
+export type getConditionsFeedEndpointsResponseError = (
+  | getConditionsFeedEndpointsResponse400
+  | getConditionsFeedEndpointsResponse401
+  | getConditionsFeedEndpointsResponse403
+  | getConditionsFeedEndpointsResponse404
+  | getConditionsFeedEndpointsResponse409
+  | getConditionsFeedEndpointsResponse413
+  | getConditionsFeedEndpointsResponse415
+  | getConditionsFeedEndpointsResponse422
+  | getConditionsFeedEndpointsResponse429
+  | getConditionsFeedEndpointsResponse500
+  | getConditionsFeedEndpointsResponse502
+  | getConditionsFeedEndpointsResponse503
+) & {
+  headers: Headers;
+};
+
+export type getConditionsFeedEndpointsResponse =
+  getConditionsFeedEndpointsResponseSuccess | getConditionsFeedEndpointsResponseError;
+
+export const getGetConditionsFeedEndpointsUrl = (id: string) => {
+  return `/api/admin/conditions/feeds/${encodeURIComponent(String(id))}/endpoints`;
+};
+
+export const getConditionsFeedEndpoints = async (
+  id: string,
+  options?: Parameters<typeof getConditionsFeedEndpointsRequest>[1],
+): Promise<getConditionsFeedEndpointsResponse> => {
+  return getConditionsFeedEndpointsRequest<getConditionsFeedEndpointsResponse>(
+    getGetConditionsFeedEndpointsUrl(id),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export type pauseConditionsFeedsResponse200 = {

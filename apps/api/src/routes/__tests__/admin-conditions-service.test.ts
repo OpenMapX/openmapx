@@ -16,15 +16,21 @@ import { mockAdminSession } from "../../test/auth";
  * The administration route against a real OpenConditions ingest service. Start
  * one from its own checkout with a disposable PostGIS and no approved feed,
  * with `maps.example.org` as its instance id, and name its administration
- * listener and token. The test approves nothing, so no publisher is contacted.
+ * and reader listeners and the token. The test approves nothing, so no publisher is contacted.
  *
  *   CONDITIONS_SERVICE_TEST_URL=http://127.0.0.1:4101 \
+ *   CONDITIONS_SERVICE_TEST_READER_URL=http://127.0.0.1:4100 \
  *   CONDITIONS_SERVICE_TEST_TOKEN=... pnpm exec vitest run \
  *     apps/api/src/routes/__tests__/admin-conditions-service.test.ts
  */
 const baseUrl = process.env.CONDITIONS_SERVICE_TEST_URL ?? "";
 const token = process.env.CONDITIONS_SERVICE_TEST_TOKEN ?? "";
-const target: ConditionsAdministrationTarget = { baseUrl, token, instanceId: "maps.example.org" };
+const target: ConditionsAdministrationTarget = {
+  baseUrl,
+  readerUrl: process.env.CONDITIONS_SERVICE_TEST_READER_URL ?? "http://127.0.0.1:4100",
+  token,
+  instanceId: "maps.example.org",
+};
 // A revoked key is not taken again, so each run on the same database brings its own.
 const SECRET = `not-a-real-key-${randomUUID()}`;
 const mocks = vi.hoisted(() => ({ administration: vi.fn() }));
@@ -115,6 +121,7 @@ describe.runIf(baseUrl && token)("administration of a real conditions service", 
     );
     for (const path of [
       "/accounts",
+      "/feeds/fi-digitraffic-events/endpoints",
       "/costs",
       "/configuration",
       "/presets/regional?area=4.7,52.2,5.1,52.5",

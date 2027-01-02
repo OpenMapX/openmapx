@@ -630,6 +630,13 @@ export async function getConditionsFeedRequest<T>(
 ): Promise<T> {
   return getConditionsFeedBound<T>(url, options);
 }
+const getConditionsFeedEndpointsBound = bindAdminOperation("getConditionsFeedEndpoints");
+export async function getConditionsFeedEndpointsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getConditionsFeedEndpointsBound<T>(url, options);
+}
 const getConditionsPresetBound = bindAdminOperation("getConditionsPreset");
 export async function getConditionsPresetRequest<T>(
   url: string,

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { generateArtifacts, writeOrCheckArtifacts } from "./codegen.mjs";
+import { buildContract } from "./contract.mjs";
 
 const schema = "packages/core/src/conditions-administration/schema";
 const directories: string[] = [];
@@ -93,23 +94,68 @@ describe("conditions administration client generation", () => {
     ).rejects.toThrow(/restricts names/);
   }, 90_000);
 
-  it("opens the codes that come with a text, and no others", async () => {
-    const { InstanceStatus } = await import(
+  it("reads a value it does not know in every answer, but not where it decides something", async () => {
+    const document = JSON.parse(await readFile(join(schema, "admin.openapi.json"), "utf8"));
+    const lists = (value: unknown, where: string): string[] =>
+      value === null || typeof value !== "object"
+        ? []
+        : [
+            ...("enum" in value && Array.isArray(value.enum) ? [where] : []),
+            ...Object.entries(value).flatMap(([key, entry]) => lists(entry, `${where}/${key}`)),
+          ];
+    const { components, paths } = buildContract(document);
+    const answers = Object.entries(components.schemas).filter(
+      ([name]) => !/(?:Request|Body)$/.test(name),
+    );
+    expect(answers.flatMap(([name, shape]) => lists(shape, name))).toEqual([
+      "Attempt/properties/state",
+      "Decision/properties/outcome",
+    ]);
+    type Operation = { responses: { 200: unknown } };
+    const inline = Object.values(paths as Record<string, Record<string, Operation>>).flatMap(
+      (path) => Object.values(path).flatMap(({ responses }) => lists(responses[200], "")),
+    );
+    expect(inline).toEqual([]);
+    // A request still takes only what the service does.
+    expect(lists(components.schemas.DenyFeedsRequest, "")).toHaveLength(1);
+
+    const models = await import(
       "../../packages/core/src/conditions-administration/generated/models"
     );
-    const { status } = await import(
-      "../../packages/core/src/conditions-administration/testing/fixtures"
+    const { newer, NEWER, ...sample } = await import(
+      "../../packages/core/src/conditions-administration/testing"
     );
-    const problem = (code: string) =>
-      InstanceStatus.shape.roles.safeParse([
-        { ...status.roles[0], problems: { "nl-ndw-flow": { code, message: "why" } } },
-      ]).success;
-    expect([problem("version"), problem("later")]).toEqual([true, true]);
-    const outcome = (lastOutcome: string) =>
-      InstanceStatus.shape.feeds.safeParse([
-        { id: "a", role: "primary", approved: true, adoption: "none", data: { lastOutcome } },
-      ]).success;
-    expect([outcome("held"), outcome("later")]).toEqual([true, false]);
+    const decides = ["Decision.outcome", "Attempt.state"];
+    const given = {
+      InstanceStatus: { ...sample.status, recovery: sample.recovery },
+      FeedView: sample.feeds[0],
+      FeedDetail: sample.feedDetail("nl-ndw-events"),
+      ChangePreview: sample.preview,
+      Costs: { capacity: sample.capacity },
+      Account: sample.accounts[0],
+      Decision: sample.decisions[0],
+      Attempt: { state: "decided", decision: sample.decisions[0] },
+    } as const;
+    for (const [name, answer] of Object.entries(given)) {
+      const answerName = name as keyof typeof given;
+      const read = models[answerName].safeParse(newer(answer, answerName, decides));
+      expect(read.error, name).toBeUndefined();
+      expect(JSON.stringify(read.data), name).toContain(NEWER);
+    }
+    expect(models.Decision.safeParse(newer(given.Decision, "Decision")).success).toBe(false);
+    expect(models.Attempt.safeParse({ state: NEWER }).success).toBe(false);
+    expect(models.PauseFeedsBody.safeParse({ ids: ["a"], reason: "r", more: 1 }).success).toBe(
+      false,
+    );
+    expect(models.DenyFeedsBody.safeParse({ ids: ["a"], reason: "r", uses: [NEWER] }).success).toBe(
+      false,
+    );
+  });
+
+  it("stops when a list that decides something is gone", async () => {
+    const document = JSON.parse(await readFile(join(schema, "admin.openapi.json"), "utf8"));
+    delete document.components.schemas.Decision.properties.outcome.enum;
+    expect(() => buildContract(document)).toThrow(/Decision\.outcome/);
   });
 
   it("refuses changed bytes, other operations and open requests", async () => {
@@ -130,13 +176,8 @@ describe("conditions administration client generation", () => {
     await expect(generateArtifacts({ document: open })).rejects.toThrow(/unknown fields/);
   });
 
-  it("names the revision and hash of the copy it generates from", async () => {
+  it("names the revision of the copy it generates from", async () => {
     const notice = await readFile(join(schema, "NOTICE.md"), "utf8");
-    const { createHash } = await import("node:crypto");
-    const hash = createHash("sha256")
-      .update(await readFile(join(schema, "admin.openapi.json")))
-      .digest("hex");
-    expect(notice).toContain(hash);
     expect(notice).toMatch(/at commit `[0-9a-f]{40}`/);
   });
 });

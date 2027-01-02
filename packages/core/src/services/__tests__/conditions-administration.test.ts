@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CONDITIONS_ADMINISTRATION,
   CONDITIONS_ADMINISTRATION_URL,
+  CONDITIONS_READER_URL,
   conditionsAdministrationGap,
 } from "../conditions-administration";
 import type { LoadedService } from "../types";
@@ -40,6 +41,7 @@ function installed(
 describe("administered conditions service", () => {
   it("has one fixed address inside the stack", () => {
     expect(CONDITIONS_ADMINISTRATION_URL).toBe("http://openmapx-openconditions-ingest:4101");
+    expect(CONDITIONS_READER_URL).toBe("http://openmapx-openconditions-ingest:4100");
   });
 
   it("uses a port that fetch connects to", async () => {

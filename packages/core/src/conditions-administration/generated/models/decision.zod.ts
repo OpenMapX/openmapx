@@ -149,7 +149,7 @@ export const Decision = zod.object({
               zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
               zod.union([
                 zod.object({
-                  role: zod.enum(["primary", "heavy"]).optional(),
+                  role: zod.string().optional(),
                   paused: zod.boolean().optional(),
                   cadence: zod
                     .record(
@@ -176,7 +176,7 @@ export const Decision = zod.object({
                         .max(decisionReviewChangeFeedsOneOptionsOutputsMax)
                         .optional(),
                       uses: zod
-                        .array(zod.enum(["display", "routing"]))
+                        .array(zod.string())
                         .min(decisionReviewChangeFeedsOneOptionsUsesMin)
                         .optional(),
                     })
@@ -325,28 +325,14 @@ export const Decision = zod.object({
         .array(
           zod.object({
             id: zod.string(),
-            actions: zod.array(
-              zod.enum([
-                "approve",
-                "end",
-                "wait",
-                "pause",
-                "resume",
-                "assign",
-                "reschedule",
-                "replace",
-                "select",
-              ]),
-            ),
-            role: zod.enum(["primary", "heavy"]),
+            actions: zod.array(zod.string()),
+            role: zod.string(),
             review: zod.string().optional(),
             held: zod
               .object({
-                uses: zod.array(
-                  zod.enum(["display", "redistribute", "derive", "retain", "commercial"]),
-                ),
+                uses: zod.array(zod.string()),
                 shareAlike: zod.boolean(),
-                reason: zod.enum(["declared", "terms", "evidence", "operator", "restored"]),
+                reason: zod.string(),
                 since: zod.iso
                   .datetime({ offset: true })
                   .regex(decisionReviewFeedsItemHeldSinceRegExp)
@@ -361,7 +347,7 @@ export const Decision = zod.object({
       ids: zod.array(zod.string()).optional().describe("The sources a denial named"),
       uses: zod.array(zod.string()).optional(),
       account: zod.string().optional(),
-      access: zod.enum(["same", "changed"]).optional(),
+      access: zod.string().optional(),
       fields: zod.array(zod.string()).optional().describe("The names of the credentials entered"),
       withdrawn: zod
         .array(
@@ -387,7 +373,7 @@ export const Decision = zod.object({
         .describe("How many records were erased"),
       previousStopped: zod.boolean().optional(),
       restrictionsCurrent: zod.boolean().optional(),
-      origin: zod.enum(["setup", "database"]).optional(),
+      origin: zod.string().optional(),
       backup: zod.string().optional(),
       takenAt: zod.string().optional(),
       digest: zod.string().optional().describe("Of a setup export"),
@@ -411,10 +397,7 @@ export const Decision = zod.object({
           }),
         )
         .optional(),
-      waiting: zod
-        .array(zod.enum(["primary", "heavy"]))
-        .optional()
-        .describe("The roles without a process to try it"),
+      waiting: zod.array(zod.string()).optional().describe("The roles without a process to try it"),
       code: zod
         .object({
           publisher: zod.string(),

@@ -73,6 +73,23 @@ export const conditionsAttemptSchema = Attempt.extend({
   decision: conditionsDecisionSchema.optional(),
 });
 
+/** One address of a feed's publisher, by its name in the feed's definition. */
+const conditionsEndpointSchema = z.object({
+  endpoint: z.string(),
+  /** When all it says of the feed was last accepted. One that only lists changes to another has none. */
+  acceptedAt: z.string().optional(),
+  /** When the first part of what it vouches for lapses, unless it is renewed. */
+  standsUntil: z.string().optional(),
+  /** From when it may be asked again. An instant in the past says that it is due. */
+  nextRequestAt: z.string().optional(),
+});
+/** What the service tells its readers about one feed, and its administration API does not. */
+export const conditionsFeedEndpointsSchema = z.object({
+  endpoints: z.array(conditionsEndpointSchema),
+  /** Publishers within a collected feed whose records are left out for the licence they state, if any. */
+  leftOut: z.array(z.object({ source: z.string(), license: z.string().optional() })),
+});
+
 /** A preview decides nothing, so nobody is named with it. */
 export const conditionsPreviewBodySchema = PreviewChangeRequest;
 
@@ -139,6 +156,7 @@ export type ConditionsDecision = z.infer<typeof conditionsDecisionSchema>;
 export type ConditionsAttempt = z.infer<typeof conditionsAttemptSchema>;
 export type ConditionsFeed = z.infer<typeof FeedView>;
 export type ConditionsFeedDetail = z.infer<typeof FeedDetail>;
+export type ConditionsFeedEndpoints = z.infer<typeof conditionsFeedEndpointsSchema>;
 export type ConditionsPreview = z.infer<typeof ChangePreview>;
 export type ConditionsPreviewBody = z.infer<typeof PreviewChangeRequest>;
 export type ConditionsChange = Extract<ConditionsPreviewBody, { change: unknown }>["change"];

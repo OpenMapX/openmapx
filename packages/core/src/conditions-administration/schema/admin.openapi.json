@@ -352,8 +352,54 @@
                   "type": "boolean"
                 },
                 "qualification": {
+                  "description": "The trial that measures a high-volume feed. required: its next poll is one. failed: the last one ended without a measurement and the next begins by itself. over_limit: it was measured, does not fit `overLimit` and polls no more until something changes",
                   "type": "string",
-                  "enum": ["required", "running", "failed", "qualified"]
+                  "enum": ["required", "running", "failed", "qualified", "over_limit"]
+                },
+                "retry": {
+                  "description": "The trials in a row without a measurement, and when the next may begin",
+                  "type": "object",
+                  "properties": {
+                    "failures": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "after": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": ["failures"]
+                },
+                "overLimit": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "type": "string",
+                      "enum": [
+                        "downloadPerDay",
+                        "databaseWritesPerDay",
+                        "deviceWritesPerDay",
+                        "cpuMsPerDay",
+                        "peakMemoryBytes",
+                        "databaseBytes"
+                      ]
+                    },
+                    "allowed": {
+                      "type": "number"
+                    },
+                    "needs": {
+                      "description": "Absent where the limit cannot be checked",
+                      "type": "number"
+                    },
+                    "own": {
+                      "description": "What of it the feed takes",
+                      "type": "number"
+                    }
+                  },
+                  "required": ["limit", "allowed"]
                 },
                 "cpuMs": {
                   "type": "object",
@@ -1018,8 +1064,15 @@
               "properties": {
                 "code": {
                   "type": "string",
-                  "enum": ["may_exceed", "unknown", "over_budget", "beyond_area", "no_limit"],
-                  "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared"
+                  "enum": [
+                    "may_exceed",
+                    "unknown",
+                    "over_budget",
+                    "beyond_area",
+                    "no_limit",
+                    "stopped"
+                  ],
+                  "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared. stopped: `feed` was measured, does not fit `limit` and polls no more until it does"
                 },
                 "limit": {
                   "type": "string",
@@ -1560,37 +1613,58 @@
                     "gapSec": {
                       "description": "Seconds beyond the configured health window",
                       "type": "number"
-                    },
-                    "coverage": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "part": {
-                            "type": "string",
-                            "enum": ["readings", "offers", "records"]
-                          },
-                          "until": {
-                            "description": "Deadline from the accepted poll, if known",
-                            "type": "string"
-                          },
-                          "expired": {
-                            "type": "boolean"
-                          },
-                          "requestFrom": {
-                            "description": "Earliest request allowed by the interval at preview time",
-                            "type": "string"
-                          },
-                          "gapSec": {
-                            "description": "Possible gap in seconds before that request",
-                            "type": "number"
-                          }
-                        },
-                        "required": ["part"]
-                      }
                     }
                   },
                   "required": ["now"]
+                },
+                "coverage": {
+                  "description": "Until when what is stored of the feed stands, and when each part can be renewed. Absent while nothing is stored",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string",
+                        "enum": ["readings", "offers", "records"]
+                      },
+                      "endpoint": {
+                        "type": "string",
+                        "description": "The endpoint that is asked last for the part"
+                      },
+                      "until": {
+                        "description": "When what is stored of the part lapses, unless it is renewed",
+                        "type": "string"
+                      },
+                      "expired": {
+                        "type": "boolean"
+                      },
+                      "requestFrom": {
+                        "description": "Earliest request the interval allows after the change. Absent, the endpoint is due with the next poll, or the feed is not polled",
+                        "type": "string"
+                      },
+                      "gapSec": {
+                        "description": "Possible gap in seconds before that request",
+                        "type": "number"
+                      }
+                    },
+                    "required": ["part", "endpoint"]
+                  }
+                },
+                "waits": {
+                  "description": "Inputs the process that takes the feed over has to wait for, unless it still has them",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "endpoint": {
+                        "type": "string"
+                      },
+                      "requestFrom": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["endpoint", "requestFrom"]
+                  }
                 },
                 "outputs": {
                   "description": "What is kept of the feed: removals leave the API, history, exports and peers",
@@ -3132,6 +3206,11 @@
                 "approved": {
                   "type": "boolean"
                 },
+                "denied": {
+                  "description": "An operator denied a use of it, which ended its approval",
+                  "type": "boolean",
+                  "const": true
+                },
                 "adoption": {
                   "type": "string",
                   "enum": ["taken_up", "behind", "refused", "absent", "none"],
@@ -3204,7 +3283,7 @@
                       ]
                     },
                     "held": {
-                      "description": "What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew.",
+                      "description": "What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: the poll that measures it ended without a measurement, and the next one begins by itself. interval: an endpoint it needs may not be asked again yet, and the message names it. interrupted: the next poll begins anew.",
                       "type": "object",
                       "properties": {
                         "reason": {
@@ -3242,6 +3321,25 @@
                 }
               },
               "required": ["id", "role", "approved", "adoption"]
+            }
+          },
+          "overdue": {
+            "description": "Work on the readings' history that was missed more than once, each with the time it was due first. hourly_summaries and daily_summaries: past speeds are not summarised, and polls stop adding to a history that falls too far behind. expired_readings: raw readings are kept beyond their day. It is tried again every few seconds while a poll is in its way, so what stays here has another cause, which the log of the primary process names. Absent while there is none",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "work": {
+                  "type": "string",
+                  "enum": ["hourly_summaries", "daily_summaries", "expired_readings"]
+                },
+                "since": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": ["work", "since"]
             }
           },
           "setup": {

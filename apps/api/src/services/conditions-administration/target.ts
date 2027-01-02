@@ -12,8 +12,12 @@ import { readCurrentExtensionSettingRows } from "../extension-setting-rows";
 import { managedComponentValues } from "../extension-settings";
 import { getServiceRegistry } from "../service-registry";
 
-const { CONDITIONS_ADMINISTRATION, CONDITIONS_ADMINISTRATION_URL, conditionsAdministrationGap } =
-  coreServices;
+const {
+  CONDITIONS_ADMINISTRATION,
+  CONDITIONS_ADMINISTRATION_URL,
+  CONDITIONS_READER_URL,
+  conditionsAdministrationGap,
+} = coreServices;
 const TOKEN_FILE_ENV = "CONDITIONS_ADMINISTRATION_TOKEN_FILE";
 
 /** The address the map reads instead, as an administrator entered it, without a query or login. */
@@ -91,7 +95,12 @@ export async function readConditionsAdministration(): Promise<{
     },
     target:
       state === "ready" && token && instanceId
-        ? { baseUrl: CONDITIONS_ADMINISTRATION_URL, token, instanceId }
+        ? {
+            baseUrl: CONDITIONS_ADMINISTRATION_URL,
+            readerUrl: CONDITIONS_READER_URL,
+            token,
+            instanceId,
+          }
         : null,
   };
 }

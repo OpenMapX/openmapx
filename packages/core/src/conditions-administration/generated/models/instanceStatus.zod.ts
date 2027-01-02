@@ -49,6 +49,9 @@ export const instanceStatusFeedsItemDataConfirmedAtRegExp = new RegExp(
 export const instanceStatusFeedsItemDataFreshUntilRegExp = new RegExp(
   "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
 );
+export const instanceStatusOverdueItemSinceRegExp = new RegExp(
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+);
 export const instanceStatusSetupExportedAtRegExp = new RegExp(
   "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
 );
@@ -91,7 +94,7 @@ export const InstanceStatus = zod.object({
         .int()
         .min(instanceStatusReleaseSequenceMin)
         .max(instanceStatusReleaseSequenceMax),
-      origin: zod.enum(["image", "publisher"]).optional(),
+      origin: zod.string().optional(),
       publisher: zod.string().optional(),
       pinned: zod.boolean(),
       packages: zod
@@ -107,7 +110,7 @@ export const InstanceStatus = zod.object({
         .int()
         .min(instanceStatusPreviousSequenceMin)
         .max(instanceStatusPreviousSequenceMax),
-      origin: zod.enum(["image", "publisher"]).optional(),
+      origin: zod.string().optional(),
       publisher: zod.string().optional(),
     })
     .optional(),
@@ -115,7 +118,7 @@ export const InstanceStatus = zod.object({
     .object({
       digest: zod.string().regex(instanceStatusStagedDigestRegExp),
       sequence: zod.int().min(instanceStatusStagedSequenceMin).max(instanceStatusStagedSequenceMax),
-      origin: zod.enum(["image", "publisher"]).optional(),
+      origin: zod.string().optional(),
       publisher: zod.string().optional(),
     })
     .optional(),
@@ -123,7 +126,7 @@ export const InstanceStatus = zod.object({
     .object({
       digest: zod.string().regex(instanceStatusImageDigestRegExp),
       sequence: zod.int().min(instanceStatusImageSequenceMin).max(instanceStatusImageSequenceMax),
-      origin: zod.enum(["image", "publisher"]).optional(),
+      origin: zod.string().optional(),
       publisher: zod.string().optional(),
     })
     .optional(),
@@ -150,7 +153,7 @@ export const InstanceStatus = zod.object({
   ),
   roles: zod.array(
     zod.object({
-      role: zod.enum(["primary", "heavy"]),
+      role: zod.string(),
       live: zod.boolean(),
       adoptedRevision: zod
         .int()
@@ -175,18 +178,22 @@ export const InstanceStatus = zod.object({
   feeds: zod.array(
     zod.object({
       id: zod.string(),
-      role: zod.enum(["primary", "heavy"]),
+      role: zod.string(),
       approved: zod.boolean(),
+      denied: zod
+        .literal(true)
+        .optional()
+        .describe("An operator denied a use of it, which ended its approval"),
       adoption: zod
-        .enum(["taken_up", "behind", "refused", "absent", "none"])
+        .string()
         .describe(
           "Whether the process that should work for it does, whatever it does at this moment. taken_up: it works by what is committed now. behind: it has not followed the last change yet. refused: it cannot, see `problem` or the role's `halted`. absent: no process holds the role. none: nothing is to be done for the feed",
         ),
       accessMode: zod
-        .enum(["bulk", "on_demand"])
+        .string()
         .optional()
         .describe("on_demand: its data is as old as the last read that needed it"),
-      blocked: zod.enum(["paused", "withdrawn", "recovering", "unused", "received"]).optional(),
+      blocked: zod.string().optional(),
       unused: zod
         .string()
         .optional()
@@ -196,7 +203,7 @@ export const InstanceStatus = zod.object({
           since: zod.iso
             .datetime({ offset: true })
             .regex(instanceStatusFeedsItemRunningSinceRegExp),
-          role: zod.enum(["primary", "heavy"]),
+          role: zod.string(),
           current: zod.boolean(),
         })
         .optional()
@@ -214,18 +221,7 @@ export const InstanceStatus = zod.object({
       waiting: CredentialGap.optional(),
       data: zod
         .object({
-          lastOutcome: zod
-            .enum([
-              "changed",
-              "validated_unchanged",
-              "complete_empty",
-              "partial",
-              "failed",
-              "skipped_overlap",
-              "missing_configuration",
-              "held",
-            ])
-            .optional(),
+          lastOutcome: zod.string().optional(),
           held: zod
             .object({
               reason: zod.string(),
@@ -233,7 +229,7 @@ export const InstanceStatus = zod.object({
             })
             .optional()
             .describe(
-              "What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew.",
+              "What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: the poll that measures it ended without a measurement, and the next one begins by itself. interval: an endpoint it needs may not be asked again yet, and the message names it. interrupted: the next poll begins anew.",
             ),
           confirmedAt: zod.iso
             .datetime({ offset: true })
@@ -249,6 +245,17 @@ export const InstanceStatus = zod.object({
         .describe("How its last poll ended and how current its data is; absent before the first"),
     }),
   ),
+  overdue: zod
+    .array(
+      zod.object({
+        work: zod.string(),
+        since: zod.iso.datetime({ offset: true }).regex(instanceStatusOverdueItemSinceRegExp),
+      }),
+    )
+    .optional()
+    .describe(
+      "Work on the readings' history that was missed more than once, each with the time it was due first. hourly_summaries and daily_summaries: past speeds are not summarised, and polls stop adding to a history that falls too far behind. expired_readings: raw readings are kept beyond their day. It is tried again every few seconds while a poll is in its way, so what stays here has another cause, which the log of the primary process names. Absent while there is none",
+    ),
   setup: zod
     .object({
       exportedAt: zod.iso.datetime({ offset: true }).regex(instanceStatusSetupExportedAtRegExp),
@@ -261,12 +268,12 @@ export const InstanceStatus = zod.object({
     ),
   recovery: zod
     .object({
-      state: zod.enum(["held", "rebuilding", "complete"]),
+      state: zod.string(),
       origin: zod
-        .enum(["setup", "database"])
+        .string()
         .describe("setup: an export of what was decided. database: a backup with its data"),
       holds: zod
-        .array(zod.enum(["release", "previous_stopped", "restrictions_current"]))
+        .array(zod.string())
         .describe(
           "What a held instance waits for. release: one this service can run. previous_stopped: its operator's word that nothing of the earlier installation runs. restrictions_current: their word that every later denial, revocation, erasure and block is in. They give it on the host",
         ),
@@ -304,7 +311,7 @@ export const InstanceStatus = zod.object({
       products: zod.array(
         zod.object({
           product: zod.string(),
-          state: zod.enum(["current", "rebuilding", "waiting"]),
+          state: zod.string(),
           current: zod.array(zod.string()),
           rebuilding: zod.array(zod.string()),
           waiting: zod.array(

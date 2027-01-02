@@ -39930,12 +39930,7 @@
                               "additionalProperties": false
                             },
                             "purpose": {
-                              "type": "string",
-                              "enum": [
-                                "tls",
-                                "token",
-                                "request"
-                              ]
+                              "type": "string"
                             },
                             "optional": {
                               "type": "boolean"
@@ -39959,13 +39954,7 @@
                         }
                       },
                       "authority": {
-                        "type": "string",
-                        "enum": [
-                          "entered",
-                          "deployment",
-                          "both",
-                          "none"
-                        ]
+                        "type": "string"
                       },
                       "accessRequired": {
                         "type": "boolean",
@@ -40013,12 +40002,7 @@
                         "type": "object",
                         "properties": {
                           "state": {
-                            "type": "string",
-                            "enum": [
-                              "none",
-                              "valid",
-                              "refused"
-                            ]
+                            "type": "string"
                           },
                           "refreshedAt": {
                             "type": "string",
@@ -40837,11 +40821,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -40891,11 +40871,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -41132,11 +41108,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -41162,11 +41134,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -41180,13 +41148,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -41286,26 +41248,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -41316,28 +41263,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -41501,11 +41434,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -41555,11 +41484,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -41615,12 +41540,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -41760,11 +41680,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -43193,11 +43109,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -43247,11 +43159,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -43488,11 +43396,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -43518,11 +43422,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -43536,13 +43436,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -43642,26 +43536,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -43672,28 +43551,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -43857,11 +43722,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -43911,11 +43772,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -43971,12 +43828,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -44116,11 +43968,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -44966,11 +44814,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -45020,11 +44864,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -45261,11 +45101,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -45291,11 +45127,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -45309,13 +45141,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -45415,26 +45241,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -45445,28 +45256,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -45630,11 +45427,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -45684,11 +45477,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -45744,12 +45533,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -45889,11 +45673,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -46705,11 +46485,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -46759,11 +46535,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -47000,11 +46772,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -47030,11 +46798,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -47048,13 +46812,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -47154,26 +46912,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -47184,28 +46927,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -47369,11 +47098,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -47423,11 +47148,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -47483,12 +47204,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -47628,11 +47344,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -49172,11 +48884,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -49226,11 +48934,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -49467,11 +49171,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -49497,11 +49197,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -49515,13 +49211,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -49621,26 +49311,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -49651,28 +49326,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -49836,11 +49497,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -49890,11 +49547,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -49950,12 +49603,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -50095,11 +49743,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -50895,11 +50539,7 @@
                                         "type": "object",
                                         "properties": {
                                           "role": {
-                                            "type": "string",
-                                            "enum": [
-                                              "primary",
-                                              "heavy"
-                                            ]
+                                            "type": "string"
                                           },
                                           "paused": {
                                             "type": "boolean"
@@ -50949,11 +50589,7 @@
                                                 "minItems": 1,
                                                 "type": "array",
                                                 "items": {
-                                                  "type": "string",
-                                                  "enum": [
-                                                    "display",
-                                                    "routing"
-                                                  ]
+                                                  "type": "string"
                                                 }
                                               }
                                             },
@@ -51190,11 +50826,7 @@
                                       "maximum": 9007199254740991
                                     },
                                     "origin": {
-                                      "type": "string",
-                                      "enum": [
-                                        "image",
-                                        "publisher"
-                                      ]
+                                      "type": "string"
                                     },
                                     "publisher": {
                                       "type": "string"
@@ -51220,11 +50852,7 @@
                                       "maximum": 9007199254740991
                                     },
                                     "origin": {
-                                      "type": "string",
-                                      "enum": [
-                                        "image",
-                                        "publisher"
-                                      ]
+                                      "type": "string"
                                     },
                                     "publisher": {
                                       "type": "string"
@@ -51238,13 +50866,7 @@
                                   "additionalProperties": false
                                 },
                                 "kind": {
-                                  "type": "string",
-                                  "enum": [
-                                    "data",
-                                    "code",
-                                    "both",
-                                    "same"
-                                  ]
+                                  "type": "string"
                                 },
                                 "code": {
                                   "type": "array",
@@ -51344,26 +50966,11 @@
                                   "actions": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "approve",
-                                        "end",
-                                        "wait",
-                                        "pause",
-                                        "resume",
-                                        "assign",
-                                        "reschedule",
-                                        "replace",
-                                        "select"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "role": {
-                                    "type": "string",
-                                    "enum": [
-                                      "primary",
-                                      "heavy"
-                                    ]
+                                    "type": "string"
                                   },
                                   "review": {
                                     "type": "string"
@@ -51374,28 +50981,14 @@
                                       "uses": {
                                         "type": "array",
                                         "items": {
-                                          "type": "string",
-                                          "enum": [
-                                            "display",
-                                            "redistribute",
-                                            "derive",
-                                            "retain",
-                                            "commercial"
-                                          ]
+                                          "type": "string"
                                         }
                                       },
                                       "shareAlike": {
                                         "type": "boolean"
                                       },
                                       "reason": {
-                                        "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "terms",
-                                          "evidence",
-                                          "operator",
-                                          "restored"
-                                        ]
+                                        "type": "string"
                                       },
                                       "since": {
                                         "description": "When the current restriction took effect",
@@ -51559,11 +51152,7 @@
                               "type": "string"
                             },
                             "access": {
-                              "type": "string",
-                              "enum": [
-                                "same",
-                                "changed"
-                              ]
+                              "type": "string"
                             },
                             "fields": {
                               "description": "The names of the credentials entered",
@@ -51613,11 +51202,7 @@
                               "type": "boolean"
                             },
                             "origin": {
-                              "type": "string",
-                              "enum": [
-                                "setup",
-                                "database"
-                              ]
+                              "type": "string"
                             },
                             "backup": {
                               "type": "string"
@@ -51673,12 +51258,7 @@
                                 },
                                 "stagingFailure": {
                                   "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                                  "type": "string",
-                                  "enum": [
-                                    "invalid_content",
-                                    "storage",
-                                    "unknown"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -51818,11 +51398,7 @@
                               "description": "The roles without a process to try it",
                               "type": "array",
                               "items": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               }
                             },
                             "code": {
@@ -52541,11 +52117,7 @@
                         "type": "object",
                         "properties": {
                           "role": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           },
                           "paused": {
                             "type": "boolean"
@@ -52595,11 +52167,7 @@
                                 "minItems": 1,
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "display",
-                                    "routing"
-                                  ]
+                                  "type": "string"
                                 }
                               }
                             },
@@ -53318,12 +52886,7 @@
                                     "additionalProperties": false
                                   },
                                   "lane": {
-                                    "type": "string",
-                                    "enum": [
-                                      "small",
-                                      "large",
-                                      "stream"
-                                    ]
+                                    "type": "string"
                                   },
                                   "large": {
                                     "type": "boolean",
@@ -53344,11 +52907,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53363,13 +52921,60 @@
                                     "type": "boolean"
                                   },
                                   "qualification": {
-                                    "type": "string",
-                                    "enum": [
-                                      "required",
-                                      "running",
-                                      "failed",
-                                      "qualified"
-                                    ]
+                                    "description": "The trial that measures a high-volume feed. required: its next poll is one. failed: the last one ended without a measurement and the next begins by itself. over_limit: it was measured, does not fit `overLimit` and polls no more until something changes",
+                                    "type": "string"
+                                  },
+                                  "retry": {
+                                    "description": "The trials in a row without a measurement, and when the next may begin",
+                                    "type": "object",
+                                    "properties": {
+                                      "failures": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "after": {
+                                        "type": "string",
+                                        "allOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "failures"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "overLimit": {
+                                    "type": "object",
+                                    "properties": {
+                                      "limit": {
+                                        "type": "string"
+                                      },
+                                      "allowed": {
+                                        "type": "number"
+                                      },
+                                      "needs": {
+                                        "description": "Absent where the limit cannot be checked",
+                                        "type": "number"
+                                      },
+                                      "own": {
+                                        "description": "What of it the feed takes",
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "limit",
+                                      "allowed"
+                                    ],
+                                    "additionalProperties": false
                                   },
                                   "cpuMs": {
                                     "type": "object",
@@ -53386,11 +52991,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53416,11 +53016,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53446,11 +53041,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53476,11 +53066,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53509,11 +53094,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53539,11 +53119,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53569,11 +53144,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53599,11 +53169,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53629,11 +53194,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53659,11 +53219,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53689,11 +53244,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53719,11 +53269,6 @@
                                       },
                                       "basis": {
                                         "type": "string",
-                                        "enum": [
-                                          "declared",
-                                          "measured",
-                                          "unknown"
-                                        ],
                                         "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                       }
                                     },
@@ -53981,12 +53526,7 @@
                                 "type": "object",
                                 "properties": {
                                   "lane": {
-                                    "type": "string",
-                                    "enum": [
-                                      "small",
-                                      "large",
-                                      "stream"
-                                    ]
+                                    "type": "string"
                                   },
                                   "feeds": {
                                     "type": "integer",
@@ -54134,7 +53674,7 @@
                                 "properties": {
                                   "code": {
                                     "type": "string",
-                                    "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared"
+                                    "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared. stopped: `feed` was measured, does not fit `limit` and polls no more until it does"
                                   },
                                   "limit": {
                                     "type": "string"
@@ -54827,11 +54367,7 @@
                                       "type": "object",
                                       "properties": {
                                         "role": {
-                                          "type": "string",
-                                          "enum": [
-                                            "primary",
-                                            "heavy"
-                                          ]
+                                          "type": "string"
                                         },
                                         "paused": {
                                           "type": "boolean"
@@ -54881,11 +54417,7 @@
                                               "minItems": 1,
                                               "type": "array",
                                               "items": {
-                                                "type": "string",
-                                                "enum": [
-                                                  "display",
-                                                  "routing"
-                                                ]
+                                                "type": "string"
                                               }
                                             }
                                           },
@@ -55122,11 +54654,7 @@
                                     "maximum": 9007199254740991
                                   },
                                   "origin": {
-                                    "type": "string",
-                                    "enum": [
-                                      "image",
-                                      "publisher"
-                                    ]
+                                    "type": "string"
                                   },
                                   "publisher": {
                                     "type": "string"
@@ -55152,11 +54680,7 @@
                                     "maximum": 9007199254740991
                                   },
                                   "origin": {
-                                    "type": "string",
-                                    "enum": [
-                                      "image",
-                                      "publisher"
-                                    ]
+                                    "type": "string"
                                   },
                                   "publisher": {
                                     "type": "string"
@@ -55170,13 +54694,7 @@
                                 "additionalProperties": false
                               },
                               "kind": {
-                                "type": "string",
-                                "enum": [
-                                  "data",
-                                  "code",
-                                  "both",
-                                  "same"
-                                ]
+                                "type": "string"
                               },
                               "code": {
                                 "type": "array",
@@ -55276,26 +54794,11 @@
                                 "actions": {
                                   "type": "array",
                                   "items": {
-                                    "type": "string",
-                                    "enum": [
-                                      "approve",
-                                      "end",
-                                      "wait",
-                                      "pause",
-                                      "resume",
-                                      "assign",
-                                      "reschedule",
-                                      "replace",
-                                      "select"
-                                    ]
+                                    "type": "string"
                                   }
                                 },
                                 "role": {
-                                  "type": "string",
-                                  "enum": [
-                                    "primary",
-                                    "heavy"
-                                  ]
+                                  "type": "string"
                                 },
                                 "review": {
                                   "type": "string"
@@ -55306,28 +54809,14 @@
                                     "uses": {
                                       "type": "array",
                                       "items": {
-                                        "type": "string",
-                                        "enum": [
-                                          "display",
-                                          "redistribute",
-                                          "derive",
-                                          "retain",
-                                          "commercial"
-                                        ]
+                                        "type": "string"
                                       }
                                     },
                                     "shareAlike": {
                                       "type": "boolean"
                                     },
                                     "reason": {
-                                      "type": "string",
-                                      "enum": [
-                                        "declared",
-                                        "terms",
-                                        "evidence",
-                                        "operator",
-                                        "restored"
-                                      ]
+                                      "type": "string"
                                     },
                                     "since": {
                                       "description": "When the current restriction took effect",
@@ -55491,11 +54980,7 @@
                             "type": "string"
                           },
                           "access": {
-                            "type": "string",
-                            "enum": [
-                              "same",
-                              "changed"
-                            ]
+                            "type": "string"
                           },
                           "fields": {
                             "description": "The names of the credentials entered",
@@ -55545,11 +55030,7 @@
                             "type": "boolean"
                           },
                           "origin": {
-                            "type": "string",
-                            "enum": [
-                              "setup",
-                              "database"
-                            ]
+                            "type": "string"
                           },
                           "backup": {
                             "type": "string"
@@ -55605,12 +55086,7 @@
                               },
                               "stagingFailure": {
                                 "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                                "type": "string",
-                                "enum": [
-                                  "invalid_content",
-                                  "storage",
-                                  "unknown"
-                                ]
+                                "type": "string"
                               },
                               "publisher": {
                                 "type": "string"
@@ -55750,11 +55226,7 @@
                             "description": "The roles without a process to try it",
                             "type": "array",
                             "items": {
-                              "type": "string",
-                              "enum": [
-                                "primary",
-                                "heavy"
-                              ]
+                              "type": "string"
                             }
                           },
                           "code": {
@@ -56538,11 +56010,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -56592,11 +56060,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -56833,11 +56297,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -56863,11 +56323,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -56881,13 +56337,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -56987,26 +56437,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -57017,28 +56452,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -57202,11 +56623,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -57256,11 +56673,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -57316,12 +56729,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -57461,11 +56869,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -58771,20 +58175,7 @@
                         "type": "string"
                       },
                       "state": {
-                        "type": "string",
-                        "enum": [
-                          "approved",
-                          "paused",
-                          "withdrawn",
-                          "recovering",
-                          "unused",
-                          "received",
-                          "review_required",
-                          "not_selected",
-                          "disabled",
-                          "unavailable",
-                          "unknown"
-                        ]
+                        "type": "string"
                       },
                       "selected": {
                         "type": "boolean"
@@ -58794,21 +58185,10 @@
                         "description": "Moves on whenever its approval is given or ended, or its work stopped"
                       },
                       "role": {
-                        "type": "string",
-                        "enum": [
-                          "primary",
-                          "heavy"
-                        ]
+                        "type": "string"
                       },
                       "blocked": {
-                        "type": "string",
-                        "enum": [
-                          "paused",
-                          "withdrawn",
-                          "recovering",
-                          "unused",
-                          "received"
-                        ]
+                        "type": "string"
                       },
                       "disabled": {
                         "type": "string"
@@ -58821,10 +58201,6 @@
                       },
                       "accessMode": {
                         "type": "string",
-                        "enum": [
-                          "bulk",
-                          "on_demand"
-                        ],
                         "description": "bulk: polled on a schedule. on_demand: asked when a read needs its area"
                       },
                       "accounts": {
@@ -58865,28 +58241,14 @@
                           "uses": {
                             "type": "array",
                             "items": {
-                              "type": "string",
-                              "enum": [
-                                "display",
-                                "redistribute",
-                                "derive",
-                                "retain",
-                                "commercial"
-                              ]
+                              "type": "string"
                             }
                           },
                           "shareAlike": {
                             "type": "boolean"
                           },
                           "reason": {
-                            "type": "string",
-                            "enum": [
-                              "declared",
-                              "terms",
-                              "evidence",
-                              "operator",
-                              "restored"
-                            ]
+                            "type": "string"
                           },
                           "since": {
                             "description": "When the current restriction took effect",
@@ -59490,20 +58852,7 @@
                       "type": "string"
                     },
                     "state": {
-                      "type": "string",
-                      "enum": [
-                        "approved",
-                        "paused",
-                        "withdrawn",
-                        "recovering",
-                        "unused",
-                        "received",
-                        "review_required",
-                        "not_selected",
-                        "disabled",
-                        "unavailable",
-                        "unknown"
-                      ]
+                      "type": "string"
                     },
                     "selected": {
                       "type": "boolean"
@@ -59513,21 +58862,10 @@
                       "description": "Moves on whenever its approval is given or ended, or its work stopped"
                     },
                     "role": {
-                      "type": "string",
-                      "enum": [
-                        "primary",
-                        "heavy"
-                      ]
+                      "type": "string"
                     },
                     "blocked": {
-                      "type": "string",
-                      "enum": [
-                        "paused",
-                        "withdrawn",
-                        "recovering",
-                        "unused",
-                        "received"
-                      ]
+                      "type": "string"
                     },
                     "disabled": {
                       "type": "string"
@@ -59540,10 +58878,6 @@
                     },
                     "accessMode": {
                       "type": "string",
-                      "enum": [
-                        "bulk",
-                        "on_demand"
-                      ],
                       "description": "bulk: polled on a schedule. on_demand: asked when a read needs its area"
                     },
                     "accounts": {
@@ -59584,28 +58918,14 @@
                         "uses": {
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "display",
-                              "redistribute",
-                              "derive",
-                              "retain",
-                              "commercial"
-                            ]
+                            "type": "string"
                           }
                         },
                         "shareAlike": {
                           "type": "boolean"
                         },
                         "reason": {
-                          "type": "string",
-                          "enum": [
-                            "declared",
-                            "terms",
-                            "evidence",
-                            "operator",
-                            "restored"
-                          ]
+                          "type": "string"
                         },
                         "since": {
                           "description": "When the current restriction took effect",
@@ -59720,11 +59040,7 @@
                       "type": "object",
                       "properties": {
                         "role": {
-                          "type": "string",
-                          "enum": [
-                            "primary",
-                            "heavy"
-                          ]
+                          "type": "string"
                         },
                         "paused": {
                           "type": "boolean"
@@ -59761,11 +59077,7 @@
                               "minItems": 1,
                               "type": "array",
                               "items": {
-                                "type": "string",
-                                "enum": [
-                                  "display",
-                                  "routing"
-                                ]
+                                "type": "string"
                               }
                             }
                           },
@@ -59839,6 +59151,597 @@
                     "cadenceSec",
                     "accessMode",
                     "accounts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Response",
+            "headers": {
+              "retry-after": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\\d+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                    },
+                    "retryAfter": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "retryAfter"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "not_installed",
+                        "disabled",
+                        "service_off",
+                        "remote",
+                        "unsupported",
+                        "not_reachable",
+                        "not_provisioned"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "conditions-admin"
+        ],
+        "x-openmapx-auth": "admin"
+      }
+    },
+    "/api/admin/conditions/feeds/{id}/endpoints": {
+      "get": {
+        "operationId": "getConditionsFeedEndpoints",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "endpoints": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "endpoint": {
+                            "type": "string"
+                          },
+                          "acceptedAt": {
+                            "type": "string"
+                          },
+                          "standsUntil": {
+                            "type": "string"
+                          },
+                          "nextRequestAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "endpoint"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "leftOut": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string"
+                          },
+                          "license": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "source"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "endpoints",
+                    "leftOut"
                   ],
                   "additionalProperties": false
                 }
@@ -60507,11 +60410,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -60561,11 +60460,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -60802,11 +60697,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -60832,11 +60723,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -60850,13 +60737,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -60956,26 +60837,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -60986,28 +60852,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -61171,11 +61023,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -61225,11 +61073,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -61285,12 +61129,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -61430,11 +61269,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -62172,11 +62007,7 @@
                         "type": "object",
                         "properties": {
                           "role": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           },
                           "paused": {
                             "type": "boolean"
@@ -62226,11 +62057,7 @@
                                 "minItems": 1,
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "display",
-                                    "routing"
-                                  ]
+                                  "type": "string"
                                 }
                               }
                             },
@@ -63540,11 +63367,7 @@
                                 "type": "object",
                                 "properties": {
                                   "role": {
-                                    "type": "string",
-                                    "enum": [
-                                      "primary",
-                                      "heavy"
-                                    ]
+                                    "type": "string"
                                   },
                                   "paused": {
                                     "type": "boolean"
@@ -63594,11 +63417,7 @@
                                         "minItems": 1,
                                         "type": "array",
                                         "items": {
-                                          "type": "string",
-                                          "enum": [
-                                            "display",
-                                            "routing"
-                                          ]
+                                          "type": "string"
                                         }
                                       }
                                     },
@@ -63841,12 +63660,6 @@
                         "properties": {
                           "part": {
                             "type": "string",
-                            "enum": [
-                              "release",
-                              "limit",
-                              "feed",
-                              "definition"
-                            ],
                             "description": "release: which one is installed, the one before it, and whether images leave it alone. limit: what the instance may take up. feed: its selection and settings. definition: a feed of the instance's own"
                           },
                           "feed": {
@@ -63886,11 +63699,7 @@
                               "maximum": 9007199254740991
                             },
                             "origin": {
-                              "type": "string",
-                              "enum": [
-                                "image",
-                                "publisher"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -63916,11 +63725,7 @@
                               "maximum": 9007199254740991
                             },
                             "origin": {
-                              "type": "string",
-                              "enum": [
-                                "image",
-                                "publisher"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -63934,13 +63739,7 @@
                           "additionalProperties": false
                         },
                         "kind": {
-                          "type": "string",
-                          "enum": [
-                            "data",
-                            "code",
-                            "both",
-                            "same"
-                          ]
+                          "type": "string"
                         },
                         "code": {
                           "type": "array",
@@ -64040,42 +63839,14 @@
                           "actions": {
                             "type": "array",
                             "items": {
-                              "type": "string",
-                              "enum": [
-                                "approve",
-                                "end",
-                                "wait",
-                                "pause",
-                                "resume",
-                                "assign",
-                                "reschedule",
-                                "replace",
-                                "select"
-                              ]
+                              "type": "string"
                             }
                           },
                           "state": {
-                            "type": "string",
-                            "enum": [
-                              "approved",
-                              "paused",
-                              "withdrawn",
-                              "recovering",
-                              "unused",
-                              "received",
-                              "review_required",
-                              "not_selected",
-                              "disabled",
-                              "unavailable",
-                              "unknown"
-                            ]
+                            "type": "string"
                           },
                           "role": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           },
                           "review": {
                             "type": "string"
@@ -64108,28 +63879,14 @@
                               "uses": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "display",
-                                    "redistribute",
-                                    "derive",
-                                    "retain",
-                                    "commercial"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "shareAlike": {
                                 "type": "boolean"
                               },
                               "reason": {
-                                "type": "string",
-                                "enum": [
-                                  "declared",
-                                  "terms",
-                                  "evidence",
-                                  "operator",
-                                  "restored"
-                                ]
+                                "type": "string"
                               },
                               "since": {
                                 "description": "When the current restriction took effect",
@@ -64332,47 +64089,68 @@
                               "gapSec": {
                                 "description": "Seconds beyond the configured health window",
                                 "type": "number"
-                              },
-                              "coverage": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "part": {
-                                      "type": "string",
-                                      "enum": [
-                                        "readings",
-                                        "offers",
-                                        "records"
-                                      ]
-                                    },
-                                    "until": {
-                                      "description": "Deadline from the accepted poll, if known",
-                                      "type": "string"
-                                    },
-                                    "expired": {
-                                      "type": "boolean"
-                                    },
-                                    "requestFrom": {
-                                      "description": "Earliest request allowed by the interval at preview time",
-                                      "type": "string"
-                                    },
-                                    "gapSec": {
-                                      "description": "Possible gap in seconds before that request",
-                                      "type": "number"
-                                    }
-                                  },
-                                  "required": [
-                                    "part"
-                                  ],
-                                  "additionalProperties": false
-                                }
                               }
                             },
                             "required": [
                               "now"
                             ],
                             "additionalProperties": false
+                          },
+                          "coverage": {
+                            "description": "Until when what is stored of the feed stands, and when each part can be renewed. Absent while nothing is stored",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "part": {
+                                  "type": "string"
+                                },
+                                "endpoint": {
+                                  "type": "string",
+                                  "description": "The endpoint that is asked last for the part"
+                                },
+                                "until": {
+                                  "description": "When what is stored of the part lapses, unless it is renewed",
+                                  "type": "string"
+                                },
+                                "expired": {
+                                  "type": "boolean"
+                                },
+                                "requestFrom": {
+                                  "description": "Earliest request the interval allows after the change. Absent, the endpoint is due with the next poll, or the feed is not polled",
+                                  "type": "string"
+                                },
+                                "gapSec": {
+                                  "description": "Possible gap in seconds before that request",
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "part",
+                                "endpoint"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "waits": {
+                            "description": "Inputs the process that takes the feed over has to wait for, unless it still has them",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "endpoint": {
+                                  "type": "string"
+                                },
+                                "requestFrom": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "endpoint",
+                                "requestFrom"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "outputs": {
                             "description": "What is kept of the feed: removals leave the API, history, exports and peers",
@@ -64634,12 +64412,7 @@
                                 "additionalProperties": false
                               },
                               "lane": {
-                                "type": "string",
-                                "enum": [
-                                  "small",
-                                  "large",
-                                  "stream"
-                                ]
+                                "type": "string"
                               },
                               "large": {
                                 "type": "boolean",
@@ -64660,11 +64433,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64679,13 +64447,60 @@
                                 "type": "boolean"
                               },
                               "qualification": {
-                                "type": "string",
-                                "enum": [
-                                  "required",
-                                  "running",
-                                  "failed",
-                                  "qualified"
-                                ]
+                                "description": "The trial that measures a high-volume feed. required: its next poll is one. failed: the last one ended without a measurement and the next begins by itself. over_limit: it was measured, does not fit `overLimit` and polls no more until something changes",
+                                "type": "string"
+                              },
+                              "retry": {
+                                "description": "The trials in a row without a measurement, and when the next may begin",
+                                "type": "object",
+                                "properties": {
+                                  "failures": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "after": {
+                                    "type": "string",
+                                    "allOf": [
+                                      {
+                                        "type": "string",
+                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "failures"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "overLimit": {
+                                "type": "object",
+                                "properties": {
+                                  "limit": {
+                                    "type": "string"
+                                  },
+                                  "allowed": {
+                                    "type": "number"
+                                  },
+                                  "needs": {
+                                    "description": "Absent where the limit cannot be checked",
+                                    "type": "number"
+                                  },
+                                  "own": {
+                                    "description": "What of it the feed takes",
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "limit",
+                                  "allowed"
+                                ],
+                                "additionalProperties": false
                               },
                               "cpuMs": {
                                 "type": "object",
@@ -64702,11 +64517,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64732,11 +64542,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64762,11 +64567,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64792,11 +64592,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64825,11 +64620,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64855,11 +64645,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64885,11 +64670,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64915,11 +64695,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64945,11 +64720,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -64975,11 +64745,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -65005,11 +64770,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -65035,11 +64795,6 @@
                                   },
                                   "basis": {
                                     "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "measured",
-                                      "unknown"
-                                    ],
                                     "description": "declared by the catalogue, measured by this instance, or known to nobody here"
                                   }
                                 },
@@ -65297,12 +65052,7 @@
                             "type": "object",
                             "properties": {
                               "lane": {
-                                "type": "string",
-                                "enum": [
-                                  "small",
-                                  "large",
-                                  "stream"
-                                ]
+                                "type": "string"
                               },
                               "feeds": {
                                 "type": "integer",
@@ -65450,7 +65200,7 @@
                             "properties": {
                               "code": {
                                 "type": "string",
-                                "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared"
+                                "description": "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared. stopped: `feed` was measured, does not fit `limit` and polls no more until it does"
                               },
                               "limit": {
                                 "type": "string"
@@ -66090,12 +65840,7 @@
                     },
                     "stagingFailure": {
                       "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                      "type": "string",
-                      "enum": [
-                        "invalid_content",
-                        "storage",
-                        "unknown"
-                      ]
+                      "type": "string"
                     },
                     "publisher": {
                       "type": "string"
@@ -66775,12 +66520,7 @@
                     },
                     "stagingFailure": {
                       "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                      "type": "string",
-                      "enum": [
-                        "invalid_content",
-                        "storage",
-                        "unknown"
-                      ]
+                      "type": "string"
                     },
                     "publisher": {
                       "type": "string"
@@ -67431,11 +67171,7 @@
                                 "type": "object",
                                 "properties": {
                                   "role": {
-                                    "type": "string",
-                                    "enum": [
-                                      "primary",
-                                      "heavy"
-                                    ]
+                                    "type": "string"
                                   },
                                   "paused": {
                                     "type": "boolean"
@@ -67485,11 +67221,7 @@
                                         "minItems": 1,
                                         "type": "array",
                                         "items": {
-                                          "type": "string",
-                                          "enum": [
-                                            "display",
-                                            "routing"
-                                          ]
+                                          "type": "string"
                                         }
                                       }
                                     },
@@ -68382,11 +68114,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -68436,11 +68164,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -68677,11 +68401,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -68707,11 +68427,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -68725,13 +68441,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -68831,26 +68541,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -68861,28 +68556,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -69046,11 +68727,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -69100,11 +68777,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -69160,12 +68833,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -69305,11 +68973,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -70134,11 +69798,7 @@
                                     "type": "object",
                                     "properties": {
                                       "role": {
-                                        "type": "string",
-                                        "enum": [
-                                          "primary",
-                                          "heavy"
-                                        ]
+                                        "type": "string"
                                       },
                                       "paused": {
                                         "type": "boolean"
@@ -70188,11 +69848,7 @@
                                             "minItems": 1,
                                             "type": "array",
                                             "items": {
-                                              "type": "string",
-                                              "enum": [
-                                                "display",
-                                                "routing"
-                                              ]
+                                              "type": "string"
                                             }
                                           }
                                         },
@@ -70429,11 +70085,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -70459,11 +70111,7 @@
                                   "maximum": 9007199254740991
                                 },
                                 "origin": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "publisher"
-                                  ]
+                                  "type": "string"
                                 },
                                 "publisher": {
                                   "type": "string"
@@ -70477,13 +70125,7 @@
                               "additionalProperties": false
                             },
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "data",
-                                "code",
-                                "both",
-                                "same"
-                              ]
+                              "type": "string"
                             },
                             "code": {
                               "type": "array",
@@ -70583,26 +70225,11 @@
                               "actions": {
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "approve",
-                                    "end",
-                                    "wait",
-                                    "pause",
-                                    "resume",
-                                    "assign",
-                                    "reschedule",
-                                    "replace",
-                                    "select"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "review": {
                                 "type": "string"
@@ -70613,28 +70240,14 @@
                                   "uses": {
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "display",
-                                        "redistribute",
-                                        "derive",
-                                        "retain",
-                                        "commercial"
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "shareAlike": {
                                     "type": "boolean"
                                   },
                                   "reason": {
-                                    "type": "string",
-                                    "enum": [
-                                      "declared",
-                                      "terms",
-                                      "evidence",
-                                      "operator",
-                                      "restored"
-                                    ]
+                                    "type": "string"
                                   },
                                   "since": {
                                     "description": "When the current restriction took effect",
@@ -70798,11 +70411,7 @@
                           "type": "string"
                         },
                         "access": {
-                          "type": "string",
-                          "enum": [
-                            "same",
-                            "changed"
-                          ]
+                          "type": "string"
                         },
                         "fields": {
                           "description": "The names of the credentials entered",
@@ -70852,11 +70461,7 @@
                           "type": "boolean"
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ]
+                          "type": "string"
                         },
                         "backup": {
                           "type": "string"
@@ -70912,12 +70517,7 @@
                             },
                             "stagingFailure": {
                               "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                              "type": "string",
-                              "enum": [
-                                "invalid_content",
-                                "storage",
-                                "unknown"
-                              ]
+                              "type": "string"
                             },
                             "publisher": {
                               "type": "string"
@@ -71057,11 +70657,7 @@
                           "description": "The roles without a process to try it",
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           }
                         },
                         "code": {
@@ -71764,11 +71360,7 @@
                           "maximum": 9007199254740991
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "image",
-                            "publisher"
-                          ]
+                          "type": "string"
                         },
                         "publisher": {
                           "type": "string"
@@ -71807,11 +71399,7 @@
                           "maximum": 9007199254740991
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "image",
-                            "publisher"
-                          ]
+                          "type": "string"
                         },
                         "publisher": {
                           "type": "string"
@@ -71836,11 +71424,7 @@
                           "maximum": 9007199254740991
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "image",
-                            "publisher"
-                          ]
+                          "type": "string"
                         },
                         "publisher": {
                           "type": "string"
@@ -71865,11 +71449,7 @@
                           "maximum": 9007199254740991
                         },
                         "origin": {
-                          "type": "string",
-                          "enum": [
-                            "image",
-                            "publisher"
-                          ]
+                          "type": "string"
                         },
                         "publisher": {
                           "type": "string"
@@ -71956,11 +71536,7 @@
                         "type": "object",
                         "properties": {
                           "role": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           },
                           "live": {
                             "type": "boolean"
@@ -72020,43 +71596,28 @@
                             "type": "string"
                           },
                           "role": {
-                            "type": "string",
-                            "enum": [
-                              "primary",
-                              "heavy"
-                            ]
+                            "type": "string"
                           },
                           "approved": {
                             "type": "boolean"
                           },
+                          "denied": {
+                            "description": "An operator denied a use of it, which ended its approval",
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          },
                           "adoption": {
                             "type": "string",
-                            "enum": [
-                              "taken_up",
-                              "behind",
-                              "refused",
-                              "absent",
-                              "none"
-                            ],
                             "description": "Whether the process that should work for it does, whatever it does at this moment. taken_up: it works by what is committed now. behind: it has not followed the last change yet. refused: it cannot, see `problem` or the role's `halted`. absent: no process holds the role. none: nothing is to be done for the feed"
                           },
                           "accessMode": {
                             "description": "on_demand: its data is as old as the last read that needed it",
-                            "type": "string",
-                            "enum": [
-                              "bulk",
-                              "on_demand"
-                            ]
+                            "type": "string"
                           },
                           "blocked": {
-                            "type": "string",
-                            "enum": [
-                              "paused",
-                              "withdrawn",
-                              "recovering",
-                              "unused",
-                              "received"
-                            ]
+                            "type": "string"
                           },
                           "unused": {
                             "description": "Why what is selected of it serves nothing, which is why it is not asked",
@@ -72080,11 +71641,7 @@
                                 ]
                               },
                               "role": {
-                                "type": "string",
-                                "enum": [
-                                  "primary",
-                                  "heavy"
-                                ]
+                                "type": "string"
                               },
                               "current": {
                                 "type": "boolean"
@@ -72142,20 +71699,10 @@
                             "type": "object",
                             "properties": {
                               "lastOutcome": {
-                                "type": "string",
-                                "enum": [
-                                  "changed",
-                                  "validated_unchanged",
-                                  "complete_empty",
-                                  "partial",
-                                  "failed",
-                                  "skipped_overlap",
-                                  "missing_configuration",
-                                  "held"
-                                ]
+                                "type": "string"
                               },
                               "held": {
-                                "description": "What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: its first measured poll has to be approved again. interval: its publisher asks for a longer interval. interrupted: the next poll begins anew.",
+                                "description": "What a feed whose last poll was held waits for. no_limit: a database limit has to be set. no_room: storage has to be freed or its limit raised. unmeasured: the storage could not be measured. rollups: the hourly rollups are more than a day behind. budget: the selection exceeds a daily budget. allowance: one poll took more than it may. trial: the poll that measures it ended without a measurement, and the next one begins by itself. interval: an endpoint it needs may not be asked again yet, and the message names it. interrupted: the next poll begins anew.",
                                 "type": "object",
                                 "properties": {
                                   "reason": {
@@ -72211,6 +71758,36 @@
                         "additionalProperties": false
                       }
                     },
+                    "overdue": {
+                      "description": "Work on the readings' history that was missed more than once, each with the time it was due first. hourly_summaries and daily_summaries: past speeds are not summarised, and polls stop adding to a history that falls too far behind. expired_readings: raw readings are kept beyond their day. It is tried again every few seconds while a poll is in its way, so what stays here has another cause, which the log of the primary process names. Absent while there is none",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "work": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "type": "string",
+                            "allOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "work",
+                          "since"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "setup": {
                       "description": "Last verified local setup file. exportedAt starts the replay window. current compares instance revisions only. Reconcile trust, blocks and erasures separately.",
                       "type": "object",
@@ -72249,30 +71826,16 @@
                       "type": "object",
                       "properties": {
                         "state": {
-                          "type": "string",
-                          "enum": [
-                            "held",
-                            "rebuilding",
-                            "complete"
-                          ]
+                          "type": "string"
                         },
                         "origin": {
                           "type": "string",
-                          "enum": [
-                            "setup",
-                            "database"
-                          ],
                           "description": "setup: an export of what was decided. database: a backup with its data"
                         },
                         "holds": {
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "enum": [
-                              "release",
-                              "previous_stopped",
-                              "restrictions_current"
-                            ]
+                            "type": "string"
                           },
                           "description": "What a held instance waits for. release: one this service can run. previous_stopped: its operator's word that nothing of the earlier installation runs. restrictions_current: their word that every later denial, revocation, erasure and block is in. They give it on the host"
                         },
@@ -72386,12 +71949,7 @@
                                 "type": "string"
                               },
                               "state": {
-                                "type": "string",
-                                "enum": [
-                                  "current",
-                                  "rebuilding",
-                                  "waiting"
-                                ]
+                                "type": "string"
                               },
                               "current": {
                                 "type": "array",
@@ -72577,11 +72135,7 @@
                                           "type": "object",
                                           "properties": {
                                             "role": {
-                                              "type": "string",
-                                              "enum": [
-                                                "primary",
-                                                "heavy"
-                                              ]
+                                              "type": "string"
                                             },
                                             "paused": {
                                               "type": "boolean"
@@ -72631,11 +72185,7 @@
                                                   "minItems": 1,
                                                   "type": "array",
                                                   "items": {
-                                                    "type": "string",
-                                                    "enum": [
-                                                      "display",
-                                                      "routing"
-                                                    ]
+                                                    "type": "string"
                                                   }
                                                 }
                                               },
@@ -72872,11 +72422,7 @@
                                         "maximum": 9007199254740991
                                       },
                                       "origin": {
-                                        "type": "string",
-                                        "enum": [
-                                          "image",
-                                          "publisher"
-                                        ]
+                                        "type": "string"
                                       },
                                       "publisher": {
                                         "type": "string"
@@ -72902,11 +72448,7 @@
                                         "maximum": 9007199254740991
                                       },
                                       "origin": {
-                                        "type": "string",
-                                        "enum": [
-                                          "image",
-                                          "publisher"
-                                        ]
+                                        "type": "string"
                                       },
                                       "publisher": {
                                         "type": "string"
@@ -72920,13 +72462,7 @@
                                     "additionalProperties": false
                                   },
                                   "kind": {
-                                    "type": "string",
-                                    "enum": [
-                                      "data",
-                                      "code",
-                                      "both",
-                                      "same"
-                                    ]
+                                    "type": "string"
                                   },
                                   "code": {
                                     "type": "array",
@@ -73026,26 +72562,11 @@
                                     "actions": {
                                       "type": "array",
                                       "items": {
-                                        "type": "string",
-                                        "enum": [
-                                          "approve",
-                                          "end",
-                                          "wait",
-                                          "pause",
-                                          "resume",
-                                          "assign",
-                                          "reschedule",
-                                          "replace",
-                                          "select"
-                                        ]
+                                        "type": "string"
                                       }
                                     },
                                     "role": {
-                                      "type": "string",
-                                      "enum": [
-                                        "primary",
-                                        "heavy"
-                                      ]
+                                      "type": "string"
                                     },
                                     "review": {
                                       "type": "string"
@@ -73056,28 +72577,14 @@
                                         "uses": {
                                           "type": "array",
                                           "items": {
-                                            "type": "string",
-                                            "enum": [
-                                              "display",
-                                              "redistribute",
-                                              "derive",
-                                              "retain",
-                                              "commercial"
-                                            ]
+                                            "type": "string"
                                           }
                                         },
                                         "shareAlike": {
                                           "type": "boolean"
                                         },
                                         "reason": {
-                                          "type": "string",
-                                          "enum": [
-                                            "declared",
-                                            "terms",
-                                            "evidence",
-                                            "operator",
-                                            "restored"
-                                          ]
+                                          "type": "string"
                                         },
                                         "since": {
                                           "description": "When the current restriction took effect",
@@ -73241,11 +72748,7 @@
                                 "type": "string"
                               },
                               "access": {
-                                "type": "string",
-                                "enum": [
-                                  "same",
-                                  "changed"
-                                ]
+                                "type": "string"
                               },
                               "fields": {
                                 "description": "The names of the credentials entered",
@@ -73295,11 +72798,7 @@
                                 "type": "boolean"
                               },
                               "origin": {
-                                "type": "string",
-                                "enum": [
-                                  "setup",
-                                  "database"
-                                ]
+                                "type": "string"
                               },
                               "backup": {
                                 "type": "string"
@@ -73355,12 +72854,7 @@
                                   },
                                   "stagingFailure": {
                                     "description": "Staging failed or its outcome is unknown. The withdrawal stands.",
-                                    "type": "string",
-                                    "enum": [
-                                      "invalid_content",
-                                      "storage",
-                                      "unknown"
-                                    ]
+                                    "type": "string"
                                   },
                                   "publisher": {
                                     "type": "string"
@@ -73500,11 +72994,7 @@
                                 "description": "The roles without a process to try it",
                                 "type": "array",
                                 "items": {
-                                  "type": "string",
-                                  "enum": [
-                                    "primary",
-                                    "heavy"
-                                  ]
+                                  "type": "string"
                                 }
                               },
                               "code": {

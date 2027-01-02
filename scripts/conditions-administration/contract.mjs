@@ -42,6 +42,13 @@ const PATH_PARTS = {
   AttemptKey: ["getAttempt", "key"],
 };
 
+/**
+ * The lists in answers that say what became of a decision. Nobody may guess at
+ * these: an answer with another value is not read, and the page says that the
+ * outcome is unknown. A list in a request is always closed.
+ */
+const CLOSED = ["Attempt.state", "Decision.outcome"];
+
 const JSON_TYPE = "application/json";
 const REFERENCE = "#/components/schemas/";
 
@@ -62,17 +69,19 @@ function assertClosed(schema, where) {
 }
 
 /**
- * Opens the codes an answer explains in words beside them. The publisher may
- * add one at any time, and an answer with a closed list of them would be
- * refused as a whole. Its text says what an unknown code means.
+ * Opens every list of values in an answer, and notes the ones that stay closed.
+ * The publisher may add a value at any time, and an answer with a closed list
+ * would be refused as a whole. The page words the values it knows and has a
+ * general text for any other.
  */
-function openCodes(schema) {
+function openLists(schema, where, closed) {
   if (!isObject(schema)) return;
-  const { properties } = schema;
-  if (properties?.message?.type === "string" || properties?.what?.type === "string")
-    for (const property of Object.values(properties))
-      if (property.type === "string") delete property.enum;
-  for (const value of Object.values(schema)) openCodes(value);
+  if (schema.enum && CLOSED.includes(where)) closed.add(where);
+  else delete schema.enum;
+  const { properties = {}, ...rest } = schema;
+  for (const [name, value] of Object.entries(properties))
+    openLists(value, `${where}.${name}`, closed);
+  for (const value of Object.values(rest)) openLists(value, where, closed);
 }
 
 /** An answer may gain fields anywhere, whatever a request with the same shape refuses. */
@@ -96,7 +105,7 @@ function withoutActor(schema) {
  * The publisher's document with a name for each answer and request, so that
  * one shape is generated once. Each request with an actor gets a second shape
  * without it, for the host's own route. Nothing else changes here but what an
- * answer may gain: fields, and the codes that are opened.
+ * answer may gain: fields, and values of the lists that are opened.
  */
 export function buildContract(document) {
   const source = structuredClone(document);
@@ -113,10 +122,16 @@ export function buildContract(document) {
   const answers = [...operations.values()].map(
     ({ responses }) => responses[200].content[JSON_TYPE],
   );
-  for (const schema of [...Object.values(schemas), ...answers.map((answer) => answer.schema)]) {
-    openCodes(schema);
+  const closed = new Set();
+  for (const [name, schema] of [
+    ...Object.entries(schemas),
+    ...answers.map((answer) => ["", answer.schema]),
+  ]) {
+    openLists(schema, name, closed);
     openAnswer(schema);
   }
+  for (const list of CLOSED)
+    if (!closed.has(list)) throw new Error(`The administration document lists no ${list}`);
   for (const [name, id] of Object.entries(NAMES)) {
     const { schema } = operations.get(id).responses[200].content[JSON_TYPE];
     schemas[name] = schema;

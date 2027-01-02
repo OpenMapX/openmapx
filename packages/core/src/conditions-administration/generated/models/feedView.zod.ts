@@ -15,39 +15,27 @@ export const FeedView = zod.object({
   product: zod.string(),
   operator: zod.string(),
   country: zod.string().optional(),
-  state: zod.enum([
-    "approved",
-    "paused",
-    "withdrawn",
-    "recovering",
-    "unused",
-    "received",
-    "review_required",
-    "not_selected",
-    "disabled",
-    "unavailable",
-    "unknown",
-  ]),
+  state: zod.string(),
   selected: zod.boolean(),
   version: zod
     .string()
     .describe("Moves on whenever its approval is given or ended, or its work stopped"),
-  role: zod.enum(["primary", "heavy"]),
-  blocked: zod.enum(["paused", "withdrawn", "recovering", "unused", "received"]).optional(),
+  role: zod.string(),
+  blocked: zod.string().optional(),
   disabled: zod.string().optional(),
   own: zod.boolean(),
   cadenceSec: zod.number(),
   accessMode: zod
-    .enum(["bulk", "on_demand"])
+    .string()
     .describe("bulk: polled on a schedule. on_demand: asked when a read needs its area"),
   accounts: zod.array(zod.string()),
   credentials: CredentialGap.optional(),
   review: zod.string().optional(),
   held: zod
     .object({
-      uses: zod.array(zod.enum(["display", "redistribute", "derive", "retain", "commercial"])),
+      uses: zod.array(zod.string()),
       shareAlike: zod.boolean(),
-      reason: zod.enum(["declared", "terms", "evidence", "operator", "restored"]),
+      reason: zod.string(),
       since: zod.iso
         .datetime({ offset: true })
         .regex(feedViewHeldSinceRegExp)

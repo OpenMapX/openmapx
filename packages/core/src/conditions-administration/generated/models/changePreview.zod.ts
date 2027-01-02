@@ -110,7 +110,7 @@ export const ChangePreview = zod.object({
         zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
         zod.union([
           zod.object({
-            role: zod.enum(["primary", "heavy"]).optional(),
+            role: zod.string().optional(),
             paused: zod.boolean().optional(),
             cadence: zod
               .record(
@@ -137,7 +137,7 @@ export const ChangePreview = zod.object({
                   .max(changePreviewChangeFeedsOneOptionsOutputsMax)
                   .optional(),
                 uses: zod
-                  .array(zod.enum(["display", "routing"]))
+                  .array(zod.string())
                   .min(changePreviewChangeFeedsOneOptionsUsesMin)
                   .optional(),
               })
@@ -288,7 +288,7 @@ export const ChangePreview = zod.object({
     .array(
       zod.object({
         part: zod
-          .enum(["release", "limit", "feed", "definition"])
+          .string()
           .describe(
             "release: which one is installed, the one before it, and whether images leave it alone. limit: what the instance may take up. feed: its selection and settings. definition: a feed of the instance's own",
           ),
@@ -306,33 +306,9 @@ export const ChangePreview = zod.object({
   feeds: zod.array(
     zod.object({
       id: zod.string(),
-      actions: zod.array(
-        zod.enum([
-          "approve",
-          "end",
-          "wait",
-          "pause",
-          "resume",
-          "assign",
-          "reschedule",
-          "replace",
-          "select",
-        ]),
-      ),
-      state: zod.enum([
-        "approved",
-        "paused",
-        "withdrawn",
-        "recovering",
-        "unused",
-        "received",
-        "review_required",
-        "not_selected",
-        "disabled",
-        "unavailable",
-        "unknown",
-      ]),
-      role: zod.enum(["primary", "heavy"]),
+      actions: zod.array(zod.string()),
+      state: zod.string(),
+      role: zod.string(),
       review: zod.string().optional(),
       description: zod
         .record(zod.string(), zod.unknown())
@@ -349,9 +325,9 @@ export const ChangePreview = zod.object({
         .optional(),
       held: zod
         .object({
-          uses: zod.array(zod.enum(["display", "redistribute", "derive", "retain", "commercial"])),
+          uses: zod.array(zod.string()),
           shareAlike: zod.boolean(),
-          reason: zod.enum(["declared", "terms", "evidence", "operator", "restored"]),
+          reason: zod.string(),
           since: zod.iso
             .datetime({ offset: true })
             .regex(changePreviewFeedsItemHeldSinceRegExp)
@@ -381,28 +357,42 @@ export const ChangePreview = zod.object({
           was: zod.number().optional(),
           now: zod.number(),
           gapSec: zod.number().optional().describe("Seconds beyond the configured health window"),
-          coverage: zod
-            .array(
-              zod.object({
-                part: zod.enum(["readings", "offers", "records"]),
-                until: zod
-                  .string()
-                  .optional()
-                  .describe("Deadline from the accepted poll, if known"),
-                expired: zod.boolean().optional(),
-                requestFrom: zod
-                  .string()
-                  .optional()
-                  .describe("Earliest request allowed by the interval at preview time"),
-                gapSec: zod
-                  .number()
-                  .optional()
-                  .describe("Possible gap in seconds before that request"),
-              }),
-            )
-            .optional(),
         })
         .optional(),
+      coverage: zod
+        .array(
+          zod.object({
+            part: zod.string(),
+            endpoint: zod.string().describe("The endpoint that is asked last for the part"),
+            until: zod
+              .string()
+              .optional()
+              .describe("When what is stored of the part lapses, unless it is renewed"),
+            expired: zod.boolean().optional(),
+            requestFrom: zod
+              .string()
+              .optional()
+              .describe(
+                "Earliest request the interval allows after the change. Absent, the endpoint is due with the next poll, or the feed is not polled",
+              ),
+            gapSec: zod.number().optional().describe("Possible gap in seconds before that request"),
+          }),
+        )
+        .optional()
+        .describe(
+          "Until when what is stored of the feed stands, and when each part can be renewed. Absent while nothing is stored",
+        ),
+      waits: zod
+        .array(
+          zod.object({
+            endpoint: zod.string(),
+            requestFrom: zod.string(),
+          }),
+        )
+        .optional()
+        .describe(
+          "Inputs the process that takes the feed over has to wait for, unless it still has them",
+        ),
       outputs: zod
         .object({
           kept: zod.array(zod.string()),

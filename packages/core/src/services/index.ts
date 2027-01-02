@@ -182,6 +182,7 @@ export {
 export {
   CONDITIONS_ADMINISTRATION,
   CONDITIONS_ADMINISTRATION_URL,
+  CONDITIONS_READER_URL,
   type ConditionsAdministrationGap,
   conditionsAdministrationGap,
 } from "./conditions-administration";

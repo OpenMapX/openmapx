@@ -1,3 +1,4 @@
+import type { ConditionsFeedEndpoints } from "../../api/contracts/conditions-admin/common";
 import type {
   Account,
   ChangePreview,
@@ -422,6 +423,176 @@ export const blockers: ChangePreview["blockers"] = [
     remedy: "leave parts of a feed out, or raise the limit",
   },
 ];
+
+const MINUTE = 60_000;
+/**
+ * An instance on which several things went wrong at `now`: a feed whose load
+ * could not be measured, one that does not fit a limit, one that waits for its
+ * publisher, one that was denied, past readings that are behind, records left
+ * out for their licence and a move that leaves a gap.
+ */
+export function troubled(now: number) {
+  const at = (minutes: number) => new Date(now + minutes * MINUTE).toISOString();
+  const bulk = { approved: true, adoption: "taken_up", accessMode: "bulk" } as const;
+  const held = (reason: string, message: string, confirmed: number, fresh: number) => ({
+    lastOutcome: "held",
+    held: { reason, message },
+    confirmedAt: at(confirmed),
+    freshUntil: at(fresh),
+  });
+  const trouble: InstanceStatus = {
+    ...status,
+    roles: status.roles.map((role) => ({
+      ...role,
+      adoptedRevision: 12,
+      current: true,
+      problems: {},
+    })),
+    overdue: [
+      { work: "hourly_summaries", since: at(-190) },
+      { work: "expired_readings", since: at(-65) },
+    ],
+    feeds: [
+      {
+        ...bulk,
+        id: "fi-digitraffic-events",
+        role: "primary",
+        data: { lastOutcome: "changed", confirmedAt: at(-1), freshUntil: at(9) },
+      },
+      {
+        ...bulk,
+        id: "fi-fintraffic-flow",
+        role: "primary",
+        data: held(
+          "budget",
+          `its trial measured 4 GB of downloads a day. With everything else that makes 7 GB, 2 GB more than the limit of 5 GB`,
+          -240,
+          -230,
+        ),
+      },
+      {
+        ...bulk,
+        id: "nl-ndw-flow",
+        role: "heavy",
+        data: held(
+          "trial",
+          `its last 2 trials ended without a measurement. The next one begins by itself after ${at(24)}`,
+          -45,
+          -35,
+        ),
+      },
+      {
+        ...bulk,
+        id: "at-asfinag-events",
+        role: "primary",
+        data: held("interval", `its endpoint sites may be asked again at ${at(12)}`, -8, 22),
+      },
+      {
+        id: "nl-ndw-events",
+        role: "primary",
+        approved: false,
+        denied: true,
+        adoption: "none",
+        accessMode: "bulk",
+      },
+    ],
+  };
+  const [known, unknown] = capacity.feeds;
+  const costs: NonNullable<Costs["capacity"]> = {
+    ...capacity,
+    limits: { ...capacity.limits, downloadPerDay: 5e9 },
+    feeds: [
+      ...(known ? [known] : []),
+      ...(unknown
+        ? [
+            {
+              ...unknown,
+              id: "fi-fintraffic-flow",
+              acquires: { what: "source", coverage: ["FI"] },
+              polls: 1,
+              qualification: "over_limit",
+              overLimit: { limit: "downloadPerDay", allowed: 5e9, needs: 7e9, own: 4e9 },
+              downloadPerDay: range(4e9, 4.2e9, "measured"),
+            },
+            {
+              ...unknown,
+              id: "nl-ndw-flow",
+              qualification: "failed",
+              retry: { failures: 2, after: at(24) },
+            },
+          ]
+        : []),
+    ],
+    warnings: [
+      {
+        code: "stopped",
+        limit: "downloadPerDay",
+        feed: "fi-fintraffic-flow",
+        message: "fi-fintraffic-flow stands still: its trial measured 4 GB of downloads a day",
+      },
+    ],
+  };
+  const move: ChangePreview = {
+    ...preview,
+    change: { feeds: { "fi-fintraffic-flow": { role: "heavy", approve: false } } },
+    differences: [
+      {
+        part: "feed",
+        feed: "fi-fintraffic-flow",
+        setting: "role",
+        was: "primary",
+        now: "heavy",
+      },
+    ],
+    feeds: [
+      {
+        id: "fi-fintraffic-flow",
+        actions: ["assign"],
+        state: "approved",
+        role: "heavy",
+        coverage: [
+          {
+            part: "readings",
+            endpoint: "main",
+            until: at(8),
+            expired: false,
+            requestFrom: at(38),
+            gapSec: 1800,
+          },
+          { part: "records", endpoint: "sites", until: at(2_880), expired: false },
+        ],
+        waits: [
+          { endpoint: "main", requestFrom: at(4) },
+          { endpoint: "sites", requestFrom: at(38) },
+        ],
+      },
+    ],
+    preflight: { primary: [], heavy: ["roads/flow"] },
+  };
+  const endpoints: ConditionsFeedEndpoints = {
+    endpoints: [
+      {
+        endpoint: "main",
+        acceptedAt: at(-2),
+        standsUntil: at(18),
+        nextRequestAt: at(-1),
+      },
+      {
+        endpoint: "sites",
+        acceptedAt: at(-3_000),
+        standsUntil: at(-120),
+        nextRequestAt: at(12),
+      },
+      { endpoint: "changes" },
+    ],
+    leftOut: [
+      { source: "stadt-example", license: "Nutzung nur nach Absprache" },
+      { source: "parkhaus-example", license: "not in the source list" },
+      { source: "laden-example" },
+    ],
+  };
+  return { status: trouble, capacity: costs, preview: move, endpoints };
+}
 
 export const accounts: readonly Account[] = [
   {

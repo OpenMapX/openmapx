@@ -21,17 +21,17 @@ export const ReleasePreview = zod.object({
     .object({
       digest: zod.string().regex(releasePreviewFromDigestRegExp),
       sequence: zod.int().min(releasePreviewFromSequenceMin).max(releasePreviewFromSequenceMax),
-      origin: zod.enum(["image", "publisher"]),
+      origin: zod.string(),
       publisher: zod.string().optional(),
     })
     .optional(),
   to: zod.object({
     digest: zod.string().regex(releasePreviewToDigestRegExp),
     sequence: zod.int().min(releasePreviewToSequenceMin).max(releasePreviewToSequenceMax),
-    origin: zod.enum(["image", "publisher"]),
+    origin: zod.string(),
     publisher: zod.string().optional(),
   }),
-  kind: zod.enum(["data", "code", "both", "same"]),
+  kind: zod.string(),
   code: zod
     .array(
       zod.object({

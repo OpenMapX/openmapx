@@ -6,6 +6,12 @@ import * as zod from "zod";
 export const capacityPreviewFeedsItemPollsMin = 0;
 export const capacityPreviewFeedsItemPollsMax = 9007199254740991;
 
+export const capacityPreviewFeedsItemRetryFailuresMin = 0;
+export const capacityPreviewFeedsItemRetryFailuresMax = 9007199254740991;
+
+export const capacityPreviewFeedsItemRetryAfterRegExp = new RegExp(
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+);
 export const capacityPreviewTotalsRequestsPerDayPartsMinOne = 0;
 export const capacityPreviewTotalsRequestsPerDayPartsMaxOne = 9007199254740991;
 
@@ -96,7 +102,7 @@ export const CapacityPreview = zod.object({
         area: zod.string().optional(),
         insideArea: zod.number().optional(),
       }),
-      lane: zod.enum(["small", "large", "stream"]),
+      lane: zod.string(),
       large: zod
         .boolean()
         .describe("Its answers are large, or each poll writes the readings of a whole network"),
@@ -109,14 +115,40 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
         })
         .describe("A range"),
       expands: zod.boolean(),
-      qualification: zod.enum(["required", "running", "failed", "qualified"]).optional(),
+      qualification: zod
+        .string()
+        .optional()
+        .describe(
+          "The trial that measures a high-volume feed. required: its next poll is one. failed: the last one ended without a measurement and the next begins by itself. over_limit: it was measured, does not fit `overLimit` and polls no more until something changes",
+        ),
+      retry: zod
+        .object({
+          failures: zod
+            .int()
+            .min(capacityPreviewFeedsItemRetryFailuresMin)
+            .max(capacityPreviewFeedsItemRetryFailuresMax),
+          after: zod.iso
+            .datetime({ offset: true })
+            .regex(capacityPreviewFeedsItemRetryAfterRegExp)
+            .optional(),
+        })
+        .optional()
+        .describe("The trials in a row without a measurement, and when the next may begin"),
+      overLimit: zod
+        .object({
+          limit: zod.string(),
+          allowed: zod.number(),
+          needs: zod.number().optional().describe("Absent where the limit cannot be checked"),
+          own: zod.number().optional().describe("What of it the feed takes"),
+        })
+        .optional(),
       cpuMs: zod
         .object({
           low: zod.number(),
@@ -126,7 +158,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -141,7 +173,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -156,7 +188,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -171,7 +203,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -187,7 +219,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -202,7 +234,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -217,7 +249,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -232,7 +264,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -247,7 +279,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -262,7 +294,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -277,7 +309,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -292,7 +324,7 @@ export const CapacityPreview = zod.object({
             .optional()
             .describe("Absent where it is at least `low` and nobody can say more"),
           basis: zod
-            .enum(["declared", "measured", "unknown"])
+            .string()
             .describe(
               "declared by the catalogue, measured by this instance, or known to nobody here",
             ),
@@ -408,7 +440,7 @@ export const CapacityPreview = zod.object({
   }),
   memory: zod.array(
     zod.object({
-      lane: zod.enum(["small", "large", "stream"]),
+      lane: zod.string(),
       feeds: zod
         .int()
         .min(capacityPreviewMemoryItemFeedsMin)
@@ -491,7 +523,7 @@ export const CapacityPreview = zod.object({
       code: zod
         .string()
         .describe(
-          "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared",
+          "may_exceed: the most it can come to is past `limit`. unknown: part of it is unknown. over_budget: `feed` may ask more than its publisher allows. beyond_area: `feed` is fetched whole, however small the area. no_limit: `limit` is not declared. stopped: `feed` was measured, does not fit `limit` and polls no more until it does",
         ),
       limit: zod.string().optional(),
       feed: zod.string().optional(),

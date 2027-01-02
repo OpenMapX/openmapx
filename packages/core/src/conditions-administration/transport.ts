@@ -10,6 +10,8 @@ import { Refusal } from "./generated/models/refusal.zod";
 export interface ConditionsAdministrationTarget {
   /** Origin of the service's administration listener. */
   baseUrl: string;
+  /** Origin where the same service answers its readers. The token never goes there. */
+  readerUrl: string;
   token: string;
   /** The instance every request is meant for; another one refuses it. */
   instanceId: string;

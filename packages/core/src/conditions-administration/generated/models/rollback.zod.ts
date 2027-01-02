@@ -78,7 +78,7 @@ export const Rollback = zod.object({
         zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
         zod.union([
           zod.object({
-            role: zod.enum(["primary", "heavy"]).optional(),
+            role: zod.string().optional(),
             paused: zod.boolean().optional(),
             cadence: zod
               .record(
@@ -104,10 +104,7 @@ export const Rollback = zod.object({
                   .array(zod.string().max(rollbackChangeFeedsOneOptionsOutputsItemMax))
                   .max(rollbackChangeFeedsOneOptionsOutputsMax)
                   .optional(),
-                uses: zod
-                  .array(zod.enum(["display", "routing"]))
-                  .min(rollbackChangeFeedsOneOptionsUsesMin)
-                  .optional(),
+                uses: zod.array(zod.string()).min(rollbackChangeFeedsOneOptionsUsesMin).optional(),
               })
               .optional(),
             review: zod.string().max(rollbackChangeFeedsOneReviewMax).optional(),

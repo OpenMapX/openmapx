@@ -6,6 +6,7 @@ import {
   applyChange,
   denyFeeds,
   getCosts,
+  getFeedEndpoints,
   listDecisions,
   repairInstance,
   setCredentials,
@@ -42,7 +43,8 @@ async function serve(
   });
   await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { target: { baseUrl: `http://127.0.0.1:${port}`, token, instanceId: "maps.example.org" } };
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return { target: { baseUrl, readerUrl: baseUrl, token, instanceId: "maps.example.org" } };
 }
 const json = (response: ServerResponse, status: number, body: unknown, headers = {}) =>
   response
@@ -189,5 +191,60 @@ describe("conditions administration transport", () => {
       status: 500,
       message: "The service refused the request",
     });
+  });
+});
+
+describe("what the service tells its readers about a feed", () => {
+  const status = {
+    instanceId: "maps.example.org",
+    graph: { status: "ready" },
+    feeds: [
+      { id: "fi-digitraffic-events", name: "Digitraffic" },
+      {
+        id: "de-mobidata-bw-charging",
+        endpoints: [
+          {
+            endpoint: "main",
+            acceptedAt: "2027-01-01T10:00:00.000Z",
+            standsUntil: "2027-01-01T10:20:00.000Z",
+            nextRequestAt: "2027-01-01T10:10:00.000Z",
+            later: 1,
+          },
+          { endpoint: "changes" },
+        ],
+        unlicensedSources: [{ source: "city-a" }, { source: "city-b", license: "own terms" }],
+      },
+    ],
+  };
+
+  it("reads the addresses and what is left out for its licence, without the token", async () => {
+    const options = await serve((_request, response) => json(response, 200, status));
+    expect(await getFeedEndpoints("de-mobidata-bw-charging", options)).toEqual({
+      endpoints: [
+        {
+          endpoint: "main",
+          acceptedAt: "2027-01-01T10:00:00.000Z",
+          standsUntil: "2027-01-01T10:20:00.000Z",
+          nextRequestAt: "2027-01-01T10:10:00.000Z",
+        },
+        { endpoint: "changes" },
+      ],
+      leftOut: [{ source: "city-a" }, { source: "city-b", license: "own terms" }],
+    });
+    expect(seen[0]?.url).toBe("/feeds/status");
+    expect(JSON.stringify(seen[0]?.headers)).not.toContain(token);
+    // One that was never polled has neither, and nor does one the service does not list.
+    for (const id of ["fi-digitraffic-events", "gone"])
+      expect(await getFeedEndpoints(id, options)).toEqual({ endpoints: [], leftOut: [] });
+  });
+
+  it.each([
+    ["a restored instance answers no reader", 503, { error: "held" }, "unreachable"],
+    ["another instance answers", 200, { ...status, instanceId: "other.example.org" }, "invalid"],
+    ["the answer is no status", 200, { feeds: "none" }, "invalid"],
+  ] as const)("says so when %s", async (_what, code, body, failed) => {
+    const options = await serve((_request, response) => json(response, code, body));
+    const error = await failure(getFeedEndpoints("fi-digitraffic-events", options));
+    expect(error.failure).toBe(failed);
   });
 });

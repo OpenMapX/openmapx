@@ -16,6 +16,7 @@ import {
   conditionsDigestSchema,
   conditionsErrorSchema,
   conditionsFeedDetailSchema,
+  conditionsFeedEndpointsSchema,
   conditionsFeedIdSchema,
   conditionsFeedSchema,
   conditionsFeedsBodySchema,
@@ -90,6 +91,9 @@ export const conditionsAdminOperations = {
   getConditionsStatus: get("/status", conditionsStatusSchema),
   listConditionsFeeds: get("/feeds", z.array(conditionsFeedSchema)),
   getConditionsFeed: find("/feeds/:id", conditionsFeedDetailSchema, {
+    params: z.strictObject({ id: conditionsFeedIdSchema }),
+  }),
+  getConditionsFeedEndpoints: find("/feeds/:id/endpoints", conditionsFeedEndpointsSchema, {
     params: z.strictObject({ id: conditionsFeedIdSchema }),
   }),
   checkConditionsRelease: send("POST", "/release/check", conditionsIntakeSchema, {

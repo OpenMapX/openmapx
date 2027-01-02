@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { CONDITIONS_ADMINISTRATION, CONDITIONS_ADMINISTRATION_URL } = coreServices;
+const { CONDITIONS_ADMINISTRATION, CONDITIONS_ADMINISTRATION_URL, CONDITIONS_READER_URL } =
+  coreServices;
 const { extensionId, serviceId, heavyServiceId, settings } = CONDITIONS_ADMINISTRATION;
 const state = vi.hoisted(() => ({
   extension: [] as unknown[],
@@ -74,6 +75,7 @@ describe("the administered conditions service", () => {
     const { view, target } = await read();
     expect(target).toEqual({
       baseUrl: CONDITIONS_ADMINISTRATION_URL,
+      readerUrl: CONDITIONS_READER_URL,
       token: TOKEN,
       instanceId: "maps.example.org",
     });

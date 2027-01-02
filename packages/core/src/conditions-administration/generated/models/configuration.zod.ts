@@ -84,7 +84,7 @@ export const Configuration = zod.object({
   feeds: zod.record(
     zod.string().regex(new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$")),
     zod.object({
-      role: zod.enum(["primary", "heavy"]).optional(),
+      role: zod.string().optional(),
       paused: zod.boolean().optional(),
       cadence: zod
         .record(
@@ -110,10 +110,7 @@ export const Configuration = zod.object({
             .array(zod.string().max(configurationFeedsOptionsOutputsItemMax))
             .max(configurationFeedsOptionsOutputsMax)
             .optional(),
-          uses: zod
-            .array(zod.enum(["display", "routing"]))
-            .min(configurationFeedsOptionsUsesMin)
-            .optional(),
+          uses: zod.array(zod.string()).min(configurationFeedsOptionsUsesMin).optional(),
         })
         .optional(),
       review: zod.string().max(configurationFeedsReviewMax).optional(),
