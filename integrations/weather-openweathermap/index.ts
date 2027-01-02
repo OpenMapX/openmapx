@@ -230,7 +230,7 @@ function createOwmGet(http: HttpClient, spend: () => Promise<void>): OwmGet {
 export function setup(ctx: IntegrationContext): void {
   const apiKey = ctx.config.apiKey as string | undefined;
   if (!apiKey) return;
-  const budget = openWeatherMapDailyBudget(sharedAdmissionOf(ctx.upstreamRuntime), apiKey);
+  const budget = openWeatherMapDailyBudget(sharedAdmissionOf(ctx.upstreamRuntime));
   const owmGet = createOwmGet(ctx.http, () => spendDailyBudget(budget, "OpenWeatherMap", ctx.log));
 
   const provider: WeatherProvider = {

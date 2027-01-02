@@ -36,26 +36,18 @@ describe("maptilerDailyBudget", () => {
 });
 
 describe("openWeatherMapDailyBudget", () => {
-  const admitted = async (apiKey: string, env: Record<string, string> = {}) => {
-    const admitSharedRequest = vi.fn(async (_input: { key: string; policy?: unknown }) => ({
-      allowed: true as const,
-      remaining: null,
-    }));
-    await openWeatherMapDailyBudget({ admitSharedRequest }, apiKey, env).admit();
-    return admitSharedRequest.mock.calls[0]?.[0];
-  };
-
-  it("gives each key a budget of its own without storing the key", async () => {
-    const first = await admitted("first-key");
-    expect(first?.key).toMatch(/^openweathermap:[0-9a-f]{16}$/);
-    expect((await admitted("first-key"))?.key).toBe(first?.key);
-    expect((await admitted("second-key"))?.key).not.toBe(first?.key);
-  });
-
-  it("fits the free plan unless the operator sets a limit", async () => {
-    const limit = { OPENWEATHERMAP_DAILY_REQUEST_LIMIT: "7" };
-    expect(await admitted("key")).toMatchObject({ policy: { limit: 32_000 } });
-    expect(await admitted("key", limit)).toMatchObject({ policy: { limit: 7 } });
+  it.each([
+    [32_000, {}],
+    [7, { OPENWEATHERMAP_DAILY_REQUEST_LIMIT: "7" }],
+  ])("allows %i requests a day across all callers with %o", async (limit, env) => {
+    const admitSharedRequest = vi.fn(async () => ({ allowed: true as const, remaining: null }));
+    await openWeatherMapDailyBudget({ admitSharedRequest }, env).admit();
+    expect(admitSharedRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "openweathermap",
+        policy: expect.objectContaining({ limit, durationMs: 86_400_000 }),
+      }),
+    );
   });
 });
 
@@ -70,7 +62,6 @@ describe("spendDailyBudget", () => {
           retryAfterMs: 60_000,
         }),
       },
-      "key",
       {},
     );
     for (let attempt = 0; attempt < 2; attempt++)

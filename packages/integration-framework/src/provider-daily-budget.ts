@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { Logger } from "./context";
 import { createLocalQuotaMeter } from "./local-quota-meter";
 import type {
@@ -173,19 +172,18 @@ export function maptilerDailyBudget(
 }
 
 /**
- * The daily budget of one OpenWeatherMap key. Map tiles and forecasts on the
- * same key spend it together. The free plan allows 1,000,000 requests a month.
+ * The one daily budget of the deployment's OpenWeatherMap requests. Map tiles and
+ * forecasts spend it together, since they normally use the same account. The
+ * free plan allows 1,000,000 requests a month.
  * It keeps counting in process while the store is unreachable, so an outage
  * of the store does not take the weather with it.
  */
 export function openWeatherMapDailyBudget(
   admission: SharedAdmission | null,
-  apiKey: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ProviderDailyBudget {
-  const key = createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
   return createProviderDailyBudget({
-    provider: `openweathermap:${key}`,
+    provider: "openweathermap",
     limit: dailyRequestLimit("OPENWEATHERMAP_DAILY_REQUEST_LIMIT", env) ?? 32_000,
     admission,
     whenStoreUnavailable: "meter-locally",

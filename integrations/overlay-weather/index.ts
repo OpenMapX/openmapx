@@ -232,9 +232,9 @@ export function setup(ctx: HostIntegrationContext): void {
   );
 
   // Every viewer spends the same key, so a tile is fetched once per refresh for
-  // all of them, and the key has one daily budget.
+  // all of them, and there is one daily budget.
   const owmBudget = owmApiKey
-    ? openWeatherMapDailyBudget(sharedAdmissionOf(ctx.upstreamRuntime), owmApiKey)
+    ? openWeatherMapDailyBudget(sharedAdmissionOf(ctx.upstreamRuntime))
     : null;
   const owmTile = (layer: string, apiKey: string) =>
     createMeteredTileProxyHandler(
