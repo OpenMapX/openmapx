@@ -383,6 +383,14 @@ describe("status", () => {
     expect(screen.getByText("hourly speeds")).toBeVisible();
   });
 
+  it("names blocked partners among what has to be repeated, in German as well", async () => {
+    replies["GET /status"] = () => Response.json({ ...sample.status, recovery: sample.recovery });
+    open("", "de");
+    expect(
+      await screen.findByText(/alle späteren Sperrungen, .*, Löschungen und Partnersperren/),
+    ).toBeVisible();
+  });
+
   it("keeps apart what is taken up, what is fetched right now and how current the data is", async () => {
     replies["GET /status"] = () =>
       Response.json({

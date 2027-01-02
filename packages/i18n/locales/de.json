@@ -5581,7 +5581,7 @@
       "lost": "Was sich nicht wiederherstellen lässt",
       "until": "bis {date}",
       "holds": "Sie wartet auf",
-      "hold": "{hold, select, release {eine Importer-Version, die dieser Dienst ausführen kann} previous_stopped {deine Bestätigung, dass von der früheren Installation nichts mehr läuft} restrictions_current {deine Bestätigung, dass alle späteren Sperrungen, widerrufenen Zugangsdaten und Löschungen wiederholt sind} other {etwas, das diese Seite nicht kennt. Der Befehl instance setup status auf dem Host nennt es}}",
+      "hold": "{hold, select, release {eine Importer-Version, die dieser Dienst ausführen kann} previous_stopped {deine Bestätigung, dass von der früheren Installation nichts mehr läuft} restrictions_current {deine Bestätigung, dass alle späteren Sperrungen, Widerrufe von Zugangsdaten, Löschungen und Partnersperren wiederholt sind} other {etwas, das diese Seite nicht kennt. Der Befehl instance setup status auf dem Host nennt es}}",
       "resume": "Wiederhole spätere Sperrungen und Widerrufe auf dieser Seite, Löschungen und gesperrte Partner auf dem Host. Bestätige danach beides auf dem Host:",
       "needs": "Das musst du erneut bereitstellen",
       "login": "Anmeldung bei {account}",
