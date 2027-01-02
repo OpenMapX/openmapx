@@ -110,7 +110,7 @@ A point counter can report a speed without changing the route. A [measured stret
 | An address may not be asked again yet              | Nothing. The feed goes on by itself.                                                                                        |
 | The service is behind with summaries               | Nothing at first. It catches up by itself. If it doesn't within a few hours, open the service log.                          |
 | A limit stopped the feed, or a daily limit is used | Open the feed. It shows the limit, the excess and what helps. After that the feed goes on by itself.                        |
-| It needs a limit for the database                  | Set one under **Costs and limits**. Large feeds need it before their first poll.                                            |
+| It needs a limit for the database                  | Set one under **Costs and limits**. Large feeds and road graphs wait for it.                                                |
 | There is no room for its data                      | Free storage or raise the limit. The feed then goes on by itself.                                                           |
 | An administrator denied it                         | Nothing, if that still stands. Otherwise review and approve the feed. Stored records stay held back until you restore them. |
 
@@ -374,7 +374,7 @@ If requests fail, check the last connection error, DNS answers, certificate chai
 
 ### Move on from 0.12.0 or earlier {/* #first-release */}
 
-Releases after 0.12.0 need an empty database. They can't read one of 0.12.0 or earlier, and ingest stops there with `relation already exists`. Everything collected so far is lost, and so are the instance's keys, so federation peers have to pin it again.
+Releases after 0.12.0 need an empty database. They can't read one of 0.12.0 or earlier, and ingest stops there with `unsupported migration history in conditions`. Everything collected so far is lost, and so are the instance's keys, so federation peers have to pin it again.
 
 1. Note the feeds and credentials you use. [Back up the host](../administration/backup-and-restore.md).
 2. [Remove the extension and purge its data](../administration/community-extensions.md#uninstalling-and-what-happens-to-the-data) with `openmapx ext remove openconditions` and `openmapx ext purge openconditions`. The purge can't be undone.

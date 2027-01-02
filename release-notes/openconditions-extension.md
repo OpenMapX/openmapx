@@ -38,6 +38,9 @@ cleared.
 
 ## Required action
 
+These steps are for OpenConditions 0.9.0 to 0.12.0. Later releases need
+[an empty database](../docs/docs/guides/openconditions.md#first-release).
+
 If you installed the `0.9.0` store extension, keep your database, instance ID
 and secrets. When [updating to 0.10.0](https://github.com/OpenConditions/openconditions/releases/tag/v0.10.0),
 approve the new `openconditions_federation` database role. Start the updated
