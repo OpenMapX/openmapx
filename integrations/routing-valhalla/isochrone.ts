@@ -61,13 +61,14 @@ export async function requestValhallaIsochrone(
     throw new Error(`Valhalla supports a maximum of ${MAX_CONTOURS} contours per request`);
   }
 
+  const liveTraffic = !client.hostedByStadia;
   const sorted = [...contourMinutes].sort((a, b) => a - b);
   const data = await client.post<ValhallaIsochroneResponse>(
     "/isochrone",
     {
       locations: [{ lon: origin[0], lat: origin[1] }],
       costing,
-      ...(!client.hostedByStadia && {
+      ...(liveTraffic && {
         costing_options: { [costing]: { speed_types: ["current"] } },
       }),
       contours: sorted.map((time) => ({ time })),
@@ -83,5 +84,5 @@ export async function requestValhallaIsochrone(
     .filter((feature) => feature.properties.metric === "time")
     .map((feature) => ({ time: feature.properties.contour, geometry: feature.geometry }))
     .sort((a, b) => a.time - b.time);
-  return { origin, mode, contours };
+  return { origin, mode, contours, ...(liveTraffic && { liveTraffic }) };
 }

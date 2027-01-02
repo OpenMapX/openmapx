@@ -312,6 +312,8 @@ export interface IsochroneResult extends ContributingRecord {
   origin: LngLat;
   mode: IsochroneTravelMode;
   contours: IsochroneContour[];
+  /** Made with the traffic and closures of this moment, so it does not hold for long. */
+  liveTraffic?: true;
   /** Runtime-resolved credits for the backend that answered this request. */
   attributions?: import("@openmapx/mobility-core/attribution").Attribution[];
 }

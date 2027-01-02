@@ -5957,6 +5957,9 @@
           "contributors?": {
             "signature": "readonly Attribution[] | undefined"
           },
+          "liveTraffic?": {
+            "signature": "true | undefined"
+          },
           "mode": {
             "signature": "IsochroneTravelMode"
           },

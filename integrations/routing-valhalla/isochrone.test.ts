@@ -111,6 +111,7 @@ describe("Valhalla isochrones", () => {
       });
       expect(result.origin).toEqual(origin);
       expect(result.mode).toBe(mode);
+      expect(result.liveTraffic).toBe(true);
     },
   );
 
@@ -167,7 +168,8 @@ describe("Valhalla isochrones", () => {
       bidirectionalAlternates: true,
       apiKey: "test-stadia-key",
     };
-    await isochrone(origin, "driving", [10]);
+    const result = await isochrone(origin, "driving", [10]);
+    expect(result).not.toHaveProperty("liveTraffic");
     expect(requestOf(0).body).not.toHaveProperty("costing_options");
     expect(requestOf(0).url).toBe("https://api.stadiamaps.com/isochrone?api_key=test-stadia-key");
   });
