@@ -6,6 +6,8 @@ impacts: [breaking, migration, security, operator-action]
 
 **Admin → Data → OpenConditions** controls the OpenConditions service installed on this server: which feeds it polls and under which terms, provider credentials and logins, importer releases, costs and limits. Changes of feeds, limits and importers show a review first, with every stored value before and after. If the review lists **Uncertain costs**, select fewer feeds or outputs, or accept the risks separately. **Decisions** shows which risks you accepted. Pausing, resuming, denying, credentials and repairs ask for a confirmation instead. Each decision is recorded with the administrator and a reason. Remote servers can't be administered here.
 
+**Status** tells feeds that go on by themselves from feeds that need you. A feed stopped by a limit shows by how much it is over and what helps. An open feed also shows each publisher address and the sources left out for their licence. For that OpenMapX reads the service's ordinary status on port 4100, without the token.
+
 OpenMapX creates a token for the service's administration API in `infra/docker/secrets/conditions-administration-token` and opens port 4101 of the ingest container on the network the API shares with extensions. Whoever holds the token controls the OpenConditions instance. The token is mounted into the API alone, and the browser never receives it. Extension code runs in the API process, so install only extensions you trust.
 
 OpenConditions releases after 0.12.0 poll no feed until you approve it. Keys no longer have to be set as service variables. Traffic tiles and coverage follow the database objects and poll results of those releases.

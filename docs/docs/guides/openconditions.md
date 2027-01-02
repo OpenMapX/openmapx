@@ -42,7 +42,7 @@ Sign in as an administrator and open **Admin → Data → OpenConditions**. The 
 1. In **Feeds**, search for a name, ID or operator, or filter by kind and country. Open a feed to read its licence, permitted uses, required notice, request limits and the servers it contacts. `fi-digitraffic-events` supplies Finnish road events without a key.
 2. Under **Settings**, choose which parts of the feed to keep and whether to collect for display, routing or both. Traffic feeds can be large, so check the expected load in the review.
 3. Choose **Review and approve**. The review lists every stored setting before and after the change, what is taken away first, the terms, the requests and the expected load. It contacts no publisher.
-4. If **Uncertain costs** appears, read each risk. Daily estimates cannot cap all downloads and writes. High-volume feeds need a database limit and a successful trial before regular polling. Check **Costs and limits** for the trial result. Cancel and select fewer feeds or outputs, or tick the separate box to accept the risk for this change. A new preview asks again.
+4. If **Uncertain costs** appears, read each risk. Daily estimates cannot cap all downloads and writes. High-volume feeds need a database limit, and their first poll is a [trial](#when-a-feed-waits) that measures the load. Cancel and select fewer feeds or outputs, or tick the separate box to accept the risk for this change. A new preview asks again.
 5. Confirm the terms, enter a reason and choose **Apply**. OpenConditions checks the load again. If it refuses the change, read the reason and choose **Preview again**. **Decisions** lists the risks the service recorded under **Accepted risks**.
 6. If the feed needs a key, open **Credentials** and choose **Enter** for its account. The service stores the values encrypted and uses them without a restart. Nobody can read them back. Some providers ask for a login on their own page instead. A few feeds also need an option such as a subscription ID, which stays under **Admin → System → Services → openconditions-ingest → Configuration**.
 7. For a locally polled feed, check in **Status** that the feed is taken up and isn't listed under **Feeds that stand still**. **Being fetched now** counts only the requests under way at that moment, and **Data** says separately how current the data is. Then look for a known observation in its coverage. Verify [OSM query access](./osm-data-queries.md#openconditions) if the feed needs map data.
@@ -76,13 +76,17 @@ You can also set an account's credentials as variables of the service in the [pr
 | Update or go back to other importers       | **Importers**                     | Importers are code, so a publisher or importer you haven't accepted yet needs its own confirmation. Nothing is installed until then. |
 | See who decided what                       | **Decisions**                     | Lists decisions made here and on the host with their reasons.                                                                        |
 
-**Status** names what keeps a selected feed from being polled, for example a missing key, a missing limit for the database, too little room or a first poll that failed. Large feeds need a database limit before their first poll. Set it under **Costs and limits**.
+If a change leaves a gap, the review says which data may be missing and for about how long. A feed that moves to the other process can have to wait until its publisher may be asked again. **Show times** lists when each part of the feed expires and when it is next requested.
 
 If a feed defined on this instance would send credentials to a server that no importer release sends them to, the review lists the account and the server and asks for a separate confirmation. Confirm only if you trust whoever runs that server with the credentials.
 
 A feed waits for review when its terms, rights, servers or credentials change. If the review shows **Some uses held back**, review that feed on its own. Check which stored records would become available and what other servers could copy before restoring a use. A bulk approval leaves those restrictions in place.
 
 **Status** shows the last poll and how long its data counts as current. OpenMapX asks for stored records only. Opening an area or place does not start a publisher lookup. An on-demand feed can therefore be empty even while the service is healthy.
+
+Open a feed to see **Publisher addresses**. Some feeds read several addresses, and if one fails, the others go on. Look for the one that is out of date.
+
+A feed can collect data of several publishers. OpenConditions leaves out records whose licence it doesn't know, or whose licence forbids passing them on or commercial use. The feed then shows how many sources are left out, with the licence each one states. Nothing is broken. If a licence does permit both, [report its text](https://github.com/OpenConditions/openconditions/issues).
 
 Camera stills need separate permission. The OpenMapX image proxy checks the source, camera and view before contacting the publisher. An open card checks permission every 30 seconds. Hiding the tab or losing permission removes the picture. OpenMapX does not embed a live player. A link to the publisher opens its own site.
 
@@ -95,6 +99,28 @@ Only signed-in administrators can use this page. OpenMapX creates the administra
 Heavy ingestion and federation are optional. For traffic-flow tiles also configure [Martin](./map-tiles.md#martin-overlays). Without a flow tile provider, Martin can be healthy while the layer stays empty.
 
 A point counter can report a speed without changing the route. A [measured stretch](../developer/service-manifest.md#road-conditions-feeds) can affect the ETA even when it covers only part of a routing edge. Valhalla blends the measured speed with its usual speed in proportion to the distance covered. It uses that blend across the edge, so a trip that starts or ends on the edge can still see the effect of a queue farther along it.
+
+### When a feed waits {/* #when-a-feed-waits */}
+
+**Status → Feeds that stand still** says why nothing is fetched for a feed. Feeds that need you come first, and only those count in the number on the tab.
+
+| What you see                                       | What to do                                                                                                                  |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| The trial ended without a result                   | Nothing. The next one starts by itself, after ten minutes at first and a day at most. Open the feed to see when.            |
+| An address may not be asked again yet              | Nothing. The feed goes on by itself.                                                                                        |
+| The service is behind with summaries               | Nothing at first. It catches up by itself. If it doesn't within a few hours, open the service log.                          |
+| A limit stopped the feed, or a daily limit is used | Open the feed. It shows the limit, the excess and what helps. After that the feed goes on by itself.                        |
+| It needs a limit for the database                  | Set one under **Costs and limits**. Large feeds need it before their first poll.                                            |
+| There is no room for its data                      | Free storage or raise the limit. The feed then goes on by itself.                                                           |
+| An administrator denied it                         | Nothing, if that still stands. Otherwise review and approve the feed. Stored records stay held back until you restore them. |
+
+A trial measures how much a large feed downloads, writes and stores on your server. It repeats until it gets a result. **Costs and limits** lists each feed whose measured load doesn't fit a limit.
+
+**The service is behind with past readings** concerns the summaries of earlier speeds and the removal of old readings. The service keeps trying by itself. Polls of large feeds stop only once the summaries are more than a day behind. If the message stays for hours, open the service log.
+
+Counts under **Coverage & freshness** can be up to half a minute old.
+
+If OpenConditions is newer than OpenMapX, the page can show a general text in place of a reason it doesn't know. Where the service explains it in English, you can read that as well. Update OpenMapX to see the full text. A setting that this OpenMapX doesn't know can't be changed here.
 
 ### On the host {/* #on-the-host */}
 
@@ -366,7 +392,7 @@ Keep your database and instance ID. Read the [release notes](https://github.com/
 
 Approvals, feed settings and entered credentials stay. Afterwards open **Admin → Data → OpenConditions → Status**. A feed whose terms or requests changed waits for your review. A new image brings its own importers unless you chose **Keep this release** under **Importers**.
 
-If you run federation, compare the protocol version in the release notes with your peers' versions before updating. Remove any `protocolVersion` or `protocolVersions` setting in the actor capabilities. A value that conflicts with the new version prevents startup.
+If you run federation, compare the protocol version in the release notes with your peers' versions before updating. Remove `capabilities` from the actor setting if it is still there. The service states them itself and doesn't start otherwise.
 
 An update keeps your service selections and secrets. Both contributions and federation require a healthy primary ingest service. A reinstall applies the defaults again. For a remote-only reinstall, repeat both skip flags on both commands.
 
