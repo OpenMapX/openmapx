@@ -17,7 +17,7 @@ Use **Admin → Integrations** to configure providers and **Admin → Data → T
 
 ## Hosted transit
 
-For a regional network, filter the [integration directory](./integration-directory.mdx) by **Transit**. For example, [iRail](./integration-directory.mdx#transit-irail) lists the station, time and other details sent for Belgian rail connections. Check the operator’s license before enabling a service.
+For a regional network, filter the [integration directory](./integration-directory.mdx) by **Transit**. For example, [iRail](./integration-directory.mdx#transit-irail) lists the station, time and other details sent for Belgian rail connections. Check the operator’s license before enabling a service. Entur covers Norway without an account. Transport for London needs a free key from its [API portal](https://api-portal.tfl.gov.uk/).
 
 [Configure the provider](../administration/integrations-administration.md#configuring-an-integration) and [review its source](../administration/integrations-administration.md#data-use-policy) in **Admin → Settings → Data use → Approved source IDs**. If you see **Operation unavailable for this integration**, choose another provider. Try a trip and check the date, modes and credits to see who answered.
 

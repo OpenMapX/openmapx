@@ -147,7 +147,9 @@ async function ensureLoaded(log: Logger, force = false): Promise<DataStore | nul
       return next;
     })
     .catch((err) => {
-      lastFailureAt = Date.now();
+      // A load the host refused never reached the provider. Waiting would only
+      // keep airports away for an hour after an administrator approves it.
+      if (err?.code !== "HTTP_DESTINATION_REFUSED") lastFailureAt = Date.now();
       log.warn(
         `ourairports-data: failed to load CSV data: ${
           err instanceof Error ? err.message : String(err)

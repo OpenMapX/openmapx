@@ -938,19 +938,17 @@ export function createEnturTransitProvider(
   }
 
   async function fetchFareZoneRecord(rawFareZoneId: string): Promise<NsrFareZoneRecord | null> {
-    const encoded = encodeURIComponent(rawFareZoneId);
+    // The register replaced tariff zones with fare zones and no longer serves
+    // them. A stop that still names one keeps the reference without details.
+    if (!rawFareZoneId.includes(":FareZone:")) return null;
     try {
-      if (rawFareZoneId.includes(":FareZone:")) {
-        return await fetchNsrRecord<NsrFareZoneRecord>(`/fare-zones/${encoded}`);
-      }
-      if (rawFareZoneId.includes(":TariffZone:")) {
-        return await fetchNsrRecord<NsrFareZoneRecord>(`/tariff-zones/${encoded}`);
-      }
+      return await fetchNsrRecord<NsrFareZoneRecord>(
+        `/fare-zones/${encodeURIComponent(rawFareZoneId)}`,
+      );
     } catch (error) {
       if (!isEnturRequestError(error) || error.kind !== "http" || error.status !== 404) throw error;
       return null;
     }
-    return null;
   }
 
   async function resolveParkingForStopPlaces(
