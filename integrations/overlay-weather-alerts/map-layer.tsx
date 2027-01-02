@@ -1,6 +1,11 @@
 "use client";
 
-import { ALERT_DISPLAY_MAX_AGE_MS, sanitizeUrl, useOverlayExclusion } from "@openmapx/core";
+import {
+  ALERT_DISPLAY_MAX_AGE_MS,
+  sanitizeUrl,
+  serverNow,
+  useOverlayExclusion,
+} from "@openmapx/core";
 import { captureHazardFeatures, readCapturedContributors } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import * as maplibregl from "maplibre-gl";
@@ -278,21 +283,22 @@ export function WeatherAlertLayer() {
       const last = lastLoadRef.current;
       if (!last) return;
       if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
-      const now = Date.now();
-      let next = last.at + ALERT_DISPLAY_MAX_AGE_MS + 1;
+      // How old the load is goes by this device's clock, when an alert ends by the server's.
+      let wait = last.at + ALERT_DISPLAY_MAX_AGE_MS + 1 - Date.now();
+      const now = serverNow();
       const drawn = drawnRef.current;
       drawn.clear();
       let current = NO_ALERTS;
-      if (now < next) {
+      if (wait > 0) {
         const features = last.data.features.filter(({ properties }) => {
           const expires = alertExpiry(properties);
           if (!properties || expires <= now) return false;
-          if (expires < next) next = expires;
+          if (expires - now < wait) wait = expires - now;
           drawn.set(properties.id, properties);
           return true;
         });
         current = { ...last.data, features };
-        clearTimerRef.current = setTimeout(redraw, next - now);
+        clearTimerRef.current = setTimeout(redraw, wait);
       } else {
         lastLoadRef.current = null;
       }
@@ -443,13 +449,12 @@ export function WeatherAlertLayer() {
     // Reject it before choosing the overlay so the one underneath can open.
     acceptFeature: ({ properties }) => {
       const last = lastLoadRef.current;
-      const now = Date.now();
-      if (!last || now - last.at > ALERT_DISPLAY_MAX_AGE_MS) return false;
+      if (!last || Date.now() - last.at > ALERT_DISPLAY_MAX_AGE_MS) return false;
       const alert = drawnRef.current.get(properties.id);
       if (!alert || alert.sent !== properties.sent || !activeSeverities.has(String(alert.severity)))
         return false;
       const expires = alertExpiry(alert);
-      return !Number.isFinite(expires) || expires > now;
+      return !Number.isFinite(expires) || expires > serverNow();
     },
     onClick: ({ event, features }) => {
       const hits = features.flatMap((feature) => {
