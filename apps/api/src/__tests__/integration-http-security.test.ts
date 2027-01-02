@@ -284,12 +284,15 @@ it("sends engine authorization only to its configured origin and drops it across
     for (const url of [otherOrigin, `${endpoint}/start`])
       await expect(client.get(url)).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
     expect(received).toEqual([token, token]);
-    // Even when the second origin is independently allowed, it gets no secret.
+    // Even when the second origin is independently allowed, the engine cannot
+    // lead there, and it gets no secret.
     const allowed = createHttpClient(logger, { ...policy, engineOrigins: [endpoint, otherOrigin] });
     try {
       await allowed.get(otherOrigin);
-      await allowed.get(`${endpoint}/start`);
-      expect(received).toEqual([token, token, undefined, token, undefined]);
+      await expect(allowed.get(`${endpoint}/start`)).rejects.toMatchObject({
+        code: "HTTP_DESTINATION_REFUSED",
+      });
+      expect(received).toEqual([token, token, undefined, token]);
     } finally {
       await allowed.dispose();
     }

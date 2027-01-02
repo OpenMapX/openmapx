@@ -152,7 +152,6 @@ describe("GET /legal-config", () => {
   it("reports separately configured elevation and query engines without private URLs", async () => {
     const url = "https://private.example.test/secret";
     vi.stubEnv("OVERPASS_URL", url);
-    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", url);
     const state = {
       engines: [],
       selectionVerified: true,

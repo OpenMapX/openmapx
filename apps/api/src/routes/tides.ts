@@ -20,22 +20,22 @@ export function bestTides(answers: readonly TidesPayload[]): TidesPayload | unde
 export const tidesRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
 
-  fastify.get<{ Querystring: { lat: string; lng: string } }>(
+  fastify.get<{ Querystring: { lat: number; lng: number } }>(
     "/tides",
     {
       schema: {
         querystring: {
           type: "object",
           required: ["lat", "lng"],
-          properties: { lat: { type: "string" }, lng: { type: "string" } },
+          properties: {
+            lat: { type: "number", minimum: -90, maximum: 90 },
+            lng: { type: "number", minimum: -180, maximum: 180 },
+          },
         },
       },
     },
     async (req, reply) => {
-      const lat = Number.parseFloat(req.query.lat);
-      const lng = Number.parseFloat(req.query.lng);
-      if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))
-        return reply.status(400).send({ error: "Invalid coordinates" });
+      const { lat, lng } = req.query;
       reply.header("Cache-Control", "private, no-store");
 
       const disallowed = await getGatedIntegrationIds();

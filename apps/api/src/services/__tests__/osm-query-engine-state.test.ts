@@ -179,7 +179,7 @@ it("blocks the Nominatim slot until selection is verified, then follows live app
     resolveIntegrationPlatformEndpoint(
       {
         manifest: { id: "geocoding-nominatim", endpointConfigKeys: { nominatim: "endpoint" } },
-        config: { endpoint: "https://operator.test", controlledEndpoint: "https://operator.test" },
+        config: { endpoint: "https://operator.test" },
       },
       () => ({ enabled: true, url: "http://stale" }),
       "nominatim",

@@ -465,6 +465,68 @@ describe("trusted redirect transport security", () => {
     ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
   });
 
+  // The server behind an entered address may be a third party's.
+  it.each([
+    ["a service of the instance", "http://engine:8080/private"],
+    ["another entered address", "https://192.168.1.10:8443/private"],
+    ["another port of the same host", "https://feeds.partner.test:8443/private"],
+  ])("refuses a redirect from one entered address to %s", async (_name, target) => {
+    const fetch = vi.fn(async (input: unknown) =>
+      String(input) === "https://feeds.partner.test/start"
+        ? new Response(null, { status: 302, headers: { Location: target } })
+        : new Response("<private/>", { headers: { "content-type": "application/xml" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      createHttpClient(createNoopLogger(), {
+        allowPrivateHosts: ["engine"],
+        engineOrigins: [
+          "https://feeds.partner.test",
+          "https://feeds.partner.test:8443",
+          "https://192.168.1.10:8443",
+        ],
+      }).getText("https://feeds.partner.test/start", options),
+    ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an endpoint's token when its server leads to another site", async () => {
+    const fetch = vi.fn(async (input: unknown, _init?: RequestInit) =>
+      String(input).startsWith("https://engine.test")
+        ? Response.redirect("https://elsewhere.test/route")
+        : new Response("<ok/>", { headers: { "content-type": "application/xml" } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await createHttpClient(createNoopLogger(), {
+      engineOrigins: ["https://engine.test"],
+      authorization: { origin: "https://engine.test", value: "Bearer secret" },
+    }).getText("https://engine.test/route", options);
+    const sent = fetch.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get("authorization"),
+    );
+    expect(sent).toEqual(["Bearer secret", null]);
+  });
+
+  it("checks the address that serves the body, not the one that redirected to it", async () => {
+    let hosted = true;
+    const { response, controller } = controlledResponse();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.redirect("https://hosted.test/feed"))
+        .mockResolvedValueOnce(response),
+    );
+    const client = createHttpClient(createNoopLogger(), {
+      allowDestination: (url) => url.hostname === "local.test" || hosted,
+    });
+    const { stream } = await client.getStream("https://local.test/feed", options);
+    const pending = stream.getReader().read();
+    hosted = false;
+    controller.enqueue(encode("hosted"));
+    await expect(pending).rejects.toMatchObject({ code: "HTTP_DESTINATION_REFUSED" });
+  });
+
   it("rejects URL credentials even for an exempt host", async () => {
     vi.stubGlobal(
       "fetch",

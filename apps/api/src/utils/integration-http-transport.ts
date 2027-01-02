@@ -108,7 +108,8 @@ export async function fetchIntegrationResponse(
   const maxRedirects =
     redirect === "error" ? 0 : Math.max(0, explicitRedirect?.maxRedirects ?? DEFAULT_MAX_REDIRECTS);
   let redirects = 0;
-  let previousOrigin = new URL(url).origin;
+  // The address that serves the body, after any redirect.
+  let serving = new URL(url);
   let credentialsRemoved = false;
   let response: Response;
   try {
@@ -124,11 +125,12 @@ export async function fetchIntegrationResponse(
           if (++redirects > maxRedirects) {
             throw new Error("integration HTTP redirect limit exceeded");
           }
+          // No server may lead into the instance or its network, not even one at
+          // an address the administrator entered: a third party may run it.
           if (
+            next.origin !== previous.origin &&
             (policy.allowPrivateHosts?.includes(next.hostname) ||
-              policy.engineOrigins?.includes(next.origin)) &&
-            !policy.allowPrivateHosts?.includes(previous.hostname) &&
-            !policy.engineOrigins?.includes(previous.origin)
+              policy.engineOrigins?.includes(next.origin))
           ) {
             throw new HttpDestinationError();
           }
@@ -147,8 +149,8 @@ export async function fetchIntegrationResponse(
           const destination = new URL(input);
           if (policy.allowDestination?.(destination) === false) throw new HttpDestinationError();
           const origin = destination.origin;
-          credentialsRemoved ||= origin !== previousOrigin;
-          previousOrigin = origin;
+          credentialsRemoved ||= origin !== serving.origin;
+          serving = destination;
           const headers = new Headers(nextInit.headers);
           const authorization = policy.authorization;
           if (!credentialsRemoved && authorization?.origin === origin) {
@@ -177,7 +179,7 @@ export async function fetchIntegrationResponse(
     throw error;
   }
 
-  if (policy.allowDestination?.(new URL(url)) === false) {
+  if (policy.allowDestination?.(serving) === false) {
     await transport.releaseResponse(response, { force: true });
     throw new HttpDestinationError();
   }
@@ -207,7 +209,7 @@ export async function fetchIntegrationResponse(
         try {
           const { done, value } = await reader.read();
           signal.throwIfAborted();
-          if (policy.allowDestination?.(new URL(url)) === false) throw new HttpDestinationError();
+          if (policy.allowDestination?.(serving) === false) throw new HttpDestinationError();
           if (done) {
             await finish();
             controller.close();

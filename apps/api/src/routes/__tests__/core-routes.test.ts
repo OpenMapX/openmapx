@@ -54,6 +54,11 @@ describe("registerCoreRoutes", () => {
     expect(covered).not.toEqual([]);
   });
 
+  // One request asks every tide provider, so it counts like a place lookup.
+  it("limits the tides route like other routes that ask several providers", () => {
+    expect(EXPENSIVE_ROUTE_PREFIXES).toContain("/api/tides");
+  });
+
   it("registers the whole core surface, not a subset", () => {
     const operations = routeTable.match(/\((?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)/g) ?? [];
     expect(operations.length).toBeGreaterThanOrEqual(120);

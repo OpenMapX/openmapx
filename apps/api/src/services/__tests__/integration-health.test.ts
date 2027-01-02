@@ -255,7 +255,6 @@ describe("integration-health SSRF guard", () => {
     integration.manifest.endpointConfigKeys = { osrm: "endpoint" };
     integration.config = {
       endpoint: "https://127.0.0.1:7777",
-      controlledEndpoint: "https://127.0.0.1:7777",
     };
     const results = await executeIntegrationHealthCheck(integration);
     expect(results.map((r) => r.status)).toEqual(["down", "unconfigured"]);
@@ -698,7 +697,6 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     ],
   ])("never sends the operator's endpoint %s", async (_where, healthCheck) => {
     vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
-    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", "https://overpass.example.org");
 
     const [status] = await executeIntegrationHealthCheck({
       ...makeIntegration(healthCheck),
@@ -770,7 +768,6 @@ describe("integration-health ${endpoint:...} placeholders", () => {
 
   it("resolves endpoint placeholders for an installed integration", async () => {
     vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
-    vi.stubEnv("OVERPASS_CONTROLLED_ENDPOINT", "https://overpass.example.org");
 
     const [status] = await executeIntegrationHealthCheck({
       // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest template syntax
@@ -823,7 +820,6 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       statusId: "geocoding-nominatim",
       config: {
         endpoint: "https://nominatim.lan:8080",
-        controlledEndpoint: "https://nominatim.lan:8080",
       },
       probe: "https://nominatim.lan:8080/status",
       trustedHost: "nominatim.lan",
@@ -832,7 +828,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       id: "geocoding-photon",
       statusId: "geocoding-photon",
       env: { PHOTON_URL: "https://photon.example.org" },
-      config: { controlledEndpoint: "https://photon.example.org" },
+      config: {},
       probe: "https://photon.example.org/status",
       trustedHost: "photon.example.org",
     },
@@ -840,7 +836,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       id: "routing-osrm",
       statusId: "routing-osrm",
       env: { OSRM_URL: "https://osrm.example.org/" },
-      config: { controlledEndpoint: "https://osrm.example.org/" },
+      config: {},
       probe: "https://osrm.example.org/nearest/v1/driving/13.388860,52.517037?number=1",
       trustedHost: "osrm.example.org",
     },
@@ -849,7 +845,6 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       statusId: "routing-valhalla",
       config: {
         endpoint: "https://valhalla.lan:8002",
-        controlledEndpoint: "https://valhalla.lan:8002",
       },
       probe: "https://valhalla.lan:8002/status",
       trustedHost: "valhalla.lan",
@@ -919,7 +914,6 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       { nominatim: "http://stale" },
       {
         endpoint: "https://operator.test",
-        controlledEndpoint: "https://operator.test",
         endpointAuthorization: "Bearer secret",
       },
     );
@@ -941,7 +935,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     const integration = manifestIntegration(
       "routing-valhalla",
       {},
-      { endpoint: "https://engine.example", controlledEndpoint: "https://engine.example" },
+      { endpoint: "https://engine.example" },
     );
     await executeIntegrationHealthCheck(integration);
     expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
@@ -1006,7 +1000,6 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       {},
       {
         endpoint: "https://remote.test/osrm",
-        controlledEndpoint: "https://remote.test/osrm",
         endpointAuthorization,
       },
     );
@@ -1779,7 +1772,6 @@ describe("scheduled integration health checks", () => {
       urlTemplate: "${endpoint:nominatim}/health",
     });
     trusted.id = "dedup-trusted";
-    trusted.config.controlledEndpoint = "https://shared.example.org";
     trusted.isBuiltIn = true;
 
     vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 404 }));

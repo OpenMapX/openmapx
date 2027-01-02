@@ -78,6 +78,13 @@ it("tells a place without a station from an outage", async () => {
   expect((await ask()).statusCode).toBe(502);
 });
 
-it.each(["lat=91&lng=10", "lat=x&lng=10", "lat=54&lng=181"])("refuses %s", async (query) => {
+it.each([
+  "lat=91&lng=10",
+  "lat=x&lng=10",
+  "lat=54abc&lng=10",
+  "lat=&lng=10",
+  "lng=10",
+  "lat=54&lng=181",
+])("refuses %s", async (query) => {
   expect((await ask(query)).statusCode).toBe(400);
 });

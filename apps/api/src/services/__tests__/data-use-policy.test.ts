@@ -317,6 +317,32 @@ it("keeps local data visible while its provider may not be asked", async () => {
   expect(after.revision).not.toBe(before.revision);
 });
 
+describe("the background refresh", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("keeps the settings readable while the next read is on its way", async () => {
+    const { bindProviderAccess, startDataUsePolicyRefresh, stopDataUsePolicyRefresh } =
+      await import("../data-use-policy");
+    const { providerPolicyReady } = await import("../provider-access");
+    vi.useFakeTimers();
+    const unbind = bindProviderAccess();
+    try {
+      await startDataUsePolicyRefresh();
+      // Each read takes two seconds from here on.
+      dbRowsMock.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve([]), 2_000)),
+      );
+      for (let second = 0; second < 90; second++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(providerPolicyReady(), `after ${second + 1} s`).toBe(true);
+      }
+    } finally {
+      stopDataUsePolicyRefresh();
+      unbind();
+    }
+  });
+});
+
 describe("getGatedSourceIds", () => {
   beforeEach(() => {
     getAllIntegrationsMock.mockReturnValue([

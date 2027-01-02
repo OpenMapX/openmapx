@@ -86,6 +86,11 @@ export function isAddressField(field: Record<string, unknown> | undefined): bool
  * in which a managed service takes precedence over an entered address.
  */
 function enteredUrls(integration: EngineIntegration): URL[] {
+  return addressUrls(integration).flatMap(({ url, entered }) => (entered ? [url] : []));
+}
+
+/** The current address of every URL setting, and whether the administrator entered it. */
+function addressUrls(integration: EngineIntegration): { url: URL; entered: boolean }[] {
   const fields = integration.manifest?.configSchema?.properties as
     | Record<string, Record<string, unknown> | undefined>
     | undefined;
@@ -93,14 +98,14 @@ function enteredUrls(integration: EngineIntegration): URL[] {
   return Object.entries(fields ?? {}).flatMap(([key, field]) => {
     if (engines.has(key)) return [];
     const value = integration.config[key];
-    if (!isAddressField(field) || typeof value !== "string" || value === field?.default) return [];
+    if (!isAddressField(field) || typeof value !== "string") return [];
     const url = URL.parse(value.trim());
     return url &&
       (url.protocol === "http:" || url.protocol === "https:") &&
       !url.username &&
       !url.password &&
       !url.hostname.includes("*")
-      ? [url]
+      ? [{ url, entered: value !== field?.default }]
       : [];
   });
 }
@@ -187,11 +192,11 @@ export function integrationHttpPolicy(
       if (header) authorization = { origin, value: header };
     }
     if (integration.id === "routing") add(env.DATA_MANAGER_URL?.trim() || "http://localhost:4000");
-  } else if (!invalidToken && typeof token === "string" && token.trim() && entered.length === 1) {
+  } else if (!invalidToken && typeof token === "string" && token.trim()) {
     // With a single address there is no doubt which server the token is for.
-    const [endpoint] = entered;
-    if (endpoint && !engineUrlError(endpoint.href))
-      authorization = { origin: endpoint.origin, value: token.trim() };
+    const [endpoint, ...others] = addressUrls(integration);
+    if (endpoint && others.length === 0 && !engineUrlError(endpoint.url.href))
+      authorization = { origin: endpoint.url.origin, value: token.trim() };
   }
   if (!integration.isBuiltIn && invalidToken)
     return { configurationError: "Invalid Endpoint authorization header" };

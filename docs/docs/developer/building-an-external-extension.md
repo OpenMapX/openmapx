@@ -130,7 +130,7 @@ Keep the provider's WMO code. The host supplies descriptions and Meteocons icons
 
 Use `ctx.http` (or its injected `HttpClient`) for your provider's requests and `ctx.upstreamRuntime` for quota-bound acquisition. Any public HTTP(S) address, method, header and parameter works, including the APIs that built-in integrations use. Send your own API keys in headers.
 
-`ctx.http` limits response size and deadlines. It validates HTTP(S), rejects URL credentials, blocks non-public addresses and pins checked DNS answers to the socket. It checks every redirect again. A request with a header of your own, such as an API key, follows no redirect unless you name the hosts in `redirect.allowedHosts`. Private addresses are open in three cases:
+`ctx.http` limits response size and deadlines. It validates HTTP(S), rejects URL credentials, blocks non-public addresses and pins checked DNS answers to the socket. It checks every redirect again. No redirect may lead from one server to a private address or to another entered address. A request with a header of your own, such as an API key, follows no redirect unless you name the hosts in `redirect.allowedHosts`. Private addresses are open in three cases:
 
 - The administrator entered the address in a `configSchema` field with `format: "url"`. A default from your manifest does not count as entered.
 - The address belongs to an enabled service of your own extension that your integration declares in `requires`.
@@ -142,7 +142,7 @@ Requests stop when the administrator switches your integration off, turns on **L
 
 For feeds, `safeFetchJson` parses the whole response. Use `safeFetchText` for text or `safeFetchTextResponse` for metadata and text, for example to verify a digest before parsing. All three bound body size and total time, validate HTTP(S), block non-public addresses by default, pin DNS and recheck redirects.
 
-Reserve `allowPrivateHosts` for an authorized private mirror. Keep credentials out of URLs. For credentialed requests set `allowedRedirectHosts` and, for same-origin credentials, `allowedRedirectOrigin`. Blocking private addresses alone cannot prevent credential forwarding.
+Reserve `allowPrivateHosts` for an authorized private mirror. Keep credentials out of URLs. For credentialed requests set `allowedRedirectHosts`, which also refuses redirects from HTTPS to plain HTTP, and, for same-origin credentials, `allowedRedirectOrigin`. Blocking private addresses alone cannot prevent credential forwarding.
 
 The HTTP check rejects raw `fetch`, direct imports of `http`, `https`, `http2` (including `node:` forms), `undici`, `axios`, `got` and `node-fetch`. It checks literal `process.getBuiltinModule` calls too. Write cached results through `captureCacheWriter` to retain source receipts. In-tree code can also use `withCache`.
 

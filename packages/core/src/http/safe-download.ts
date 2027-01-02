@@ -380,6 +380,8 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
   const remainingOperationMs = Math.max(1, operationDeadlineAt - Date.now());
   const timeoutSignal = AbortSignal.timeout(remainingOperationMs);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
+  // Ask before the name is looked up: a refused request must not reveal it.
+  await admitScopedRequest(opts.url);
   await abortable(resolvePublicAddresses(opts.url.hostname), signal);
   const pinnedTransport = createPinnedFetchTransport();
 
@@ -761,6 +763,9 @@ async function consumeSafeFetchResponse<T>(
     ? AbortSignal.any([opts.signal, timeoutSignal])
     : timeoutSignal;
 
+  const initial = URL.parse(url);
+  // Ask before the name is looked up: a refused request must not reveal it.
+  if (initial) await admitScopedRequest(initial);
   await resolveFetchConnectionAddresses(url, allowPrivateHosts, operationSignal, engineOrigins);
   const { hostname } = new URL(url);
   const pinnedTransport = createPinnedFetchTransport();

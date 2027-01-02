@@ -324,7 +324,6 @@
       "providerPrivacyUrl": "https://www.mobilitaetsdaten.nrw/datenschutz",
       "endUserExposure": "server-only",
       "requests": "fixed",
-      "requiredConfigKeys": ["deNwMobidromScooterClientId", "deNwMobidromScooterClientSecret"],
       "personalData": false,
       "cookies": false,
       "dpaAvailable": false,

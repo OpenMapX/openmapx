@@ -36,6 +36,7 @@ import {
   INTEGRATION_SETTINGS_NOT_APPLIED,
 } from "../services/integration-settings-result";
 import { jobRunner } from "../services/job-runner";
+import { revalidateProviderAccess } from "../services/provider-access";
 import { isSecretsConfigured } from "../services/secrets";
 import { writeAuditLog } from "../utils/audit-log";
 import {
@@ -224,6 +225,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
       : null;
 
     const recipients = integrationRecipients(integration);
+    await revalidateProviderAccess();
     return {
       id: integration.id,
       name: getIntegrationDisplayName(integration),

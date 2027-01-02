@@ -299,7 +299,8 @@ async function ensureFresh(): Promise<PolicyCache> {
 
 /**
  * Warm the cache once (call before the server starts listening) and start a
- * background refresh on the same TTL; the interval is `unref`'d so it never
+ * background refresh at twice the pace of the TTL, so that a slow read ends
+ * before the settings count as unreadable; the interval is `unref`'d so it never
  * keeps the process alive on its own. The eagerly-warm cache is what lets the
  * preSerialization hook read the gated set *synchronously*, and a synchronous
  * hook cannot open the resolve-undefined-races-a-second-send window that an
@@ -312,7 +313,7 @@ export async function startDataUsePolicyRefresh(): Promise<void> {
     void refreshDataUsePolicy().catch(() => {
       // Keep serving the last-good gated sets; the next tick retries.
     });
-  }, CACHE_TTL_MS);
+  }, CACHE_TTL_MS / 2);
   refreshTimer.unref?.();
 }
 

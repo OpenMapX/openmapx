@@ -193965,7 +193965,9 @@
         "parameters": [
           {
             "schema": {
-              "type": "string"
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
             },
             "in": "query",
             "name": "lat",
@@ -193973,7 +193975,9 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
             },
             "in": "query",
             "name": "lng",

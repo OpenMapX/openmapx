@@ -115,6 +115,24 @@ describe("integration HTTP private-host policy", () => {
     expect(authorization({ a: "http://one.example" })).toBeUndefined();
   });
 
+  it("sends a token to the extension's own default address, which stays public", () => {
+    const server = { type: "string", format: "url", default: "https://api.example/v1" };
+    expect(
+      integrationHttpPolicy(
+        {
+          ...integration,
+          manifest: { configSchema: { properties: { server } } },
+          config: { server: server.default, endpointAuthorization: "Bearer token" },
+        },
+        new Map(),
+        {},
+      ),
+    ).toMatchObject({
+      engineOrigins: [],
+      authorization: { origin: "https://api.example", value: "Bearer token" },
+    });
+  });
+
   it("fails closed when the integration or service has no recorded owner", () => {
     const services = new Map([
       ["engine", { serviceId: "engine", enabled: true, url: "http://engine" }],

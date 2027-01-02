@@ -367,6 +367,27 @@ describe("createHttpClient", () => {
     ]);
   });
 
+  // Providers move their addresses, so a request without a credential follows.
+  it("admits every hop of a redirect on its own", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.redirect("https://moved.test/weather"))
+        .mockResolvedValueOnce(Response.json({ ok: true })),
+    );
+    const admitted: string[] = [];
+    const client = createHttpClient(createNoopLogger(), {
+      admit: async (url) => {
+        admitted.push(url.hostname);
+      },
+    });
+    await expect(
+      client.get("https://api.test/weather", { headers: { "User-Agent": "OpenMapX/test" } }),
+    ).resolves.toEqual({ ok: true });
+    expect(admitted).toEqual(["api.test", "moved.test"]);
+  });
+
   it("does not forward a key header to another origin through a real redirect", async () => {
     const seen: string[] = [];
     const listen = async (handler: Parameters<typeof createServer>[1]) => {
@@ -392,24 +413,6 @@ describe("createHttpClient", () => {
         ),
       ).rejects.toThrow();
       expect(seen).toEqual(["origin secret"]);
-      const admitted: string[] = [];
-      const guarded = createHttpClient(createNoopLogger(), {
-        allowPrivateHosts: ["127.0.0.1"],
-        admit: async (url) => {
-          admitted.push(url.port);
-        },
-      });
-      try {
-        // Providers move their addresses. A request without a credential
-        // follows, and every hop is admitted on its own.
-        await guarded.get(`http://127.0.0.1:${origin.port}/weather?lat=1`, {
-          headers: { "User-Agent": "OpenMapX/test" },
-        });
-        expect(seen).toEqual(["origin secret", "origin -", "other -"]);
-        expect(admitted).toEqual([String(origin.port), String(other.port)]);
-      } finally {
-        await guarded.dispose();
-      }
     } finally {
       for (const { server } of [origin, other]) {
         await new Promise((resolve) => server.close(resolve));
