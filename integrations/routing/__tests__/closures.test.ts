@@ -315,6 +315,56 @@ describe("activeClosuresForBbox", () => {
       expect(result.points).toEqual([]);
     });
 
+    it("stay, for a trip that leaves now, while the clock moves on", async () => {
+      const hard = boundEvent(
+        { id: "test:hard", geometry: line },
+        effect("test:hard/closure"),
+        currentEvidence,
+      );
+      const local = boundEvent(
+        { id: "test:local", geometry: line },
+        effect("test:local/closure", "closure", { applicability: localAccessOnly }),
+        { ...currentEvidence, applicability: localAccessOnly },
+      );
+      // Every look at the clock finds it one millisecond later.
+      const Frozen = Date;
+      vi.stubGlobal(
+        "Date",
+        class extends Frozen {
+          constructor(...args: [] | [number]) {
+            super(...(args.length ? args : [Frozen.now()]));
+            if (!args.length) vi.setSystemTime(Frozen.now() + 1);
+          }
+        },
+      );
+      try {
+        const result = await run([hard, local]);
+        expect(result.hardLines).toEqual([lineCoordinates]);
+        expect(result.localAccessLines).toEqual([lineCoordinates]);
+        expect(result.roadConditionImpact.reasons).not.toContain(
+          "unsupported_future_shared_traffic",
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("stay when their source was checked while the providers were asked", async () => {
+      const getEvents = vi.fn(async () => {
+        vi.setSystemTime(now + 2_000);
+        return [
+          boundEvent({ id: "test:hard", geometry: line }, effect("test:hard/closure"), {
+            ...currentEvidence,
+            source_checked_at: new Date(now + 1_000).toISOString(),
+          }),
+        ];
+      });
+      const ctx = makeRoadConditionsCtx([{ id: "road-conditions-test", getEvents }]);
+      const result = await activeClosuresForBbox(ctx, TEST_BBOX);
+      expect(result.hardLines).toEqual([lineCoordinates]);
+      expect(result.roadConditionImpact.evaluatedAt).toBe(new Date(now + 2_000).toISOString());
+    });
+
     it("hand over a closure open to local access as a local-access line, not a hard one", async () => {
       const event = boundEvent(
         { id: "test:local", geometry: line },
