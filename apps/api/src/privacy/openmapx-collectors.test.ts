@@ -100,6 +100,7 @@ describe("OpenMapX subject collectors", () => {
     expect(route).not.toBeNull();
     const rows = [
       {
+        id: "list-share",
         targetType: "list",
         targetId: "foreign-list",
         snapshotVersion: SHARE_SNAPSHOT_VERSION,
@@ -121,8 +122,12 @@ describe("OpenMapX subject collectors", () => {
       cutoffAt: new Date(),
     }))
       records.push(record.data);
-    expect(records.map((row) => row.snapshot)).toEqual([
-      list,
+    const [first, sharedPlace, ...others] = records;
+    expect(first?.snapshot).toEqual({ name: "Day trip", icon: null, placeCount: 1 });
+    expect(sharedPlace).toEqual({ shareLinkId: "list-share", position: 1, ...list?.places[0] });
+    // The route comes last, because routes are looked up together.
+    expect(others.map((row) => row.snapshot)).toEqual([
+      null,
       {
         ...route,
         waypoints: [
@@ -130,7 +135,6 @@ describe("OpenMapX subject collectors", () => {
           { lat: 53, lng: 14 },
         ],
       },
-      null,
     ]);
     expect(JSON.stringify(records)).not.toMatch(/Meet here|Start/);
     expect(JSON.stringify(records)).not.toContain("foreign-");

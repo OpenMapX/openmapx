@@ -31,6 +31,11 @@
       "purpose": "Resolve exact booking links",
       "dataSent": "Wikidata entity ID",
       "dataReceived": "Hotel IDs"
+    },
+    "venue-website": {
+      "purpose": "Finds the booking page a hotel offers on its own website",
+      "dataSent": "When you compare prices for a hotel that names a website, the OpenMapX server reads that page and its robots.txt. The website sees the server's address and that it is an OpenMapX server. It receives nothing about you or your dates. Pages that robots.txt excludes are not read.",
+      "dataReceived": "A link to the hotel's booking page. The page itself is not stored"
     }
   }
 }

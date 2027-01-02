@@ -30,10 +30,15 @@ describe("planState", () => {
     ).toBe("loading");
   });
 
-  it("reports the failure over a previous answer, then an empty or ready answer", () => {
-    expect(
-      planState({ data: { routes: [1] }, isLoading: false, isError: true }, empty).status,
-    ).toBe("error");
+  it("reports a failure only without an earlier answer, then an empty or ready answer", () => {
+    expect(planState({ data: undefined, isLoading: false, isError: true }, empty).status).toBe(
+      "error",
+    );
+    for (const isFetching of [false, true]) {
+      expect(
+        planState({ data: { routes: [1] }, isLoading: false, isError: true, isFetching }, empty),
+      ).toMatchObject({ status: "ready", outdated: true, retrying: isFetching });
+    }
     expect(
       planState({ data: { routes: [] }, isLoading: false, isError: false }, empty).status,
     ).toBe("empty");
@@ -53,6 +58,8 @@ describe("RouteResultStates", () => {
   const state = (status: "loading" | "error" | "empty" | "ready", error?: unknown) => ({
     status,
     error,
+    outdated: false,
+    retrying: false,
     retry: vi.fn(),
   });
 

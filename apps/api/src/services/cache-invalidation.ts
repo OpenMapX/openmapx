@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
-import { redis } from "../redis";
+import { openRedisClient, redis } from "../redis";
 
 export interface CacheInvalidationEvent {
   available: boolean;
@@ -9,6 +9,7 @@ export interface CacheInvalidationEvent {
 type Listener = (event: CacheInvalidationEvent) => void;
 type Subscriber = Pick<EventEmitter, "on" | "off"> & {
   status: string;
+  connect(): Promise<void>;
   subscribe(channel: string): Promise<unknown>;
   unsubscribe(channel: string): Promise<unknown>;
   ping(): Promise<unknown>;
@@ -180,6 +181,9 @@ export class CacheInvalidation {
     subscriber.on("close", this.unavailable);
     subscriber.on("end", this.unavailable);
     subscriber.on("error", this.unavailable);
+    // The copy is as lazy as its original. Without this, caching would wait
+    // for the first heartbeat. A later "ready" event covers a store that is down.
+    await openRedisClient(subscriber, this.unavailable);
     await this.acknowledge();
     this.heartbeat = setInterval(() => {
       void this.checkConnection();

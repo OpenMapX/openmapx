@@ -1,4 +1,4 @@
-import { deliveryProviderIdForHost, safeFetchText, toHttpUrl } from "@openmapx/core/server";
+import { deliveryProviderIdForHost, readVenueWebsite, toHttpUrl } from "@openmapx/core/server";
 import type { Logger } from "@openmapx/integration-framework";
 
 /** How a menu URL was discovered. */
@@ -18,11 +18,8 @@ export interface RestaurantLinksResult {
   unreachable?: true;
 }
 
-const FETCH_TIMEOUT_MS = 8000;
-const MAX_BYTES = 800_000;
 /** Links read from one homepage; the rest of a page with more is ignored. */
 const MAX_ANCHORS = 2_000;
-const USER_AGENT = "Open-MapXBot/1.0 (restaurant menu-link finder)";
 
 /**
  * Menu-link keywords across the languages OpenMapX is most likely to encounter.
@@ -215,75 +212,13 @@ function containsWord(haystack: string, token: string): boolean {
   }
 }
 
-/**
- * Normalise to a fetchable absolute http(s) URL (adds `https://` when the OSM
- * `website` tag omits a scheme). Returns null for unusable / non-http input.
- *
- * No host allow/deny logic lives here: the pinned text transport validates and
- * resolves every redirect hop immediately before opening its socket.
- */
+/** An absolute http(s) address, adding `https://` when the OSM `website` tag omits the scheme. */
 export function normalizeWebsite(input: string): string | null {
   return toHttpUrl(input);
 }
 
 function isPdf(path: string): boolean {
   return path.toLowerCase().replace(/\?.*/s, "").endsWith(".pdf");
-}
-
-async function fetchText(url: string, log: Logger, signal?: AbortSignal): Promise<string | null> {
-  try {
-    return await safeFetchText(url, {
-      acceptedContentTypeSubstrings: ["html", "text"],
-      allowPrivateHosts: [],
-      headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml" },
-      maxBytes: MAX_BYTES,
-      signal,
-      timeoutMs: FETCH_TIMEOUT_MS,
-      truncate: true,
-    });
-  } catch (err) {
-    log.debug?.(`[restaurants] fetch failed ${url}: ${(err as Error).message}`);
-    return null;
-  }
-}
-
-/**
- * Minimal, good-faith robots.txt check: bail only when the global `User-agent: *`
- * group disallows the site root (`Disallow: /`). We never crawl beyond the
- * homepage, so this is the only directive that should stop us.
- */
-async function rootCrawlAllowed(
-  origin: string,
-  log: Logger,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  const txt = await fetchText(`${origin}/robots.txt`, log, signal);
-  if (!txt) return true; // no robots.txt ⇒ allowed
-  const lines = txt.split(/\r\n|\r|\n/).map((l) => (l.split("#", 1)[0] ?? "").trim());
-  let groupHasStar = false;
-  let sawRuleInGroup = false;
-  let starDisallowAll = false;
-  for (const line of lines) {
-    const [rawKey, ...rest] = line.split(":");
-    if (!rawKey || rest.length === 0) continue;
-    const key = rawKey.trim().toLowerCase();
-    const value = rest.join(":").trim();
-    if (key === "user-agent") {
-      // Consecutive User-agent lines share one group (RFC 9309); a User-agent
-      // line that follows a rule starts a NEW group, so only reset there:
-      // otherwise `User-agent: *` followed by another agent then `Disallow: /`
-      // would lose the `*` disallow.
-      if (sawRuleInGroup) {
-        groupHasStar = false;
-        sawRuleInGroup = false;
-      }
-      if (value === "*") groupHasStar = true;
-    } else if (key === "disallow" || key === "allow") {
-      sawRuleInGroup = true;
-      if (key === "disallow" && groupHasStar && value === "/") starDisallowAll = true;
-    }
-  }
-  return !starDisallowAll;
 }
 
 interface JsonLdNode {
@@ -463,36 +398,33 @@ export function extractOrderUrl(html: string, base: string): string | null {
 }
 
 /**
- * Resolve a restaurant's ordering links and menu URL from its own website. Fetches the homepage
- * (robots.txt permitting), reads schema.org `hasMenu` first, then falls back to
- * scoring menu-like anchor links. We only ever return a LINK, never rehosted
- * menu content.
+ * Resolve a restaurant's ordering links and menu URL from its own website. Reads
+ * the homepage (robots.txt permitting), takes schema.org `hasMenu` first, then
+ * falls back to scoring menu-like anchor links. We only ever return a LINK,
+ * never rehosted menu content.
  */
 export async function resolveRestaurantLinks(
   websiteUrl: string,
   log: Logger,
   signal?: AbortSignal,
 ): Promise<RestaurantLinksResult> {
-  const normalized = normalizeWebsite(websiteUrl);
-  if (!normalized) return { menu: null, orderUrl: null, providerOrderUrls: [] };
-  if (isDeliveryProviderWebsite(normalized)) {
-    log.debug?.(`[restaurants] skipping provider storefront ${new URL(normalized).origin}`);
-    return { menu: null, orderUrl: null, providerOrderUrls: [] };
+  const nothing: RestaurantLinksResult = { menu: null, orderUrl: null, providerOrderUrls: [] };
+  if (!normalizeWebsite(websiteUrl)) return nothing;
+  let page: Awaited<ReturnType<typeof readVenueWebsite>>;
+  try {
+    page = await readVenueWebsite(websiteUrl, {
+      signal,
+      exclude: (url) => isDeliveryProviderWebsite(url.href),
+    });
+  } catch (err) {
+    log.debug?.(`[restaurants] website not read ${websiteUrl}: ${(err as Error).message}`);
+    return { ...nothing, unreachable: true };
   }
-  const origin = new URL(normalized).origin;
+  if (!page) return nothing;
 
-  if (!(await rootCrawlAllowed(origin, log, signal))) {
-    log.debug?.(`[restaurants] robots.txt disallows crawl of ${origin}`);
-    return { menu: null, orderUrl: null, providerOrderUrls: [] };
-  }
-
-  const html = await fetchText(normalized, log, signal);
-  if (!html) return { menu: null, orderUrl: null, providerOrderUrls: [], unreachable: true };
-
-  const orderLinks = extractOrderLinks(html, normalized);
-
+  const orderLinks = extractOrderLinks(page.html, page.url);
   return {
-    menu: fromJsonLd(html, normalized) ?? fromHeuristics(html, normalized),
+    menu: fromJsonLd(page.html, page.url) ?? fromHeuristics(page.html, page.url),
     orderUrl: orderLinks.directOrderUrl,
     providerOrderUrls: orderLinks.providerOrderUrls,
   };

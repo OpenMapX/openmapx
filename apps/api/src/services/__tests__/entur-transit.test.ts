@@ -1237,7 +1237,7 @@ describe("Entur route, vehicles, journey, and facilities", () => {
     });
   });
 
-  it("falls back to deprecated tariff zones and keeps sparse parent-stop infrastructure usable", async () => {
+  it("names a deprecated tariff zone by its ID and keeps sparse parent-stop infrastructure usable", async () => {
     mockFetch
       .mockResolvedValueOnce(
         mockOk({
@@ -1261,14 +1261,6 @@ describe("Entur route, vehicles, journey, and facilities", () => {
             centroid: { location: { latitude: 59.9005, longitude: 10.7005 } },
           },
         ]),
-      )
-      .mockResolvedValueOnce(
-        mockOk({
-          id: "RUT:TariffZone:1",
-          name: { value: "Legacy Zone" },
-          privateCode: { value: "TZ1" },
-          polygon: nsrPolygon(59.89, 10.69, 59.89, 10.72, 59.92, 10.72, 59.92, 10.69, 59.89, 10.69),
-        }),
       );
 
     const { getStopInfrastructure } = await loadModule();
@@ -1292,22 +1284,15 @@ describe("Entur route, vehicles, journey, and facilities", () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: "RUT:TariffZone:1",
-          name: "Legacy Zone",
+          name: "RUT:TariffZone:1",
           isDeprecatedTariffZone: true,
         }),
       ]),
     );
     expect(infrastructure?.geometry?.stopArea?.type).toBe("Polygon");
-    expect(infrastructure?.geometry?.fareZones).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          fareZoneId: "RUT:TariffZone:1",
-          geometry: expect.objectContaining({
-            type: "Polygon",
-          }),
-        }),
-      ]),
-    );
+    // Entur no longer answers for these zones, so nothing asks for them.
+    expect(infrastructure?.geometry?.fareZones ?? []).toEqual([]);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
     expect(infrastructure?.facts).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

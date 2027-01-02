@@ -80,6 +80,20 @@ it.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect((await credentialStates([binding], db)).size).toBe(1);
       await sql`update integration_config set config='{}' where integration_id='reports'`;
       expect((await credentialStates([binding], db)).size).toBe(0);
+      // Maintenance SQL writes the same rows from a session that searches
+      // neither table's schema. It must still retire the grant.
+      const restricted = (statement: string) =>
+        sql.begin(async (tx) => {
+          await tx.unsafe("SET LOCAL search_path = pg_catalog, pg_temp");
+          await tx.unsafe(statement);
+        });
+      await sql`update integration_config set config='{"base":"https://10.1.1.1"}' where integration_id='reports'`;
+      expect(await write(null, "restricted-secret")).toBe(true);
+      await restricted(
+        "update public.integration_config set config='{}' where integration_id='reports'",
+      );
+      expect((await credentialStates([binding], db)).size).toBe(0);
+      await restricted("delete from public.integration_config where integration_id='reports'");
       expect(await write(null, "final-secret")).toBe(true);
       await save([]);
       await save([spec]);

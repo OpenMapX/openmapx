@@ -8,9 +8,11 @@ description: Plan a journey, read a departure board and change connections durin
 ## Planning a journey
 
 1. Open **Directions**, choose transit and set your starting point and destination.
-2. Choose when to leave or arrive. Departure and arrival times follow each stop's local clock.
+2. Choose when to leave or arrive. A departure time follows the clock where the trip starts, an arrival time the clock at the destination. The connections also show each stop's local time.
 3. Compare walking distances, transfers, platforms and alerts. Select a journey to see its legs and check the destination shown on the vehicle.
 4. To follow the journey, start navigation and allow location access.
+
+With **Depart now**, OpenMapX searches again once the first journey has left. The journey you selected stays in the list.
 
 When timetable data is at least two minutes old, look for its age on the journey card or in **Details**. For plans with live predictions or no timetable timestamp, **Timetable retrieved** tells you how long ago OpenMapX fetched the result. **Live updates unavailable** during navigation means the selected journey is still available but its times may have changed.
 

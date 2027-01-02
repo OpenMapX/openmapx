@@ -40,6 +40,7 @@ import {
   matchIndexedSavedPlaces,
   selectTopSavedRows,
 } from "./savedPlaceIndex";
+import { requestOutcome, type SearchOutcome, useSearchShortfall } from "./searchShortfall";
 import { useTypedPoint } from "./useTypedPoint";
 
 /** A category an integration's data source answers, offered among the search rows. */
@@ -163,6 +164,8 @@ export function useSuggestionRows({
   );
   const {
     data: whereData,
+    isError: whereFailed,
+    refetch: refetchWhere,
     isFetching: whereFetching,
     isPlaceholderData: wherePlaceholder,
   } = useSearchSuggestions(
@@ -176,6 +179,9 @@ export function useSuggestionRows({
   const {
     data: aggregateSearchData,
     error: aggregateSearchError,
+    isError: aggregateSearchFailed,
+    isPaused: aggregateSearchPaused,
+    refetch: refetchAggregateSearch,
     isFetching: aggregateSearchFetching,
     isPlaceholderData: aggregateSearchPlaceholder,
   } = useSearchSuggestions(
@@ -419,8 +425,36 @@ export function useSuggestionRows({
         )
       : displaySuggestions;
 
+  // A list without places can mean that there are none or that nobody could say.
+  const outcome = (): SearchOutcome | undefined => {
+    if (typedPoint.isPoint) return typedPoint.outcome;
+    if (!settled) return undefined;
+    const answer = requestOutcome(
+      {
+        data: aggregateSearchData,
+        isError: aggregateSearchFailed,
+        isPaused: aggregateSearchPaused,
+      },
+      rows.some((row) => row.type !== "text_search"),
+    );
+    if (!aggregateSearchData || categoryAnswer) return answer;
+    const placeFound = aggregateSearchData.suggestions.some(
+      (row) => row.type !== "category" && row.type !== "brand" && (!stopSearch || row.coordinates),
+    );
+    const whereUnknown = Boolean(asked?.where) && (whereFailed || whereData?.partial === true);
+    return !placeFound && (aggregateSearchData.partial || whereUnknown) ? "incomplete" : answer;
+  };
+  const shortfall = useSearchShortfall(suggesting && !nearbyMode && !offline ? q : "", outcome());
+  const retry = () => {
+    if (typedPoint.isPoint) return typedPoint.retry();
+    void refetchAggregateSearch();
+    if (asked?.where) void refetchWhere();
+  };
+
   return {
     rows,
+    /** Why there is no place among the rows, once the server's answer or failure tells. */
+    shortfall: shortfall && { kind: shortfall, pending: !settled, retry },
     rankedSuggestions,
     syntheticResult,
     namesPoint: typedPoint.isPoint,

@@ -52,6 +52,8 @@ import { syncAndRunPendingErasures } from "./privacy/extension-subject-data.js";
 import { createPrivacyNotificationWorker } from "./privacy/notifications.js";
 import { createPrivacyOperationsMonitor } from "./privacy/operations-monitor.js";
 import { processLogger } from "./process-logger";
+import { openRedisClient, redis } from "./redis";
+import { controlRedis } from "./redis-control";
 import {
   cameraMediaSourcesOf,
   mangrovePreview,
@@ -295,6 +297,21 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     throw err;
   }
 
+  // Before anything reads the cache or counts against a shared limit: the first
+  // command of an unopened store would fail, and with it somebody's request.
+  await Promise.all(
+    Object.entries({ cache: redis, coordination: controlRedis }).map(
+      ([store, client]) =>
+        client &&
+        openRedisClient(client, (err) =>
+          server.log.warn(
+            { err, store },
+            "Valkey store unavailable at startup; reconnecting in the background",
+          ),
+        ),
+    ),
+  );
+
   if (!background)
     server.log.info(
       "OPENMAPX_API_SERVE_ONLY=1: this process serves requests only; another API process runs the background work",
@@ -405,7 +422,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
           return false;
         },
   );
-  const unbindGuard = installScopedRequestGuard((url, method) => {
+  const unbindGuard = installScopedRequestGuard((url, method, purpose) => {
     const scope = currentIntegrationScope();
     if (!scope) return undefined;
     const hostname = providerHostname(url);
@@ -415,7 +432,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       !["transitous.org", "overpass.ch", "maptiler.com"].some(
         (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
       ) &&
-      scope.allowRequest?.(url, method) === true
+      scope.allowRequest?.(url, method, purpose) === true
     );
   }, refreshDataUsePolicy);
   server.addHook("onClose", async () => unbindGuard());

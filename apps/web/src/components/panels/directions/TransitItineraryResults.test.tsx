@@ -50,7 +50,13 @@ const bus = (hour: string, tripId: string): TripItinerary => ({
 });
 
 /** The panel over the itineraries of the store, as the plan provides them. */
-function Panel({ search = "first search" }: { search?: string }) {
+function Panel({
+  search = "first search",
+  plan,
+}: {
+  search?: string;
+  plan?: Partial<Pick<TransitDirectionsPlan, "planQuery" | "paging">>;
+}) {
   const itineraries = useDirectionsStore((s) => s.transitItineraries);
   const transit = {
     queryIdentity: search,
@@ -59,6 +65,8 @@ function Panel({ search = "first search" }: { search?: string }) {
     paging: { isPage: false },
     freshnessByItinerary: new WeakMap(),
     attributions: [],
+    choose: vi.fn(),
+    ...plan,
   } as unknown as TransitDirectionsPlan;
   return (
     <TransitItineraryResults
@@ -132,5 +140,38 @@ describe("starting a connection that is looked up again first", () => {
 
     expect(startTransit).not.toHaveBeenCalled();
     expect(startButton()).toBeEnabled();
+  });
+});
+
+describe("a list that another request updates", () => {
+  const query = (state: object) =>
+    ({ data: undefined, isLoading: false, isError: false, ...state }) as never;
+  beforeEach(() => {
+    useDirectionsStore.getState().setTransitItineraries([bus("10", "a"), bus("11", "b")]);
+  });
+  afterEach(() => {
+    cleanup();
+    useDirectionsStore.getState().close();
+  });
+
+  it("stays while later connections load, and when they cannot be loaded", async () => {
+    const paging = { isPage: true, direction: "next", previousToken: "earlier" } as never;
+    const { rerender } = render(
+      <Panel plan={{ paging, planQuery: query({ isLoading: true, isFetching: true }) }} />,
+    );
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /laterConnections/ })).toBeDisabled();
+
+    const refetch = vi.fn();
+    rerender(<Panel plan={{ paging, planQuery: query({ isError: true, refetch }) }} />);
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    expect(screen.getByRole("status")).toHaveTextContent("common.refreshFailed");
+    await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("gives way to the wait for another search", () => {
+    render(<Panel plan={{ planQuery: query({ isLoading: true }) }} />);
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
   });
 });

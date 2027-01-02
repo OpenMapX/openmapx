@@ -29,7 +29,10 @@ function lowestCo2Grams(itineraries: readonly TransitItinerary[]): number | null
   return values.length < 2 ? null : Math.min(...values);
 }
 
-/** The itinerary whose details are open, when it belongs to the current plan. */
+/**
+ * The itinerary whose details are open, when it belongs to the current search.
+ * An answer that no longer lists it doesn't take it away from its reader.
+ */
 export function openTransitItinerary(
   transit: TransitDirectionsPlan,
   details: DirectionsDetailsNavigation,
@@ -39,7 +42,7 @@ export function openTransitItinerary(
     ? (transit.chainQuery.data?.segments.map(({ itinerary }) => itinerary) ?? [])
     : transit.itineraries;
   const index = findTransitItinerary(itineraries, details.transit.itinerary);
-  return index >= 0 ? itineraries[index] : undefined;
+  return itineraries[index] ?? details.transit.itinerary;
 }
 
 /**
@@ -88,10 +91,13 @@ export function TransitItineraryResults({
     transit.isImported ? transit.itineraries[activeItineraryIndex] : undefined,
   );
   const { itineraries, paging } = transit;
-  const loading = transit.planQuery.isLoading;
+  const { planQuery } = transit;
+  const loading = planQuery.isLoading;
+  // Earlier and later connections join the list, which stays while they load.
+  const listed = planQuery.data !== undefined || (paging.isPage && itineraries.length > 0);
   const plan = planState(
-    transit.planQuery,
-    (data) => itineraries.length === 0 || (data.itineraries.length === 0 && !paging.isPage),
+    { ...planQuery, data: listed ? itineraries : undefined, isLoading: loading && !listed },
+    (list) => list.length === 0,
   );
   const lowestCo2 = lowestCo2Grams(itineraries);
 
@@ -101,7 +107,8 @@ export function TransitItineraryResults({
     changed: boolean,
     fallbackOccurred: boolean,
   ) => {
-    const { transitItineraries, updateTransitItinerary } = useDirectionsStore.getState();
+    const { transitItineraries, activeItineraryIndex, updateTransitItinerary } =
+      useDirectionsStore.getState();
     if (!transitItineraries.includes(itinerary)) return;
     const retained =
       !fallbackOccurred &&
@@ -109,6 +116,7 @@ export function TransitItineraryResults({
         ? { ...updated, regionalOnly: itinerary.regionalOnly }
         : updated;
     updateTransitItinerary(itinerary, retained);
+    if (transitItineraries[activeItineraryIndex] === itinerary) transit.choose(retained);
     if (changed || fallbackOccurred) {
       onNotify(fallbackOccurred ? t("connectionReplanned") : t("connectionUpdated"));
     }
@@ -130,12 +138,14 @@ export function TransitItineraryResults({
             originTimeZone={zones.originTimeZone}
             destinationTimeZone={zones.destinationTimeZone}
             onSelect={() => {
+              transit.choose(itin);
               useDirectionsStore.getState().setActiveItineraryIndex(i);
               snapTo("peek");
             }}
-            onDetails={() =>
-              details.openTransit({ identity: transit.queryIdentity, itinerary: itin })
-            }
+            onDetails={() => {
+              transit.choose(itin);
+              details.openTransit({ identity: transit.queryIdentity, itinerary: itin });
+            }}
             onRefreshed={(updated, changed, fallbackOccurred) =>
               replaceRefreshed(itin, updated, changed, fallbackOccurred)
             }
@@ -148,17 +158,23 @@ export function TransitItineraryResults({
           {t("arrivalInDestinationTime")}
         </Typography>
       )}
-      {(paging.previousToken || paging.nextToken) && (
+      {(paging.previousToken || paging.nextToken || (paging.isPage && loading)) && (
         <Box sx={{ px: 2, py: 1, borderTop: "1px solid", borderColor: "divider" }}>
           <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
             <Button
               size="small"
               disabled={!paging.previousToken || loading}
+              loading={loading && paging.direction === "previous"}
               onClick={paging.loadPrevious}
             >
               {t("earlierConnections")}
             </Button>
-            <Button size="small" disabled={!paging.nextToken || loading} onClick={paging.loadNext}>
+            <Button
+              size="small"
+              disabled={!paging.nextToken || loading}
+              loading={loading && paging.direction === "next"}
+              onClick={paging.loadNext}
+            >
               {t("laterConnections")}
             </Button>
           </Box>
@@ -188,9 +204,7 @@ export function TransitItineraryDetails({
   const tc = useTranslations("common");
   const { originLabel, destinationLabel, zones } = useTripEnds(
     transit.isImported ? itinerary : undefined,
-    transit.isChained
-      ? transit.chainQuery.data?.segments.find((segment) => segment.itinerary === itinerary)
-      : undefined,
+    details.transit?.segment,
   );
   const lowestCo2 = lowestCo2Grams(transit.itineraries);
   return (

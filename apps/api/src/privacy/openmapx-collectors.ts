@@ -56,6 +56,7 @@ import { deriveOfflinePackagePrincipal } from "../services/offline-package-princ
 import {
   parseStoredSnapshot,
   projectStoredSnapshotWithFacts,
+  type RouteSharePayload,
   routeShareLabel,
 } from "../services/share-links.js";
 import { ARCHIVE_SCHEMA_IDS, portableSchemaId } from "./archive-schema-ids.js";
@@ -152,13 +153,14 @@ function mapPreparedRow<T extends TypedRow>(
 export async function* streamDrizzleRows<T extends TypedRow>(
   query: DrizzleCursorQuery<T>,
   _database: QueryDb,
+  pageSize = PRIMARY_QUERY_PAGE_SIZE,
 ): AsyncGenerator<T> {
   const prepared = query._prepare?.();
   if (prepared) {
     for await (const page of prepared.client
       .unsafe(prepared.queryString, prepared.params)
       .values()
-      .cursor(PRIMARY_QUERY_PAGE_SIZE)) {
+      .cursor(pageSize)) {
       for (const row of page) yield mapPreparedRow<T>(prepared.fields, row);
     }
     return;
@@ -252,6 +254,55 @@ function digestOAuthIds({ id, clientId, sessionId, referenceId, ...row }: Projec
   };
 }
 
+function shareLinkRecord(
+  { snapshot: _snapshot, targetId, ...row }: ProjectedRow,
+  snapshot: unknown,
+): ProjectedRow {
+  return { ...row, targetIdDigest: pseudonymousIdentifier(targetId), snapshot };
+}
+
+/**
+ * The share links, and after a link to a shared list one record for each of
+ * its places. A list holds up to 1,000 places with their sources, which is more
+ * than one record may take.
+ */
+async function* shareLinkRecords(rows: AsyncIterable<ProjectedRow>): AsyncGenerator<ProjectedRow> {
+  let listFacts: Awaited<ReturnType<typeof loadDestinationFacts>> | undefined;
+  let routes: { row: ProjectedRow; route: RouteSharePayload }[] = [];
+  async function* projectedRoutes(): AsyncGenerator<ProjectedRow> {
+    const page = routes;
+    routes = [];
+    if (page.length === 0) return;
+    const facts = await loadDestinationFacts(page.map(({ route }) => route));
+    for (const { row, route } of page) {
+      const projected = projectJourney(route, facts, "public");
+      yield shareLinkRecord({ ...row, label: routeShareLabel(projected) }, projected);
+    }
+  }
+  for await (const row of rows) {
+    const stored =
+      typeof row.targetType === "string" && typeof row.snapshotVersion === "number"
+        ? parseStoredSnapshot(row.targetType, row.snapshotVersion, row.snapshot)
+        : null;
+    if (stored?.targetType === "route") {
+      // Small, and their places are looked up together.
+      routes.push({ row, route: stored.route });
+      if (routes.length >= PRIMARY_QUERY_PAGE_SIZE) yield* projectedRoutes();
+      continue;
+    }
+    listFacts ??= stored ? await loadDestinationFacts() : undefined;
+    const projected = stored && listFacts && projectStoredSnapshotWithFacts(stored, listFacts);
+    const list = projected?.targetType === "list" ? projected.list : null;
+    yield shareLinkRecord(
+      row.targetType === "route" ? { ...row, label: null } : row,
+      list && { name: list.name, icon: list.icon, placeCount: list.places.length },
+    );
+    for (const [index, place] of (list?.places ?? []).entries())
+      yield { shareLinkId: row.id, position: index + 1, ...place };
+  }
+  yield* projectedRoutes();
+}
+
 async function* projectedRows(
   database: QueryDb,
   query: DrizzleCursorQuery<ProjectedRow>,
@@ -261,8 +312,19 @@ async function* projectedRows(
     policyCodes?: string[];
     map?: (row: ProjectedRow) => ProjectedRow | Promise<ProjectedRow>;
     mapPage?: (rows: ProjectedRow[]) => ProjectedRow[] | Promise<ProjectedRow[]>;
+    /** Reads the rows itself, for a category whose rows do not each make one record. */
+    mapRows?: (rows: AsyncIterable<ProjectedRow>) => AsyncIterable<ProjectedRow>;
+    /** Rows held in memory at a time, for rows that can be large. */
+    pageSize?: number;
   } = {},
 ): AsyncGenerator<ReturnType<typeof projectSubjectRecord>> {
+  if (options.mapRows) {
+    for await (const mapped of options.mapRows(
+      streamDrizzleRows(query, database, options.pageSize),
+    ))
+      yield projectSubjectRecord(category, mapped, options.portable ?? false, options.policyCodes);
+    return;
+  }
   if (options.mapPage) {
     let page: ProjectedRow[] = [];
     for await (const row of streamDrizzleRows(query, database)) {
@@ -778,33 +840,9 @@ export async function* streamOpenMapxRegistrationRecords(
         {
           portable: true,
           policyCodes: ["share-token-redacted", "foreign-content-redacted"],
-          mapPage: async (rows) => {
-            const parsed = rows.map((row) =>
-              typeof row.targetType === "string" && typeof row.snapshotVersion === "number"
-                ? parseStoredSnapshot(row.targetType, row.snapshotVersion, row.snapshot)
-                : null,
-            );
-            const hasParsed = parsed.some((stored) => stored !== null);
-            const routeSnapshots = parsed.flatMap((stored) =>
-              stored?.targetType === "route" ? [stored.route] : [],
-            );
-            const facts = hasParsed ? await loadDestinationFacts(routeSnapshots) : null;
-            return rows.map(({ snapshot: _snapshot, targetId, ...row }, index) => {
-              const stored = parsed[index];
-              const projected =
-                stored && facts ? projectStoredSnapshotWithFacts(stored, facts) : null;
-              return {
-                ...row,
-                ...(row.targetType === "route" && {
-                  label:
-                    projected?.targetType === "route" ? routeShareLabel(projected.route) : null,
-                }),
-                targetIdDigest: pseudonymousIdentifier(targetId),
-                snapshot:
-                  projected?.targetType === "route" ? projected.route : (projected?.list ?? null),
-              };
-            });
-          },
+          mapRows: shareLinkRecords,
+          // A shared list can hold megabytes.
+          pageSize: 1,
         },
       );
       return;

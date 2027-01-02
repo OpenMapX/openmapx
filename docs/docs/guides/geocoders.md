@@ -15,6 +15,7 @@ A geocoder turns an address into a point on the map. Reverse lookup finds an add
 | [Nominatim](#nominatim)                     | A dedicated database and an OpenStreetMap import                            |
 | [Pelias](#pelias)                           | Four services and a local build with Who's On First boundaries              |
 | [Hosted Photon or MapTiler](#hosted-search) | A paid overpass.ch account or written MapTiler agreement                    |
+| [Entur](#entur)                             | Addresses in Norway only, with a name that identifies your installation     |
 
 **Before entering private queries**, open the [integration directory](./integration-directory.mdx) and choose **Function → Search suggestions**. Even with a local geocoder, [hosted Transitous](./transit-engines.md#hosted-transit) can receive text as you type. Disable unwanted integrations. Keep supplier and OpenStreetMap credits visible.
 
@@ -54,7 +55,7 @@ OpenStreetMap references, place details and country lookups use [geors](#geors),
 A map key alone cannot enable hosted search. The public Nominatim and Komoot demo servers are unavailable. Keep **Local queries only** on if queries must stay local.
 
 1. Check that the agreement covers forwarding queries from your server, public API clients and processing personal data. Choose a provider below. Save secrets under **Credentials**.
-2. After saving the configuration, [review the account](../administration/integrations-administration.md#data-use-policy) in **Admin → Settings → Data use → Approved source IDs**. Approve `overpass-ch-geocoding` for Photon or `maptiler` for MapTiler.
+2. After saving the configuration, [review the account](../administration/integrations-administration.md#data-use-policy) in **Admin → Settings → Data use → Approved source IDs**. Approve `overpass-ch-geocoding` for Photon, `maptiler` for MapTiler or `entur-geocoder` for Entur.
 3. [Select the provider first](#pointing-the-app-at-your-geocoder). Search for a public landmark and check the provider's usage dashboard. If it fails, check approval, credentials and quota.
 
 ### Photon through overpass.ch
@@ -81,6 +82,16 @@ Hosted requests can include text, language and map location. Enable **Hosted rev
 In **MapTiler Geocoding**, confirm **MapTiler geocoding agreement** only if a written agreement covers server requests and forwarding results to your application. Review [terms](https://www.maptiler.com/terms/cloud/) and quota. Supply a [geocoding key](https://cloud.maptiler.com/account/keys/) or use `MAPTILER_API_KEY`. The provider receives text or coordinates, language and result limits. The optional `MAPTILER_DAILY_REQUEST_LIMIT` covers requests using the shared key, including satellite tiles.
 
 OpenMapX skips shared geocoding result caches for remote primary providers, one-time online searches and searches eligible for outage backup.
+
+### Entur for Norway {/* #entur */}
+
+Entur serves addresses, places and public transport stops in Norway without an account or fee. It receives the text people type, or the point they look up, and the language.
+
+1. In **Entur Geocoding**, set **ET-Client-Name** to a name for your organization and installation, such as `example-maps`. Entur [requires every application to identify itself](https://developer.entur.no/terms-of-service) and counts its limits per name.
+2. Under **Data use**, approve `entur-geocoder`. This covers the suppliers whose records it returns: the National Stop Register, OpenStreetMap and Kartverket. Their credits appear with the results.
+3. [Select the provider first](#pointing-the-app-at-your-geocoder) and search for `Karl Johans gate 1`.
+
+Results cover Norway. Leave **Boundary country** at `no` unless you need another area. **Entur Transit** searches for stops with its own **ET-Client-Name**.
 
 ## Choose between Photon and Tachyon {/* #choosing-between-photon-and-tachyon */}
 
@@ -379,14 +390,3 @@ curl -fsS 'http://127.0.0.1:4300/v1/search?text=Berlin&size=1'
 ```
 
 Check for a green or yellow cluster and a feature with the expected label. If the cluster is red, check disk space, kernel settings and logs. [Select Pelias](#pointing-the-app-at-your-geocoder) and test an address. For an external installation, supply a reachable endpoint. Pelias has no public fallback.
-
-## Why Entur is unavailable {/* #entur */}
-
-OpenMapX includes the [Entur adapter](../developer/entur-geocoder.md), but the API blocks hosted Entur geocoding. If **Admin → Settings → Data use** shows **Operation unavailable for this integration**, changing the provider order or endpoint cannot enable it. For addresses in Norway, try [Tachyon](#prepare-a-country-index) with country code `no`.
-
-<details>
-<summary>Recognize Entur settings in an existing configuration</summary>
-
-`geocoding-entur` uses an unversioned endpoint such as `https://api.entur.io/geocoder` and `clientName` for the `ET-Client-Name` header. The `boundaryCountry` filter takes one lowercase country code (`no` by default) or an empty string to remove the filter. `multiModal` accepts `parent` (default), `child` or `all` for grouped stops. `transit-entur` has a separate `geocoderEndpoint` and filters.
-
-</details>

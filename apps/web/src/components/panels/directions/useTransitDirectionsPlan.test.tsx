@@ -961,6 +961,50 @@ it("retains a chosen composite through background result replacement but retires
   expect(useDirectionsStore.getState().transitItineraries).toEqual([fresh]);
 });
 
+describe("a connection of a list that is searched again", () => {
+  const at = (id: string, minute: number, overrides: Partial<TripItinerary> = {}) =>
+    itinerary(id, {
+      startTime: `2026-10-22T12:${minute}:00Z`,
+      datasetEpoch: "before the import",
+      ...overrides,
+    });
+  const answer = (...items: TripItinerary[]) =>
+    mocks.plan.mockReturnValue({ data: response(items), isLoading: false, isError: false });
+  const listed = () => {
+    const { transitItineraries, activeItineraryIndex } = useDirectionsStore.getState();
+    return {
+      ids: transitItineraries.map((item) => item.id),
+      active: transitItineraries[activeItineraryIndex]?.id,
+    };
+  };
+
+  it("stays the active one where it belongs when the new answer leaves it out", () => {
+    const second = at("second", 20);
+    answer(at("first", 10), second, at("third", 30));
+    const view = renderHook(() => useTransitDirectionsPlan(snapshot()));
+    act(() => {
+      view.result.current.choose(second);
+      useDirectionsStore.getState().setActiveItineraryIndex(1);
+    });
+
+    answer(at("third", 30, { datasetEpoch: "after it" }), at("fourth", 40));
+    view.rerender();
+    expect(listed()).toEqual({ ids: ["second", "third", "fourth"], active: "second" });
+
+    answer();
+    view.rerender();
+    expect(listed()).toEqual({ ids: ["second"], active: "second" });
+  });
+
+  it("gives way to the new first one when nobody chose it", () => {
+    answer(at("first", 10), at("second", 20));
+    const view = renderHook(() => useTransitDirectionsPlan(snapshot()));
+    answer(at("second", 20), at("third", 30));
+    view.rerender();
+    expect(listed()).toEqual({ ids: ["second", "third"], active: "second" });
+  });
+});
+
 function seedSelection() {
   const selection = providerPlanSelection({
     bikeHillPreference: useDirectionsStore.getState().bikeHillPreference,

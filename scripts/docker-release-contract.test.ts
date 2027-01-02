@@ -247,6 +247,8 @@ describe("Docker release trust gate", () => {
     expect(script).toContain("pinned_image redis");
     expect(script).toContain("trap cleanup EXIT");
     expect(script).toContain("/api/status");
+    // Waiting for a later answer would hide an API that starts serving unconnected.
+    expect(script).toContain('((answer != 3)) || fail "the first status answer');
     expect(script).not.toMatch(/docker\s+(login|pull)|ghcr\.io/);
   });
 

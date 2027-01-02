@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { isPublicUrl } from "@openmapx/core/http/validate-url";
 import { z } from "zod";
 import type { RequestFacts } from "../utils/integration-http-transport";
-import { reservedProviderDestination } from "./provider-operations";
+import { deliveringSource, reservedProviderDestination } from "./provider-operations";
 
 const component = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const field = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/);
@@ -277,6 +277,7 @@ export function bindingId(binding: RemoteBinding, purpose: RemotePurpose) {
   return `remote.${binding.spec.integrationId}.${purpose}`;
 }
 
+/** The approval that covers a source: its binding's, its own or that of the service delivering it. */
 export function sourceApprovalId(binding: RemoteBinding | undefined, sourceId: string) {
-  return binding?.sourceId === sourceId ? bindingId(binding, "query") : sourceId;
+  return binding?.sourceId === sourceId ? bindingId(binding, "query") : deliveringSource(sourceId);
 }

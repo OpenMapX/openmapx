@@ -60,6 +60,19 @@ export function mergeTransitItineraryPage({
   return rankItineraries(deduped, preference);
 }
 
+/** Put one more itinerary where the list's order has it. */
+export function insertTransitItinerary(
+  items: readonly TripItinerary[],
+  itinerary: TripItinerary,
+  preference: TransitRoutePreference,
+): TripItinerary[] {
+  const start = Date.parse(itinerary.startTime);
+  const later = items.findIndex((item) => Date.parse(item.startTime) > start);
+  const combined = [...items];
+  combined.splice(later < 0 ? items.length : later, 0, itinerary);
+  return rankItineraries(combined, preference);
+}
+
 /** Keep the current list and authoritative refresh identity; ignore callbacks from an older search. */
 export function selectTransitAlternative(
   existing: readonly TripItinerary[],

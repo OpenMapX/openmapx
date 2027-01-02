@@ -1,5 +1,6 @@
 import type { AutocompleteResult, LngLat, Place } from "@openmapx/core";
 import {
+  ApiClientError,
   coordinateId,
   decodeShortPlusCode,
   detectShortPlusCodeCity,
@@ -10,6 +11,7 @@ import {
   useDebounce,
   usePlaceDetails,
 } from "@openmapx/core";
+import { requestOutcome, type SearchOutcome } from "./searchShortfall";
 
 /** What to search for: the text itself, or the name in a pasted link that has no position. */
 export function searchTextOf(text: string): string {
@@ -92,13 +94,30 @@ export function useTypedPoint({
     return code && pointRow(code.lngLat, code.label);
   };
   const row = text.length >= 2 ? read() : null;
+  const elementReady = element.data !== undefined || (!element.isPending && !element.isFetching);
+  const ready = cityReady && (!link?.osmId || elementReady);
+  const fetching = city.isFetching || element.isLoading;
+  const outcome = (): SearchOutcome | undefined => {
+    if (row) return "found";
+    if (!link?.osmId) return ready && shortPlusCity ? requestOutcome(city, false) : undefined;
+    // An object that waits for the connection is not ready, and will not be until it returns.
+    if (!elementReady && !element.isPaused) return undefined;
+    const missing = element.error instanceof ApiClientError && element.error.status === 404;
+    return missing ? "none" : requestOutcome(element, false);
+  };
 
   return {
     row,
     /** Whether the text is such a point, so searching for it as words would find nothing. */
     isPoint: row !== null || shortPlusCity !== null || link?.osmId !== undefined,
     /** Whether every lookup the row depends on has answered. */
-    ready: cityReady && (!link?.osmId || !element.isPending),
-    fetching: city.isFetching || element.isLoading,
+    ready,
+    fetching,
+    /** Whether the lookups found the point, undefined until they have answered. */
+    outcome: outcome(),
+    /** Looks the point up again. */
+    retry: () => {
+      void (link?.osmId ? element : city).refetch();
+    },
   };
 }

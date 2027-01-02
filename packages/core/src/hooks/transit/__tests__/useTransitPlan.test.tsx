@@ -75,22 +75,13 @@ describe("useTransitPlan paging time", () => {
       time: "2026-10-23T05:20:00Z",
       page_token: "previous-token",
     });
-    // Query identity and the wire request carry the same retained time.
-    expect(cachedKeyTimes()).toEqual(Array(3).fill("2026-10-23T05:20:00Z"));
+    // The search itself is for now; the pages continue the list of its minute.
+    expect(cachedKeyTimes()).toEqual(["now", "2026-10-23T05:20:00Z", "2026-10-23T05:20:00Z"]);
     vi.setSystemTime("2026-10-23T05:23:30Z");
     view.rerender({ origin: ORIGIN, destination: DESTINATION });
     await settled(4);
     expect(wireParams(3)).toMatchObject({ time: "2026-10-23T05:23:00Z" });
     expect(wireParams(3).page_token).toBeUndefined();
-  });
-
-  it("does not freeze ordinary unpaged queries at the first render", async () => {
-    const view = setup({ origin: ORIGIN, destination: DESTINATION });
-    await settled(1);
-    vi.setSystemTime("2026-10-23T05:21:30Z");
-    view.rerender({ origin: ORIGIN, destination: DESTINATION });
-    await settled(2);
-    expect(wireTimes()).toEqual(["2026-10-23T05:20:00Z", "2026-10-23T05:21:00Z"]);
   });
 
   it("uses the current minute for changed endpoints without a token", async () => {
@@ -152,6 +143,74 @@ describe("useTransitPlan paging time", () => {
       await vi.advanceTimersByTimeAsync(10);
     });
     expect(get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("connections that leave now", () => {
+  const leaving = (...startTimes: string[]) => ({
+    data: {
+      provider: "synthetic",
+      itineraries: startTimes.map((startTime) => ({ id: startTime, startTime, legs: [] })),
+    },
+    attributions: [],
+  });
+  const ends = { origin: ORIGIN, destination: DESTINATION };
+  const listed = (view: ReturnType<typeof setup>) =>
+    view.result.current.data?.itineraries.map((itinerary) => itinerary.id);
+  const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+  it("stay listed when the panel renders in a later minute", async () => {
+    get.mockResolvedValue(leaving("2026-10-23T05:40:00Z") as never);
+    const view = setup(ends);
+    await settled(1);
+    await pass(5 * 60_000);
+    view.rerender({ ...ends });
+    await pass(10);
+    expect(listed(view)).toEqual(["2026-10-23T05:40:00Z"]);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("are searched again for the current minute once the first has left, and stay until then", async () => {
+    get.mockResolvedValueOnce(leaving("2026-10-23T05:26:00Z", "2026-10-23T05:40:00Z") as never);
+    const view = setup(ends);
+    await settled(1);
+    let answer: (value: unknown) => void = () => {};
+    get.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)) as never);
+
+    await pass(5 * 60_000);
+    expect(get).toHaveBeenCalledTimes(1);
+    await pass(60_000);
+    expect(wireTimes()).toEqual(["2026-10-23T05:20:00Z", "2026-10-23T05:26:00Z"]);
+    expect(listed(view)).toHaveLength(2);
+    expect(view.result.current.isLoading).toBe(false);
+
+    await act(async () => answer(leaving("2026-10-23T05:40:00Z")));
+    await waitFor(() => expect(listed(view)).toEqual(["2026-10-23T05:40:00Z"]));
+  });
+
+  it("stay listed when searching again fails, without asking in a loop", async () => {
+    get.mockResolvedValueOnce(leaving("2026-10-23T05:23:00Z") as never);
+    const view = setup(ends);
+    await settled(1);
+    get.mockRejectedValue(new Error("offline"));
+    await pass(3 * 60_000);
+    await waitFor(() => expect(view.result.current.isError).toBe(true));
+    expect(listed(view)).toEqual(["2026-10-23T05:23:00Z"]);
+    const failed = get.mock.calls.length;
+    await pass(60_000);
+    expect(get).toHaveBeenCalledTimes(failed);
+    await pass(61_000);
+    expect(get.mock.calls.length).toBeGreaterThan(failed);
+  });
+
+  it("are not searched again while an earlier or later page is listed", async () => {
+    get.mockResolvedValue(leaving("2026-10-23T05:23:00Z") as never);
+    const view = setup(ends);
+    await settled(1);
+    view.rerender({ ...ends, pageToken: "next-token" });
+    await settled(2);
+    await pass(10 * 60_000);
+    expect(get).toHaveBeenCalledTimes(2);
   });
 });
 

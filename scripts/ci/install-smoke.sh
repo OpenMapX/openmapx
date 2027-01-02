@@ -1162,9 +1162,10 @@ exercise_packed_examples() {
     fail "disabled overlay route still available"
   admin_api GET /api/status | node -e '
     const body = JSON.parse(require("node:fs").readFileSync(0));
-    const up = id => body.services?.some(s => s.id === id && s.status === "up");
-    if (body.unavailable !== false || !up("postgresql") || !up("redis"))
-      throw Error("API dependencies unhealthy after recovery");
+    const status = id => body.services?.find(s => s.id === id)?.status ?? "missing";
+    const states = { unavailable: body.unavailable, postgresql: status("postgresql"), redis: status("redis") };
+    if (states.unavailable !== false || states.postgresql !== "up" || states.redis !== "up")
+      throw Error(`API dependencies unhealthy after recovery: ${JSON.stringify(states)}`);
   '
 }
 

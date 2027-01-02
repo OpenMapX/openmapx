@@ -5,6 +5,7 @@ import {
   buildTransitPlanParams,
   itemAt,
   type TransitPlanQuery,
+  transitChainQueryKey,
   transitItineraryKey,
   transitPlanQueryKey,
   useDirectionsStore,
@@ -17,6 +18,7 @@ import type { TripItinerary } from "@openmapx/mobility-core/transit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   findTransitItinerary,
+  insertTransitItinerary,
   mergeTransitItineraryPage,
   sameTransitItinerary,
   selectTransitAlternative,
@@ -86,7 +88,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   // Page tokens are signed against the query that issued them, so paging belongs
   // to that query's canonical request. The serializer collapses equivalent
   // coordinates and option lists; an implicit time is a marker because the hook
-  // owns the actual minute it anchors to.
+  // reads the clock when it searches.
   const pagingIdentity = reference
     ? JSON.stringify(transitPlanQueryKey({ kind: "reference", params: reference }))
     : planningActive && origin && destination
@@ -160,6 +162,10 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   const transitChainQuery = useTransitChainPlan(
     !selection && currentKey === rawKey ? request.chainRequest : null,
   );
+  const queryIdentity =
+    transitIsChained && request.chainRequest
+      ? JSON.stringify(transitChainQueryKey(request.chainRequest))
+      : pagingIdentity;
   const chainData =
     transitIsChained && !transitChainQuery.isError ? transitChainQuery.data : undefined;
   const chainPreview = useMemo(
@@ -208,7 +214,12 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   const queryOwner = useRef(pagingIdentity);
   queryOwner.current = pagingIdentity;
   const publishedOwner = useRef<string | null>(null);
-  const retainedAlternative = useRef<{ identity: string; itinerary: TripItinerary } | null>(null);
+  // What the person picked from this search. The first connection is active
+  // without anybody having chosen it, and gives way to a newer first one.
+  const chosen = useRef<{ identity: string; itinerary: TripItinerary } | null>(null);
+  const choose = (itinerary: TripItinerary) => {
+    chosen.current = { identity: pagingIdentity, itinerary };
+  };
   const selectAlternative = (
     parent: TripItinerary,
     candidate: TripItinerary,
@@ -220,7 +231,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     if (!selected) return null;
     // The selection's index points into its own itinerary list.
     const itinerary = itemAt(selected.itineraries, selected.index, "selected itinerary");
-    retainedAlternative.current = { identity: pagingIdentity, itinerary };
+    choose(itinerary);
     state.setTransitItineraries(selected.itineraries);
     state.setActiveItineraryIndex(selected.index);
     return itinerary;
@@ -239,7 +250,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     if (!planningActive && !reference) {
       lastPublication.current = null;
       publishedOwner.current = null;
-      retainedAlternative.current = null;
+      chosen.current = null;
       if (store.transitItineraries.length) store.setTransitItineraries([]);
       return;
     }
@@ -256,36 +267,25 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     if (freshness) {
       for (const item of transitPlanData.itineraries) freshnessByItinerary.set(item, freshness);
     }
-    const items = mergeTransitItineraryPage({
+    let items = mergeTransitItineraryPage({
       existing: transitPageToken ? store.transitItineraries : [],
       incoming: transitPlanData.itineraries,
       provider: transitPlanData.provider,
       page: transitPageToken ? transitPageDirection : "initial",
       preference: transitRoutePreference,
     });
-    const retained = retainedAlternative.current;
+    const held = chosen.current;
     if (
       !pending &&
       sameSearch &&
-      retained?.identity === pagingIdentity &&
+      held?.identity === pagingIdentity &&
       active &&
-      sameTransitItinerary(active, retained.itinerary)
+      sameTransitItinerary(active, held.itinerary)
     ) {
       const match = findTransitItinerary(items, active);
-      if (
-        match < 0 &&
-        items.some(
-          (it) =>
-            it.source === active.source &&
-            it.instance === active.instance &&
-            it.datasetEpoch === active.datasetEpoch,
-        )
-      )
-        items.push(active);
-      retainedAlternative.current = {
-        identity: pagingIdentity,
-        itinerary: items[match] ?? active,
-      };
+      // A newer answer can leave it out, as it does once the connection has left.
+      if (match < 0) items = insertTransitItinerary(items, active, transitRoutePreference);
+      chosen.current = { identity: pagingIdentity, itinerary: items[match] ?? active };
     }
     lastPublication.current = { data: transitPlanData, identity };
     store.setTransitItineraries(items, currentKey);
@@ -296,6 +296,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
       const itinerary = items[index];
       if (store.completeTransitSelection(pending) && itinerary) {
         store.setActiveItineraryIndex(index);
+        chosen.current = { identity: pagingIdentity, itinerary };
         setSelectionToOpen({
           index,
           itineraryKey: pending.itineraryKey,
@@ -325,7 +326,8 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   ]);
 
   return {
-    queryIdentity: pagingIdentity,
+    queryIdentity,
+    choose,
     selectAlternative,
     isChained: transitIsChained,
     isImported: Boolean(selection),
@@ -340,6 +342,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     attributions,
     paging: {
       isPage: Boolean(transitPageToken),
+      direction: transitPageDirection,
       previousToken: reference || waitingForSelection ? undefined : pageTokens.previous,
       nextToken: reference || waitingForSelection ? undefined : pageTokens.next,
       loadPrevious: () => loadPage("previous"),

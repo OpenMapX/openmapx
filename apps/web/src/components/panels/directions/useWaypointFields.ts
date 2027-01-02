@@ -15,11 +15,13 @@ import { waypointPlaceholder } from "@/components/panels/directions/WaypointList
 import { STOP_SUGGESTIONS_ID } from "@/components/panels/directions/WaypointSuggestions";
 import { suggestionListboxId, suggestionOptionId } from "@/components/search/AutocompleteDropdown";
 import { useSuggestionKeyboard } from "@/components/search/searchBarHooks";
+import { requestOutcome, useSearchShortfall } from "@/components/search/searchShortfall";
 import { searchTextOf, useTypedPoint } from "@/components/search/useTypedPoint";
 import { useManagedTimeout } from "@/hooks/useTimers";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
+import { hasTypedStop } from "@/stores/waypointDraftStore";
 
 /**
  * The directions panel's stop fields: typed drafts, focus, the suggestions
@@ -29,14 +31,16 @@ import { useStopSearchStore } from "@/stores/stopSearchStore";
 export function useWaypointFields() {
   const t = useTranslations("directions");
   const locale = useLocale();
-  const { isOpen, waypoints, setWaypoint, removeWaypoint } = useDirectionsStore(
-    useShallow((s) => ({
-      isOpen: s.isOpen,
-      waypoints: s.waypoints,
-      setWaypoint: s.setWaypoint,
-      removeWaypoint: s.removeWaypoint,
-    })),
-  );
+  const { isOpen, waypoints, setWaypoint, setWaypointSchedule, removeWaypoint } =
+    useDirectionsStore(
+      useShallow((s) => ({
+        isOpen: s.isOpen,
+        waypoints: s.waypoints,
+        setWaypoint: s.setWaypoint,
+        setWaypointSchedule: s.setWaypointSchedule,
+        removeWaypoint: s.removeWaypoint,
+      })),
+    );
   const userLocation = useMapStore((s) => s.userLocation);
   const mapContext = useMapOptional();
   const [focusedField, setFocusedField] = useState<number | null>(null);
@@ -47,7 +51,7 @@ export function useWaypointFields() {
   const [scheduleEditIndex, setScheduleEditIndex] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const { values: inputValues, setDraft, clearDraft, hasDraft } = useWaypointDrafts(waypoints);
+  const { values: inputValues, setDraft, clearDraft, replacedStop } = useWaypointDrafts(waypoints);
   const blurTimer = useManagedTimeout();
 
   const myLocationLabel = t("myLocation");
@@ -79,7 +83,7 @@ export function useWaypointFields() {
       const location: LngLat = [result.fix.lng, result.fix.lat];
       useMapStore.getState().setUserLocation(location);
       // Text being typed into the origin is the person's own choice of start.
-      if (hasDraft(origin.id)) {
+      if (hasTypedStop(origin.id)) {
         withheldFix.current = { originId: origin.id, location };
         return;
       }
@@ -89,7 +93,7 @@ export function useWaypointFields() {
     return () => {
       active = false;
     };
-  }, [isOpen, myLocationLabel, setWaypoint, requestFix, hasDraft]);
+  }, [isOpen, myLocationLabel, setWaypoint, requestFix]);
 
   // Autocomplete for the currently focused waypoint input
   const suggesting = focusedField !== null && !listClosed;
@@ -125,6 +129,28 @@ export function useWaypointFields() {
   const settled = typedPoint.isPoint
     ? typedPoint.ready
     : debouncedActiveQuery === activeQuery && !search.isFetching && !search.isPlaceholderData;
+  // A chosen stop is not being searched for, so it needs no match.
+  const focusedStop = focusedField === null ? undefined : waypoints[focusedField];
+  const typed = focusedStop && !focusedStop.coords && !focusedStop.label ? activeQuery.trim() : "";
+  const shortfallKind = useSearchShortfall(
+    typed,
+    typedPoint.isPoint
+      ? typedPoint.outcome
+      : settled
+        ? requestOutcome(search, suggestions.length > 0)
+        : undefined,
+  );
+  const shortfall = shortfallKind && {
+    kind: shortfallKind,
+    pending: !settled,
+    retry: () => {
+      if (typedPoint.isPoint) typedPoint.retry();
+      else void search.refetch();
+    },
+  };
+  /** Whether the first suggestions for the typed text are on their way. */
+  const loading = typed.length >= 2 && !settled && !showSuggestions && !shortfall;
+  const listOpen = showSuggestions || shortfall !== null || loading;
 
   const fillMyLocation = useCallback(() => {
     if (!userLocation) return;
@@ -153,6 +179,20 @@ export function useWaypointFields() {
     [blurTimer],
   );
 
+  /** Puts back the stop that was chosen before its field was typed in. */
+  const restoreStop = useCallback(
+    (index: number) => {
+      const waypoint = waypoints[index];
+      const replaced = waypoint && replacedStop(waypoint.id);
+      if (!replaced) return;
+      clearDraft(waypoint.id);
+      setWaypoint(index, replaced.coords, replaced.label, replaced.place);
+      // Choosing a place drops the zone of the stop's times; this is still the same place.
+      if (replaced.schedule) setWaypointSchedule(index, replaced.schedule);
+    },
+    [waypoints, replacedStop, clearDraft, setWaypoint, setWaypointSchedule],
+  );
+
   const onInputChange = useCallback(
     (index: number, value: string) => {
       const waypoint = waypoints[index];
@@ -166,14 +206,21 @@ export function useWaypointFields() {
         setWaypoint(index, withheld.location, myLocationLabel);
         return;
       }
-      if (value) {
-        setDraft(waypoint, searchTextOf(value));
+      const text = value && searchTextOf(value);
+      const earlier = replacedStop(waypoint.id);
+      if (earlier && text === earlier.label) {
+        restoreStop(index);
         return;
       }
-      clearDraft(waypoint.id);
-      setWaypoint(index, null, "");
+      // Text names no place until a suggestion is chosen. Left in place, the
+      // earlier stop would still be planned, drawn, shared and navigated to
+      // under a field that says something else.
+      const replaced = waypoint.coords ? waypoint : earlier;
+      if (waypoint.coords || waypoint.label) setWaypoint(index, null, "");
+      if (text || replaced) setDraft(waypoint.id, { text, replaced });
+      else clearDraft(waypoint.id);
     },
-    [waypoints, setDraft, clearDraft, setWaypoint, myLocationLabel],
+    [waypoints, replacedStop, restoreStop, setDraft, clearDraft, setWaypoint, myLocationLabel],
   );
 
   const selectSuggestion = (result: AutocompleteResult) => {
@@ -187,7 +234,7 @@ export function useWaypointFields() {
 
   const keyboard = useSuggestionKeyboard({
     rows: suggestions,
-    open: showSuggestions,
+    open: listOpen,
     canReopen: focusedField !== null && Boolean(inputValues[focusedField]?.trim()),
     isComposing: () => false,
     onEscape: () => {
@@ -196,14 +243,20 @@ export function useWaypointFields() {
     },
     onReopen: () => setListClosed(false),
     onChoose: selectSuggestion,
-    onEnter: () => setEntered(true),
+    onEnter: () => {
+      if (!focusedStop || !hasTypedStop(focusedStop.id)) return;
+      // Escape may have closed the list whose first row Enter takes.
+      setListClosed(false);
+      if (settled && shortfall && shortfall.kind !== "none") shortfall.retry();
+      else setEntered(true);
+    },
   });
 
   // Enter alone takes the first suggestion, as the phone's stop search does,
   // but only for typed text: a chosen stop stays as it is.
   const chooseFirst = useEffectEvent(() => {
     const waypoint = focusedField === null ? undefined : waypoints[focusedField];
-    if (waypoint && hasDraft(waypoint.id) && suggestions[0]) selectSuggestion(suggestions[0]);
+    if (waypoint && hasTypedStop(waypoint.id) && suggestions[0]) selectSuggestion(suggestions[0]);
   });
   useEffect(() => {
     if (!entered || !settled) return;
@@ -269,12 +322,16 @@ export function useWaypointFields() {
     },
     onBlur,
     onRemove,
+    replacedStop,
+    restoreStop,
     onUseMyLocation: userLocation ? fillMyLocation : undefined,
     focusWaypoint,
     openStopSearch,
     suggestions,
     suggestionQuery: activeQuery,
-    showSuggestions,
+    shortfall,
+    loading,
+    listOpen,
     highlightedIndex: keyboard.highlightedIndex,
     highlightAt: keyboard.highlightAt,
     inputProps,

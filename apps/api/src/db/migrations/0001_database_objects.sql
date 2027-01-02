@@ -174,7 +174,8 @@ ON CONFLICT (key) DO NOTHING;
 -- Both extension settings and direct integration configuration can supply a
 -- runtime URL. Retire its grant in the same transaction, before a switch back
 -- can make a previous binding key valid again. Ignore unrelated settings.
-CREATE FUNCTION openmapx_retire_endpoint_credential() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION openmapx_retire_endpoint_credential() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
 BEGIN
   -- Use the rotation lock so a concurrent replacement cannot commit after
   -- the old row is deleted without the new generation being seen here.

@@ -13,6 +13,11 @@ import {
   ProviderDeclinedError,
 } from "@openmapx/integration-framework";
 import {
+  openWeatherMapDailyBudget,
+  sharedAdmissionOf,
+  spendDailyBudget,
+} from "@openmapx/integration-framework/provider-daily-budget";
+import {
   DEFAULT_FETCH_TIMEOUT_MS,
   forecastTimeZone,
   groupByLocalDay,
@@ -209,21 +214,24 @@ function dailyCondition(entries: readonly OWM25ForecastEntry[]): number | undefi
 }
 
 /** The key travels as the `appid` query parameter, as OpenWeatherMap requires. */
-function owmGet<T>(
-  http: HttpClient,
-  path: string,
-  params: Record<string, string | number>,
-): Promise<T> {
-  return http.get<T>(`${BASE}${path}`, {
-    params,
-    headers: { "User-Agent": USER_AGENT },
-    timeoutMs: DEFAULT_FETCH_TIMEOUT_MS,
-  });
+type OwmGet = <T>(path: string, params: Record<string, string | number>) => Promise<T>;
+
+function createOwmGet(http: HttpClient, spend: () => Promise<void>): OwmGet {
+  return async <T>(path: string, params: Record<string, string | number>) => {
+    await spend();
+    return http.get<T>(`${BASE}${path}`, {
+      params,
+      headers: { "User-Agent": USER_AGENT },
+      timeoutMs: DEFAULT_FETCH_TIMEOUT_MS,
+    });
+  };
 }
 
 export function setup(ctx: IntegrationContext): void {
   const apiKey = ctx.config.apiKey as string | undefined;
   if (!apiKey) return;
+  const budget = openWeatherMapDailyBudget(sharedAdmissionOf(ctx.upstreamRuntime));
+  const owmGet = createOwmGet(ctx.http, () => spendDailyBudget(budget, "OpenWeatherMap", ctx.log));
 
   const provider: WeatherProvider = {
     id: "openweathermap",
@@ -232,7 +240,7 @@ export function setup(ctx: IntegrationContext): void {
     async getCurrentWeather(coords: LngLat, options?: WeatherOptions): Promise<WeatherResponse> {
       const units = options?.units === "imperial" ? "imperial" : "metric";
       const lang = options?.lang ?? "en";
-      const data = await owmGet<OWM25Current>(ctx.http, "/weather", {
+      const data = await owmGet<OWM25Current>("/weather", {
         lat: round4(coords[1]),
         lon: round4(coords[0]),
         appid: apiKey,
@@ -287,7 +295,7 @@ export function setup(ctx: IntegrationContext): void {
       const units = options?.units === "imperial" ? "imperial" : "metric";
       // 2.5 forecast returns 3-hour steps, max 40 entries (5 days)
       const cnt = Math.min(Math.ceil(hours / 3), 40);
-      const data = await owmGet<OWM25ForecastResponse>(ctx.http, "/forecast", {
+      const data = await owmGet<OWM25ForecastResponse>("/forecast", {
         lat: round4(coords[1]),
         lon: round4(coords[0]),
         appid: apiKey,
@@ -330,7 +338,7 @@ export function setup(ctx: IntegrationContext): void {
     ): Promise<WeatherForecastResponse<DailyForecastPoint>> {
       const units = options?.units === "imperial" ? "imperial" : "metric";
       // Fetch full 5-day forecast and aggregate into daily summaries
-      const data = await owmGet<OWM25ForecastResponse>(ctx.http, "/forecast", {
+      const data = await owmGet<OWM25ForecastResponse>("/forecast", {
         lat: round4(coords[1]),
         lon: round4(coords[0]),
         appid: apiKey,

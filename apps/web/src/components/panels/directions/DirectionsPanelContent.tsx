@@ -11,7 +11,7 @@ import { useShallow } from "zustand/react/shallow";
 import { PhoneWaypointCard } from "@/components/panels/directions/PhoneWaypointCard";
 import { RouteOptions } from "@/components/panels/directions/RouteOptions";
 import { TimeModePicker } from "@/components/panels/directions/TimeModePicker";
-import { WaypointList } from "@/components/panels/directions/WaypointList";
+import { WaypointList, waypointPlaceholder } from "@/components/panels/directions/WaypointList";
 import { WaypointScheduleDialog } from "@/components/panels/directions/WaypointScheduleDialog";
 import { useExpandOnBackgroundTap, useMobileSheet } from "@/components/panels/sheet/sheetState";
 import { AttributionDetailsGroup } from "@/components/ui/AttributionDetailsGroup";
@@ -21,6 +21,7 @@ import { additionalCredits } from "@/lib/attributionCredits";
 import { DirectionsPanelHeader } from "./DirectionsPanelHeader";
 import { DirectionsResults } from "./DirectionsResults";
 import { GroundRouteDetails } from "./GroundRouteResults";
+import { MissingStopNote } from "./MissingStopNote";
 import { OptimizeStopsRow } from "./OptimizeStopsRow";
 import { openTransitItinerary, TransitItineraryDetails } from "./TransitItineraryResults";
 import { DrivingKindRow, TravelModeRow, travelModeButtons } from "./TravelModeRow";
@@ -168,6 +169,22 @@ export function DirectionsPanelContent() {
       />
     </Box>
   );
+  const missingIndex = waypoints.findIndex((stop) => !stop.coords);
+  const missingStop = waypoints[missingIndex];
+  const replacedLabel = missingStop && fields.replacedStop(missingStop.id)?.label;
+  const typedText = fields.inputValues[missingIndex]?.trim();
+  // Flying and ride modes show their own form while a stop is missing.
+  const missingStopNote = missingStop && (!hidesRouteControls || typedText || replacedLabel) && (
+    <MissingStopNote
+      text={
+        typedText
+          ? t("chooseTypedStop", { text: typedText })
+          : waypointPlaceholder(t, missingIndex, waypoints.length)
+      }
+      replacedLabel={replacedLabel}
+      onKeepReplaced={() => fields.restoreStop(missingIndex)}
+    />
+  );
   const scheduleIndex = fields.scheduleEditIndex;
   const scheduleWaypoint = scheduleIndex !== null ? waypoints[scheduleIndex] : undefined;
 
@@ -179,7 +196,6 @@ export function DirectionsPanelContent() {
       <DirectionsPanelHeader
         showRouteControls={!hidesRouteControls}
         canShare={ground.allWaypointsFilled}
-        hasWaypointDraft={waypoints.some((stop, index) => fields.inputValues[index] !== stop.label)}
         optionsOpen={showOptions}
         onToggleOptions={() => setShowOptions((v) => !v)}
         onNotify={setSnackbar}
@@ -233,7 +249,7 @@ export function DirectionsPanelContent() {
             timeMode={time.mode}
             value={time.value}
             onTimeModeChange={time.changeMode}
-            onValueChange={time.changeValue}
+            onClockChange={time.changeClock}
           />
         )}
         {showOptions && !hidesRouteControls && <RouteOptions />}
@@ -245,6 +261,7 @@ export function DirectionsPanelContent() {
         >
           <AttributionStrip inset attributions={modeCredits} />
           <DirectionsResults
+            missingStopNote={missingStopNote}
             ground={{
               ...ground,
               routingAttributions: additionalCredits(ground.routingAttributions, modeCredits),
@@ -258,9 +275,11 @@ export function DirectionsPanelContent() {
             onNotify={setSnackbar}
           />
         </AttributionDetailsGroup>
-        {fields.showSuggestions && !inSheet && (
+        {fields.listOpen && !inSheet && (
           <WaypointSuggestions
             suggestions={fields.suggestions}
+            shortfall={fields.shortfall}
+            loading={fields.loading}
             query={fields.suggestionQuery}
             userLocation={fields.userLocation}
             highlightedIndex={fields.highlightedIndex}

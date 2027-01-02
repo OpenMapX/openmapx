@@ -8,6 +8,7 @@ import {
 } from "@openmapx/core/http/boundedBinaryResponse";
 import { USER_AGENT } from "@openmapx/core/http/userAgent";
 import type { IntegrationContext, ResponseOptions, RouteHandler } from "./context";
+import { ProviderBudgetRefusedError } from "./provider-daily-budget";
 
 export interface WebMercatorTileCoordinates {
   z: number;
@@ -89,6 +90,9 @@ export interface TileProxyOptions extends Omit<UpstreamImageProxyOptions, "cache
   cache?: { key: (tile: WebMercatorTileCoordinates) => string; ttlSeconds: number };
 }
 
+/** Resolves when a request may be sent, or throws a {@link ProviderBudgetRefusedError}. */
+type RequestAdmission = (signal?: AbortSignal) => Promise<void>;
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_ZOOM = 22;
 
@@ -123,6 +127,7 @@ async function proxyUpstreamImage(
   reply: TileReply,
   url: string,
   options: UpstreamImageProxyOptions,
+  admit?: RequestAdmission,
 ): Promise<void> {
   const contentTypes =
     options.kind === "raster" ? RASTER_IMAGE_MEDIA_TYPES : VECTOR_TILE_MEDIA_TYPES;
@@ -173,6 +178,7 @@ async function proxyUpstreamImage(
         async (signal) => {
           // A stream, unlike getBytes, discards an error body without judging
           // its media type, so an HTML 404 still answers 404.
+          await admit?.(signal);
           const response = await ctx.http.getStream(url, responseOptions(signal));
           if (!isTile(response.status)) {
             await response.stream.cancel().catch(() => {});
@@ -192,6 +198,7 @@ async function proxyUpstreamImage(
       return;
     }
 
+    await admit?.(request.signal);
     const response = await ctx.http.getStream(url, responseOptions(request.signal));
     if (!isTile(response.status)) {
       await response.stream.cancel().catch(() => {});
@@ -206,6 +213,12 @@ async function proxyUpstreamImage(
       return;
     }
     if (request.signal?.aborted) return;
+    if (error instanceof ProviderBudgetRefusedError) {
+      reply.header("Cache-Control", "no-store");
+      reply.header("Retry-After", String(error.retryAfterSeconds));
+      sendError(reply, error.status, error.message);
+      return;
+    }
     ctx.log.warn(
       `${options.label} request failed: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -224,6 +237,19 @@ export function createTileProxyHandler(
   ctx: IntegrationContext,
   options: TileProxyOptions,
 ): RouteHandler {
+  return createMeteredTileProxyHandler(ctx, options);
+}
+
+/**
+ * A tile proxy that asks `admit` before every request to the upstream, and not
+ * for a tile the cache answers. For built-in integrations whose key has a
+ * {@link ProviderBudgetRefusedError daily budget}.
+ */
+export function createMeteredTileProxyHandler(
+  ctx: IntegrationContext,
+  options: TileProxyOptions,
+  admit?: RequestAdmission,
+): RouteHandler {
   const { url, maxZoom = DEFAULT_MAX_ZOOM, ySuffix, cache, ...shared } = options;
   return async (request, reply) => {
     const { z = "", x = "", y = "" } = request.params;
@@ -234,10 +260,17 @@ export function createTileProxyHandler(
       sendError(reply, 400, "Invalid tile coordinates");
       return;
     }
-    await proxyUpstreamImage(ctx, request, reply, upstream, {
-      ...shared,
-      ...(cache ? { cache: { key: () => cache.key(tile), ttlSeconds: cache.ttlSeconds } } : {}),
-    });
+    await proxyUpstreamImage(
+      ctx,
+      request,
+      reply,
+      upstream,
+      {
+        ...shared,
+        ...(cache ? { cache: { key: () => cache.key(tile), ttlSeconds: cache.ttlSeconds } } : {}),
+      },
+      admit,
+    );
   };
 }
 

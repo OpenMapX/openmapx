@@ -499,18 +499,92 @@ describe("DirectionsPanelContent", () => {
     expect(screen.getByText("share.createLink")).toBeEnabled();
   });
 
-  it("disables Save trip while the destination differs from the selected stop", () => {
-    session.signedIn = true;
-    seedOriginDestination();
-    renderPanel();
-    const save = screen.getByRole("button", { name: "saved.saveTrip" });
-    expect(save).toBeEnabled();
-    const destination = screen.getByDisplayValue("Munich");
-    fireEvent.change(destination, { target: { value: "Hamburg" } });
-    fireEvent.blur(destination);
-    expect(save).toBeDisabled();
-    fireEvent.change(destination, { target: { value: "Munich" } });
-    expect(save).toBeEnabled();
+  describe("typing over a chosen stop", () => {
+    const planned = () => lastArg<DirectionsCallArgs>(useDirectionsMock).waypoints;
+    const typeDestination = (value: string) => {
+      const field = screen.getByDisplayValue("Munich");
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value } });
+      return field;
+    };
+
+    it("no longer plans, draws or saves the trip to the replaced stop", () => {
+      session.signedIn = true;
+      seedOriginDestination();
+      renderPanel();
+      screen.getByRole("button", { name: "saved.saveTrip" });
+
+      const field = typeDestination("Hamburg");
+      expect(planned()).toEqual([]);
+      fireEvent.blur(field);
+
+      screen.getByDisplayValue("Hamburg");
+      screen.getByText("directions.chooseTypedStop");
+      expect(planned()).toEqual([]);
+      // The map, the ride and flight hand-offs and the link read the stop here.
+      expect(useDirectionsStore.getState().waypoints[1]).toMatchObject({ coords: null, label: "" });
+      expect(screen.queryByRole("button", { name: "saved.saveTrip" })).toBeNull();
+    });
+
+    it.each(["Hamburg", ""])("brings the replaced stop back after typing %j", (typed) => {
+      const schedule = { arriveBy: "2030-01-01T09:00", timeZone: "Europe/Berlin" };
+      seedOriginDestination();
+      act(() => useDirectionsStore.getState().setWaypointSchedule(1, schedule));
+      const before = nth(useDirectionsStore.getState().waypoints, 1);
+      renderPanel();
+      typeDestination("Mun");
+      fireEvent.change(screen.getByDisplayValue("Mun"), { target: { value: typed } });
+
+      fireEvent.click(screen.getByRole("button", { name: "directions.keepStop" }));
+
+      screen.getByDisplayValue("Munich");
+      expect(useDirectionsStore.getState().waypoints[1]).toEqual(before);
+      expect(screen.queryByRole("button", { name: "directions.keepStop" })).toBeNull();
+    });
+
+    it("still offers the replaced stop after the panel was closed for a while", () => {
+      seedOriginDestination();
+      const { unmount } = renderPanel();
+      typeDestination("Hamburg");
+      unmount();
+      renderPanel();
+      screen.getByDisplayValue("Hamburg");
+      fireEvent.click(screen.getByRole("button", { name: "directions.keepStop" }));
+      screen.getByDisplayValue("Munich");
+    });
+
+    it("brings the stop back when its name is typed out again", () => {
+      seedOriginDestination();
+      renderPanel();
+      const field = typeDestination("Munic");
+      fireEvent.change(field, { target: { value: "Munich" } });
+      expect(planned()).toEqual([
+        [13.3, 52.5],
+        [11.5, 48.1],
+      ]);
+    });
+
+    it("keeps the replaced stop with its field when the trip is reversed", () => {
+      seedOriginDestination();
+      renderPanel();
+      typeDestination("Hamburg");
+      act(() => useDirectionsStore.getState().reverseWaypoints());
+      fireEvent.click(screen.getByRole("button", { name: "directions.keepStop" }));
+      expect(useDirectionsStore.getState().waypoints.map(({ label }) => label)).toEqual([
+        "Munich",
+        "Berlin",
+      ]);
+    });
+
+    it.each(["ride", "flying"] as const)("says so in %s mode as well", (mode) => {
+      vi.stubGlobal("fetch", async () => Response.json({ matches: [], providers: [] }));
+      seedOriginDestination();
+      act(() => useDirectionsStore.getState().setMode(mode));
+      renderPanel();
+      typeDestination("Hamburg");
+      screen.getByText("directions.chooseTypedStop");
+      screen.getByRole("button", { name: "directions.keepStop" });
+    });
   });
 
   it("add stop: adds an empty waypoint (suppressing the re-plan) then fills it via autocomplete selection", async () => {
@@ -1768,6 +1842,50 @@ describe("EV and chained transit recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "common.back" }));
     expect(screen.getByTestId("transit-itinerary-card")).toBeInTheDocument();
   });
+  it("keeps an opened segment when a newer chain takes another connection", () => {
+    seedOriginDestination();
+    act(() => {
+      useDirectionsStore.getState().addWaypoint(0);
+      useDirectionsStore.getState().setWaypoint(1, [12.37, 51.34], "Leipzig");
+      useDirectionsStore.getState().setMode("transit");
+    });
+    const opened = reviewTransitFixture();
+    const publish = (itinerary: typeof opened) =>
+      useTransitChainPlanMock.mockReturnValue({
+        data: {
+          segments: [{ fromIndex: 0, toIndex: 1, itinerary }],
+          schedule: {
+            stops: [],
+            departure: itinerary.startTime,
+            arrival: itinerary.endTime,
+            totalTravelSeconds: 2280,
+            totalDwellSeconds: 0,
+            totalWaitSeconds: 0,
+            violations: [],
+          },
+          fidelity: "exact",
+          warnings: [],
+        },
+        isLoading: false,
+        isError: false,
+      });
+    publish(opened);
+    const view = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Open transit details" }));
+    publish({
+      ...opened,
+      id: "next",
+      legs: [{ ...nth(opened.legs, 0), tripId: "mo:next" }],
+    });
+    view.rerender(<DirectionsPanelContent />);
+    expect(screen.getByText("Berlin")).toBeInTheDocument();
+    expect(screen.getByText("Leipzig")).toBeInTheDocument();
+    expect(screen.queryByTestId("transit-itinerary-card")).toBeNull();
+
+    // Another trip has nothing to do with it.
+    act(() => useDirectionsStore.getState().setWaypoint(1, [13.74, 51.05], "Dresden"));
+    expect(screen.getByTestId("transit-itinerary-card")).toBeInTheDocument();
+  });
   it("shows chained transit failure and retries only that request", () => {
     seedOriginDestination();
     act(() => {
@@ -2407,6 +2525,32 @@ it("keeps real details and active selection across result object replacement and
   expect(screen.getAllByText("RE1").length).toBeGreaterThan(0);
   expect(useDirectionsStore.getState().transitItineraries).toHaveLength(2);
 });
+it("keeps the opened connection when a newer answer no longer lists it", async () => {
+  seedOriginDestination();
+  act(() => useDirectionsStore.getState().setMode("transit"));
+  const opened = reviewTransitFixture();
+  const next = {
+    ...opened,
+    id: "next",
+    startTime: "2026-11-06T21:44:00Z",
+    legs: [{ ...nth(opened.legs, 0), tripId: "mo:next" }],
+  };
+  publishReviewTransit([opened]);
+  const view = renderPanel();
+  fireEvent.click(screen.getByRole("button", { name: "Open transit details" }));
+  publishReviewTransit([next]);
+  view.rerender(<DirectionsPanelContent />);
+
+  expect(screen.queryByTestId("transit-itinerary-card")).toBeNull();
+  expect(screen.getByRole("button", { name: "common.back" })).toBeInTheDocument();
+  // The map draws the active one, so it still shows what the details describe.
+  const { transitItineraries, activeItineraryIndex } = useDirectionsStore.getState();
+  expect(transitItineraries[activeItineraryIndex]).toBe(opened);
+  expect(transitItineraries).toEqual([opened, next]);
+
+  fireEvent.click(screen.getByRole("button", { name: "common.back" }));
+  expect(screen.getAllByTestId("transit-itinerary-card")).toHaveLength(2);
+});
 it("ignores an old details callback after the user changes the search", () => {
   seedOriginDestination();
   act(() => useDirectionsStore.getState().setMode("transit"));
@@ -2586,19 +2730,6 @@ describe("directions input behaviour", () => {
       expect(lastArg<DirectionsCallArgs>(useDirectionsMock).waypoints).toEqual([]);
     });
 
-    it("typing without choosing a suggestion leaves the stored waypoint untouched", () => {
-      seedOriginDestination();
-      renderPanel();
-
-      fireEvent.change(screen.getByDisplayValue("Munich"), { target: { value: "Mun" } });
-
-      expect(screen.getByDisplayValue("Mun")).toBeVisible();
-      expect(useDirectionsStore.getState().waypoints[1]).toMatchObject({
-        coords: [11.5, 48.1],
-        label: "Munich",
-      });
-    });
-
     it("shows a label another surface writes into a field", () => {
       seedOriginDestination();
       renderPanel();
@@ -2626,7 +2757,7 @@ describe("directions input behaviour", () => {
       });
 
       const labels = useDirectionsStore.getState().waypoints.map((wp) => wp.label);
-      expect(labels).toEqual(["Berlin", "Munich"]);
+      expect(labels).toEqual(["Berlin", ""]);
       expect(inputValues()).toEqual(["Berlin", "Mun"]);
     });
 
@@ -2672,7 +2803,7 @@ describe("directions input behaviour", () => {
         const { rerender } = renderPanel();
         const input = await typeDestination("Leip");
         fireEvent.keyDown(input, { key: "Enter" });
-        expect(destination()).toBe("Munich");
+        expect(destination()).toBe("");
 
         useAutocompleteMock.mockReturnValue({ data: rows, isFetching: false });
         rerender(<DirectionsPanelContent />);
@@ -2722,6 +2853,76 @@ describe("directions input behaviour", () => {
 
         expect(nth(useDirectionsStore.getState().waypoints, 0).label).toBe("Berlin");
         expect(screen.queryByRole("option", { selected: true })).toBeNull();
+      });
+
+      it("says that a search failed, and searches again from the notice or with Enter", async () => {
+        const refetch = vi.fn();
+        useAutocompleteMock.mockReturnValue({ isError: true, refetch });
+        seedOriginDestination();
+        const { rerender } = renderPanel();
+        const input = await typeDestination("Leip");
+
+        expect(screen.getByRole("alert")).toHaveTextContent("search.suggestionsFailed");
+        const retry = screen.getByRole("button", { name: "common.retry" });
+        // Pressing it leaves the focus in the field, whose list would close otherwise.
+        expect(fireEvent.mouseDown(retry)).toBe(false);
+        fireEvent.click(retry);
+        fireEvent.keyDown(input, { key: "Enter" });
+        expect(refetch).toHaveBeenCalledTimes(2);
+        expect(destination()).toBe("");
+
+        useAutocompleteMock.mockReturnValue({ isFetching: true, refetch });
+        rerender(<DirectionsPanelContent />);
+        expect(screen.getByText("search.suggestionsFailed")).toBeInTheDocument();
+        useAutocompleteMock.mockReturnValue({ data: rows, refetch });
+        rerender(<DirectionsPanelContent />);
+        expect(screen.queryByText("search.suggestionsFailed")).toBeNull();
+        expect(screen.getAllByRole("option")).toHaveLength(2);
+      });
+
+      it("says that the search waits for the connection", async () => {
+        useAutocompleteMock.mockReturnValue({ isPaused: true });
+        seedOriginDestination();
+        renderPanel();
+        await typeDestination("Leip");
+        expect(screen.getByText("search.suggestionsFailed")).toBeInTheDocument();
+      });
+
+      it("says that nothing matches, but only once the search has answered", async () => {
+        useAutocompleteMock.mockReturnValue({ isFetching: true });
+        seedOriginDestination();
+        const { rerender } = renderPanel();
+        const input = await typeDestination("Xqzv");
+        fireEvent.keyDown(input, { key: "Enter" });
+        expect(screen.queryByText("search.suggestionsNone")).toBeNull();
+
+        useAutocompleteMock.mockReturnValue({ data: [] });
+        rerender(<DirectionsPanelContent />);
+        expect(screen.getByText("search.suggestionsNone")).toHaveAttribute("role", "status");
+        expect(input).toHaveAttribute("aria-expanded", "false");
+
+        expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
+        expect(screen.queryByText("search.suggestionsNone")).toBeNull();
+      });
+
+      it("says nothing of a search for a stop that is chosen already", async () => {
+        useAutocompleteMock.mockReturnValue({ data: [] });
+        seedOriginDestination();
+        renderPanel();
+        act(() => screen.getByPlaceholderText("directions.chooseDestination").focus());
+        await searchDelay();
+        expect(screen.queryByText("search.suggestionsNone")).toBeNull();
+      });
+
+      it("takes the first suggestion on Enter after Escape closed the list", async () => {
+        useAutocompleteMock.mockReturnValue({ data: rows });
+        seedOriginDestination();
+        renderPanel();
+        const input = await typeDestination("Leip");
+        fireEvent.keyDown(input, { key: "Escape" });
+        fireEvent.keyDown(input, { key: "Enter" });
+        await searchDelay();
+        expect(destination()).toBe("Leipzig");
       });
 
       it("offers nothing once the text is emptied", async () => {

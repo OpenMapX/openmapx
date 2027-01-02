@@ -10,6 +10,9 @@ class Subscriber extends EventEmitter {
   pingFails = false;
   pingHangs = false;
   unsubscribeHangs = false;
+  async connect() {
+    this.status = "ready";
+  }
   async subscribe(_channel: string) {
     if (!this.acknowledged) throw new Error("subscription unavailable");
     return 1;

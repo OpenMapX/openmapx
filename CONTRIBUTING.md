@@ -22,6 +22,8 @@ Before enabling a provider, verify access conditions, rate limits and reuse righ
 
 Maintainers use the native Bug, Feature and Task types. Integration requests use Feature with `integration`. The [label definitions](.github/labels.json) list the expected names, colors and descriptions. New and reopened issues enter `needs-triage`. Keep `needs-info` while a specific linked question awaits an answer. Closing an issue clears these two labels. Check the history before restoring either after a concurrent close or reopen. Link blockers using GitHub dependencies.
 
+A nightly test that fails opens an issue named after its workflow, such as `Install smoke: nightly run is failing`. Each later failure updates the issue, and the next nightly run that passes closes it. Keep notes in comments, because an update replaces the description.
+
 Priority and Effort are optional public fields. Estimate the full scope of the issue, including completed work. Keep Start date and Target date visible only to organization members.
 
 ### Ready for implementation
@@ -135,7 +137,7 @@ pnpm test:database crash-points-nightly   # nightly crash points (Linux, sudo)
 pnpm test:database                   # every CI group, serially (not crash-points-nightly)
 pnpm build                           # production app/service/package outputs
 pnpm check-packed-packages           # clean tarball consumer smoke test
-pnpm test:coverage                   # V8 coverage report (written to coverage/)
+pnpm test:coverage                   # V8 coverage report (written to coverage/), without the tests in scripts/
 ```
 
 A local run takes the share of the processor cores that other work leaves free. Pass `--maxWorkers` to decide yourself. When several agents or worktrees share the machine, keep to one heavy job at a time: run the tests of the files you changed and check types with `pnpm exec turbo run check-types --filter=<package>`, which reuses results from every worktree. Leave complete suites, database groups and image builds to CI unless the change is about them.

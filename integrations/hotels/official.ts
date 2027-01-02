@@ -1,9 +1,5 @@
-import { USER_AGENT_CONTACT } from "@openmapx/core";
-import { safeFetchTextResponse } from "@openmapx/core/server";
+import { readVenueWebsite } from "@openmapx/core/server";
 import type { Logger } from "@openmapx/integration-framework";
-
-const FETCH_TIMEOUT_MS = 5000;
-const MAX_BYTES = 800_000;
 
 export interface BookingDates {
   checkIn?: string;
@@ -171,8 +167,7 @@ export function extractOfficialBookingUrl(
 }
 
 /**
- * Fetch the hotel's homepage (SSRF-safe, per-hop public-IP check + byte cap:
- * mirrors integrations/restaurants/menu.ts fetchText) and extract an official
+ * Read the hotel's homepage (robots.txt permitting) and extract an official
  * booking deep link. Null when the page has none; rejects when the page could
  * not be read, so that is never cached as "no booking link".
  */
@@ -183,19 +178,8 @@ export async function fetchOfficialBookingUrl(
   signal?: AbortSignal,
 ): Promise<string | null> {
   try {
-    const response = await safeFetchTextResponse(website, {
-      acceptedContentTypeSubstrings: ["html", "text"],
-      allowPrivateHosts: [],
-      headers: {
-        "User-Agent": USER_AGENT_CONTACT,
-        Accept: "text/html,application/xhtml+xml",
-      },
-      maxBytes: MAX_BYTES,
-      signal,
-      timeoutMs: FETCH_TIMEOUT_MS,
-      truncate: true,
-    });
-    return extractOfficialBookingUrl(response.text, response.finalUrl, dates);
+    const page = await readVenueWebsite(website, { signal });
+    return page && extractOfficialBookingUrl(page.html, page.url, dates);
   } catch (err) {
     log.debug?.(`[hotels] official lookup failed ${website}: ${(err as Error).message}`);
     throw err;

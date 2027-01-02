@@ -7,7 +7,7 @@ description: Plan a route, add timed stops, compare charging options, follow dir
 
 Your map may send the start, destination and stops to another service. Check the instance's privacy page before entering private addresses.
 
-1. Choose **Directions** on a place or open the directions panel. Enter your start and destination by name, address, [coordinates or a link from another map](./search.md#what-you-can-search-for).
+1. Choose **Directions** on a place or open the directions panel. Enter your start and destination by name, address, [coordinates or a link from another map](./search.md#what-you-can-search-for). Choose a suggestion for each one. If you type over a stop you already chose, the route returns once you choose a new place or **Keep** the old one.
 2. Select driving, motorcycle, cycling or walking. For buses and trains, see [Public transit](./public-transit.md).
 3. Compare the highlighted paths, travel times and warnings. Choose **Start** and allow location access to [follow the route](#turn-by-turn-navigation).
 

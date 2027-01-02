@@ -218,7 +218,7 @@ describe("OpenMapX privacy export page-batched destination facts", () => {
     expect(batched).toEqual(singleRowExpected);
   });
 
-  it("batches share-links destination facts per 256-row page for mixed route/list/invalid snapshots with exact parity", async () => {
+  it("looks up share-links destination facts once per kind for mixed route/list/invalid snapshots with exact parity", async () => {
     const base = new Date("2026-02-01T00:00:00Z").getTime();
     const rows = Array.from({ length: 300 }, (_, i) => {
       const ts = new Date(base + i * 1000);
@@ -292,12 +292,15 @@ describe("OpenMapX privacy export page-batched destination facts", () => {
       batched.push(record);
     }
 
-    // 300 rows span 2 pages (256 + 44) => at most 2 loadDestinationFacts calls
+    // Once for the lists and once for the routes
     expect(mockState.loadFactsCalls).toBe(2);
-    expect(batched).toHaveLength(300);
+    // Every link, and the one place of each of the 150 lists
+    expect(batched).toHaveLength(450);
 
     // Compare bit-for-bit against single-row projectPublicSnapshot
-    const singleRowExpected = [];
+    const policyCodes = ["share-token-redacted", "foreign-content-redacted"];
+    const singleRowExpected: ReturnType<typeof projectSubjectRecord>[] = [];
+    const routesExpected: typeof singleRowExpected = [];
     for (const { snapshot, targetId, ...row } of rows) {
       const projected = await projectPublicSnapshot(row.targetType, row.snapshotVersion, snapshot);
       const mapped = {
@@ -309,17 +312,26 @@ describe("OpenMapX privacy export page-batched destination facts", () => {
           typeof targetId === "string" && targetId.length > 0
             ? stableRecordId("privacy-identifier", targetId)
             : null,
-        snapshot: projected?.targetType === "route" ? projected.route : (projected?.list ?? null),
+        snapshot:
+          projected?.targetType === "route"
+            ? projected.route
+            : projected && { name: projected.list.name, icon: projected.list.icon, placeCount: 1 },
       };
-      singleRowExpected.push(
-        projectSubjectRecord("sharing", mapped, true, [
-          "share-token-redacted",
-          "foreign-content-redacted",
-        ]),
+      (projected?.targetType === "route" ? routesExpected : singleRowExpected).push(
+        projectSubjectRecord("sharing", mapped, true, policyCodes),
       );
+      if (projected?.targetType === "list")
+        singleRowExpected.push(
+          projectSubjectRecord(
+            "sharing",
+            { shareLinkId: row.id, position: 1, ...projected.list.places[0] },
+            true,
+            policyCodes,
+          ),
+        );
     }
 
-    expect(batched).toEqual(singleRowExpected);
+    expect(batched).toEqual([...singleRowExpected, ...routesExpected]);
   });
 
   it("makes zero loadDestinationFacts calls for empty cursors and invalid-only pages", async () => {
