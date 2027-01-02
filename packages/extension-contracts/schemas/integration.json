@@ -473,6 +473,18 @@
           },
           "dpaUrl": {
             "type": "string"
+          },
+          "requests": {
+            "type": "string",
+            "enum": ["query", "fixed", "none"]
+          },
+          "requiredConfigKeys": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [
