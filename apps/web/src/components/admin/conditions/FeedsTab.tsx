@@ -86,6 +86,11 @@ export function FeedsTab({ administration }: { administration: ConditionsAdminis
   const { params, update } = useAdminQueryState();
   const query = useQuery(queries.feeds());
   const feeds = query.data ?? empty;
+  const standing = useQuery(queries.status()).data?.feeds;
+  const denied = useMemo(
+    () => new Set(standing?.flatMap((feed) => (feed.denied ? [feed.id] : []))),
+    [standing],
+  );
   const [search, setSearch] = useState("");
   const [domain, setDomain] = useState("all");
   const [country, setCountry] = useState("all");
@@ -403,7 +408,7 @@ export function FeedsTab({ administration }: { administration: ConditionsAdminis
                   </Link>
                 </AdminCatalogIdentity>
               }
-              status={<FeedStateChip feed={feed} />}
+              status={<FeedStateChip feed={feed} denied={denied.has(feed.id)} />}
               details={
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {t("feeds.facts", {

@@ -3,20 +3,26 @@ import Stack from "@mui/material/Stack";
 import type { ConditionsFeed } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
 
-const STATE_COLOR: Partial<
-  Record<ConditionsFeed["state"], "success" | "warning" | "error" | "info">
-> = {
-  approved: "success",
-  review_required: "warning",
-  withdrawn: "error",
-  recovering: "warning",
-  unused: "info",
-  received: "info",
-  paused: "info",
-};
+const STATE_COLOR: Readonly<Record<string, "success" | "warning" | "error" | "info" | undefined>> =
+  {
+    approved: "success",
+    review_required: "warning",
+    withdrawn: "error",
+    recovering: "warning",
+    unused: "info",
+    received: "info",
+    paused: "info",
+  };
 
 /** How a feed stands, with what it waits for beside it. */
-export function FeedStateChip({ feed }: { feed: ConditionsFeed }) {
+export function FeedStateChip({
+  feed,
+  denied = false,
+}: {
+  feed: ConditionsFeed;
+  /** An administrator ended its approval, which the list of feeds does not tell. */
+  denied?: boolean;
+}) {
   const t = useTranslations("adminConditions");
   return (
     <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
@@ -26,6 +32,7 @@ export function FeedStateChip({ feed }: { feed: ConditionsFeed }) {
         variant={STATE_COLOR[feed.state] ? "filled" : "outlined"}
         label={t("state", { state: feed.state })}
       />
+      {denied && <Chip size="small" color="error" variant="outlined" label={t("denied")} />}
       {feed.blocked === "received" && feed.state !== feed.blocked && (
         <Chip size="small" color="info" label={t("state", { state: feed.blocked })} />
       )}

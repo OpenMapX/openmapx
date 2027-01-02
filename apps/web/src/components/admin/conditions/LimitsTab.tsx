@@ -27,6 +27,7 @@ import { downloadFile } from "@/lib/downloadFile";
 import { ErrorState } from "../shared/ErrorState";
 import { useConditionsActions } from "./ConditionsActions";
 import { ConditionsCosts } from "./ConditionsCosts";
+import { asRequest } from "./conditionsDecision";
 
 type Capacity = NonNullable<ConditionsConfiguration["capacity"]>;
 const GIGABYTE = 1e9;
@@ -170,10 +171,17 @@ export function LimitsTab({ instance }: { instance: string }) {
 
   const startFromPreset = async () => {
     const area = capacity?.area?.join(",");
-    const file = await ask(async () =>
-      unwrapAdminResponse(await getConditionsPreset(preset, area ? { area } : {}, admin.write)),
+    const body = await ask(async () =>
+      asRequest(
+        {
+          configuration: unwrapAdminResponse(
+            await getConditionsPreset(preset, area ? { area } : {}, admin.write),
+          ),
+        },
+        t,
+      ),
     );
-    if (file) review(t("preset.review", { preset }), { configuration: file });
+    if (body) review(t("preset.review", { preset }), body);
   };
   const read = async (file: File | undefined) => {
     setFileError(null);

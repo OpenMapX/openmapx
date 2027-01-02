@@ -162,9 +162,9 @@ export function AccountsTab() {
                       color={
                         account.authority === "both"
                           ? "error"
-                          : account.authority === "none"
-                            ? "default"
-                            : "success"
+                          : ["entered", "deployment"].includes(account.authority)
+                            ? "success"
+                            : "default"
                       }
                       variant={account.authority === "none" ? "outlined" : "filled"}
                       label={t("accounts.authority", { authority: account.authority })}

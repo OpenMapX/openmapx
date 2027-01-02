@@ -18,9 +18,22 @@ export const standsStill = (feed: Feed) =>
   withoutProcess(feed) ||
   isHeld(feed);
 
-/** One that stands still without the administrator having decided so. */
+/** The reasons of a held poll that pass without anybody doing anything. */
+const PASSES: ReadonlySet<string> = new Set(["rollups", "trial", "interval", "interrupted"]);
+export const passesByItself = (feed: Feed) =>
+  feed.approved && isHeld(feed) && PASSES.has(feed.data?.held?.reason ?? "");
+
+/** One that stands still without the administrator having decided so, and goes on only if somebody helps. */
 export const needsAttention = (feed: Feed) =>
   standsStill(feed) &&
+  !feed.denied &&
+  !(
+    passesByItself(feed) &&
+    !feed.blocked &&
+    !feed.waiting &&
+    !feed.problem &&
+    !withoutProcess(feed)
+  ) &&
   feed.blocked !== "paused" &&
   feed.blocked !== "unused" &&
   feed.blocked !== "received";

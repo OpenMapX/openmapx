@@ -25,6 +25,7 @@ import { useConditionsAction } from "@/lib/admin/conditionsAdmin";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { InventoryTable } from "../shared/InventoryTable";
 import { useConditionsActions } from "./ConditionsActions";
+import { asRequest } from "./conditionsDecision";
 
 /** The host's route takes no more. A larger bundle is imported on the host. */
 const MAX_BUNDLE_BYTES = 128 * 1024 * 1024;
@@ -118,7 +119,7 @@ export function ImportersTab({ status }: { status: ConditionsStatus }) {
   };
   const goBack = async () => {
     const answer = await back.ask(async () =>
-      unwrapAdminResponse(await getConditionsRollback(back.admin.write)),
+      asRequest(unwrapAdminResponse(await getConditionsRollback(back.admin.write)), t),
     );
     if (answer) review(t("importers.back"), answer);
   };

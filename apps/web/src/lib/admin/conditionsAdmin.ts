@@ -133,6 +133,14 @@ export function useConditionsAdmin() {
             queryFn: async ({ signal }) =>
               sdk.unwrapAdminResponse(await sdk.getConditionsFeed(id, read(signal))),
           }),
+        endpoints: (id: string) =>
+          queryOptions({
+            queryKey: [...key, "endpoints", id],
+            queryFn: async ({ signal }) =>
+              sdk.unwrapAdminResponse(await sdk.getConditionsFeedEndpoints(id, read(signal))),
+            // Without it the dialog lacks a detail, and the page's other parts say what is wrong.
+            retry: false,
+          }),
         configuration: () =>
           queryOptions({
             queryKey: [...key, "configuration"],

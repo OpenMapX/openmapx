@@ -28,11 +28,17 @@ import { MetaRow } from "../shared/MetaRow";
 import { useConditionsActions } from "./ConditionsActions";
 import { ConditionsTermChanges, ConditionsTerms } from "./ConditionsTerms";
 import { FeedDataSummary } from "./FeedData";
+import { FeedEndpoints, LeftOutSources } from "./FeedEndpoints";
 import { FeedStateChip } from "./FeedStateChip";
+import { isHeld, passesByItself } from "./feedStanding";
+import { HeldFeed } from "./HeldFeed";
 import { HeldUses } from "./HeldUses";
+import { OverLimit, TrialState } from "./TrialState";
 import { useAmounts } from "./useAmounts";
 
 const ROLES = ["primary", "heavy"] as const;
+/** The reasons a feed is held for that the measurement of its load can explain. */
+const MEASURED: ReadonlySet<string> = new Set(["trial", "budget", "no_room"]);
 const PURPOSES = ["display", "routing"] as const;
 interface Choice<Name extends string> {
   name: Name;
@@ -140,7 +146,8 @@ function FeedSettings({
   const { choices, settings: current } = feed;
   const endpoints = choices?.endpoints ?? [];
   const maxPerMinute = choices?.maxPerMinute;
-  const [role, setRole] = useState(current?.role ?? feed.role);
+  const given = current?.role ?? feed.role;
+  const [role, setRole] = useState(ROLES.find((name) => name === given));
   const [outputs, setOutputs] = useState(current?.options?.outputs);
   const [uses, setUses] = useState(current?.options?.uses);
   const [keepRaw, setKeepRaw] = useState(current?.options?.keepRaw !== false);
@@ -154,7 +161,12 @@ function FeedSettings({
     value === "" ||
     (/^[1-9]\d{0,6}$/.test(value) && Number(value) >= least && Number(value) <= most);
   const perMinuteValid = within(perMinute, 1, maxPerMinute);
+  // Requests are strict, and leaving such a value out would change it.
+  const newer =
+    role === undefined ||
+    (current?.options?.uses ?? []).some((use) => !PURPOSES.some((known) => known === use));
   const valid =
+    !newer &&
     perMinuteValid &&
     endpoints.every((endpoint) => within(intervals[endpoint.role] ?? "", endpoint.minCadenceSec)) &&
     (uses === undefined || uses.length > 0);
@@ -174,7 +186,9 @@ function FeedSettings({
             role,
             options: {
               ...(outputs === undefined ? {} : { outputs: [...outputs] }),
-              ...(uses === undefined ? {} : { uses: [...uses] }),
+              ...(uses === undefined
+                ? {}
+                : { uses: PURPOSES.filter((purpose) => uses.includes(purpose)) }),
               ...(keepRaw ? {} : { keepRaw: false as const }),
               ...(perMinute ? { perMinute: Number(perMinute) } : {}),
             },
@@ -217,7 +231,7 @@ function FeedSettings({
         select
         size="small"
         label={feed.blocked === "received" ? t("settings.localProcess") : t("polledBy")}
-        value={role}
+        value={role ?? ""}
         onChange={(event) => setRole(event.target.value as typeof role)}
         helperText={
           feed.blocked === "received"
@@ -274,6 +288,7 @@ function FeedSettings({
           label={t("settings.keepRaw")}
         />
       )}
+      {newer && <Alert severity="warning">{t("newerSetting")}</Alert>}
       <Box>
         <Button variant={approving ? "contained" : "outlined"} disabled={!valid} onClick={submit}>
           {t(approving ? "settings.reviewApproval" : "settings.reviewChange")}
@@ -303,6 +318,14 @@ export function FeedDialog({
   const status = useQuery(queries.status()).data;
   const standing = status?.feeds.find((entry) => entry.id === id);
   const feed = query.data;
+  const polled = feed?.selected === true && feed.blocked !== "received";
+  const parts = useQuery({ ...queries.endpoints(id), enabled: polled }).data;
+  const held = standing && isHeld(standing) ? standing.data?.held : undefined;
+  const costs = useQuery({
+    ...queries.costs(),
+    enabled: held !== undefined && MEASURED.has(held.reason),
+  }).data;
+  const measured = held && costs?.capacity?.feeds.find((entry) => entry.id === id);
   const settable = feed && !["disabled", "unavailable", "unknown"].includes(feed.state);
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper">
@@ -319,7 +342,10 @@ export function FeedDialog({
         {feed && (
           <Stack sx={{ gap: 2.5 }}>
             <Stack sx={{ gap: 0.75 }}>
-              <MetaRow label={t("feeds.standing")} value={<FeedStateChip feed={feed} />} />
+              <MetaRow
+                label={t("feeds.standing")}
+                value={<FeedStateChip feed={feed} denied={standing?.denied} />}
+              />
               <MetaRow label={t("feedId")} value={feed.id} />
               <MetaRow label={t("operator")} value={feed.operator} />
               {feed.accessMode === "bulk" && feed.blocked !== "received" && (
@@ -347,8 +373,27 @@ export function FeedDialog({
                   />
                 </>
               )}
+              {!!parts?.endpoints.length && (
+                <MetaRow
+                  label={t("endpoints.label")}
+                  value={<FeedEndpoints endpoints={parts.endpoints} />}
+                />
+              )}
               <MetaRow label={t("account")} value={feed.accounts.join(", ") || undefined} />
             </Stack>
+            {standing?.denied && <Alert severity="info">{t("waiting.denied")}</Alert>}
+            {standing && isHeld(standing) && (
+              <Alert severity={passesByItself(standing) ? "info" : "warning"}>
+                <HeldFeed held={held} />
+                {measured && (
+                  <Box sx={{ mt: 1 }}>
+                    <TrialState feed={measured} />
+                    {measured.overLimit && <OverLimit over={measured.overLimit} />}
+                  </Box>
+                )}
+              </Alert>
+            )}
+            {!!parts?.leftOut.length && <LeftOutSources sources={parts.leftOut} />}
             {feed.disabled && (
               <Alert severity="info">
                 {t("disabledBecause")} <span lang="en">{feed.disabled}</span>

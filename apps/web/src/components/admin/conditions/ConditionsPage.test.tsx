@@ -224,8 +224,8 @@ describe("status", () => {
   });
 
   it.each([
-    [{ reason: "trial", message: "held: qualification failed" }, /pause and resume the feed/],
-    [{ reason: "rollups", message: "held: rollups" }, /hourly summaries are more than a day/],
+    [{ reason: "trial", message: "held: qualification failed" }, /The next one starts by itself/],
+    [{ reason: "rollups", message: "held: rollups" }, /catching up, and then the feed goes on/],
     [{ reason: "no_room", message: "held: full" }, /There is no room for its data/],
     [
       { reason: "later", message: "held: for a reason of its own" },
@@ -252,6 +252,58 @@ describe("status", () => {
     expect(waiting.getByText(text)).toBeVisible();
     if (held && held.reason !== "no_room") expect(waiting.queryByText(/no room/)).toBeNull();
   });
+
+  it.each([
+    [
+      "en",
+      {
+        table: "Feeds that stand still",
+        badge: "1 feed needs attention",
+        overdue: "The service is behind with past readings",
+        summaries: /^Hourly summaries were due 3 hours ago/,
+        denied: /An administrator denied this feed/,
+        trial: /The next one starts by itself/,
+        interval: /may not be asked again yet\. It goes on by itself/,
+        details: "Details from the service (English)",
+      },
+    ],
+    [
+      "de",
+      {
+        table: "Stillstehende Feeds",
+        badge: "1 Feed braucht Aufmerksamkeit",
+        overdue: "Der Dienst ist mit früheren Messwerten im Rückstand",
+        summaries: /^Stündliche Zusammenfassungen waren vor 3 Stunden/,
+        denied: /Ein Administrator hat diesen Feed gesperrt/,
+        trial: /Der nächste beginnt von selbst/,
+        interval: /noch nicht wieder abgefragt werden\. Es geht von selbst weiter/,
+        details: "Einzelheiten vom Dienst (Englisch)",
+      },
+    ],
+  ] as const)(
+    "tells in %s what passes by itself from what waits for somebody",
+    async (locale, text) => {
+      const user = userEvent.setup();
+      replies["GET /status"] = () => Response.json(sample.troubled(Date.now()).status);
+      open("", locale);
+      const waiting = within(await screen.findByRole("table", { name: text.table }));
+      // Only the limit needs a decision. What passes, and what was decided here, follows it.
+      expect(screen.getByLabelText(text.badge)).toBeVisible();
+      const [, first, ...others] = waiting.getAllByRole("row");
+      expect(first).toHaveTextContent("fi-fintraffic-flow");
+      expect(others).toHaveLength(3);
+      for (const said of [text.denied, text.trial, text.interval])
+        expect(waiting.getByText(said)).toBeVisible();
+      expect(screen.getByText(text.overdue)).toBeVisible();
+      expect(screen.getByText(text.summaries)).toBeVisible();
+      const words = waiting.getByText(/its last 2 trials ended/);
+      expect(words).toHaveAttribute("lang", "en");
+      expect(words).not.toBeVisible();
+      const row = within(waiting.getByRole("row", { name: /nl-ndw-flow/ }));
+      await user.click(row.getByText(text.details));
+      expect(words).toBeVisible();
+    },
+  );
 
   it("shows why an unused feed is not polled", async () => {
     const unused = "a peer grant alone does not start collection";
@@ -467,44 +519,75 @@ describe("feeds", () => {
     expect(await screen.findByText("1 feed selected")).toBeVisible();
   });
 
-  it.each(["en", "de"] as const)(
-    "shows accepted deadlines separately from the health window in %s",
-    async (locale) => {
+  it.each([
+    [
+      "en",
+      "Show times",
+      [
+        /^Readings may be missing for about 30 min\. What is stored lapses in 8 minutes, and the publisher can be asked again in 38 minutes/,
+        /may not ask the publisher for everything at once\. It can ask for the last part in 38 minutes/,
+        /counts as out of date for 1 hr/,
+      ],
+      /^Places and events/,
+      "With the next poll",
+    ],
+    [
+      "de",
+      "Zeiten anzeigen",
+      [
+        /^Messwerte können etwa 30 Min\. lang fehlen\. Was gespeichert ist, läuft in 8 Minuten ab, und der Herausgeber kann erst in 38 Minuten/,
+        /nicht alles sofort abrufen\. Den letzten Teil kann er in 38 Minuten anfragen/,
+        /1 Std\. lang als veraltet/,
+      ],
+      /^Orte und Ereignisse/,
+      "Mit dem nächsten Abruf",
+    ],
+  ] as const)(
+    "says in %s where a change leaves a gap, and gives the times only to who asks",
+    async (locale, times, said, records, nextPoll) => {
       const user = userEvent.setup();
-      const german = locale === "de";
-      const interval = {
-        was: 600,
-        now: 7200,
-        gapSec: 3600,
-        coverage: [
-          {
-            part: "readings",
-            until: "2027-01-01T16:30:00Z",
-            expired: false,
-            requestFrom: "2027-01-01T17:59:50Z",
-            gapSec: 5390,
-          },
-          { part: "records", until: "2026-12-30T00:00:00Z", expired: true },
-          { part: "offers" },
-        ],
-      };
-      replies["POST /preview"] = () =>
-        Response.json({ ...sample.preview, feeds: [{ ...sample.preview.feeds[0], interval }] });
-      open("?tab=feeds", locale);
-      await user.type(
-        await screen.findByRole("textbox", { name: german ? "Feeds durchsuchen" : "Search feeds" }),
-        "ndw events",
+      const { preview } = sample.troubled(Date.now());
+      const feeds = preview.feeds.map((feed) => ({
+        ...feed,
+        id: "nl-ndw-events",
+        interval: { was: 600, now: 7200, gapSec: 3600 },
+      }));
+      replies["POST /preview"] = () => Response.json({ ...preview, feeds });
+      open("?tab=feeds&source=nl-ndw-events", locale);
+      await user.click(
+        await screen.findByRole("button", { name: /^(Review and approve|Prüfen und freigeben)$/ }),
       );
-      await user.click(await screen.findByRole("checkbox", { name: /NDW/ }));
-      await user.click(button(german ? "Prüfen und freigeben (1)" : "Review and approve (1)"));
-      const review = within(await screen.findByRole("dialog"));
-      expect(await review.findByText(german ? /Mögliche Lücke/ : /Possible gap/)).toBeVisible();
-      expect(review.getByText(german ? /bereits abgelaufen/ : /already expired/)).toBeVisible();
-      expect(
-        review.getByText(german ? /Keine bestätigte Frist/ : /No accepted deadline/),
-      ).toBeVisible();
-      expect(review.getByText(german ? /Aktualitätsfenster/ : /health window/)).toBeVisible();
-      expect(requests("POST", "/apply")).toHaveLength(0);
+      const review = within(await screen.findByRole("dialog", { name: /^(Change|.*ändern)/ }));
+      for (const text of said) expect(await review.findByText(text)).toBeVisible();
+      const table = review.getByRole("table", { name: times, hidden: true });
+      expect(table).not.toBeVisible();
+      await user.click(review.getByText(times));
+      expect(table).toBeVisible();
+      const row = within(within(table).getByRole("row", { name: records }));
+      expect(row.getByText(nextPoll)).toBeVisible();
+      expect(row.getByText("sites")).toBeVisible();
+    },
+  );
+
+  it.each([
+    ["approved", false, "What is stored stays valid until the publisher can be asked again."],
+    ["approved", true, /Part of what is stored has lapsed already/],
+    ["paused", false, /While the feed stands still, nothing renews/],
+  ] as const)(
+    "is calm where a change leaves no gap: %s, lapsed %s",
+    async (state, expired, text) => {
+      const user = userEvent.setup();
+      const coverage = [
+        { part: "records", endpoint: "main", until: "2027-01-01T16:30:00Z", expired },
+      ];
+      replies["POST /preview"] = () =>
+        Response.json({
+          ...sample.preview,
+          feeds: [{ ...sample.preview.feeds[0], state, coverage }],
+        });
+      const review = within(await reviewFeed(user));
+      expect(await review.findByText(text)).toBeVisible();
+      expect(review.queryByText(/may be missing/)).toBeNull();
     },
   );
 
@@ -680,6 +763,164 @@ describe("feeds", () => {
 /** What the service answers once it knows what became of the attempt sent to `method path`. */
 const attempted = (method: string, path: string) =>
   `GET /attempts/${(requests(method, path)[0]?.body as { request: string }).request}`;
+
+describe("one feed and its publisher", () => {
+  const openFeed = async (id: string, locale: "en" | "de" = "en") => {
+    open(`?tab=feeds&source=${id}`, locale);
+    return within(await screen.findByRole("dialog"));
+  };
+
+  it("names each address by itself, and the sources left out for their licence", async () => {
+    const user = userEvent.setup();
+    const { endpoints } = sample.troubled(Date.now());
+    replies["GET /feeds/fi-digitraffic-events/endpoints"] = () => Response.json(endpoints);
+    const dialog = await openFeed("fi-digitraffic-events");
+    await user.click(await dialog.findByText("3 addresses, 1 out of date"));
+    const table = within(dialog.getByRole("table", { name: "Publisher addresses" }));
+    expect(table.getByRole("row", { name: /^main 2 minutes ago/ })).toHaveTextContent(
+      "With the next poll",
+    );
+    expect(table.getByRole("row", { name: /^sites/ })).toHaveTextContent(/Lapsed 2 hours ago/);
+    expect(table.getByRole("row", { name: /^changes/ })).toHaveTextContent(
+      /No deadline of its own/,
+    );
+
+    expect(dialog.getByText("3 sources are left out because of the licence")).toBeVisible();
+    await user.click(dialog.getByText("Show sources and licences"));
+    const sources = within(dialog.getByRole("list", { name: "Show sources and licences" }));
+    expect(sources.getByText("stadt-example: Nutzung nur nach Absprache")).toBeVisible();
+    expect(
+      sources.getByText("parkhaus-example: not in the publisher’s list of sources"),
+    ).toBeVisible();
+    expect(sources.getByText("laden-example: no licence stated")).toBeVisible();
+  });
+
+  it("does without the addresses where the service tells its readers nothing", async () => {
+    replies["GET /feeds/fi-digitraffic-events/endpoints"] = () =>
+      failure(502, "CONDITIONS_UNREACHABLE");
+    const dialog = await openFeed("fi-digitraffic-events");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(dialog.getByText("Operator")).toBeVisible();
+    expect(dialog.queryByText("Publisher addresses")).toBeNull();
+    expect(dialog.queryByRole("alert")).toBeNull();
+  });
+
+  it("explains a feed that a limit stopped, with the amounts", async () => {
+    const { status, capacity } = sample.troubled(Date.now());
+    replies["GET /status"] = () => Response.json(status);
+    replies["GET /costs"] = () => Response.json({ capacity });
+    const dialog = await openFeed("fi-fintraffic-flow", "de");
+    expect(await dialog.findByText(/das sind 2 GB zu viel/)).toBeVisible();
+    expect(dialog.getByText(/Eine Tagesgrenze ist ausgeschöpft/)).toBeVisible();
+  });
+
+  it("says of a denied feed that an administrator did it, in the list as well", async () => {
+    replies["GET /status"] = () => Response.json(sample.troubled(Date.now()).status);
+    const dialog = await openFeed("nl-ndw-events");
+    expect(await dialog.findByText(/An administrator denied this feed/)).toBeVisible();
+    expect(screen.getAllByText("Denied").length).toBeGreaterThan(1);
+  });
+
+  it("leaves a setting alone that only a newer service knows", async () => {
+    const feed = sample.feedDetail("nl-ndw-flow");
+    replies["GET /feeds/nl-ndw-flow"] = () =>
+      Response.json({
+        ...feed,
+        settings: { ...feed?.settings, options: { uses: ["display", sample.NEWER] } },
+      });
+    const dialog = await openFeed("nl-ndw-flow");
+    expect(
+      await dialog.findByText(/a setting that this OpenMapX version does not know/),
+    ).toBeVisible();
+    expect(button("Review change", dialog)).toBeDisabled();
+  });
+});
+
+describe("a service newer than this release", () => {
+  const newer = <T,>(answer: T, name: Parameters<typeof sample.newer>[1]) =>
+    sample.newer(answer, name, ["Decision.outcome"]);
+  beforeEach(() => {
+    const { status, capacity, preview } = sample.troubled(Date.now());
+    const all = { ...status, recovery: sample.recovery };
+    const older = sample.status.feeds.map((feed) => ({ ...feed, id: `${feed.id}-2` }));
+    const release = {
+      ...sample.releasePreview,
+      feeds: [...preview.feeds, ...sample.preview.feeds],
+    };
+    replies["GET /status"] = () =>
+      Response.json(newer({ ...all, feeds: [...all.feeds, ...older] }, "InstanceStatus"));
+    replies["GET /costs"] = () => Response.json(newer({ capacity }, "Costs"));
+    replies["GET /accounts"] = () =>
+      Response.json(sample.accounts.map((entry) => newer(entry, "Account")));
+    replies["GET /feeds"] = () =>
+      Response.json(sample.feeds.map((entry) => newer(entry, "FeedView")));
+    replies["GET /decisions"] = () =>
+      Response.json(
+        sample.decisions.map((entry) =>
+          newer({ ...entry, result: { ...entry.result, blockers: sample.blockers } }, "Decision"),
+        ),
+      );
+    replies["GET /feeds/nl-ndw-flow"] = () =>
+      Response.json(newer(sample.feedDetail("nl-ndw-flow"), "FeedDetail"));
+    replies["POST /preview"] = () =>
+      Response.json(newer({ ...release, capacity, blockers: sample.blockers }, "ChangePreview"));
+  });
+
+  it.each(
+    ["en", "de"].flatMap((locale) =>
+      [
+        "status",
+        "feeds",
+        "feeds&source=nl-ndw-flow",
+        "importers",
+        "accounts",
+        "limits",
+        "decisions",
+      ].map((tab) => [locale as "en" | "de", tab] as const),
+    ),
+  )("keeps the page readable in %s on %s, and shows no code", async (locale, tab) => {
+    const missing = vi.spyOn(console, "error").mockImplementation(() => {});
+    open(`?tab=${tab}`, locale);
+    await screen.findAllByRole("tabpanel", { hidden: true });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await act(async () => {});
+    expect(
+      client
+        .getQueryCache()
+        .getAll()
+        .filter(({ state }) => state.status === "error")
+        .map(({ queryKey }) => queryKey[3]),
+    ).toEqual(tab.includes("source") ? ["endpoints"] : []);
+    expect(document.body).not.toHaveTextContent(sample.NEWER);
+    // Emotion's advice for a server is none of the page's messages.
+    const said = missing.mock.calls.map(([message]) => String(message));
+    expect(said.filter((message) => !message.includes(":first-child"))).toEqual([]);
+    missing.mockRestore();
+  });
+
+  it.each(["en", "de"] as const)("keeps a review readable in %s", async (locale) => {
+    const user = userEvent.setup();
+    open("?tab=importers", locale);
+    await user.click(
+      await screen.findByRole("button", { name: /^(Review installation|Installation prüfen)$/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findAllByText(/^(Something else stands|Etwas anderes steht)/);
+    expect(dialog).not.toHaveTextContent(sample.NEWER);
+  });
+
+  it("does not hand back a configuration it cannot read whole", async () => {
+    const user = userEvent.setup();
+    replies["GET /presets/regional"] = () =>
+      Response.json({ ...configuration, feeds: { a: { role: sample.NEWER } } });
+    open("?tab=limits");
+    await user.click(await screen.findByRole("button", { name: "Review preset" }));
+    expect(
+      await screen.findByText(/a setting that this OpenMapX version does not know/),
+    ).toBeVisible();
+    expect(requests("POST", "/preview")).toHaveLength(0);
+  });
+});
 
 describe("the review of a change", () => {
   it("applies exactly what was shown, once the terms are accepted and a reason is given", async () => {
@@ -1580,6 +1821,41 @@ describe("limits, costs and decisions", () => {
     expect(screen.getByText("One cell per request (NL)")).toBeVisible();
   });
 
+  it("says by how much a feed is over a limit, and when a trial is repeated", async () => {
+    const { capacity } = sample.troubled(Date.now());
+    replies["GET /costs"] = () => Response.json({ capacity });
+    open("?tab=limits");
+    const over = within((await screen.findAllByRole("alert"))[0] as HTMLElement);
+    expect(over.getByText("fi-fintraffic-flow is stopped by a limit")).toBeVisible();
+    expect(
+      over.getByText(
+        "Downloads a day: all feeds together need 7 GB. The limit is 5 GB, so this is 2 GB too much. This feed takes 4 GB of it.",
+      ),
+    ).toBeVisible();
+    expect(
+      over.getByText(/ask for the feed less often.* It then goes on by itself\.$/),
+    ).toBeVisible();
+    expect(screen.getByText(/^The next one starts by itself in 24 minutes \(/)).toHaveTextContent(
+      "2 trials in a row had no result.",
+    );
+    // The same is not said twice.
+    expect(screen.queryByText(/stands still because it does not fit/)).toBeNull();
+  });
+
+  it("says that a limit cannot be checked, instead of by how much it is passed", async () => {
+    const { capacity } = sample.troubled(Date.now());
+    const overLimit = { limit: "deviceWritesPerDay", allowed: 5e9 };
+    replies["GET /costs"] = () =>
+      Response.json({
+        capacity: {
+          ...capacity,
+          feeds: capacity.feeds.map((feed) => (feed.overLimit ? { ...feed, overLimit } : feed)),
+        },
+      });
+    open("?tab=limits", "de");
+    expect(await screen.findByText(/Gib den Faktor an oder entferne die Grenze/)).toBeVisible();
+  });
+
   it("words a range by what is known and sends only the limits that differ", async () => {
     const user = userEvent.setup();
     open("?tab=limits");
@@ -1589,7 +1865,7 @@ describe("limits, costs and decisions", () => {
     expect(totals.getAllByText("Unknown").length).toBeGreaterThan(0);
     expect(totals.getByText("CPU time per day (ms)")).toBeVisible();
     expect(screen.getByText("Database space needed")).toBeVisible();
-    expect(screen.getByText("Trial required")).toBeVisible();
+    expect(screen.getByText("Trial with the next poll")).toBeVisible();
     expect(totals.getAllByText("1 measured, 1 unknown").length).toBeGreaterThan(0);
     expect(
       screen.getByText("fi-digitraffic-events is fetched whole, however small your area is."),

@@ -28,9 +28,18 @@ import { useClientPagination } from "../shared/tableHooks";
 import { useConditionsActions } from "./ConditionsActions";
 import { inForce } from "./conditionsDecision";
 import { FeedDataTable } from "./FeedData";
-import { countBy, currencyOf, isHeld, standsStill, withoutProcess } from "./feedStanding";
+import {
+  countBy,
+  currencyOf,
+  isHeld,
+  needsAttention,
+  standsStill,
+  withoutProcess,
+} from "./feedStanding";
+import { HeldFeed } from "./HeldFeed";
 import { RecoveryState, SetupExport } from "./RestoreState";
 import { ServiceText } from "./ServiceText";
+import { useWhen } from "./useWhen";
 
 /** The optional second process. */
 const HEAVY = "heavy";
@@ -53,23 +62,9 @@ function Problem({ problem: { code, message } }: { problem: Problem }) {
   );
 }
 
-type Hold = NonNullable<ConditionsStatus["feeds"][number]["data"]>["held"];
-
-/** Why the service keeps a feed's polls back, which decides what helps. */
-function Held({ held }: { held: Hold }) {
-  const t = useTranslations("adminConditions");
-  return (
-    <div>
-      {held ? (
-        <ServiceText text={t("waiting.held", { reason: held.reason })} message={held.message} />
-      ) : (
-        t("waiting.heldUnexplained")
-      )}
-    </div>
-  );
-}
-
-const ADOPTIONS = ["taken_up", "behind", "refused", "absent", "none"] as const;
+/** What a newer service says and this page does not know. */
+const OTHER = "other";
+const ADOPTIONS = ["taken_up", "behind", "refused", "absent", "none", OTHER] as const;
 const CURRENCIES = ["current", "expired", "never", "on_demand", "unknown"] as const;
 
 /** The instance as it is decided, as each process took it up, and what stands still. */
@@ -82,10 +77,15 @@ export function StatusTab({
 }) {
   const t = useTranslations("adminConditions");
   const format = useAdminFormat();
+  const when = useWhen();
   const { act } = useConditionsActions();
   const { update } = useAdminQueryState();
   const { release, setup, trust, recovery, withdrawn, unreadable, feeds, roles, revision } = status;
-  const standing = feeds.filter(standsStill);
+  const { overdue = [] } = status;
+  // What goes on by itself, or was decided here, comes after what waits for somebody.
+  const standing = feeds
+    .filter(standsStill)
+    .sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
   const { paged, paginationProps } = useClientPagination(standing);
   const heavyFeeds = feeds.filter(
     (feed) => feed.role === "heavy" && feed.blocked !== "received",
@@ -93,7 +93,11 @@ export function StatusTab({
   const heavyOff = administration.heavy.state !== "enabled";
   const working = feeds.filter((feed) => feed.running);
   /** Three things that say nothing of each other: taken up, at work right now, and current. */
-  const adopted = countBy(feeds, ADOPTIONS, ({ adoption }) => adoption)
+  const adopted = countBy(
+    feeds,
+    ADOPTIONS,
+    ({ adoption }) => ADOPTIONS.find((known) => known === adoption) ?? OTHER,
+  )
     .map(([adoption, count]) => t("status.adoption", { adoption, count }))
     .join(", ");
   const currency = countBy(feeds, CURRENCIES, currencyOf)
@@ -119,6 +123,7 @@ export function StatusTab({
       {t("repair.action")}
     </Button>
   );
+  const logs = `/admin/system/services/${encodeURIComponent(administration.serviceId)}?tab=logs`;
   return (
     <Stack sx={{ gap: 2 }}>
       {recovery && recovery.state !== "complete" && (
@@ -147,6 +152,24 @@ export function StatusTab({
       {administration.remoteEndpoint && (
         <Alert severity="info">
           {t("status.mapReadsRemote", { endpoint: administration.remoteEndpoint })}
+        </Alert>
+      )}
+      {overdue.length > 0 && (
+        <Alert
+          severity="warning"
+          action={
+            <Button color="inherit" size="small" component={Link} href={logs}>
+              {t("status.logs")}
+            </Button>
+          }
+        >
+          <AlertTitle>{t("overdue.title")}</AlertTitle>
+          <Box component="ul" sx={{ m: 0, pl: 2.5, listStyle: "disc" }}>
+            {overdue.map(({ work, since }) => (
+              <li key={work}>{t("overdue.work", { work, time: when(since) })}</li>
+            ))}
+          </Box>
+          {t("overdue.note")}
         </Alert>
       )}
       {heavyOff && heavyFeeds > 0 && (
@@ -214,11 +237,7 @@ export function StatusTab({
           <Button size="small" component={Link} href="/admin/data/coverage">
             {t("status.freshness")}
           </Button>
-          <Button
-            size="small"
-            component={Link}
-            href={`/admin/system/services/${encodeURIComponent(administration.serviceId)}?tab=logs`}
-          >
+          <Button size="small" component={Link} href={logs}>
             {t("status.logs")}
           </Button>
           {repair}
@@ -306,7 +325,9 @@ export function StatusTab({
                   <Box>
                     {feed.blocked && <div>{t("state", { state: feed.blocked })}</div>}
                     {feed.unused && <div lang="en">{feed.unused}</div>}
-                    {!feed.approved && !feed.blocked && <div>{t("waiting.notApproved")}</div>}
+                    {!feed.approved && !feed.blocked && (
+                      <div>{t(feed.denied ? "waiting.denied" : "waiting.notApproved")}</div>
+                    )}
                     {feed.waiting && (
                       <div>
                         {t("gap", {
@@ -323,7 +344,7 @@ export function StatusTab({
                     {withoutProcess(feed) && !feed.problem && (
                       <div>{t("waiting.withoutProcess", { adoption: feed.adoption })}</div>
                     )}
-                    {isHeld(feed) && <Held held={feed.data?.held} />}
+                    {isHeld(feed) && <HeldFeed held={feed.data?.held} />}
                   </Box>
                 </TableCell>
                 <TableCell role="cell" data-label={t("waiting.next")} align="right">

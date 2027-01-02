@@ -1,3 +1,5 @@
+import Alert from "@mui/material/Alert";
+import AlertTitle from "@mui/material/AlertTitle";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TableCell from "@mui/material/TableCell";
@@ -12,6 +14,7 @@ import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { InventoryTable } from "../shared/InventoryTable";
 import { useClientPagination } from "../shared/tableHooks";
 import { ServiceText } from "./ServiceText";
+import { OverLimit, TrialState } from "./TrialState";
 import { useAmounts } from "./useAmounts";
 
 const TOTALS = [
@@ -83,9 +86,9 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
   const format = useAdminFormat();
   const acquisition = ({ what, coverage, area }: Feed["acquires"]) => {
     const places = coverage.join(", ") || "—";
-    return what === "cell"
-      ? t("costs.cell", { coverage: places })
-      : t("costs.acquires", { coverage: places, area: area ?? NO_AREA });
+    if (what === "cell") return t("costs.cell", { coverage: places });
+    if (what === "source") return t("costs.acquires", { coverage: places, area: area ?? NO_AREA });
+    return t("unknown");
   };
   const share = (value: number) => {
     // Only an exact boundary should appear as all or none.
@@ -103,8 +106,21 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
     return range(cost, unitOf(measure));
   };
   const basis = (amount: Amount) => t("costs.basis", { basis: amount.basis });
+  const stopped = capacity.feeds.flatMap(({ id, overLimit }) =>
+    overLimit ? [{ id, overLimit }] : [],
+  );
+  // Each of those stands above with its amounts.
+  const warnings = capacity.warnings.filter(
+    ({ code, feed }) => code !== "stopped" || !stopped.some(({ id }) => id === feed),
+  );
   return (
     <Stack sx={{ gap: 1.5 }}>
+      {stopped.map(({ id, overLimit }) => (
+        <Alert key={id} severity="warning">
+          <AlertTitle>{t("costs.stopped", { feed: id })}</AlertTitle>
+          <OverLimit over={overLimit} />
+        </Alert>
+      ))}
       <InventoryTable
         label={t("costs.totals")}
         columns={[t("costs.measure"), t("costs.amount"), t("costs.restsOn")]}
@@ -191,11 +207,7 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
               <TableRow key={feed.id} role="row">
                 <TableCell role="cell">
                   {feed.id}
-                  {feed.qualification && (
-                    <Typography component="div" variant="caption">
-                      {t("costs.trial", { status: feed.qualification })}
-                    </Typography>
-                  )}
+                  <TrialState feed={feed} />
                   {feed.large && (
                     <Typography component="div" variant="caption" sx={{ color: "text.secondary" }}>
                       {t("costs.large")}
@@ -227,9 +239,9 @@ export function ConditionsCosts({ capacity }: { capacity: ConditionsCapacity }) 
           <AdminTablePagination {...paginationProps} />
         </>
       )}
-      {capacity.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <Stack component="ul" sx={{ m: 0, pl: 2.5, gap: 0.25, listStyle: "disc" }}>
-          {capacity.warnings.map(({ code, limit = "", feed = "", message }) => (
+          {warnings.map(({ code, limit = "", feed = "", message }) => (
             <Typography
               key={`${code}:${limit}:${feed}:${message}`}
               component="li"
