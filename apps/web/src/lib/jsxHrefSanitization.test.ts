@@ -35,9 +35,12 @@ const ALLOWED: Record<string, string[]> = {
   ],
   // `External` links only what its own safeHref call returns; its callers hand it the raw value.
   "components/admin/conditions/ConditionsTerms.tsx": ["safe", "text(terms.licenceUrl)", "termsUrl"],
-  // Constant addresses of this project's documentation.
+  // Constant addresses of this project's documentation, and of where OpenConditions takes reports.
+  "components/admin/conditions/FeedEndpoints.tsx": ["REPORT"],
   "components/admin/conditions/ConditionsUnavailable.tsx": ["GUIDE"],
   "components/admin/conditions/RestoreState.tsx": ["GUIDE"],
+  // A fixed admin path with the service's id encoded.
+  "components/admin/conditions/StatusTab.tsx": ["logs"],
   // A `safeHref(...)` result held in a const; an address it refuses is reported instead of linked.
   "components/admin/conditions/LoginDialog.tsx": ["address"],
   "components/menu/MenuRow.tsx": ["href"],

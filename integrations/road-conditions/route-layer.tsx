@@ -151,13 +151,13 @@ export function RouteConditionsLayer() {
     let stopRefreshing: (() => void) | undefined;
     const refreshOpenPopup = (needsRefresh: boolean) => {
       if (!popupRef.current || !popupInputRef.current) return;
-      const { html, groupCount } = buildRoadConditionPopupHtml({
+      const content = buildRoadConditionPopupHtml({
         ...popupInputRef.current,
         atMs: serverNow(),
         needsRefresh,
       });
-      if (groupCount === 0) closeIncidentPopup(map, popupRef);
-      else popupRef.current.setHTML(html);
+      if (content.groupCount === 0) closeIncidentPopup(map, popupRef);
+      else popupRef.current.setHTML(content.html);
     };
 
     // A changed route must not briefly display incidents projected on the old
