@@ -1,7 +1,7 @@
 "use client";
 
 import { useOverlayVisibilitySetter } from "@openmapx/core";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   LegendChoice,
   LegendKey,
@@ -14,12 +14,8 @@ import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useEarthquakeStore } from "./store";
 
 const TIME_RANGES = ["hour", "day", "week", "month"] as const;
-const MAG_PRESETS = [
-  { label: "M2.5+", value: 2.5 },
-  { label: "M4.5+", value: 4.5 },
-  { label: "M6+", value: 6.0 },
-  { label: "All", value: 0 },
-] as const;
+/** The least magnitudes to choose from; 0 shows all. */
+const MAG_PRESETS = [2.5, 4.5, 6, 0] as const;
 
 const DEPTH_LEGEND = [
   { label: "0–33 km", color: "#ff4500" },
@@ -45,6 +41,7 @@ const MAG_SIZES = [
 
 export function EarthquakeLegend() {
   const t = useTranslations("earthquakes");
+  const format = useFormatter();
   const panelOpen = useEarthquakeStore((s) => s.panelOpen);
   const layerVisible = useEarthquakeStore((s) => s.layerVisible);
   const loading = useEarthquakeStore((s) => s.loading);
@@ -79,9 +76,9 @@ export function EarthquakeLegend() {
       <LegendChoice
         label={t("magnitude")}
         value={minMagnitude}
-        options={MAG_PRESETS.map(({ label, value }) => ({
+        options={MAG_PRESETS.map((value) => ({
           value,
-          label: value === 0 ? t("all") : label,
+          label: value === 0 ? t("all") : `M${format.number(value)}+`,
         }))}
         onChange={setMinMagnitude}
       />
